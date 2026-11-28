@@ -661,7 +661,10 @@ public sealed class ChartFontDescriptor
     /// <summary>Gets or sets the Microsoft Chart size index, 0 to 2.</summary>
     public byte SizeIndex { get => _data[_offset + 2]; set => _data[_offset + 2] = value; }
 
-    /// <summary>Gets or sets the style byte, whose bits 7–6 Excel sets in charts it makes without reading them.</summary>
+    /// <summary>
+    /// Gets or sets the style byte: bit 4 bold and bit 5 italic. Excel sets bits 7–6 when it makes a descriptor and
+    /// never reads them.
+    /// </summary>
     public byte Style { get => _data[_offset + 3]; set => _data[_offset + 3] = value; }
 
     /// <summary>Gets or sets whether the text is bold (style bit 4).</summary>

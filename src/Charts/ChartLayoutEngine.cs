@@ -145,7 +145,7 @@ internal sealed class ChartLayoutEngine
     }
 
     // 37.04: a border takes its weight plus two pixels off the left and top, and the right and bottom; a shadow a
-    // fortieth of the chart area's smaller side more off the right and bottom (inferred: no sample has either).
+    // fortieth of the chart area's smaller side more off the right and bottom (Draw Chart Area Border samples).
     private static void Border(ChartAreaFormat format, ref Rect rect, ChartBox area)
     {
         bool border = format.Border.Pattern != ChartPattern.None;

@@ -399,7 +399,8 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    margins of 302 and 208. After that Excel scales the saved chart area with the window, so a chart's layout
    follows its history; the saved one is the one to start from.
 2. **The border and shadow** (`37.04`): a border takes its weight plus two pixels off each side, and a shadow a
-   fortieth of the chart area's smaller side more off the right and bottom **(inferred: no sample has either)**.
+   fortieth of the chart area's smaller side more off the right and bottom (`Draw Chart Area Border`, `Draw Chart
+   Area Shadow`, `Draw Chart Area Border Shadow`). The automatic title stands below the border.
 3. **The title** (`37.07`), laid out in four-fifths of the chart area's width, takes its box and 5% of the chart
    area's height off the top. A text object's box (`33.1d`) is its lines and widest line with a pixel of margin all
    round, a pixel more each side for a border; a shadow adds a fortieth of the chart area's smaller side to the
@@ -597,7 +598,7 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, all 104 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, all 107 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick

@@ -338,7 +338,7 @@ public class ChartDocumentTests
     public void FontDescriptors_CodeTheirStyleBits(string sample)
     {
         // Excel's writer adds 0x80 to the font byte for style bit 4 (bold) and 0x40 for bit 5 (italic), and leaves
-        // bits 3-0 of the style clear (spec §16.4).
+        // bits 3-0 of the style clear. It sets bits 7-6 together when it makes a descriptor (spec §16.4).
         var document = ChartDocument.Read(File.ReadAllBytes(SampleFile(sample)));
         foreach (var chart in document.Charts)
         {
@@ -349,6 +349,7 @@ public class ChartDocumentTests
                 Assert.Equal(font.IsBold, (font.FontCode & 0x80) != 0);
                 Assert.Equal(font.IsItalic, (font.FontCode & 0x40) != 0);
                 Assert.Equal(0, font.Style & 0x0F);
+                Assert.Contains(font.Style & 0xC0, new[] { 0, 0xC0 });
             });
         }
     }

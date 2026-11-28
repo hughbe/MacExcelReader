@@ -103,3 +103,6 @@ Draw Medium Hi-Lo Lines	C:D2 saved	0
 Draw Medium Drop Lines Area	C:D3 saved	0
 Draw Stacked Bar Labels	C:B1 saved	0
 Draw Stacked Column One Series	C:B2 saved	0
+Draw Chart Area Border	C:A1 saved	0
+Draw Chart Area Shadow	C:A2 saved	0
+Draw Chart Area Border Shadow	C:A3 saved	0

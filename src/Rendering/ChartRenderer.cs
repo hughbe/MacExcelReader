@@ -615,7 +615,10 @@ public static class ChartRenderer
                 Span<Range> lines = stackalloc Range[16];
                 var (count, width) = ChartLayoutEngine.Wrap(series[0].Name, area.Width * 4 / 5 / TwipsPerPixel, style, lines);
                 int boxWidth = (width + 2) * TwipsPerPixel, boxHeight = (count * (font.Ascent + font.Descent + font.Leading) + 2) * TwipsPerPixel;
-                var box = new ChartBox((short)(area.Height - boxHeight), (short)(plot.Left + (plot.Width - boxWidth) / 2), (short)boxHeight, (short)boxWidth);
+                // Below the chart area's border, which takes its weight and two pixels off the top (37.04).
+                var border = chart.ChartArea.Border;
+                int inset = border.Pattern != ChartPattern.None ? ((int)border.Weight + 2) * TwipsPerPixel : 0;
+                var box = new ChartBox((short)(area.Height - inset - boxHeight), (short)(plot.Left + (plot.Width - boxWidth) / 2), (short)boxHeight, (short)boxWidth);
                 DrawTextBox(series[0].Name, box, style, ChartHorizontalAlignment.Center);
             }
         }

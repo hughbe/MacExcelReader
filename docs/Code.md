@@ -82,6 +82,8 @@ release is given.
 **5. Data area preamble**
 
 * `46.07` in 1.01: …alert 0x106 if it differs from the reader's
+* `44.08` in 1.03: …reads the extra header's count and first byte, and compares that byte with the high byte of `g0414`
+* `3e.01` in 1.03: …shows nothing while `g13b2`, cleared by `ERROR(FALSE)`, is 0
 * `46.06`: …worksheet" (alert 0x0159
 * `45.0d` in 1.04 and 1.06: …names; 1.03 does the same. Excel 1.04's Save
 
@@ -203,6 +205,10 @@ release is given.
 
 * `37.03` in 1.00: …twips, worked out when the chart is drawn
 * `31.07`, `38.02`: …only value Excel 1.00 draws or lays out
+* `0f.10` in 1.00: …Both set when Excel makes a descriptor (Geneva 9, plain)
+* `33.22` in 1.00, `33.24` in 1.5: …bit 4 of the style is bold and bit 5 italic; Excel never reads them
+* `5d.06` in 1.00: …the writer adds `0x80` for style bit 4 and `0x40` for bit 5
+* `5e.13` in 1.00: …the reader converts the codes back: font by range, size index 2 as 18
 
 **16.5 Chart record (378 bytes)**
 
@@ -244,6 +250,12 @@ release is given.
 * `33.10` in 1.00: …the series, made from built-in text object −2
 * `33.00`: …for a pie the label code totals the series
 * `0f.12`: …clears a point-format record when it makes one
+
+**16.9 Series records**
+
+* `5e.15` in 1.00: …takes the format indices from words 14 and 16 when the version has bit 3, otherwise derives them
+* `5e.16` in 1.00: …format class and sub-code to an Excel format
+* `37.35` in 1.00: …the first series' values format, which the value axis's labels take
 
 **Appendix B. Workspace files**
 
