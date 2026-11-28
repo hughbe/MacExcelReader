@@ -85,6 +85,15 @@ the room the column has, Excel writes `0` over the sign: −123 shows as `0` in 
 10), where 123 shows as nothing and −7 as `#`, and −0.4 shows as `0` in a 19-pixel column. A positive number
 never shows as a 0 it is not ([Display](Display.md); `display-1.00.txt`).
 
+## A bold TRUE, FALSE or error makes later numbers show fewer digits (Excel 1.00)
+
+Excel lays a bold value out with the bold font's digit width, which General divides the room by, and puts the
+plain width back afterwards only for numbers. After a bold TRUE, FALSE or error, every General number drawn later
+in the same redraw of the window is fitted as if it were bold: in a 34-pixel Geneva 10 column 0.486 shows as
+`0.5` instead of `0.49`, and −1626.9319535358 in an 87-pixel one as `-1626.932` instead of `-1626.93195`. The
+next redraw starts with the plain width again, so the same cell can show differently depending on what was
+drawn before it ([Display](Display.md); `Render Random` samples).
+
 ## A file cut short before its print section crashes Excel 1.03
 
 An empty worksheet missing only its last 3 bytes (section 7's page-break counts and print flag) stops Excel 1.03

@@ -175,6 +175,7 @@ public static class ExcelRenderer
         bool splitAcross = across > 0 && across + 4 < h - 15, splitDown = down > 0 && down + 4 < w - 15;
         view.Fill(0, 0, w, h, false);
         var lefts = SheetLefts(document.State);
+        var digits = new DigitState();
         for (int pane = 0; pane < 4; pane++)
         {
             bool lower = pane >= 2, right = (pane & 1) != 0;
@@ -188,7 +189,7 @@ public static class ExcelRenderer
             new PaneLayout(document, window, font, view.Clip(left, top, end, bottom), options, lefts,
                 left, top, end, bottom,
                 lower ? window.TopRowLowerPanes : window.TopRow, right ? window.LeftColumnRightPanes : window.LeftColumn,
-                columnHeadings: !lower, rowHeadings: !right, phase: window.GetPatternPhase(pane)).Draw();
+                columnHeadings: !lower, rowHeadings: !right, phase: window.GetPatternPhase(pane), digits).Draw();
         }
 
         // The bars between the panes: two lines each, cleared between them over the cells.
@@ -215,6 +216,12 @@ public static class ExcelRenderer
         }
 
         DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0);
+    }
+
+    // Whether a redraw has gone over to the bold digit width (19.0e): Excel 1.00 starts each redraw with the plain one.
+    private sealed class DigitState
+    {
+        public bool Bold;
     }
 
     // Each column's left edge in pixels from column A, from the state block's widths (docs/Display.md).
@@ -306,6 +313,7 @@ public static class ExcelRenderer
         private readonly int _ascent;
         private readonly bool _columnHeadings, _rowHeadings;
         private readonly int _leftColumn, _topRow;
+        private readonly DigitState _digits;
 
         // The pane's pattern phase (window state offsets 19–22, spec §13): Excel rotates its pattern down by this many
         // rows before drawing in the pane.
@@ -324,7 +332,7 @@ public static class ExcelRenderer
         private readonly int[] _sheetLefts;
 
         public PaneLayout(ExcelDocument document, ExcelWindow window, MacBitmapFont font, View view, ExcelRenderOptions options, int[] sheetLefts,
-            int left, int top, int right, int bottom, int topRow, int leftColumn, bool columnHeadings, bool rowHeadings, int phase)
+            int left, int top, int right, int bottom, int topRow, int leftColumn, bool columnHeadings, bool rowHeadings, int phase, DigitState digits)
         {
             _document = document;
             _window = window;
@@ -335,6 +343,7 @@ public static class ExcelRenderer
             _sheetLefts = sheetLefts;
             _formulas = window.DisplayFormulas;
             _phase = phase;
+            _digits = digits;
             var metrics = MacFont.Find(_state.StandardFont, _state.StandardFontSize);
             _rowHeight = metrics?.RowHeight ?? Math.Max(1, (int)_state.CachedRowHeight);
             _ascent = metrics?.Ascent ?? font.Ascent;
@@ -468,7 +477,7 @@ public static class ExcelRenderer
         private void CenterText(ReadOnlySpan<char> text, int left, int width, int top)
         {
             int textWidth = _font.MeasureText(text, bold: true);
-            int x = left + (width - textWidth) / 2;
+            int x = left + Math.Max(0, (width - textWidth) / 2);
             _view.Text(_font, x, top + _ascent, text, true, false, left, top, left + width, top + _rowHeight - 1);
         }
 
@@ -510,52 +519,68 @@ public static class ExcelRenderer
                 // value beyond each edge too (docs/Display.md: text running into the next cells).
                 int first = _columns[0].Column, last = _columns[^1].Column;
                 int before = first - 1;
-                while (before >= 0 && grid.GetCellType(row, before) == ExcelCellType.Empty)
+                while (before >= 0 && (grid.GetCellType(row, before) == ExcelCellType.Empty || _state.GetColumnWidth(before) == 0))
                 {
                     before--;
                 }
 
                 int after = last + 1;
-                while (after < grid.ColumnCount && grid.GetCellType(row, after) == ExcelCellType.Empty)
+                while (after < grid.ColumnCount && (grid.GetCellType(row, after) == ExcelCellType.Empty || _state.GetColumnWidth(after) == 0))
                 {
                     after++;
                 }
 
                 if (before >= 0)
                 {
-                    DrawCell(row, before, top, scroll);
+                    DrawCell(row, before, top, scroll, visible: false);
                 }
 
                 foreach (var (column, _, _) in _columns)
                 {
-                    DrawCell(row, column, top, scroll);
+                    DrawCell(row, column, top, scroll, visible: true);
                 }
 
                 if (after < grid.ColumnCount)
                 {
-                    DrawCell(row, after, top, scroll);
+                    DrawCell(row, after, top, scroll, visible: false);
                 }
             }
         }
 
-        private void DrawCell(int row, int column, int top, int scroll)
+        // A cell beside the visible columns (visible false) is drawn only where its text runs into view.
+        private void DrawCell(int row, int column, int top, int scroll, bool visible)
         {
-            if (ExcelValueFormatter.Layout(_document, row, column, _sheetLefts[column], _options.Version) is not { } display)
+            if (row >= _document.Cells.RowCount || column >= _document.Cells.ColumnCount)
             {
                 return;
             }
 
-            _document.Cells.GetWords(row, column, out _, out _, out ushort attributes);
+            _document.Cells.GetWords(row, column, out _, out ushort word1, out ushort attributes);
             bool bold = CellWords.Has(attributes, CellWords.BoldBit);
-            bool italic = CellWords.Has(attributes, CellWords.ItalicBit);
+            var display = ExcelValueFormatter.Layout(_document, row, column, _sheetLefts[column], _options.Version, _digits.Bold);
             int offset = _left - scroll;
-            int clipLeft = Math.Max(_left, display.ClipLeft + offset);
-            int clipRight = Math.Min(_right, display.ClipRight + offset);
+            int clipLeft = display is { } d ? Math.Max(_left, d.ClipLeft + offset) : 0;
+            int clipRight = display is { } e ? Math.Min(_right, e.ClipRight + offset) : 0;
+
+            // Excel 1.00 lays a bold value out with the bold digit width and puts the plain one back for numbers but
+            // not for TRUE, FALSE and errors, so after a bold one of those the rest of the redraw divides by the bold
+            // width (19.0e; docs/Display.md). Text is laid out without it.
+            if (bold && (visible || clipLeft < clipRight) && CellWords.Type(word1) == ExcelCellType.BooleanOrError)
+            {
+                _digits.Bold = true;
+            }
+
+            if (display is not { } shown)
+            {
+                return;
+            }
+
+            bool italic = CellWords.Has(attributes, CellWords.ItalicBit);
 
             // Excel clears the stretch the text is clipped to first, so text running on into its neighbours covers the
             // gridlines between them.
             _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
-            _view.Text(_font, display.X + offset, top + _ascent, display.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+            _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
         }
 
         // With formulas shown, every cell shows what was typed into it, from the left of its own cell.

@@ -82,6 +82,37 @@ public class DisplayTests
         Assert.Equal(expected, Enumerable.Range(0, widths.Length).Select(c => ExcelValueFormatter.FormatCell(document.Cells[0, c], document, c)));
     }
 
+    [Theory]
+    [InlineData(-4.78461028998e-5, 11)]
+    [InlineData(-2.4261978815432E-12, 13)]
+    public void General_TinyNegativeWithRoomForNoDigits_ShowsZero(double value, ushort width)
+    {
+        // A tiny negative number in a column with room for its sign and no digits rounds to nothing and shows as 0,
+        // not in scientific form (Render Random 06 and 22, captured from Excel 1.00).
+        var document = ExcelDocument.CreateWorksheet();
+        document.State.SetColumnWidth(0, width);
+        document.Cells[0, 0].SetNumber(value);
+        Assert.Equal("0", ExcelValueFormatter.FormatCell(document.Cells[0, 0], document, 0));
+    }
+
+    [Fact]
+    public void Text_RunsOverHiddenColumnsWithValues()
+    {
+        // Right-aligned text in F runs left over B to E, hidden, though D holds FALSE (Render Random 19).
+        var document = ExcelDocument.CreateWorksheet();
+        for (int c = 1; c <= 4; c++)
+        {
+            document.State.SetColumnWidth(c, 0);
+        }
+
+        document.State.SetColumnWidth(5, 19);
+        document.Cells["D1"].SetBoolean(false);
+        document.Cells["F1"].SetText("MMMMMMMM");
+        document.Cells["F1"].Alignment = ExcelAlignment.Right;
+        var display = ExcelValueFormatter.LayoutCell(document, 0, 5)!.Value;
+        Assert.Equal(0, display.ClipLeft);
+    }
+
     // The Spill sheet: default 75-pixel columns, so column B spans pixels 75-149.
     private static ExcelDocument Spill()
     {

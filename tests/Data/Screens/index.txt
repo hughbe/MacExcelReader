@@ -37,3 +37,30 @@ Render Split Sel	Split:R Split Sel saved
 Render Split Scroll	Split:R Split Scroll saved
 Render Split Geneva 12	Split:R Split Geneva 12 saved
 Render Split No Headings	Split:R Split No Headings saved
+Render General 1	Gen:G1 saved
+Render General 2	Gen:G2 saved
+Render General 3	Gen:G3 saved
+Render General 4	Gen:G4 saved
+Render General 5	Gen:G5 saved
+Render General 6	Gen:G6 saved
+Render General 7	Gen:G7 saved
+Render General 8	Gen:G8 saved
+Render Random 02	Vals:V02 saved
+Render Random 03	Vals:V03 saved
+Render Random 04	Vals:V04 saved
+Render Random 05	Vals:V05 saved
+Render Random 06	Vals:V06 saved
+Render Random 07	Vals:V07 saved
+Render Random 09	Vals:V09 saved
+Render Random 10	Vals:V10 saved
+Render Random 12	Vals:V12 saved
+Render Random 13	Vals:V13 saved
+Render Random 16	Vals:V16 saved
+Render Random 17	Vals:V17 saved
+Render Random 18	Vals:V18 saved
+Render Random 19	Vals:V19 saved
+Render Random 20	Vals:V20 saved
+Render Random 21	Vals:V21 saved
+Render Random 22	Vals:V22 saved
+Render Random 23	Vals:V23 saved
+Render Random 24	Vals:V24 saved

@@ -149,9 +149,16 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
 **Numbers** (`19.0d`, `19.0e`):
 
 * General gets *W* = (room − the width of `-` for a negative number) ÷ the width of `0` characters, rounded
-  down, and is written as spec §7 describes. A negative number that rounds to nothing there loses its sign: Excel
+  down, and is written as spec §7 describes. The width of `0` is a global that `09.1c` sets from the standard
+  font each time a sheet window is redrawn (`09.0e`); a bold cell is laid out with the bold one, which `19.0e`
+  puts back afterwards for a number but not for TRUE, FALSE or an error. So after a bold TRUE, FALSE or error,
+  whatever its alignment, every General number drawn later in the same redraw divides by the bold width (8 in
+  Geneva 10, not 7) and may show a digit fewer. Excel draws a window's cells a row at a time, left to right,
+  including the nearest cell beyond each edge only where its text runs into view; text is laid out without the
+  global, so bold text does not do this (`Render Random` samples; see Excel bugs). A negative number that rounds to nothing there loses its sign: Excel
   writes the `-`, finds the digits gone and writes `0` over it. So −123 shows as `0` in a 12- or 15-pixel column
-  (*W* = 0), where 123 shows as nothing (see Excel bugs).
+  (*W* = 0), where 123 shows as nothing (see Excel bugs), and a tiny negative number such as −0.0000478 shows as
+  `0` with room for no digits at all, never in scientific form.
 * Any other format fits the room as spec §7 describes, in pixels: General inside a section gets (room − the width of
   the rest of the text) ÷ the width of `0` characters, and a fill (`*`) repeats its character
   (room − 1 − the width of the rest) ÷ its width times, rounded down, to at most 255 characters in all.
@@ -174,13 +181,13 @@ With *L* and *R* = *L* + *w* the cell's edges and *t* the text's width (with the
 its cell carries on over its neighbours, to the right for left-aligned and General text, to the left for
 right-aligned text and both ways for centred text, as long as each neighbour is blank. A cell with any value
 stops it, even empty text (`=""` or an empty constant) or a number; a blank cell that is only formatted, in any
-alignment including Fill, does not. Hidden columns let it through. The text is cut off at the first cell with a
+alignment including Fill, does not. Hidden columns let it through, even when they hold a value. The text is cut off at the first cell with a
 value, and at the left edge of column A. Numbers, TRUE, FALSE and errors never run on.
 
 **Fills** (`19.0b`). A Fill-aligned cell repeats its text, formatted as for display when it is a number, across
 a run: the cell itself and the blank Fill-aligned cells after it (hidden columns included). The text starts at
-*L* + 2 and is repeated (run width − 3 − the italic allowance) ÷ *t* times, rounded down: `ab` (11 pixels) 20
-times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one. Text longer than that is drawn once and
+*L* + 2 and is repeated (run width − 2 − the italic allowance) ÷ *t* times, rounded down: `ab` (11 pixels) 20
+times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one, `628` (21 pixels) twice in 44 pixels. Text longer than that is drawn once and
 cut off at the run's end. A fill never runs into a blank cell that is not Fill aligned.
 
 **Clearing under text.** Before drawing a cell's text Excel clears the stretch the text is clipped to, the row's
@@ -224,7 +231,8 @@ and matched pixel for pixel by `ExcelRenderer`; docs/Testing.md).
 a row of one row height across the top. Excel sets the strip's width from the standard font and the widest row
 number showing, and saves it: 29 pixels in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and
 45 in Geneva 10 when row 16384 shows. Each column letter and row number is in the standard font, bold, centred in
-its heading less the line at its right or bottom edge. The headings' lines are solid: one along the strip's right
+its heading less the line at its right or bottom edge, but never starting left of the heading: in a column
+narrower than its letter, the letter starts at the column's left edge. The headings' lines are solid: one along the strip's right
 edge, one under the heading row, and one at each column's right edge and each row's bottom edge.
 
 **Gridlines** (offset 27) are dotted in QuickDraw's `gray` pattern along each column's right edge and each row's
@@ -618,6 +626,12 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 
 ## Open questions
 
+* How many times a format's fill (`*`) repeats on screen. `19.0d` divides (room − 1 − the text's width) by the
+  fill character's width, as for TEXT, but on screen Excel draws one more space than that gives in `* 0`
+  (`60880` in a 59-pixel column gets 7 spaces, not 6) and still does not turn it into `#`s, so it must measure
+  the text a pixel or two narrower than the System's widths say. A negative number's fill also comes out a
+  pixel wider. The five `Render Random` sheets with such fills (01, 08, 11, 14, 15) are left out of the screen
+  tests until this is settled.
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions,

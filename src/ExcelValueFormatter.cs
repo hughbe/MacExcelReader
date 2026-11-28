@@ -206,7 +206,9 @@ public static class ExcelValueFormatter
             if (keep < digits.Length)
             {
                 digits = buffer[..Round(buffer, digits.Length, ref exponent, keep)];
-                if (exponent > width && !narrow)
+                // Rounding up can carry past the width, but rounding to nothing never turns scientific: a negative
+                // number then shows as 0 (19.0d), even with room for no digits.
+                if (exponent > width && !narrow && digits.Length > 0)
                 {
                     scientific = true;
                 }
@@ -488,7 +490,7 @@ public static class ExcelValueFormatter
 
     // LayoutCell for a cell whose column starts `left` pixels from column A's left edge. The cell is read through its
     // table entry, so no ExcelCell is created.
-    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version)
+    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits = false)
     {
         var grid = document.Cells;
         var state = document.State;
@@ -507,7 +509,7 @@ public static class ExcelValueFormatter
 
         int right = left + width;
         var value = cell.Value;
-        var (text, measure, italicExtra, hashes) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version);
+        var (text, measure, italicExtra, hashes) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, boldDigits);
         var alignment = hashes ? ExcelAlignment.Center : cell.Alignment;
         if (alignment == ExcelAlignment.General)
         {
@@ -539,7 +541,7 @@ public static class ExcelValueFormatter
             }
 
             int once = measure.Width(text);
-            int count = once == 0 ? 0 : Math.Max(1, (runRight - left - 3 - italicExtra) / once);
+            int count = once == 0 ? 0 : Math.Max(1, (runRight - left - 2 - italicExtra) / once);
             var repeated = new System.Text.StringBuilder(text.Length * count);
             for (int i = 0; i < count; i++)
             {
@@ -563,10 +565,11 @@ public static class ExcelValueFormatter
         if (value.Kind == ExcelValueKind.Text)
         {
             // Text runs into blank neighbours, on the side it is aligned away from, until a cell with a value
-            // (19.07, 19.04, 19.05). Formatting alone does not stop it, and hidden columns let it through.
+            // (19.07, 19.04, 19.05). Formatting alone does not stop it, and hidden columns let it through, even
+            // with a value in them.
             if (alignment != ExcelAlignment.Right)
             {
-                for (int c = column + 1; x + textWidth > clipRight && c < ExcelCellGrid.MaxColumns && document.Cells.GetCellType(row, c) == ExcelCellType.Empty; c++)
+                for (int c = column + 1; x + textWidth > clipRight && c < ExcelCellGrid.MaxColumns && Passes(document, row, c); c++)
                 {
                     clipRight += state.GetColumnWidth(c);
                 }
@@ -574,7 +577,7 @@ public static class ExcelValueFormatter
 
             if (alignment != ExcelAlignment.Left)
             {
-                for (int c = column - 1; x < clipLeft && c >= 0 && document.Cells.GetCellType(row, c) == ExcelCellType.Empty; c--)
+                for (int c = column - 1; x < clipLeft && c >= 0 && Passes(document, row, c); c--)
                 {
                     clipLeft -= state.GetColumnWidth(c);
                 }
@@ -583,6 +586,10 @@ public static class ExcelValueFormatter
 
         return new ExcelCellDisplay(text, alignment, x, textWidth, clipLeft, clipRight);
     }
+
+    // Whether text running on passes over a cell: a blank one, or any in a hidden column.
+    private static bool Passes(ExcelDocument document, int row, int column)
+        => document.State.GetColumnWidth(column) == 0 || document.Cells.GetCellType(row, column) == ExcelCellType.Empty;
 
     /// <summary>
     /// Gets the height of every row of a sheet, and how far below a row's top its text sits, in pixels
@@ -610,13 +617,20 @@ public static class ExcelValueFormatter
     // A value as Excel 1.00 fits it into its column (19.0a, 19.0e): the text, how it was measured, the room italic
     // takes, and whether it became a row of #s.
     private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes) Fit(
-        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version)
+        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, bool boldDigits = false)
     {
         var state = document.State;
         var font = MacFont.Find(state.StandardFont, state.StandardFontSize);
         var measure = font is not null
             ? TextMeasure.Pixels(font, bold, version)
             : TextMeasure.Fixed(bold ? state.BoldDigitWidth : state.DigitWidth);
+
+        // After a bold text, boolean or error cell, Excel 1.00 divides by the bold digit width until the next redraw
+        // (docs/Display.md, Excel bugs).
+        if (boldDigits && !bold)
+        {
+            measure = measure.WithDigitWidth(font is not null ? TextMeasure.Pixels(font, true, version).DigitWidth : state.BoldDigitWidth);
+        }
         int italicExtra = !italic ? 0 : font?.ItalicExtra ?? state.HalfAscent;
 
         // The room is the column less 2 pixels each side and the italic allowance.
