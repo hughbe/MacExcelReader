@@ -2143,4 +2143,33 @@ public class ExperimentTests
             Assert.Equal(excel.Series[subCode].GetValueFormat(excel.Version), series.GetValueFormat(4));
         }
     }
+
+    [Theory]
+    [InlineData("Format Count 17", 17, new[] { 0, 2, 9, 15, 16, 17, 18 })]
+    [InlineData("Format Count 21", 21, new[] { 0, 2, 9, 16, 17, 18, 19, 20, 21, 22 })]
+    public void BuiltInFormatCount_RenumbersAsExcelOpens(string name, int count, int[] stored)
+    {
+        // Library sheets whose header claims `count` built-in formats, with two user formats and a cell in each of
+        // these indices, opened and saved by Excel 1.00: Excel kept the built-in indices it has, made those it lacks
+        // General, and moved the user formats' indices to follow its own 19 (spec §7).
+        var excel = Load(name);
+        Assert.Equal(19, excel.BuiltInFormatCount);
+        var library = ExcelDocument.CreateWorksheet();
+        library.BuiltInFormatCount = (byte)count;
+        for (int row = 0; row < stored.Length; row++)
+        {
+            Assert.Equal(excel.Cells[row, 0].NumberFormat, library.GetOpenedFormatIndex(stored[row]));
+        }
+    }
+
+    [Fact]
+    public void FormatPastTheList_IsKeptAndDrawnBlank()
+    {
+        // A cell whose format index is past the document's formats (21 with two user formats, 19 and 20): Excel 1.00
+        // keeps the index and draws the number blank (Format Missing in tests/Data/Screens; docs/Display.md).
+        var document = Load("Format Missing");
+        Assert.Equal(21, document.Cells[2, 0].NumberFormat);
+        Assert.Null(document.GetNumberFormat(21));
+        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(document.Cells[2, 0], document, 0));
+    }
 }

@@ -523,11 +523,19 @@ A cell refers to its format by number (§9). The section starts:
 
 | Size | Meaning |
 |-----:|---------|
-| byte | Number of built-in formats in the writing build (19 in all samples). If this differs from the reader's, Open renumbers cell format indices. |
+| byte | Number of built-in formats in the writing build (19 in all samples). If this differs from the reader's, Open renumbers cell format indices (below). |
 | byte | `n` = number of user-defined formats |
 | n × … | User-defined format entries |
 
-User-defined formats are numbered from 19, in this order; a cell's format index (§9) refers to them. Twenty of
+User-defined formats are numbered from 19, in this order; a cell's format index (§9) refers to them.
+
+A file whose count of built-in formats is not the reader's 19 has its cells' indices renumbered as Open reads
+them. For a file that counts `c` built-in formats, an index below `c` stays as it is if the reader has that
+built-in format, and becomes 0 (General) if not; any other index `i` becomes `i − c + 19`, so the user-defined
+formats keep their places. Sheets claiming 17 and 21 built-in formats came back from Excel 1.00 renumbered this
+way (`Format Count 17`, `Format Count 21`). An index past the document's formats is kept as it is, and Excel
+draws its number blank ([Display](Display.md#drawing-cells); `Format Missing`); a file with several such indices
+far past the list can crash Excel ([Excel bugs](ExcelBugs.md)). Twenty of
 the Excel 1.5 samples have between one and five.
 
 Each entry is a descriptor and a tokenised body. A format has a section for negative numbers, one for zero and

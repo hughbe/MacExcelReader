@@ -203,3 +203,15 @@ Seen in Excel 1.00 under Mini vMac, November 2026 (`NaN Cells`, `NaN Wide`).
 
 Excel never makes a NaN, but a file can hold one. Its decimal conversion reads the exponent as a number, so a
 NaN shows as `-2.6965397022935E+308` whatever its sign, and infinity as `1.7976931348623E+308` (§12.1).
+
+## Format indices past the document's formats can crash Excel (Excel 1.00)
+
+Seen in Excel 1.00 in MAME, November 2026 (`excel-test run`).
+
+Open does not check a cell's number-format index against the document's formats (spec §7). A cell whose index is
+past them is drawn blank (`Format Missing`, one cell at 21 with two user formats; `Format Missing 63`), but some
+sheets with two or more such cells crash Excel with system error 10 while it draws the window: two cells at 30
+and 40 do, two at 21 and 22 do not, and nor does one at 63. Which indices crash depends on what lies past the
+format table in memory **(inferred)**. Excel's own files never have such indices; a file renumbered from another
+count of built-in formats can (spec §7).
+

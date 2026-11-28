@@ -26,3 +26,7 @@ Render Row 500	Render3:V 00500 saved
 Render Row 2000	Render3:V 02000 saved
 Render Row 8000	Render3:V 08000 saved
 Render Row 16383	Render3:V 16383 saved
+Format Count 17	F:G17 saved
+Format Count 21	F:G21 saved
+Format Missing	F:H19 saved
+Format Missing 63	F:K63 saved

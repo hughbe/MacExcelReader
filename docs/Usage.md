@@ -136,7 +136,9 @@ returns null outside the grid instead.
 ## Displaying values
 
 `ExcelValueFormatter` formats values the way Excel shows them, through the tokens of their number format. Pass the
-document so it can use the sheet's own formats (index 19 and up):
+document so it can use the sheet's own formats (index 19 and up). `GetNumberFormat` finds a cell's format as Excel
+opens it, renumbering indices from a file that counts other than 19 built-in formats (`GetOpenedFormatIndex`), and
+gives null for an index past the document's formats, whose number Excel shows blank:
 
 ```csharp
 string shown = ExcelValueFormatter.FormatCell(cell, document); // "1/1/84", "$1,000 ", "22-17-023"…

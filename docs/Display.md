@@ -94,6 +94,9 @@ code, segment `19` (native 68000 code), and were checked against what Excel 1.00
 General numbers in 13 column widths in plain, bold and italic, and of text, fills, alignments and neighbours
 ([Testing](Testing.md)).
 
+A number whose format index is past the document's formats (spec §7) is drawn blank: the cell keeps its value,
+but Excel shows nothing for it (`Format Missing`, `Format Missing 63`).
+
 **Coordinates.** Columns sit side by side from the left edge of column A, each as wide as its width in the
 state block (spec §6, `0x042`); a hidden column (width 0) takes no room and nothing in it is drawn. A column of width
 *w* whose left edge is *L* covers pixels *L* to *L* + *w* − 1, the last being its right gridline. Text is

@@ -152,12 +152,25 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Gets the format index Excel 1.x opens a cell's stored index as, when the file was written by a build with
+    /// <see cref="BuiltInFormatCount"/> built-in formats rather than Excel's 19 (spec §7): a built-in index Excel has
+    /// stays, one it lacks becomes General, and a user-defined format's index moves to follow Excel's 19.
+    /// </summary>
+    public int GetOpenedFormatIndex(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        int count = BuiltInFormatCount;
+        return index < count ? (index < ExcelNumberFormat.BuiltInCount ? index : 0) : index - count + ExcelNumberFormat.BuiltInCount;
+    }
+
+    /// <summary>
     /// Gets the number format a cell's format index refers to: one of the built-in formats, or one of
     /// <see cref="NumberFormats"/> from 19 on. Returns null for an index past the last format.
     /// </summary>
     public ExcelNumberFormat? GetNumberFormat(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
+        index = GetOpenedFormatIndex(index);
         if (index < ExcelNumberFormat.BuiltIn.Count)
         {
             return ExcelNumberFormat.BuiltIn[index];

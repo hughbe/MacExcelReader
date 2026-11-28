@@ -628,7 +628,12 @@ public static class ExcelValueFormatter
                 double number = value.Number;
                 var format = document.GetNumberFormat(numberFormat);
                 string text;
-                if (format is null || numberFormat == 0)
+                if (format is null && numberFormat != 0)
+                {
+                    // A format index past the document's formats: Excel 1.00 draws nothing (docs/Display.md).
+                    text = string.Empty;
+                }
+                else if (format is null || numberFormat == 0)
                 {
                     // General: as many characters as there are digit widths, less a minus sign (19.0d).
                     int digits = (room - (number < 0 ? measure.Width('-') : 0)) / measure.DigitWidth;
