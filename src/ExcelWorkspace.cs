@@ -57,42 +57,54 @@ public sealed class ExcelWorkspace
 {
     private const int SettingsSize = 20;
 
-    /// <summary>Gets the 20 bytes of calculation settings, laid out as offsets 0x000–0x013 of a sheet's state block (spec §6).</summary>
-    public byte[] Settings { get; } = new byte[SettingsSize];
+    private readonly byte[] _settings = new byte[SettingsSize];
+
+    /// <summary>
+    /// Gets the 20 bytes of calculation settings, read-only, laid out as offsets 0x000–0x013 of a sheet's state block
+    /// (spec §6); their fields are the properties below.
+    /// </summary>
+    public ReadOnlySpan<byte> Settings => _settings;
+
+    /// <summary>Gets or sets the reference style (spec §6, 0x006).</summary>
+    public ExcelReferenceStyle ReferenceStyle
+    {
+        get => (ExcelReferenceStyle)BinaryPrimitives.ReadUInt16BigEndian(_settings.AsSpan(6));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_settings.AsSpan(6), (ushort)value);
+    }
 
     /// <summary>Gets or sets the maximum number of iterations.</summary>
     public ushort MaxIterations
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(Settings);
-        set => BinaryPrimitives.WriteUInt16BigEndian(Settings, value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_settings);
+        set => BinaryPrimitives.WriteUInt16BigEndian(_settings, value);
     }
 
     /// <summary>Gets or sets the calculation mode (spec §6, 0x002).</summary>
     public ExcelCalculationMode CalculationMode
     {
-        get => (ExcelCalculationMode)BinaryPrimitives.ReadInt16BigEndian(Settings.AsSpan(2));
-        set => BinaryPrimitives.WriteInt16BigEndian(Settings.AsSpan(2), (short)value);
+        get => (ExcelCalculationMode)BinaryPrimitives.ReadInt16BigEndian(_settings.AsSpan(2));
+        set => BinaryPrimitives.WriteInt16BigEndian(_settings.AsSpan(2), (short)value);
     }
 
     /// <summary>Gets or sets whether calculation uses full precision.</summary>
     public bool FullPrecision
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(Settings.AsSpan(4)) != 0;
-        set => BinaryPrimitives.WriteUInt16BigEndian(Settings.AsSpan(4), (ushort)(value ? 1 : 0));
+        get => BinaryPrimitives.ReadUInt16BigEndian(_settings.AsSpan(4)) != 0;
+        set => BinaryPrimitives.WriteUInt16BigEndian(_settings.AsSpan(4), (ushort)(value ? 1 : 0));
     }
 
     /// <summary>Gets or sets the maximum change for iteration.</summary>
     public double MaxChange
     {
-        get => BinaryPrimitives.ReadDoubleBigEndian(Settings.AsSpan(10));
-        set => BinaryPrimitives.WriteDoubleBigEndian(Settings.AsSpan(10), value);
+        get => BinaryPrimitives.ReadDoubleBigEndian(_settings.AsSpan(10));
+        set => BinaryPrimitives.WriteDoubleBigEndian(_settings.AsSpan(10), value);
     }
 
     /// <summary>Gets or sets whether iteration is on.</summary>
     public bool Iteration
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(Settings.AsSpan(18)) != 0;
-        set => BinaryPrimitives.WriteUInt16BigEndian(Settings.AsSpan(18), (ushort)(value ? 1 : 0));
+        get => BinaryPrimitives.ReadUInt16BigEndian(_settings.AsSpan(18)) != 0;
+        set => BinaryPrimitives.WriteUInt16BigEndian(_settings.AsSpan(18), (ushort)(value ? 1 : 0));
     }
 
     /// <summary>
@@ -165,7 +177,7 @@ public sealed class ExcelWorkspace
             }
 
             var workspace = new ExcelWorkspace();
-            reader.ReadBytes(SettingsSize).CopyTo(workspace.Settings, 0);
+            reader.ReadBytes(SettingsSize).CopyTo(workspace._settings, 0);
             workspace.Zoomed = reader.ReadUInt16() != 0;
             for (byte kind; (kind = reader.ReadByte()) != 0;)
             {

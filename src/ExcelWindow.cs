@@ -32,7 +32,7 @@ public sealed class ExcelWindow
         Left = left;
         Bottom = bottom;
         Right = right;
-        State = state;
+        _state = state;
     }
 
     /// <summary>Gets or sets the top of the window rectangle (global coordinates).</summary>
@@ -47,69 +47,139 @@ public sealed class ExcelWindow
     /// <summary>Gets or sets the right of the window rectangle.</summary>
     public short Right { get; set; }
 
-    /// <summary>Gets the raw window state: 41 bytes, or 129 in a version-18 file.</summary>
-    public byte[] State { get; }
+    private readonly byte[] _state;
+
+    /// <summary>
+    /// Gets the window state's bytes, read-only: 41, or 129 in a version-18 file. Its fields are the properties below.
+    /// </summary>
+    public ReadOnlySpan<byte> State => _state;
 
     /// <summary>Gets the selected areas.</summary>
     public List<ExcelRange> Selection { get; } = [];
 
     /// <summary>Gets or sets the active cell's column.</summary>
-    public byte ActiveColumn { get => State[0]; set => State[0] = value; }
+    public byte ActiveColumn { get => _state[0]; set => _state[0] = value; }
 
     /// <summary>
     /// Gets or sets the width of the row-heading strip in pixels (state offset 1, spec §13): 29 in every sample.
     /// </summary>
-    public byte RowHeadingWidth { get => State[1]; set => State[1] = value; }
+    public byte RowHeadingWidth { get => _state[1]; set => _state[1] = value; }
 
     /// <summary>Gets or sets the first row shown, in the upper panes: where the window is scrolled to (offset 3).</summary>
     public ushort TopRow
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(3));
-        set => BinaryPrimitives.WriteUInt16BigEndian(State.AsSpan(3), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(3));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(3), value);
     }
 
     /// <summary>Gets or sets the first column shown, in the left panes (offset 11).</summary>
-    public byte LeftColumn { get => State[11]; set => State[11] = value; }
+    public byte LeftColumn { get => _state[11]; set => _state[11] = value; }
+
+    /// <summary>Gets or sets the active pane, 0 to 3 (offset 2); it picks the pane's <see cref="GetPatternPhase"/>.</summary>
+    public byte ActivePane { get => _state[2]; set => _state[2] = value; }
+
+    /// <summary>Gets or sets the first row shown in the lower panes (offset 5).</summary>
+    public ushort TopRowLowerPanes { get => Word(5); set => SetWord(5, value); }
+
+    /// <summary>Gets or sets the last row shown in the upper panes (offset 7).</summary>
+    public ushort BottomRow { get => Word(7); set => SetWord(7, value); }
+
+    /// <summary>Gets or sets the last row shown in the lower panes (offset 9).</summary>
+    public ushort BottomRowLowerPanes { get => Word(9); set => SetWord(9, value); }
+
+    /// <summary>Gets or sets the first column shown in the right panes (offset 12).</summary>
+    public byte LeftColumnRightPanes { get => _state[12]; set => _state[12] = value; }
+
+    /// <summary>
+    /// Gets or sets the last column shown in the left panes: the byte at offset 13 and its word companion at 15, which
+    /// Excel compares with the last column that is not hidden (spec §13).
+    /// </summary>
+    public ushort RightColumn
+    {
+        get => Word(15);
+        set
+        {
+            _state[13] = (byte)value;
+            SetWord(15, value);
+        }
+    }
+
+    /// <summary>Gets or sets the last column shown in the right panes (offsets 14 and 17).</summary>
+    public ushort RightColumnRightPanes
+    {
+        get => Word(17);
+        set
+        {
+            _state[14] = (byte)value;
+            SetWord(17, value);
+        }
+    }
+
+    /// <summary>
+    /// Gets a pane's pattern phase, 0 to 7 (offsets 19–22): how many bytes Excel rotates its patterns by before
+    /// drawing in the pane, so that patterns stay aligned as it scrolls (spec §13).
+    /// </summary>
+    public int GetPatternPhase(int pane) => _state[19 + CheckPane(pane)] & 7;
+
+    /// <summary>Sets a pane's pattern phase.</summary>
+    public void SetPatternPhase(int pane, int phase) => _state[19 + CheckPane(pane)] = (byte)(phase & 7);
+
+    /// <summary>
+    /// Gets whether a row on screen, counting from 0, is marked to be redrawn (Excel 1.5, version-18 state offsets
+    /// 41–120). Excel clears the marks when it redraws, so a saved window has none; a 41-byte state has none.
+    /// </summary>
+    public bool IsRowMarkedForRedraw(int screenRow)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(screenRow);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(screenRow, 80);
+        return HasVersion18State && _state[41 + screenRow] != 0;
+    }
+
+    private static int CheckPane(int pane) => (uint)pane < 4 ? pane : throw new ArgumentOutOfRangeException(nameof(pane));
+
+    private ushort Word(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(offset));
+
+    private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(offset), value);
 
     /// <summary>Gets or sets the active cell's row.</summary>
     public ushort ActiveRow
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(35));
-        set => BinaryPrimitives.WriteUInt16BigEndian(State.AsSpan(35), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(35));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(35), value);
     }
 
     /// <summary>Gets or sets the index of the active area within <see cref="Selection"/>.</summary>
     public ushort ActiveArea
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(33));
-        set => BinaryPrimitives.WriteUInt16BigEndian(State.AsSpan(33), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(33));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(33), value);
     }
 
     /// <summary>Gets or sets whether formulas are displayed instead of values.</summary>
-    public bool DisplayFormulas { get => State[26] != 0; set => State[26] = (byte)(value ? 1 : 0); }
+    public bool DisplayFormulas { get => _state[26] != 0; set => _state[26] = (byte)(value ? 1 : 0); }
 
     /// <summary>Gets or sets whether gridlines are displayed.</summary>
-    public bool DisplayGridlines { get => State[27] != 0; set => State[27] = (byte)(value ? 1 : 0); }
+    public bool DisplayGridlines { get => _state[27] != 0; set => _state[27] = (byte)(value ? 1 : 0); }
 
     /// <summary>Gets or sets whether row and column headings are displayed.</summary>
-    public bool DisplayHeadings { get => State[28] != 0; set => State[28] = (byte)(value ? 1 : 0); }
+    public bool DisplayHeadings { get => _state[28] != 0; set => _state[28] = (byte)(value ? 1 : 0); }
 
     /// <summary>Gets or sets the vertical pixel position of the horizontal split (0 = none).</summary>
     public ushort HorizontalSplit
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(37));
-        set => BinaryPrimitives.WriteUInt16BigEndian(State.AsSpan(37), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(37));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(37), value);
     }
 
     /// <summary>Gets or sets the horizontal pixel position of the vertical split (0 = none).</summary>
     public ushort VerticalSplit
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(39));
-        set => BinaryPrimitives.WriteUInt16BigEndian(State.AsSpan(39), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(39));
+        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(39), value);
     }
 
     /// <summary>Gets whether the state block is the 129-byte one of a version-18 file (Excel 1.5).</summary>
-    public bool HasVersion18State => State.Length == Version18StateSize;
+    public bool HasVersion18State => _state.Length == Version18StateSize;
 
     /// <summary>
     /// Gets or sets whether the panes are frozen (Excel 1.5, version-18 state offset 121; spec §13). Always false
@@ -117,7 +187,7 @@ public sealed class ExcelWindow
     /// </summary>
     public bool PanesFrozen
     {
-        get => HasVersion18State && State[121] != 0;
+        get => HasVersion18State && _state[121] != 0;
         set => Version18State()[121] = (byte)(value ? 1 : 0);
     }
 
@@ -127,7 +197,7 @@ public sealed class ExcelWindow
     /// </summary>
     public ushort? FrozenRow
     {
-        get => HasVersion18State ? BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(123)) : null;
+        get => HasVersion18State ? BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(123)) : null;
         set => BinaryPrimitives.WriteUInt16BigEndian(Version18State().AsSpan(123), value ?? 0);
     }
 
@@ -137,7 +207,7 @@ public sealed class ExcelWindow
     /// </summary>
     public ushort? FrozenColumn
     {
-        get => HasVersion18State ? BinaryPrimitives.ReadUInt16BigEndian(State.AsSpan(125)) : null;
+        get => HasVersion18State ? BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(125)) : null;
         set => BinaryPrimitives.WriteUInt16BigEndian(Version18State().AsSpan(125), value ?? 0);
     }
 
@@ -147,7 +217,7 @@ public sealed class ExcelWindow
     /// </summary>
     public ExcelColor? GridlineColor
     {
-        get => HasVersion18State && State[127] == 0 ? (ExcelColor)State[128] : null;
+        get => HasVersion18State && _state[127] == 0 ? (ExcelColor)_state[128] : null;
         set
         {
             var state = Version18State();
@@ -157,7 +227,7 @@ public sealed class ExcelWindow
     }
 
     private byte[] Version18State()
-        => HasVersion18State ? State : throw new InvalidOperationException("Only a version-18 window state holds this setting.");
+        => HasVersion18State ? _state : throw new InvalidOperationException("Only a version-18 window state holds this setting.");
 
     /// <summary>
     /// Creates the window Excel 1.03 saves for a new sheet, with A1 selected.
@@ -221,7 +291,7 @@ public sealed class ExcelWindow
                 throw new InvalidOperationException("Frozen panes and gridline colours need a version-18 file.");
             }
 
-            writer.WriteBytes(State.AsSpan(0, StateSize));
+            writer.WriteBytes(_state.AsSpan(0, StateSize));
         }
         else
         {

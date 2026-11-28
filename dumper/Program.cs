@@ -285,7 +285,7 @@ sealed class ParseCommand : Command<ParseSettings>
                 name.SetDefinition(settings.Formula, document, version);
                 expression = name.Definition.ToArray();
                 table.AddRow("Decompiled", Program.Escape("=" + name.GetDefinitionText(document)));
-                table.AddRow("Array data", Program.Escape(string.Join(" ", name.ArrayConstants.Select(a => Convert.ToHexString(a)))));
+                table.AddRow("Array data", Program.Escape(string.Join(" ", name.ArrayConstants.Select(a => Convert.ToHexString(a.Span)))));
             }
             else if (settings.Array)
             {
@@ -806,14 +806,14 @@ sealed class ChartCommand : Command<ChartSettings>
             var table = new Table().Title($"[bold]Series {Program.Escape(series.Name)}[/]").AddColumn("#").AddColumn("Category / X").AddColumn("Value");
             for (int i = 0; i < series.PointCount; i++)
             {
-                string first = series.SeriesType == 3
+                string first = series.SeriesType == ChartSeriesType.Text
                     ? i < series.CategoryTexts.Count ? series.CategoryTexts[i] : string.Empty
                     : i < series.CategoryValues.Count ? series.CategoryValues[i].ToString() : string.Empty;
                 table.AddRow((i + 1).ToString(CultureInfo.InvariantCulture), Program.Escape(first),
                     i < series.Values.Count ? series.Values[i].ToString() : string.Empty);
             }
 
-            table.Caption($"{series.SeriesType switch { 0 => "dates", 3 => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
+            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
             AnsiConsole.Write(table);
         }
 
@@ -1067,7 +1067,7 @@ sealed class JsonCommand : Command<JsonSettings>
             type = s.SeriesType,
             categoriesReference = s.CategoriesReference,
             valuesReference = s.ValuesReference,
-            categories = s.SeriesType == 3 ? s.CategoryTexts.Cast<object>() : s.CategoryValues.Select(v => (object)v.ToDouble()),
+            categories = s.SeriesType == ChartSeriesType.Text ? s.CategoryTexts.Cast<object>() : s.CategoryValues.Select(v => (object)v.ToDouble()),
             values = s.Values.Select(v => v.ToDouble()),
         }),
     };

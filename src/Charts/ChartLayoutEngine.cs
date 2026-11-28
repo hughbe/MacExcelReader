@@ -374,7 +374,7 @@ internal sealed class ChartLayoutEngine
     private ReadOnlySpan<char> CategoryLabel(int index, Span<char> number)
     {
         var first = _document.SeriesOf(_document.MainChart)[0];
-        if (first.SeriesType == 3)
+        if (first.SeriesType == ChartSeriesType.Text)
         {
             return index < first.CategoryTexts.Count ? first.CategoryTexts[index] : default;
         }
@@ -732,7 +732,7 @@ internal sealed class ChartLayoutEngine
 
         int step = Math.Max(1, (int)_chart.CategoriesBetweenTickLabels);
         var first = series[0];
-        if (first.SeriesType != 3 && first.CategoriesHeldAs == ChartReferenceKind.None)
+        if (first.SeriesType != ChartSeriesType.Text && first.CategoriesHeldAs == ChartReferenceKind.None)
         {
             // Number categories with no reference behind them are labelled 1 to the number of categories, in slots
             // of at least 210 twips.
@@ -750,7 +750,7 @@ internal sealed class ChartLayoutEngine
         for (int i = 0; i < first.PointCount; i += step)
         {
             scoped ReadOnlySpan<char> text;
-            if (first.SeriesType == 3)
+            if (first.SeriesType == ChartSeriesType.Text)
             {
                 text = i < first.CategoryTexts.Count ? first.CategoryTexts[i] : default;
             }
@@ -780,7 +780,7 @@ internal sealed class ChartLayoutEngine
         var first = _document.SeriesOf(_chart)[0];
         int step = Math.Max(1, (int)_chart.CategoriesBetweenTickLabels);
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
-        if (first.SeriesType != 3 && first.CategoriesHeldAs == ChartReferenceKind.None)
+        if (first.SeriesType != ChartSeriesType.Text && first.CategoriesHeldAs == ChartReferenceKind.None)
         {
             int labels = Math.Max(1, ((_chart.ValueAxisCrossesBetweenCategories ? 1 : 0) + CategoryCount() - 1) / step);
             slot = (_chart.IsBar ? area.Width / 3 : Math.Max(plotWidth / labels, 210)) / TwipsPerPixel;
@@ -788,7 +788,7 @@ internal sealed class ChartLayoutEngine
         }
 
         slot = SlotWidth(plotWidth, area, step) / TwipsPerPixel;
-        if (first.SeriesType == 3)
+        if (first.SeriesType == ChartSeriesType.Text)
         {
             return index < first.CategoryTexts.Count ? first.CategoryTexts[index] : string.Empty;
         }

@@ -2018,7 +2018,7 @@ After the last chart:
 
 | Size | Meaning |
 |-----:|---------|
-| 8 bytes | Window position and size: two 4-byte points, the first stored negated |
+| 8 bytes | Window position and size: the top and left of the window's contents in global (screen) coordinates, then its height and width in pixels. A first window opens at 58, 4; Excel's cascade moves each new one 12 down and 8 right (73, 17; 85, 25 …). |
 | 2 words | The chart's drawing width and height in twips (1/1440 inch): the window's content size less 16 pixels of scroll bar, at 72 pixels to the inch. `CLOCK.CH`'s window is 295 by 243 pixels and these are 5580 and 4540, 279 by 227 pixels. Excel scales the chart's fonts from them. |
 | word | 1 if a page setup follows, else 0 |
 | 62 bytes | First 62 bytes of the Page Setup record (§14). Byte 32 carries the "print row and column headings" flag. |

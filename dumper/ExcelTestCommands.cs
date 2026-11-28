@@ -840,10 +840,15 @@ sealed class CheckCommand : Command<CheckSettings>
         return differences.Count;
     }
 
-    // Chart records, text objects and the window block, byte by byte (offsets as in spec §16).
+    // The window block, then chart records and text objects byte by byte (offsets as in spec §16).
     private static void CompareChartBytes(ChartDocument ours, ChartDocument excel)
     {
-        ReportBytes("Window", ours.Window, excel.Window);
+        short[] Window(ChartDocument d) => [d.WindowTop, d.WindowLeft, d.WindowHeight, d.WindowWidth, d.ChartWidth, d.ChartHeight];
+        if (!Window(ours).SequenceEqual(Window(excel)))
+        {
+            AnsiConsole.MarkupLine($"  [blue]Window[/]: ours {string.Join(", ", Window(ours))}, Excel {string.Join(", ", Window(excel))}");
+        }
+
         for (int i = 0; i < Math.Min(ours.Charts.Count, excel.Charts.Count); i++)
         {
             ReportBytes($"Chart {i + 1} record", ours.Charts[i].Record, excel.Charts[i].Record);
@@ -898,7 +903,7 @@ sealed class CheckCommand : Command<CheckSettings>
             }
         }
 
-        AnsiConsole.MarkupLine($"  Function count: ours {ours.FunctionCount}, Excel {excel.FunctionCount}; extra header: ours {Convert.ToHexString(ours.ExtraHeader)}, Excel {Convert.ToHexString(excel.ExtraHeader)}");
+        AnsiConsole.MarkupLine($"  Function count: ours {ours.FunctionCount}, Excel {excel.FunctionCount}; extra header: ours {Convert.ToHexString(ours.ExtraHeader.ToArray())}, Excel {Convert.ToHexString(excel.ExtraHeader.ToArray())}");
 
         // State block offsets the spec marks as memory pointers.
         static bool Garbage(int i) => i is >= 0x026 and < 0x03E or >= 0x256 and < 0x25A or >= 0x266 and < 0x26A;

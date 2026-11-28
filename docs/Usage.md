@@ -360,7 +360,8 @@ document.Protect("secret");     // as Protect Document does; the password is opt
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password
 ```
 
-`document.Windows` holds the saved windows (position, active cell, selection, display options and splits),
+`document.Windows` holds the saved windows (position, active cell, selection, display options, splits, each pane's
+first and last rows and columns, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
 `RowPageBreaks` and `ColumnPageBreaks` the manual page breaks, and `PrintSetup` the header, footer, margins
 and print options.
 
@@ -418,7 +419,7 @@ foreach (var series in chart.Series)
     Console.WriteLine($"{series.Name} ({series.CategoriesReference}): {string.Join(", ", series.Values)}");
 }
 
-var format = main.DefaultSeriesFormat;      // and main.GetPointFormat(i) for per-series or per-point overrides
+var format = main.DefaultSeriesFormat;      // and main.PointFormats for per-series or per-point overrides
 Console.WriteLine($"marker {format.Marker}, pie slices pulled out {format.Explosion}%, point labels {format.PointLabels}");
 if (chart.OverlayChart is { } overlay)
 {
@@ -452,7 +453,26 @@ var (height, width) = chart.GetTickLabelSize(chart.MainChart, fonts, ChartAxisKi
 counts), including for a chart Excel has not drawn, with its title, legend and axis titles.
 
 `ChartAxisKind.Category` is a scatter chart's X axis where a method takes an axis. `GetLabelFont` gives an axis's
-font as Excel opens it.
+font as Excel opens it, from the hidden font or, for charts whose version lacks bit 2, the Microsoft Chart codes
+(`OpenedVersion`). Axes, the legend and text objects each have a `ChartFontDescriptor` (`Font`, `LegendFont`)
+and `GetFont`/`SetFont`, which writes a font as Excel saves it:
+
+```csharp
+main.ValueAxis.SetFont(new ChartFont(Family: 2, Size: 12, Bold: true, Italic: false));   // New York 12 bold
+main.SetLegendFont(new ChartFont(3, 9, false, false));
+var title = main.Texts[0];
+Console.WriteLine($"{title.GetFont()}, at {title.HorizontalPosition}‰ of the drawing");
+foreach (var series in chart.Series)
+{
+    // Number formats as Excel opens them: stored, or derived from Microsoft Chart's classes for older charts.
+    Console.WriteLine($"{series.SeriesType}: {series.GetValueFormat(chart.OpenedVersion)}");
+}
+```
+
+Arrows are text objects with `ArrowTip`, `HeadStyle`, `HeadWidth`, `HeadLength` and `ArrowLine`; a scatter chart's
+X scale is `XScale`, which `AddXScale` and `RemoveXScale` add and remove. The window (`WindowTop`, `WindowLeft`,
+`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: margins, header,
+footer) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
 
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.

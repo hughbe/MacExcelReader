@@ -103,8 +103,23 @@ public sealed class ExcelDocument
 
     private ExcelDocumentKind _kind = ExcelDocumentKind.Worksheet;
 
-    /// <summary>Gets or sets the extra header bytes (byte 0 is the system code).</summary>
-    public byte[] ExtraHeader { get; set; } = [0];
+    /// <summary>
+    /// Gets or sets the system (locale) code, byte 0 of the extra header that Excel 1.01 and later write (spec §5): 0 in
+    /// every sample. Null for a file without an extra header, as Excel 1.00 writes it, which then lists its extra
+    /// function names (spec §14).
+    /// </summary>
+    public byte? SystemCode
+    {
+        get => _extraHeader.Length > 0 ? _extraHeader[0] : null;
+        set => _extraHeader = value is { } code ? [code, .. _extraHeader.Length > 1 ? _extraHeader[1..] : []] : [];
+    }
+
+    /// <summary>
+    /// Gets the extra header's bytes, read-only: the system code and any further bytes, which Open skips (spec §5).
+    /// </summary>
+    public ReadOnlySpan<byte> ExtraHeader => _extraHeader;
+
+    private byte[] _extraHeader = [0];
 
     /// <summary>Gets or sets the number of built-in number formats of the writing build (19).</summary>
     public byte BuiltInFormatCount { get; set; } = 19;
@@ -341,7 +356,7 @@ public sealed class ExcelDocument
             table[i] = (int)((position >> 16) * 512 + (position & 0xFFFF));
         }
 
-        document.ExtraHeader = reader.ReadBytes(reader.ReadUInt16());
+        document._extraHeader = reader.ReadBytes(reader.ReadUInt16());
         int rows = document.State.RowCount;
         int columns = document.State.ColumnCountInTable;
 
@@ -475,7 +490,7 @@ public sealed class ExcelDocument
             var blocks = FormulaTokens.ReadConsecutiveArrayBlocks(name.Definition.Span, data, ref position);
             if (blocks.Count > 0)
             {
-                name.ArrayConstants.AddRange(blocks);
+                name.AddArrayConstants(blocks);
             }
         }
 
@@ -1057,8 +1072,8 @@ public sealed class ExcelDocument
         writer.WriteByte((byte)Kind);
         int sectionTable = writer.Position;
         writer.WriteZeros(32);
-        writer.WriteUInt16((ushort)ExtraHeader.Length);
-        writer.WriteBytes(ExtraHeader);
+        writer.WriteUInt16((ushort)_extraHeader.Length);
+        writer.WriteBytes(_extraHeader);
 
         var sections = new int[8];
 
@@ -1161,7 +1176,7 @@ public sealed class ExcelDocument
         {
             if (name.HasArrayConstants)
             {
-                foreach (var block in name.ArrayConstants)
+                foreach (var block in name.ArrayConstantBlocks!)
                 {
                     writer.WriteBytes(block);
                 }

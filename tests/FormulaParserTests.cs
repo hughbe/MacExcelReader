@@ -194,7 +194,7 @@ public class FormulaParserTests
                 Normalize(name.Definition.Span, true).AsSpan().SequenceEqual(Normalize(parsed, true))
                     || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document),
                 $"{name.Name} = {text}: {Convert.ToHexString(name.Definition.Span)} vs {Convert.ToHexString(parsed)}");
-            Assert.Equal(name.ArrayConstants.Select(ClearLeftovers), arrays.Select(ClearLeftovers));
+            Assert.Equal(name.ArrayConstants.Select(a => ClearLeftovers(a.ToArray())), arrays.Select(ClearLeftovers));
         }
     }
 

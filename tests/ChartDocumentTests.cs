@@ -157,13 +157,14 @@ public class ChartDocumentTests
     {
         var document = ChartDocument.Create(ChartType.ColumnOrBar);
         document.CodeSegment = new byte[] { 1, 2, 3 };
-        document.PageSetup = Enumerable.Range(0, 664).Select(i => (byte)i).ToArray();
+        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", PrintHeadings = true };
+        document.PageSetup.SetPrintRecord(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i).ToArray());
         document.Charts.Insert(0, Chart.Create(ChartType.Line));
         document.MainChart.SeriesWords.AddRange([10, 20]);
         document.MainChart.PointFormats.Add(new ChartPointFormat(new byte[ChartPointFormat.RecordSize]));
 
         var textSeries = ChartSeries.Create("Categories", [], "Data", "R2C1:R2C2", "R1C1:R1C2");
-        textSeries.SeriesType = 3;
+        textSeries.SeriesType = ChartSeriesType.Text;
         textSeries.CategoryTexts.AddRange(["One", "Two"]);
         textSeries.Values.AddRange([MicrosoftDecimal.FromDouble(3), MicrosoftDecimal.FromDouble(4)]);
         document.Series.Add(textSeries);
@@ -175,7 +176,10 @@ public class ChartDocumentTests
             var reread = ChartDocument.Load(path);
             Assert.NotNull(reread.OverlayChart);
             Assert.Equal([1, 2, 3], reread.CodeSegment.ToArray());
-            Assert.Equal(document.PageSetup, reread.PageSetup);
+            Assert.Equal(document.PageSetup.ToArray(), reread.PageSetup!.ToArray());
+            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.BottomMargin, reread.PageSetup.LeftMargin, reread.PageSetup.RightMargin));
+            Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.PrintHeadings));
+            Assert.Equal(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i), reread.PageSetup.PrintRecord.ToArray());
             Assert.Equal([10, 20], reread.MainChart.SeriesWords);
             Assert.Single(reread.MainChart.PointFormats);
             Assert.Equal(["One", "Two"], reread.Series[0].CategoryTexts);
@@ -213,8 +217,11 @@ public class ChartDocumentTests
 
         var chart = Chart.Create(ChartType.Line);
         Assert.Null(chart.XScale);
-        chart.XAxisScale = new byte[Chart.ScaleSize];
-        Assert.NotNull(chart.XScale);
+        var x = chart.AddXScale();
+        Assert.Same(x, chart.AddXScale());
+        Assert.True(x.AutomaticMinimum);
+        chart.RemoveXScale();
+        Assert.Null(chart.XScale);
         var text = ChartText.Create(ChartTextKind.ChartTitle, "x");
         text.IsAutomaticText = true;
         text.IsAutomaticText = false;
@@ -223,21 +230,9 @@ public class ChartDocumentTests
     [Fact]
     public void ChartDocument_RejectsInvalidFixedSizeBuffers()
     {
-        var chartHeader = ChartDocument.Create(ChartType.Line);
-        chartHeader.ChartSetHeader = new byte[7];
-        Assert.Throws<InvalidOperationException>(() => chartHeader.ToArray());
-
-        var window = ChartDocument.Create(ChartType.Line);
-        window.Window = new byte[11];
-        Assert.Throws<InvalidOperationException>(() => window.ToArray());
-
-        var pageSetup = ChartDocument.Create(ChartType.Line);
-        pageSetup.PageSetup = new byte[663];
-        Assert.Throws<InvalidOperationException>(() => pageSetup.ToArray());
-
-        var scale = ChartDocument.Create(ChartType.Scatter);
-        scale.MainChart.XAxisScale = new byte[Chart.ScaleSize - 1];
-        Assert.Throws<InvalidOperationException>(() => scale.ToArray());
+        var pageSetup = new ChartPageSetup();
+        Assert.Throws<ArgumentException>(() => pageSetup.SetPrintRecord(new byte[ChartPageSetup.PrintRecordSize - 1]));
+        Assert.Throws<ArgumentException>(() => pageSetup.Header = new string('x', 256));
 
         Assert.Throws<ArgumentException>(() => new ChartPointFormat(new byte[ChartPointFormat.RecordSize - 1]));
     }
@@ -296,7 +291,7 @@ public class ChartDocumentTests
         Assert.Equal(ChartReferenceKind.Formula, reread.ValuesHeldAs);
         Assert.Equal((14, 8), (reread.GetCategoryFormat(12), reread.GetValueFormat(12)));
         Assert.Equal((5, 8), (reread.GetCategoryFormat(4), reread.GetValueFormat(4)));
-        reread.SeriesType = 0;
+        reread.SeriesType = ChartSeriesType.Dates;
         reread.DateFlags = 12;
         Assert.Equal(12, reread.GetCategoryFormat(4));
     }

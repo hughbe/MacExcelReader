@@ -259,6 +259,39 @@ public sealed class ExcelSheetState
         SetWord(ColumnWidthsOffset + 2 * column, width);
     }
 
+    /// <summary>
+    /// Gets the number of rows in the cell table, from the extent words (0x014 and 0x020, spec §6.1). The writer sets
+    /// it from the cells.
+    /// </summary>
+    public int TableRowCount => RowCount;
+
+    /// <summary>Gets the number of columns in the cell table (0x274 and 0x020, spec §6.1).</summary>
+    public int TableColumnCount => ColumnCountInTable;
+
+    /// <summary>
+    /// Gets or sets the pending-work flag (0x01A, spec §6): Excel 1.00 never sets it, and when a file has it set Open
+    /// redraws and recalculates the whole sheet.
+    /// </summary>
+    public bool PendingWork { get => GetWord(0x01A) != 0; set => SetWord(0x01A, (ushort)(value ? 1 : 0)); }
+
+    /// <summary>
+    /// Gets the number of names whose definition is a reference (0x024), which Excel, and the writer, recount when
+    /// saving.
+    /// </summary>
+    public ushort ReferenceNameCount => GetWord(0x024);
+
+    /// <summary>
+    /// Gets the 1-based position of the active-sheet external entry (the one named <c>\0</c>, spec §8), or 0 (0x03E),
+    /// which the writer recomputes when saving.
+    /// </summary>
+    public ushort ActiveSheetExternalEntry => GetWord(0x03E);
+
+    /// <summary>Gets or sets the document's window counter (0x040): 1 for a new sheet.</summary>
+    public ushort WindowCounter { get => GetWord(0x040); set => SetWord(0x040, value); }
+
+    /// <summary>Gets the cached height of the standard font's line, ascent plus descent (0x24A).</summary>
+    public ushort CachedLineHeight => GetWord(0x24A);
+
     // The extent words as stored (spec §6.1): rows and columns of cells, and whether a blank margin follows them.
     internal int GridRows => GetWord(LastRowOffset);
 

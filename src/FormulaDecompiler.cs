@@ -94,13 +94,13 @@ internal static class FormulaDecompiler
     /// </summary>
     internal static void AppendDefinition(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, ExcelCellAddress relativeTo)
     {
-        var fixups = new FixupSource([], name.HasArrayConstants ? name.ArrayConstants : null, inPlace: true);
+        var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
         Write(ref text, name.Definition.Span, fixups, document, new References(relativeTo, r1c1: false));
     }
 
     internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document)
     {
-        var fixups = new FixupSource([], name.HasArrayConstants ? name.ArrayConstants : null, inPlace: true);
+        var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
         Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true));
     }
 

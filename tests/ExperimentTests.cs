@@ -204,7 +204,7 @@ public class ExperimentTests
         // NEW(1) and SAVE.AS in the French Excel 1.01: a one-byte extra header holding 0, and a new sheet's five
         // built-in names from its strings (spec §5, §11).
         var document = Load("New Sheet French");
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         Assert.Equal(208, document.FunctionCount);
         Assert.Equal(
             ["Base_de_données", "Critères", "Enregistrement", "Impression_des_titres", "Zone_d_impression"],
@@ -260,7 +260,7 @@ public class ExperimentTests
         var document = ExcelDocument.Read(bytes);
         Assert.Equal(ExcelVersion.Excel104, SavedBy(bytes));
         Assert.Equal(209, document.FunctionCount);               // one more than CHANGE.LINK (208)
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         Assert.Equal([0x42, 0x02, 0xD0], document.Cells["B4"].Formula!.Expression[^3..].ToArray()); // CHANGE.LINK (208) with 2 arguments
         Assert.Equal([0x42, 0x03, 0x6A], document.Cells["B6"].Formula!.Expression[^3..].ToArray()); // OPEN with 3 arguments
     }
@@ -285,7 +285,7 @@ public class ExperimentTests
         var document = ExcelDocument.Read(bytes);
         Assert.Equal(ExcelVersion.Excel104, SavedBy(bytes));
         Assert.Equal(functionCount, document.FunctionCount);
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         var original = Load(sample.Replace("1.06", "1.04"));
         foreach (var entry in original.Cells.NonEmptyCells)
         {
@@ -340,7 +340,7 @@ public class ExperimentTests
         // four option flags (offset 22, bits 11–8) set; the main chart's are clear (spec §16.5).
         var document = ChartDocument.Load(SamplePath("Combination"));
         var overlay = document.OverlayChart!;
-        Assert.Equal([0x00, 0x01, 0x00, 0x00, 0x0F, 0x00], overlay.Record[18..24]);
+        Assert.Equal([0x00, 0x01, 0x00, 0x00, 0x0F, 0x00], overlay.Record[18..24].ToArray());
         Assert.Equal(ChartType.Line, overlay.Type);
         Assert.Equal(ChartType.ColumnOrBar, document.MainChart.Type);
         Assert.Equal(0, document.MainChart.OverlayFlags);
@@ -1118,11 +1118,9 @@ public class ExperimentTests
         // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, right, top, bottom): the record stores the
         // margins top, bottom, left, right as decimal numbers, then the header and footer (spec §16.6).
         var chart = ChartDocument.Read(Sample("Chart Page Setup"));
-        byte[] setup = chart.PageSetup!;
-        double[] margins = [.. Enumerable.Range(0, 4).Select(i => MicrosoftDecimal.FromBytes(setup.AsSpan(120 + 8 * i, 8)).ToDouble())];
-        Assert.Equal([0.7, 0.8, 0.5, 0.6], margins);
-        Assert.Equal("Top", MacRoman.GetString(setup.AsSpan(153, setup[152])));
-        Assert.Equal("Bottom", MacRoman.GetString(setup.AsSpan(409, setup[408])));
+        var setup = chart.PageSetup!;
+        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.BottomMargin, setup.LeftMargin, setup.RightMargin));
+        Assert.Equal(("Top", "Bottom"), (setup.Header, setup.Footer));
     }
 
     [Fact]
@@ -1184,8 +1182,8 @@ public class ExperimentTests
         var document = Load("Three Windows 1.5");
         Assert.Equal(ExcelFormatVersion.Version18, document.Version);
         Assert.All(document.Windows, w => Assert.Equal(129, w.State.Length));
-        Assert.Equal([(0, 0, 2), (1, 1, 0), (0, 1, 0)], document.Windows.Select(w => ((int)w.State[121], (int)w.State[127], (int)w.State[128])));
-        Assert.Equal((1, 2), (document.Windows[1].State[123] << 8 | document.Windows[1].State[124], document.Windows[1].State[125] << 8 | document.Windows[1].State[126]));
+        Assert.Equal([(false, (ExcelColor?)ExcelColor.Red), (true, null), (false, null)], document.Windows.Select(w => (w.PanesFrozen, w.GridlineColor)));
+        Assert.Equal(((ushort?)1, (ushort?)2), (document.Windows[1].FrozenRow, document.Windows[1].FrozenColumn));
     }
 
     [Fact]
@@ -1576,7 +1574,7 @@ public class ExperimentTests
         // pane's pattern phase, which the gridlines' dots follow (spec §13, docs/Display.md).
         var window = Load(name).Windows[0];
         Assert.Equal(headingWidth, window.RowHeadingWidth);
-        Assert.Equal(phase, window.State[19]);
+        Assert.Equal(phase, window.GetPatternPhase(0));
     }
 
     [Fact]

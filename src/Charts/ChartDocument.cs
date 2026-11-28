@@ -18,7 +18,6 @@ public sealed class ChartDocument
     public const ushort ChartSignature = 0x13E8;
 
     private const int HeaderSize = 128;
-    private const int PageSetupBodySize = 664;
 
     /// <summary>
     /// Gets or sets the format version: 12 from Excel, 1 from Excel 1.5 for a chart with more than 102 categories
@@ -32,8 +31,9 @@ public sealed class ChartDocument
     /// <summary>Gets or sets the embedded p-code segment (empty for documents created here).</summary>
     public ReadOnlyMemory<byte> CodeSegment { get; set; }
 
-    /// <summary>Gets or sets the 8-byte chart-set header (skipped by Excel on load).</summary>
-    public byte[] ChartSetHeader { get; set; } = [0, 0, 0, 0, 0, 1, 0, 0x11];
+    // The 8-byte chart-set header: two pointers left over from memory, the number of charts (written from Charts) and
+    // 0x0011. Open skips it; it is kept so that a document writes back byte for byte (spec §16.6).
+    private byte[] _chartSetHeader = [0, 0, 0, 0, 0, 1, 0, 0x11];
 
     /// <summary>
     /// Gets the charts in file order: when there is an overlay chart it comes first, then the main chart.
@@ -47,34 +47,29 @@ public sealed class ChartDocument
     /// <summary>Gets the overlay chart, or null.</summary>
     public Chart? OverlayChart => Charts.Count > 1 ? Charts[0] : null;
 
-    /// <summary>
-    /// Gets or sets the 12-byte window block: the window's position (stored negated) and size, then the chart's
-    /// drawing size (see <see cref="ChartWidth"/>, <see cref="ChartHeight"/>).
-    /// </summary>
-    public byte[] Window { get; set; } = new byte[12];
+    /// <summary>Gets or sets the top of the chart window's contents, in global (screen) coordinates (spec §16.6).</summary>
+    public short WindowTop { get; set; }
+
+    /// <summary>Gets or sets the left of the chart window's contents, in global coordinates.</summary>
+    public short WindowLeft { get; set; }
+
+    /// <summary>Gets or sets the height of the chart window's contents, in pixels.</summary>
+    public short WindowHeight { get; set; }
+
+    /// <summary>Gets or sets the width of the chart window's contents, in pixels.</summary>
+    public short WindowWidth { get; set; }
 
     /// <summary>
     /// Gets or sets the chart's drawing width in twips (1/1440 inch): the window's content width less 16 pixels of
-    /// scroll bar, at 72 pixels to the inch (spec §16.1). Excel scales the chart's fonts from it.
+    /// scroll bar, at 72 pixels to the inch (spec §16.6). Excel scales the chart's fonts from it.
     /// </summary>
-    public short ChartWidth
-    {
-        get => System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(Window.AsSpan(8));
-        set => System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(Window.AsSpan(8), value);
-    }
+    public short ChartWidth { get; set; }
 
-    /// <summary>Gets or sets the chart's drawing height in twips, likewise (spec §16.1).</summary>
-    public short ChartHeight
-    {
-        get => System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(Window.AsSpan(10));
-        set => System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(Window.AsSpan(10), value);
-    }
+    /// <summary>Gets or sets the chart's drawing height in twips, likewise.</summary>
+    public short ChartHeight { get; set; }
 
-    /// <summary>
-    /// Gets or sets the 664-byte page-setup body (62 bytes of the print record, 58 zeros, four decimal
-    /// margins and 256-byte header and footer fields), or null if the chart has no page setup.
-    /// </summary>
-    public byte[]? PageSetup { get; set; }
+    /// <summary>Gets or sets the chart's page setup, or null if it has none (spec §16.6).</summary>
+    public ChartPageSetup? PageSetup { get; set; }
 
     /// <summary>Gets the series, in file order.</summary>
     public List<ChartSeries> Series { get; } = [];
@@ -86,7 +81,7 @@ public sealed class ChartDocument
     {
         // The window Excel 1.5 saved for PROFIT CHART: at (58, 4), 276 by 500 pixels, so a chart drawing of
         // 484 by 260 pixels, in twips.
-        var document = new ChartDocument { Window = Convert.FromHexString("003A00040114 01F4 25D0 1450".Replace(" ", "")) };
+        var document = new ChartDocument { WindowTop = 58, WindowLeft = 4, WindowHeight = 276, WindowWidth = 500, ChartWidth = 9680, ChartHeight = 5200 };
         document.Charts.Add(Chart.Create(type));
         return document;
     }
@@ -134,16 +129,21 @@ public sealed class ChartDocument
         }
 
         reader.Position = dataOffset;
-        document.ChartSetHeader = reader.ReadBytes(8);
+        document._chartSetHeader = reader.ReadBytes(8);
         for (int i = 0; i < chartCount; i++)
         {
             document.Charts.Add(ReadChart(reader));
         }
 
-        document.Window = reader.ReadBytes(12);
+        document.WindowTop = reader.ReadInt16();
+        document.WindowLeft = reader.ReadInt16();
+        document.WindowHeight = reader.ReadInt16();
+        document.WindowWidth = reader.ReadInt16();
+        document.ChartWidth = reader.ReadInt16();
+        document.ChartHeight = reader.ReadInt16();
         bool hasPageSetup = reader.ReadUInt16() != 0;
-        var pageSetup = reader.ReadBytes(PageSetupBodySize);
-        document.PageSetup = hasPageSetup ? pageSetup : null;
+        var pageSetup = reader.ReadBytes(ChartPageSetup.BodySize);
+        document.PageSetup = hasPageSetup ? new ChartPageSetup(pageSetup) : null;
 
         if (seriesCount > 0)
         {
@@ -198,10 +198,10 @@ public sealed class ChartDocument
         // The offset of the second array from the start of the record (the first array may hold strings).
         int secondArrayOffset = reader.ReadUInt16();
         var series = new ChartSeries(reader.ReadBytes(ChartSeries.HeaderSize));
-        int count = new BigEndianReader(series.Header, 60).ReadUInt16();
+        int count = new BigEndianReader(series.Data, 60).ReadUInt16();
         for (int i = 0; i < count; i++)
         {
-            if (series.SeriesType == 3)
+            if (series.SeriesType == ChartSeriesType.Text)
             {
                 series.CategoryTexts.Add(reader.ReadPascalString());
             }
@@ -277,9 +277,6 @@ public sealed class ChartDocument
             throw new InvalidOperationException("A chart document has one or two charts.");
         }
 
-        RequireLength(ChartSetHeader, 8, "Chart-set header");
-        RequireLength(Window, 12, "Window");
-        RequireLength(PageSetup, PageSetupBodySize, "Page setup", allowNull: true);
         foreach (var chart in Charts)
         {
             RequireLength(chart.XAxisScale, Chart.ScaleSize, "Chart X-axis scale", allowNull: true);
@@ -303,21 +300,28 @@ public sealed class ChartDocument
         writer.WriteZeros(HeaderSize - writer.Position);
         writer.WriteBytes(CodeSegment.Span);
 
-        writer.WriteBytes(ChartSetHeader);
+        writer.WriteBytes(_chartSetHeader.AsSpan(0, 4));
+        writer.WriteUInt16((ushort)Charts.Count);
+        writer.WriteBytes(_chartSetHeader.AsSpan(6, 2));
         foreach (var chart in Charts)
         {
             WriteChart(writer, chart);
         }
 
-        writer.WriteBytes(Window);
+        writer.WriteUInt16((ushort)WindowTop);
+        writer.WriteUInt16((ushort)WindowLeft);
+        writer.WriteUInt16((ushort)WindowHeight);
+        writer.WriteUInt16((ushort)WindowWidth);
+        writer.WriteUInt16((ushort)ChartWidth);
+        writer.WriteUInt16((ushort)ChartHeight);
         writer.WriteUInt16((ushort)(PageSetup is null ? 0 : 1));
         if (PageSetup is null)
         {
-            writer.WriteZeros(PageSetupBodySize);
+            writer.WriteZeros(ChartPageSetup.BodySize);
         }
         else
         {
-            writer.WriteBytes(PageSetup);
+            writer.WriteBytes(PageSetup.Bytes);
         }
 
         if (Series.Count > 0)
@@ -397,13 +401,13 @@ public sealed class ChartDocument
     {
         int count = series.PointCount;
         var body = new BigEndianWriter();
-        var header = (byte[])series.Header.Clone();
+        var header = series.Header.ToArray();
         header[60] = header[62] = (byte)(count >> 8);
         header[61] = header[63] = (byte)count;
         body.WriteBytes(header);
         for (int i = 0; i < count; i++)
         {
-            if (series.SeriesType == 3)
+            if (series.SeriesType == ChartSeriesType.Text)
             {
                 body.WritePascalString(i < series.CategoryTexts.Count ? series.CategoryTexts[i] : string.Empty);
             }
@@ -709,7 +713,7 @@ public sealed class ChartDocument
                 for (int i = 0; i < s.Values.Count; i++)
                 {
                     Add(!category ? s.Values[i].ToDouble()
-                        : s.SeriesType != 3 && i < s.CategoryValues.Count ? s.CategoryValues[i].ToDouble() : i + 1, ref min, ref max);
+                        : s.SeriesType != ChartSeriesType.Text && i < s.CategoryValues.Count ? s.CategoryValues[i].ToDouble() : i + 1, ref min, ref max);
                 }
             }
         }

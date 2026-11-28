@@ -22,7 +22,7 @@ public sealed class ChartSeries
             throw new ArgumentException($"A series header is {HeaderSize} bytes.", nameof(header));
         }
 
-        Header = header;
+        Data = header;
     }
 
     /// <summary>
@@ -81,26 +81,29 @@ public sealed class ChartSeries
     }
 
     /// <summary>Gets the raw 98-byte header.</summary>
-    public byte[] Header { get; }
+    internal byte[] Data { get; }
 
-    /// <summary>Gets or sets the series type: 0 dates, 1 or 2 numbers, 3 text categories.</summary>
-    public int SeriesType
+    /// <summary>Gets the series header's bytes, read-only; its fields are the properties below.</summary>
+    public ReadOnlySpan<byte> Header => Data;
+
+    /// <summary>Gets or sets the series type: what its categories are (bits 15–13 of header word 0, spec §16.9).</summary>
+    public ChartSeriesType SeriesType
     {
-        get => Header[0] >> 5;
-        set => Header[0] = (byte)((Header[0] & 0x1F) | ((value & 7) << 5));
+        get => (ChartSeriesType)(Data[0] >> 5);
+        set => Data[0] = (byte)((Data[0] & 0x1F) | (((int)value & 7) << 5));
     }
 
     /// <summary>Gets or sets how the categories' reference is held (bits 15–14 of header word 14, spec §16.9).</summary>
-    public ChartReferenceKind CategoriesHeldAs { get => (ChartReferenceKind)(Header[14] >> 6); set => Header[14] = (byte)((Header[14] & 0x3F) | (((int)value & 3) << 6)); }
+    public ChartReferenceKind CategoriesHeldAs { get => (ChartReferenceKind)(Data[14] >> 6); set => Data[14] = (byte)((Data[14] & 0x3F) | (((int)value & 3) << 6)); }
 
     /// <summary>Gets or sets how the values' reference is held (bits 15–14 of header word 16).</summary>
-    public ChartReferenceKind ValuesHeldAs { get => (ChartReferenceKind)(Header[16] >> 6); set => Header[16] = (byte)((Header[16] & 0x3F) | (((int)value & 3) << 6)); }
+    public ChartReferenceKind ValuesHeldAs { get => (ChartReferenceKind)(Data[16] >> 6); set => Data[16] = (byte)((Data[16] & 0x3F) | (((int)value & 3) << 6)); }
 
     /// <summary>Gets or sets the categories' Excel number-format index as stored (bits 13–8 of header word 14).</summary>
-    public int CategoryFormatIndex { get => Header[14] & 0x3F; set => Header[14] = (byte)((Header[14] & 0xC0) | (value & 0x3F)); }
+    public int CategoryFormatIndex { get => Data[14] & 0x3F; set => Data[14] = (byte)((Data[14] & 0xC0) | (value & 0x3F)); }
 
     /// <summary>Gets or sets the values' Excel number-format index as stored (bits 13–8 of header word 16).</summary>
-    public int ValueFormatIndex { get => Header[16] & 0x3F; set => Header[16] = (byte)((Header[16] & 0xC0) | (value & 0x3F)); }
+    public int ValueFormatIndex { get => Data[16] & 0x3F; set => Data[16] = (byte)((Data[16] & 0xC0) | (value & 0x3F)); }
 
     /// <summary>Gets or sets the categories' Microsoft Chart format class (bits 12–10 of header word 2).</summary>
     public int CategoryFormatClass { get => GetField(2, 10, 3); set => SetField(2, 10, 3, value); }
@@ -115,7 +118,7 @@ public sealed class ChartSeries
     public int ValueFormatSubCode { get => GetField(4, 6, 4); set => SetField(4, 6, 4, value); }
 
     /// <summary>Gets or sets the date flags of a date series, header byte 66, from which older files take its format.</summary>
-    public byte DateFlags { get => Header[66]; set => Header[66] = value; }
+    public byte DateFlags { get => Data[66]; set => Data[66] = value; }
 
     /// <summary>
     /// Gets the Excel number-format index of the categories (the first array) as Excel 1.00 opens the series: the
@@ -131,8 +134,8 @@ public sealed class ChartSeries
 
         return SeriesType switch
         {
-            3 => 0,
-            1 or 2 => FormatFromClass(CategoryFormatClass, CategoryFormatSubCode),
+            ChartSeriesType.Text => 0,
+            ChartSeriesType.Numbers or ChartSeriesType.NumbersAlternate => FormatFromClass(CategoryFormatClass, CategoryFormatSubCode),
             _ => (DateFlags & 13) == 13 ? (GetField(2, 4, 2) == 0 ? 10 : 11)
                 : (DateFlags & 12) == 12 ? 12
                 : (DateFlags & 5) == 5 ? 13
@@ -159,11 +162,11 @@ public sealed class ChartSeries
         _ => 2,
     };
 
-    private int GetField(int offset, int shift, int bits) => (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(Header.AsSpan(offset)) >> shift) & ((1 << bits) - 1);
+    private int GetField(int offset, int shift, int bits) => (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(Data.AsSpan(offset)) >> shift) & ((1 << bits) - 1);
 
     private void SetField(int offset, int shift, int bits, int value)
     {
-        var span = Header.AsSpan(offset);
+        var span = Data.AsSpan(offset);
         int mask = ((1 << bits) - 1) << shift;
         ushort word = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(span);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(span, (ushort)((word & ~mask) | ((value << shift) & mask)));
@@ -172,8 +175,8 @@ public sealed class ChartSeries
     /// <summary>Gets or sets whether the series belongs to the first list.</summary>
     public bool InFirstList
     {
-        get => (Header[0] & 0x04) != 0;
-        set => Header[0] = (byte)(value ? Header[0] | 0x04 : Header[0] & ~0x04);
+        get => (Data[0] & 0x04) != 0;
+        set => Data[0] = (byte)(value ? Data[0] | 0x04 : Data[0] & ~0x04);
     }
 
     /// <summary>Gets the category numbers, the first array (empty for a text series; spec §16.9).</summary>
@@ -252,7 +255,7 @@ public sealed class ChartSeries
     public string[] TrailingStrings { get; } = [string.Empty, string.Empty, string.Empty, string.Empty];
 
     /// <summary>Gets the number of points.</summary>
-    public int PointCount => Math.Max(SeriesType == 3 ? CategoryTexts.Count : CategoryValues.Count, Values.Count);
+    public int PointCount => Math.Max(SeriesType == ChartSeriesType.Text ? CategoryTexts.Count : CategoryValues.Count, Values.Count);
 }
 
 /// <summary>How a series reference is held (spec §16.9).</summary>
@@ -269,4 +272,20 @@ public enum ChartReferenceKind
 
     /// <summary>A formula.</summary>
     Formula = 3,
+}
+
+/// <summary>A series' type, which says what its categories are (spec §16.9).</summary>
+public enum ChartSeriesType
+{
+    /// <summary>Dates.</summary>
+    Dates = 0,
+
+    /// <summary>Numbers.</summary>
+    Numbers = 1,
+
+    /// <summary>Numbers too: Excel reads 2 as it reads 1.</summary>
+    NumbersAlternate = 2,
+
+    /// <summary>Text categories; the first array holds strings.</summary>
+    Text = 3,
 }

@@ -185,7 +185,7 @@ public static class ExcelRenderer
             _options = options;
             _state = document.State;
             _formulas = window.DisplayFormulas;
-            _phase = window.State[19] & 7;
+            _phase = window.GetPatternPhase(0);
             var metrics = MacFont.Find(_state.StandardFont, _state.StandardFontSize);
             _rowHeight = metrics?.RowHeight ?? Math.Max(1, (int)_state.CachedRowHeight);
             _ascent = metrics?.Ascent ?? font.Ascent;

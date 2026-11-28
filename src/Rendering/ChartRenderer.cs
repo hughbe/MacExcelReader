@@ -45,9 +45,7 @@ public static class ChartRenderer
     // The window's content size, from the chart file's window block (spec §16.1): its size words.
     private static (int Width, int Height) WindowSize(ChartDocument document)
     {
-        var w = document.Window;
-        int height = (short)((w[4] << 8) | w[5]), width = (short)((w[6] << 8) | w[7]);
-        return (Math.Clamp(width, 64, 2048), Math.Clamp(height, 64, 2048));
+        return (Math.Clamp((int)document.WindowWidth, 64, 2048), Math.Clamp((int)document.WindowHeight, 64, 2048));
     }
 
     // A chart window has no scroll bars, only the grow box in the corner where they would meet.

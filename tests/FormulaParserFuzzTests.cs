@@ -31,9 +31,8 @@ public class FormulaParserFuzzTests
                     _ = ExcelFormulaParser.Parse(text, document, version).ToText(document);
                     break;
                 case Kind.Definition:
-                    var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version);
-                    var name = new ExcelDefinedName("Fuzz", definition);
-                    name.ArrayConstants.AddRange(arrays);
+                    var name = new ExcelDefinedName("Fuzz");
+                    name.SetDefinition(text, document, version);
                     _ = name.GetDefinitionText(document);
                     break;
                 default:
