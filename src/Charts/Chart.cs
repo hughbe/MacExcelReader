@@ -467,14 +467,14 @@ public sealed class ChartAxis
     /// </summary>
     public int SavedFontSize { get => GetHidden(18); set => SetHidden(18, value); }
 
-    /// <summary>Gets whether the tick labels are bold (font code bit 0x40, spec §16.4).</summary>
-    public bool IsBold => (_data[_offset + 3] & 0x40) != 0;
+    /// <summary>Gets whether the tick labels are bold (style bit 4, spec §16.4).</summary>
+    public bool IsBold => (_data[_offset + 5] & 0x10) != 0;
 
-    /// <summary>Gets whether the tick labels are italic (font code bit 0x80, spec §16.4).</summary>
-    public bool IsItalic => (_data[_offset + 3] & 0x80) != 0;
+    /// <summary>Gets whether the tick labels are italic (style bit 5, spec §16.4).</summary>
+    public bool IsItalic => (_data[_offset + 5] & 0x20) != 0;
 
     // The font as Excel 1.00 opens it: the hidden number and size when the chart version has bit 2 set, otherwise
-    // converted back from the Microsoft Chart codes (anything but New York and Geneva taken as the System font).
+    // converted back from the Microsoft Chart codes.
     internal ChartFont GetFont(int version)
     {
         if ((version & 4) != 0)
@@ -482,13 +482,9 @@ public sealed class ChartAxis
             return new(SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize, IsBold, IsItalic);
         }
 
-        int code = _data[_offset + 3] & 0x3F, index = _data[_offset + 4];
-        return code switch
-        {
-            16 => new(2, 9 + 3 * index, IsBold, IsItalic),
-            1 => new(3, 9 + 3 * index, IsBold, IsItalic),
-            _ => new(0, 12 + 6 * index, IsBold, IsItalic),
-        };
+        int code = _data[_offset + 3];
+        var (family, size) = ChartFontCodes.FromCodes(code, _data[_offset + 4]);
+        return new(family, size, (code & 0x80) != 0, (code & 0x40) != 0);
     }
 
     private int GetHidden(int offset) => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset)) >> 2) & 0xFF;

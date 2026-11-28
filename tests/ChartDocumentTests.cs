@@ -296,6 +296,54 @@ public class ChartDocumentTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Charts))]
+    public void FontDescriptors_CodeTheirStyleBits(string sample)
+    {
+        // Excel's writer adds 0x80 to the font byte for style bit 4 (bold) and 0x40 for bit 5 (italic), and leaves
+        // bits 3-0 of the style clear (spec §16.4).
+        var document = ChartDocument.Read(File.ReadAllBytes(SampleFile(sample)));
+        foreach (var chart in document.Charts)
+        {
+            var descriptors = new List<byte[]> { chart.CategoryAxis.Font.ToArray(), chart.ValueAxis.Font.ToArray(), chart.Record[156..160] };
+            descriptors.AddRange(chart.Texts.Select(t => t.Record[10..14]));
+            Assert.All(descriptors, font =>
+            {
+                Assert.Equal((font[3] & 0x10) != 0, (font[1] & 0x80) != 0);
+                Assert.Equal((font[3] & 0x20) != 0, (font[1] & 0x40) != 0);
+                Assert.Equal(0, font[3] & 0x0F);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 0, 3, 9, false)]
+    [InlineData(0x81, 2, 3, 18, true)]
+    [InlineData(16, 1, 2, 12, false)]
+    [InlineData(32, 2, 0, 24, false)]
+    [InlineData(0, 1, 3, 12, false)]
+    public void LabelFont_WithoutHiddenFonts_ConvertsTheCodesAsExcelDoes(int code, int index, int family, int size, bool bold)
+    {
+        // A chart version without bit 2 opens its fonts from the Microsoft Chart codes, which do not undo every size:
+        // 15-point Geneva (index 2) opens as 18 (spec §16.4).
+        var document = ChartDocument.Create(ChartType.Line);
+        document.Version = 8;
+        var record = document.MainChart.Record;
+        record[43] = (byte)code;
+        record[44] = (byte)index;
+        Assert.Equal(new ChartFont(family, size, bold, false), document.GetLabelFont(document.MainChart.CategoryAxis));
+    }
+
+    [Fact]
+    public void Clock_HourLabelsAreBold()
+    {
+        // CLOCK.CH's hour labels are bold: style bit 4 and font code 0x80, as Excel 1.00 draws them (spec §16.4).
+        var document = ChartDocument.Load(SamplePath("CLOCK.CH"));
+        var labels = document.MainChart.Texts.Where(t => t.Kind == ChartTextKind.FreeText && !t.IsArrow).ToList();
+        Assert.NotEmpty(labels);
+        Assert.All(labels, t => Assert.Equal(0x10, t.Record[13] & 0x30));
+    }
+
     [Fact]
     public void MainChart_WithNoCharts_Throws()
     {

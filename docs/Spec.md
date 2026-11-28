@@ -1723,20 +1723,33 @@ Fonts, line formats and area formats appear in several chart records in the same
 | 0 | Not used |
 | 1 | Font |
 | 2 | Size |
-| 3, bit 5 | Bold **(inferred)** |
-| 3, bit 4 | Italic **(inferred)** |
+| 3 | Style (below) |
 
-In memory bytes 1 and 2 are a Macintosh font number and point size. On disk they are Microsoft Chart codes:
-the font byte is 16 for New York (font 2), 1 for Geneva (font 3) and 32 for anything else, plus `0x40` for
-bold and `0x80` for italic; the size byte is an index 0–2, `(size − 9) / 3` for Geneva and New York and `(size
-− 12) / 6` otherwise. Excel also hides the real Macintosh font number and size in spare bits nearby (listed
-with each record) and restores them on load when the version has bit 2 set; for other versions it converts the
-codes back. Font number 0 is the System font and 1 the application font, Geneva: charts Excel makes with NEW save
-1 and size 9 (the `Labels` samples), library charts 0 and 0, the System font at 12.
+Style (byte 3):
 
-Only `CLOCK.CH` sets the style bits in the samples: its hour labels have font byte `0xA0` and byte 3 `0xD0`, which
-the rules above make italic, but Excel 1.00 draws them bold, not italic
-([Display](Display.md#drawing-a-chart)). So one of the two marks bold in Excel 1.00 **(unknown which)**.
+| Bits | Meaning |
+|-----:|---------|
+| 7–6 | `0xC0` in the Geneva descriptors of charts Excel made (the `Labels` samples and Microsoft's), 0 in the others; Excel does not read them when it draws **(unknown)** |
+| 5 | Italic |
+| 4 | Bold |
+| 3–0 | Not used |
+
+In memory bytes 1 and 2 are a Macintosh font number and point size. On disk they are Microsoft Chart codes. The
+font byte is 16 for New York (font 2), 1 for Geneva (font 3) and 32 for anything else, plus `0x80` for bold and
+`0x40` for italic. The size byte is an index from 0 to 2: `(size − 9) / 3` for Geneva and New York and
+`(size − 12) / 6` otherwise. Excel also hides the real Macintosh font number and size in spare bits nearby
+(listed with each record), and restores them on load when the version has bit 2 set. For other versions it
+converts the codes back, and the conversion is not the exact reverse:
+
+| Font byte, low 6 bits | Font | Sizes for index 0, 1, 2 |
+|---|---|---|
+| 0–15 | Geneva | 9, 12, 18 |
+| 16–31 | New York | 9, 12, 18 |
+| 32–63 | System | 12, 18, 24 |
+
+So a 15-point Geneva comes back as 18. Font number 0 is the System font and 1 the application font, Geneva:
+charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library charts 0 and 0, the System font at
+12. `CLOCK.CH`'s hour labels, font byte `0xA0` and style `0xD0`, are bold.
 
 **Line format** (4 bytes), for axis lines, gridlines, drop lines, hi-lo lines:
 
@@ -2353,8 +2366,6 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
-* Which style bits of a chart font descriptor mean bold and italic: `CLOCK.CH`'s labels are drawn bold with the
-  bits the font codes give as italic (§16.4).
 
 ---
 

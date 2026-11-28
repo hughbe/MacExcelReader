@@ -523,8 +523,8 @@ draws nothing.
 right, or centred at (room + 1 − width) / 2. Free text is aligned up and down in its room, the box's height less a
 pixel and twice the pen (`33.03`): at the top, at the foot, or centred at (room − text height + 1) / 2. Vertical
 text stacks its characters a line apart in a column an M wide (`33.09`), the first baseline two pixels and an
-ascent below the top; the column erases one rectangle, as wide as its widest character. The renderer draws a text object bold when bit 4 (`0x10`) of its font descriptor's byte 3 is set (spec §16.4),
-as `CLOCK.CH`'s hour labels are, though the spec's codes make them italic **(inferred: the capture shows bold)**.
+ascent below the top; the column erases one rectangle, as wide as its widest character. Text takes its font, size and style from its font descriptor (`33.22`; spec §16.4): bold from bit 4 of the
+style byte and italic from bit 5.
 
 **Arrows** (`52.00`–`52.04`) are text objects (spec §16.7) drawn from the tail, the point of the box nearest the
 tip, to the tip, both mapped as points. A head's barbs stand (length + 1) × 100 twips back along the arrow and

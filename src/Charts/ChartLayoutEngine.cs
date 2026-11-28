@@ -924,16 +924,11 @@ internal sealed class ChartLayoutEngine
         if ((_document.Version & 4) != 0)
         {
             int number = (BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(154)) >> 1) & 0xFF;
-            return GetFont(number, record[167] == 0 ? 12 : record[167], (record[157] & 0x40) != 0);
+            return GetFont(number, record[167] == 0 ? 12 : record[167], (record[159] & 0x10) != 0);
         }
 
-        int code = record[157] & 0x3F, index = record[158];
-        return code switch
-        {
-            16 => GetFont(2, 9 + 3 * index, false),
-            1 => GetFont(3, 9 + 3 * index, false),
-            _ => GetFont(0, 12 + 6 * index, false),
-        };
+        var (family, size) = ChartFontCodes.FromCodes(record[157], record[158]);
+        return GetFont(family, size, (record[157] & 0x80) != 0);
     }
 
     // A text object's font: the Macintosh font number and size at record bytes 18 and 19 (mem 20 and 21, spec §16.7);
