@@ -1788,8 +1788,10 @@ public static class ChartRenderer
             }
 
             ClipToWidenedPlotArea();
+            SetPen(line.Weight);
             var (px, py) = LinePoint(x, y);
             canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);
+            ResetPen();
             ClipToSeries();
         }
 
@@ -1802,6 +1804,7 @@ public static class ChartRenderer
                 return;
             }
 
+            SetPen(line.Weight);
             for (int i = 0; i < categories; i++)
             {
                 int low = int.MaxValue, high = int.MinValue;
@@ -1822,6 +1825,8 @@ public static class ChartRenderer
                     canvas.Line(px, py, px, py - canvas.Down(high - low), Patterns[(int)line.Pattern - 1]);
                 }
             }
+
+            ResetPen();
         }
 
         // Where an X value falls across a scatter chart's plot area.
@@ -1925,6 +1930,7 @@ public static class ChartRenderer
             {
                 if (valueAxis.MinorGridlines.Pattern != ChartPattern.None)
                 {
+                    SetPen(valueAxis.MinorGridlines.Weight);
                     var pen = Patterns[(int)valueAxis.MinorGridlines.Pattern - 1];
                     double range = scale.Maximum - scale.Minimum;
                     if (scale.IsLogarithmic)
@@ -1953,6 +1959,7 @@ public static class ChartRenderer
 
                 if (valueAxis.MajorGridlines.Pattern != ChartPattern.None)
                 {
+                    SetPen(valueAxis.MajorGridlines.Weight);
                     var pen = Patterns[(int)valueAxis.MajorGridlines.Pattern - 1];
                     for (int i = 0; i <= count; i++)
                     {
@@ -1965,6 +1972,7 @@ public static class ChartRenderer
             int spans = TickCount(value: false);
             if (categoryAxis.MinorGridlines.Pattern != ChartPattern.None)
             {
+                SetPen(categoryAxis.MinorGridlines.Weight);
                 var pen = Patterns[(int)categoryAxis.MinorGridlines.Pattern - 1];
                 for (int i = 0; i <= 2 * spans; i++)
                 {
@@ -1977,44 +1985,60 @@ public static class ChartRenderer
 
             if (categoryAxis.MajorGridlines.Pattern != ChartPattern.None)
             {
+                SetPen(categoryAxis.MajorGridlines.Weight);
                 var pen = Patterns[(int)categoryAxis.MajorGridlines.Pattern - 1];
                 for (int i = 0; i <= spans; i++)
                 {
                     CategoryGridline((double)i / spans, pen);
                 }
             }
+
+            ResetPen();
         }
 
         // A gridline at a fraction of the way along the value axis.
         private void ValueGridline(double fraction, ulong pen)
         {
             var plot = chart.PlotArea.Box;
-            if (chart.IsBar)
-            {
-                var (px, py) = LinePoint(plot.Left + (int)(plot.Width * fraction), plot.Top);
-                canvas.Line(px, py, px, py - canvas.Down(plot.Height), pen);
-            }
-            else
-            {
-                var (px, py) = LinePoint(plot.Left, plot.Top + (int)(plot.Height * fraction));
-                canvas.Line(px, py, px + canvas.Across(plot.Width), py, pen);
-            }
+            int at = chart.IsBar ? plot.Left + (int)(plot.Width * fraction) : plot.Top + (int)(plot.Height * fraction);
+            Gridline(at, horizontal: !chart.IsBar, chart.CategoryAxis, pen);
         }
 
         // A gridline at a fraction of the way along the category axis.
         private void CategoryGridline(double fraction, ulong pen)
         {
             var plot = chart.PlotArea.Box;
-            if (chart.IsBar)
+            int at = chart.IsBar ? plot.Top + (int)(plot.Height * fraction) : plot.Left + (int)(plot.Width * fraction);
+            Gridline(at, horizontal: chart.IsBar, chart.ValueAxis, pen);
+        }
+
+        // A gridline across the plot area at `at` twips (3a.08, 3a.0f). None is drawn where the other axis's line stands
+        // when that axis shows. The line is clipped to the plot area widened across it by half the pen, (pen − 1) / 2 + 1
+        // pixels each side (3a.0c).
+        private void Gridline(int at, bool horizontal, ChartAxis other, ulong pen)
+        {
+            if (other.Line.Pattern != ChartPattern.None && other.LineAt == at)
             {
-                var (px, py) = LinePoint(plot.Left, plot.Top + (int)(plot.Height * fraction));
+                return;
+            }
+
+            var plot = chart.PlotArea.Box;
+            var (left, top, right, bottom) = PlotRectangle();
+            var (width, height) = canvas.PenSize;
+            int grow = horizontal ? (height - 1) / 2 + 1 : (width - 1) / 2 + 1;
+            canvas.Clip(horizontal ? (left, top - grow, right, bottom + grow) : (left - grow, top, right + grow, bottom));
+            if (horizontal)
+            {
+                var (px, py) = LinePoint(plot.Left, at);
                 canvas.Line(px, py, px + canvas.Across(plot.Width), py, pen);
             }
             else
             {
-                var (px, py) = LinePoint(plot.Left + (int)(plot.Width * fraction), plot.Top);
+                var (px, py) = LinePoint(at, plot.Top);
                 canvas.Line(px, py, px, py - canvas.Down(plot.Height), pen);
             }
+
+            canvas.Clip(null);
         }
 
         private void DrawAxes()

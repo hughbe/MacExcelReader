@@ -448,7 +448,7 @@ slab whose edges start half a pixel in and half the slope along and step by the 
 slope truncated (the Mac Plus ROM's DrawLine). Excel moves to a point and draws a line of a given length
 (`32.05`, `32.07`), with the start half a pen left of and below the point. The pen is the line's weight square,
 (weight + 1) × 20 twips mapped across and down (`38.00`, `38.01`): a pixel for a hairline, 2 for medium, 3 for
-thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks and series lines take their own weight
+thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines, drop and hi-lo lines and series lines take their own weight
 (`Draw Medium Lines`, `Draw Thick Lines And Axes`); a column's frame stays a pixel whatever its weight
 (`Draw Thick Column Borders`):
 
@@ -460,8 +460,10 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks and series
   smaller side long, at least a pixel and a half, and follow the same rule (`3a.00`, `3a.04`): at every minor unit
   of the value axis, the major places included, and every half category of the category axis (`Draw Minor Ticks`,
   `Draw Minor Ticks Cross`).
-* **Gridlines** (`3a.08`, `3a.0f`) cross the plot area in their pattern, before the axes are drawn: the value
-  axis's minor then major, then the category axis's. Minor gridlines on a logarithmic scale fall at 2 to 9 times
+* **Gridlines** (`3a.08`, `3a.0f`) cross the plot area in their pattern and weight, before the axes are drawn: the
+  value axis's minor then major, then the category axis's. None is drawn where the other axis's line stands when
+  that axis shows, and each is clipped to the plot area widened across it by (pen − 1) / 2 + 1 pixels (`3a.0c`;
+  `Draw Thick Gridlines`). Minor gridlines on a logarithmic scale fall at 2 to 9 times
   each power of ten.
 * **The order**: the chart and plot areas, gridlines, axes and ticks, then the series, then the tick labels, the
   legend and the text objects. The main chart is drawn first and an overlay over it.
@@ -589,11 +591,11 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, 97 of the 98 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, 101 of the 104 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick
-lines and borders, bordered and shadowed legends, stacked charts' labels, `CLOCK.CH`, and charts Excel
+lines, borders, gridlines, drop and hi-lo lines, bordered and shadowed legends, stacked columns' and lines' labels, `CLOCK.CH`, and charts Excel
 made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 
 ## Open questions
@@ -605,5 +607,7 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
   `Chart 102 Categories`).
 * Why value labels in the currency format, whose positive section ends in a space, stand 2 pixels right of where
   the renderer aligns them (`Draw Labels Format Currency`, 396 pixels): the layout's widths agree with Excel's.
-* How Excel draws what no capture has yet: thick drop and hi-lo lines and gridlines, stacked bars' labels, and
-  charts in Excel 1.03 and 1.5.
+* Where stacked bars' labels stand: Excel puts them near the segments' ends rather than in their middles
+  (`Draw Stacked Bar Labels`, 513 pixels; `39.01` passes `39.04` a different mode for bars).
+* Why one thick drop line ends a row lower in the renderer than in Excel (`Draw Thick Drop Lines`, 3 pixels).
+* How Excel 1.03 and 1.5 draw charts, which no capture has yet.
