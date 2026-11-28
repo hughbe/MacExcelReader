@@ -555,7 +555,11 @@ public static class ExcelRenderer
     // rows.
     internal const int VerticalScrollMax = 17982;
 
-    internal static int VerticalScrollValue(int topRow)
+    /// <summary>
+    /// Gets the vertical scroll bar's value, 0 to 17982, for a window scrolled to <paramref name="topRow"/>: the first
+    /// and last 20 rows take 819 each and the rows between share the rest (docs/Display.md).
+    /// </summary>
+    public static int VerticalScrollValue(int topRow)
     {
         if (topRow < 20)
         {
@@ -570,14 +574,18 @@ public static class ExcelRenderer
         return ((topRow - 16363) * 819 + 10) / 20 + 17163;
     }
 
-    // How far the vertical thumb sits from the top of its travel: the Control Manager's position for the top row's
-    // scroll value out of 17982.
-    internal static int VerticalThumbOffset(int topRow, int travel) =>
+    /// <summary>
+    /// Gets how far the vertical scroll bar's thumb sits from the top of its travel, in pixels, for a window scrolled
+    /// to <paramref name="topRow"/>: the Control Manager's position for the row's scroll value out of 17982.
+    /// </summary>
+    public static int VerticalThumbOffset(int topRow, int travel) =>
         ThumbOffset(VerticalScrollValue(Math.Clamp(topRow, 0, ExcelCellGrid.MaxRows - 1)), VerticalScrollMax, travel);
 
-    // How far the horizontal thumb sits from the left of its travel: the Control Manager's position for the left
-    // column out of 255.
-    internal static int HorizontalThumbOffset(int leftColumn, int travel) => ThumbOffset(Math.Clamp(leftColumn, 0, 255), 255, travel);
+    /// <summary>
+    /// Gets how far the horizontal scroll bar's thumb sits from the left of its travel, in pixels, for a window
+    /// scrolled to <paramref name="leftColumn"/>: the Control Manager's position for the column out of 255.
+    /// </summary>
+    public static int HorizontalThumbOffset(int leftColumn, int travel) => ThumbOffset(Math.Clamp(leftColumn, 0, 255), 255, travel);
 
     // The System's scroll bar (CDEF 1) places the thumb value × travel ÷ max pixels along its travel, rounding up only
     // when the remainder is more than half of max.

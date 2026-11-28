@@ -155,9 +155,9 @@ public class FormattingTests
     public void FormatCell_HandlesAllBasicKinds()
     {
         Assert.Throws<ArgumentNullException>(() => ExcelValueFormatter.FormatCell(null!));
-        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(new ExcelCell()));
+        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(TestData.NewCell()));
 
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetText("text");
         Assert.Equal("text", ExcelValueFormatter.FormatCell(cell));
 
@@ -195,7 +195,7 @@ public class FormattingTests
 
         var formula = new ExcelFormula([0x1D, 1]);
         formula.SetResult(true);
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetFormula(formula);
         Assert.Equal("TRUE", ExcelValueFormatter.FormatCell(cell));
         formula.SetResult(ExcelValue.FromError(ExcelError.DivideByZero));
@@ -257,7 +257,7 @@ public class FormattingTests
             Assert.Throws<ArgumentException>(() => new ExcelSheetState(new byte[ExcelSheetState.Size - 1]));
 
             Assert.True(ExcelFunctions.Get(53)?.IsMacroOnly ?? false);
-            Assert.Throws<ArgumentOutOfRangeException>(() => FormulaDecompiler.ColumnName(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ExcelCellAddress.ColumnName(-1));
         }
     
     [Theory]

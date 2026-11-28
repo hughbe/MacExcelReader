@@ -881,7 +881,7 @@ public class ExperimentTests
         Assert.Equal(40000.0, d6);
         Assert.Equal(0, document.Cells["D7"].IntegerValue);
 
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetValue(-7);
         Assert.Equal(ExcelCellType.Number, cell.Type);
         cell.SetValue(40000);
@@ -1819,7 +1819,9 @@ public class ExperimentTests
         Assert.Equal(code, MacRoman.GetBytes(character)[0].ToString("X2"));
         if (excel != "refused")
         {
-            Assert.Equal(Internal.NameKey.Of("a" + excel + "x"), Internal.NameKey.Of("a" + character + "x"));
+            var document = ExcelDocument.CreateWorksheet();
+            document.Names.Add(new ExcelDefinedName("a" + excel + "x"));
+            Assert.Same(document.Names[^1], document.FindName("a" + character + "x"));
         }
     }
 

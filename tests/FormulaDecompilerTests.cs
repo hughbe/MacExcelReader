@@ -6,7 +6,15 @@ namespace MacExcelReader.Tests;
 public class FormulaDecompilerTests
 {
     private static string Decompile(byte[] expression, ExcelDocument? document = null, params ushort[] fixups)
-        => FormulaDecompiler.Decompile(expression, fixups, document, fixupsInPlace: false);
+    {
+        var bytes = new byte[2 * fixups.Length];
+        for (int i = 0; i < fixups.Length; i++)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(2 * i), fixups[i]);
+        }
+
+        return new ExcelFormula(expression, bytes).ToText(document)[1..];
+    }
 
     [Theory]
     [InlineData(0x03, "A1+2")]
@@ -116,7 +124,7 @@ public class FormulaDecompilerTests
     {
         var document = ExcelDocument.CreateWorksheet();
         var definition = new byte[] { 0x23, 0x00, 0x03, 0, 0, 0, 0, 0 };
-        Assert.Equal("Print_Area", FormulaDecompiler.Decompile(definition, [], document, fixupsInPlace: true));
+        Assert.Equal("Print_Area", new ExcelDefinedName("Name", definition).GetDefinitionText(document));
     }
 
     [Fact]
@@ -150,7 +158,7 @@ public class FormulaDecompilerTests
     [InlineData(255, "IV")]
     public void ColumnName_Formats(int column, string expected)
     {
-        Assert.Equal(expected, FormulaDecompiler.ColumnName(column));
+        Assert.Equal(expected, ExcelCellAddress.ColumnName(column));
     }
 
     [Fact]

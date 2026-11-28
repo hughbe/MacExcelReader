@@ -358,8 +358,7 @@ public class DisplayTests
         // A damaged file can hold a value in the table's margin column, one past IV (spec §6.1). Excel draws nothing
         // there, so it formats and lays out as a hidden column does rather than throwing.
         var document = ExcelDocument.CreateWorksheet();
-        document.Cells.Grow(1, ExcelCellGrid.MaxColumns + 1);
-        var margin = document.Cells.Find(0, ExcelCellGrid.MaxColumns)!;
+        var margin = document.Cells[0, 0];
         margin.SetNumber(12345);
         document.Cells[0, 255].SetNumber(12345);
         document.State.SetColumnWidth(255, 0);

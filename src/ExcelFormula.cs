@@ -201,6 +201,17 @@ public sealed class ExcelFormula
         => ExcelFormulaParser.Parse(text, document, version);
 
     /// <summary>
+    /// Compiles the text of an array formula, without its braces, into the expression its cells share (spec §12.6),
+    /// as <see cref="ExcelDocument.SetArrayFormula"/> does before it places it.
+    /// </summary>
+    /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
+    public static ExcelFormula ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, document, version);
+        return FromCompiled(expression, fixups);
+    }
+
+    /// <summary>
     /// Gets the name indices and external-document indices from the fix-ups, in token order, without allocating.
     /// </summary>
     public FormulaTokens.FixupWordCollection FixupWords => new(Expression, Fixups);

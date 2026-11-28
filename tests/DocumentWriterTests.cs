@@ -474,7 +474,7 @@ public class DocumentWriterTests
         document.Version = ExcelFormatVersion.Version17;
         for (int i = 0; i < formats.Count; i++)
         {
-            Assert.Equal(ExcelNumberFormat.Parse(formats[i].ToText(ExcelVersion.Excel150), ExcelVersion.Excel150, textSection: false), document.NumberFormats[i]);
+            Assert.Equal(ExcelNumberFormat.Parse(formats[i].ToText(ExcelVersion.Excel150), ExcelVersion.Excel100), document.NumberFormats[i]);
         }
 
         // Frozen panes or gridline colours in a window still need version 18, so save the formats on their own.

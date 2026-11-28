@@ -156,7 +156,7 @@ public class FormulaParserTests
             if (formula.IsArrayFormula)
             {
                 expected = formula.SharedExpression;
-                actual = ExcelFormulaParser.ParseArrayFormula(text[1..^1], document, version).Expression;
+                actual = ExcelFormula.ParseArrayFormula(text[1..^1], document, version).Expression.ToArray();
             }
             else
             {
@@ -189,7 +189,10 @@ public class FormulaParserTests
             }
 
             string text = name.GetDefinitionText(document);
-            var (parsed, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, SavedBy(bytes));
+            var compiled = new ExcelDefinedName("Name");
+            compiled.SetDefinition(text, document, SavedBy(bytes));
+            byte[] parsed = compiled.Definition.ToArray();
+            var arrays = compiled.ArrayConstants.Select(a => a.ToArray()).ToList();
             Assert.True(
                 Normalize(name.Definition.Span, true).AsSpan().SequenceEqual(Normalize(parsed, true))
                     || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document),
@@ -204,7 +207,7 @@ public class FormulaParserTests
     // definition must still have the same length and decompile to the same text.
     private static bool DiffersOnlyInNumberPrecision(byte[] expected, byte[] actual, string text, ExcelDocument document)
         => expected.Length == actual.Length && text.Contains('.')
-            && FormulaDecompiler.Decompile(actual, [], document, fixupsInPlace: true) == text;
+            && new ExcelDefinedName("Name", actual).GetDefinitionText(document) == text;
 
     // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1); that
     // text compiles to the integer 0.

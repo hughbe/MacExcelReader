@@ -199,7 +199,7 @@ public class ExcelDocumentTests
     [InlineData(255, "IV")]
     public void ColumnName_Formats(int column, string expected)
     {
-        Assert.Equal(expected, FormulaDecompiler.ColumnName(column));
+        Assert.Equal(expected, ExcelCellAddress.ColumnName(column));
     }
 
     [Fact]

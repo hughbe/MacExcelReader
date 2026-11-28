@@ -28,7 +28,7 @@ public class FormulaParserFuzzTests
             switch (kind)
             {
                 case Kind.Cell:
-                    _ = ExcelFormulaParser.Parse(text, document, version).ToText(document);
+                    _ = ExcelFormula.Parse(text, document, version).ToText(document);
                     break;
                 case Kind.Definition:
                     var name = new ExcelDefinedName("Fuzz");
@@ -36,7 +36,7 @@ public class FormulaParserFuzzTests
                     _ = name.GetDefinitionText(document);
                     break;
                 default:
-                    _ = ExcelFormulaParser.ParseArrayFormula(text, document, version);
+                    _ = ExcelFormula.ParseArrayFormula(text, document, version);
                     break;
             }
 
