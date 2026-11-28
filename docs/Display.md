@@ -494,8 +494,8 @@ side as much further. Drop lines, hi-lo lines and markers are clipped instead to
 on every side, within the chart area (`53.00`, `54.00`), and labels are not clipped by the series.
 
 **Pies** (`56.00`–`56.05`): the pie is a circle as wide as the plot area's smaller side, in its middle (`56.01`).
-Each slice runs from the running total of the values' sizes so far, as a share of 360°, rounded, turned by the
-first slice's angle (`56.02`). The pie shrinks to 100/(100 + the largest explosion) of that (`56.0e`, `56.0f`), and
+Each slice runs from the running total of the values' sizes so far, as a share of 360°, truncated to whole
+degrees (`Draw Pie Values`: 20.57° is drawn at 20°), turned by the first slice's angle (`56.02`). The pie shrinks to 100/(100 + the largest explosion) of that (`56.0e`, `56.0f`), and
 a slice pulled out moves along its middle angle by the diameter × its explosion / 200, in Excel's sines, mapped as a
 length (`56.0d`). A slice is filled with FillArc, which only a chart that varies by category does for
 automatic slices, and its edge drawn with FrameArc and its two radii. QuickDraw's oval takes, on each scanline,
@@ -552,12 +552,13 @@ its foot there, centred or its top there up and down.
 * A pie's labels (`56.0b`, `56.0c`) stand 9/8 of the radius out along each slice's middle, centred on that point
   up and down, and across centred when it is within an eighth of the diameter of the middle, otherwise starting
   there on the right and ending there on the left. A series label shows each slice's category; a point label its
-  value, or with bit 9 its percentage of the total in 0.00% **(inferred)**.
+  value, or with bit 9 its percentage of the total in 0.00% (`Draw Pie Percent Thirds`: 33.33%).
 * An area's series label (`55.03`) is centred halfway up the series between its two middle categories, the
   middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
 * A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
   runs down; a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
-  right of the point, centred on it up and down. They show the value in General **(inferred)**.
+  right of the point, centred on it up and down. They show the value in General (`Draw Labels General`,
+`Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too short to draw still has its label.
 
 **Labels and titles** sit as the layout put them (above): value labels right-aligned a pixel inside the widest
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
@@ -566,7 +567,7 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, all 76 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, all 81 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, `CLOCK.CH`, and charts Excel

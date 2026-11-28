@@ -75,3 +75,8 @@ Draw Hi-Lo Lines	V:D3 saved	0
 Draw Drop And Hi-Lo Lines	V:D4 saved	0
 Draw Drop Lines Stacked Area	V:D5 saved	0
 Draw Zero Stacked Area	V:E1 saved	0
+Draw Labels General	G:G1 saved	0
+Draw Labels General Line	G:G2 saved	0
+Draw Pie Percent Thirds	G:G3 saved	0
+Draw Pie Percent Small	G:G4 saved	0
+Draw Pie Values	G:G5 saved	0

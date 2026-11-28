@@ -1080,6 +1080,12 @@ public static class ChartRenderer
                     int low = Math.Min(at, foot), high = Math.Max(at, foot);
                     var (x1, y1) = bar ? TextPoint(low, from + width) : TextPoint(from, high);
                     var (x2, y2) = bar ? TextPoint(high, from) : TextPoint(from + width, low);
+                    // A column's label is drawn even when the column is too short to draw.
+                    if (format.PointLabels && !stacked)
+                    {
+                        labels.Add((s, i, from + width / 2, at, at < baseAt));
+                    }
+
                     // A column no pixel wide is drawn a pixel wide; one no pixel high is not drawn.
                     if (bar)
                     {
@@ -1114,11 +1120,6 @@ public static class ChartRenderer
                     if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
                     {
                         canvas.Frame(x1, y1, x2, y2);
-                    }
-
-                    if (format.PointLabels && !stacked)
-                    {
-                        labels.Add((s, i, from + width / 2, at, at < baseAt));
                     }
                 }
             }
@@ -1385,8 +1386,8 @@ public static class ChartRenderer
             {
                 sum += Math.Abs(values[i].ToDouble());
                 double exact = sum * (360 / total);
-                // SANE's conversion to an integer rounds to the nearest, even on a tie (inferred: no capture has a tie).
-                int angle = i == values.Count - 1 ? 360 : (int)Math.Round(exact);
+                // The conversion to whole degrees truncates (`Draw Pie Values`: 20.57° is drawn at 20°).
+                int angle = i == values.Count - 1 ? 360 : (int)exact;
                 int start = previous, arc = angle - previous;
                 previous = angle;
                 angles.Add(angle);
@@ -1428,7 +1429,7 @@ public static class ChartRenderer
             DrawPieLabels(diameter, angles);
         }
 
-        // A point label's text: the value in General (inferred).
+        // A point label's text: the value in General (`Draw Labels General`).
         private string ValueLabel(double value, ChartText template)
         {
             Span<char> number = stackalloc char[64];
@@ -1470,7 +1471,7 @@ public static class ChartRenderer
                 else if (format.PercentLabels)
                 {
                     double share = total == 0 ? 0 : Math.Abs(values[i].ToDouble()) * 100 / total;
-                    // In the format 0.00% (inferred from the samples).
+                    // In the format 0.00% (`Draw Pie Percent Thirds`).
                     text = Math.Round(share, 2, MidpointRounding.AwayFromZero).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "%";
                 }
                 else
