@@ -288,9 +288,11 @@ so that the thumb moves for each of the first rows, and the 16,343 rows between 
 | 20–16362 | ((*r* − 20) × 16344 + 8171) ÷ 16343 + 819 |
 | 16363–16383 | ((*r* − 16363) × 819 + 10) ÷ 20 + 17163 |
 
-Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF` 1) puts the thumb value × travel ÷
-maximum pixels along its travel, the track's length less the thumb's, rounding up only when the remainder is more
-than half the maximum: (column × travel + 127) ÷ 255 for the horizontal thumb.
+Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF` 1 in the Data disk's System, at
+`2AE`) puts the thumb (value − minimum) × travel ÷ (maximum − minimum) pixels along its travel, the bar's length less
+three times its width (both arrows and the thumb), rounding up only when the remainder is more than half the
+divisor (`46A`), and starts it one arrow in from the bar's end: (column × travel + 127) ÷ 255 for the horizontal
+thumb. The vertical thumb's 17 captured positions follow from this and the values above.
 
 ## Automatic axis scales
 
