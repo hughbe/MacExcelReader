@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using MacExcelReader.Rendering;
 
 namespace MacExcelReader.Charts;
@@ -282,7 +281,7 @@ internal sealed class ChartLayoutEngine
     internal LegendLayout GetLegendLayout(ChartBox area, bool stacked)
     {
         var font = GetLegendFont();
-        int spacing = (((BinaryPrimitives.ReadUInt16BigEndian(_chart.Record.AsSpan(154)) >> 10) & 7) + 2) * 40;
+        int spacing = _chart.LegendSpacing;
         int key = font.Font.Ascent + font.Font.WidMax;
         bool categories = LegendShowsCategories();
         int entries = categories ? CategoryCount() : CountLegendSeries();
@@ -733,8 +732,7 @@ internal sealed class ChartLayoutEngine
 
         int step = Math.Max(1, (int)_chart.CategoriesBetweenTickLabels);
         var first = series[0];
-        int categoriesWord = BinaryPrimitives.ReadUInt16BigEndian(first.Header.AsSpan(14));
-        if (first.SeriesType != 3 && categoriesWord >> 14 == 0)
+        if (first.SeriesType != 3 && first.CategoriesHeldAs == ChartReferenceKind.None)
         {
             // Number categories with no reference behind them are labelled 1 to the number of categories, in slots
             // of at least 210 twips.
@@ -781,9 +779,8 @@ internal sealed class ChartLayoutEngine
     {
         var first = _document.SeriesOf(_chart)[0];
         int step = Math.Max(1, (int)_chart.CategoriesBetweenTickLabels);
-        int categoriesWord = BinaryPrimitives.ReadUInt16BigEndian(first.Header.AsSpan(14));
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
-        if (first.SeriesType != 3 && categoriesWord >> 14 == 0)
+        if (first.SeriesType != 3 && first.CategoriesHeldAs == ChartReferenceKind.None)
         {
             int labels = Math.Max(1, ((_chart.ValueAxisCrossesBetweenCategories ? 1 : 0) + CategoryCount() - 1) / step);
             slot = (_chart.IsBar ? area.Width / 3 : Math.Max(plotWidth / labels, 210)) / TwipsPerPixel;
@@ -923,29 +920,16 @@ internal sealed class ChartLayoutEngine
 
     private LabelFont GetFont(ChartAxis axis)
     {
-        var font = _document.GetLabelFont(axis);
-        return GetFont(font.Family, font.Size, font.Bold) with { Italic = font.Italic };
+        return GetFont(_document.GetLabelFont(axis));
     }
 
-    // The legend's font: the number Excel hides in bits 8-1 of the legend word and the size in the legend area's
-    // byte 7 (spec §16.5), or the Microsoft Chart codes of its descriptor.
-    private LabelFont GetLegendFont()
-    {
-        var record = _chart.Record;
-        if ((_document.OpenedVersion & 4) != 0)
-        {
-            int number = (BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(154)) >> 1) & 0xFF;
-            return GetFont(number, record[167] == 0 ? 12 : record[167], (record[159] & 0x10) != 0) with { Italic = (record[159] & 0x20) != 0 };
-        }
+    // The legend's font as Excel opens it (spec §16.4, §16.5).
+    private LabelFont GetLegendFont() => GetFont(_chart.GetLegendFont(_document.OpenedVersion));
 
-        var (family, size) = ChartFontCodes.FromCodes(record[157], record[158]);
-        return GetFont(family, size, (record[157] & 0x80) != 0) with { Italic = (record[157] & 0x40) != 0 };
-    }
+    // A text object's font: the Macintosh font number and size it saves (spec §16.7), with its style.
+    private LabelFont GetTextFont(ChartText text) => GetFont(text.GetFont());
 
-    // A text object's font: the Macintosh font number and size at record bytes 18 and 19 (mem 20 and 21, spec §16.7);
-    // 0 and 0, as the library writes, are the System font at 12.
-    private LabelFont GetTextFont(ChartText text)
-        => GetFont(text.Record[18], text.Record[19] == 0 ? 12 : text.Record[19], bold: (text.Record[13] & 0x10) != 0) with { Italic = (text.Record[13] & 0x20) != 0 };
+    private LabelFont GetFont(ChartFont font) => GetFont(font.Family, font.Size, font.Bold) with { Italic = font.Italic };
 
     /// <summary>A text object's font, or the automatic title's (Geneva 9).</summary>
     internal LabelFont TextFont(ChartText? text) => text is null ? GetFont(3, 9, bold: false) : GetTextFont(text);

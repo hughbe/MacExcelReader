@@ -1992,7 +1992,10 @@ Word 22:
 | Bits | Meaning |
 |-----:|---------|
 | 15–13 | Legend position (values below) |
+| 12–10 | Legend spacing: the space between the legend's entries and around them is (value + 2) × 40 twips. Charts Excel makes, and Microsoft's samples, have 1 (120 twips); the library's have 0 (80 twips), which Excel keeps. |
+| 9 | Not used |
 | 8–1 | Saved legend font number |
+| 0 | Not used |
 
 Legend position:
 

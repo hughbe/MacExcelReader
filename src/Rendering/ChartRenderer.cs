@@ -773,15 +773,12 @@ public static class ChartRenderer
             }
 
             var pen = Patterns[(int)line.Pattern - 1];
-            var record = arrow.Record;
-            int tipV = (short)System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(42));
-            int tipH = (short)System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(44));
+            var (tipH, tipV) = arrow.ArrowTip;
             var box = arrow.Area.Box;
             int tailH = tipH > box.Left + box.Width ? box.Left + box.Width : tipH < box.Left ? box.Left : box.Width / 2 + box.Left;
             int tailV = tipV > box.Top + box.Height ? box.Top + box.Height : tipV < box.Top ? box.Top : box.Height / 2 + box.Top;
-            int head = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(18));
-            int back = canvas.Across((((head >> 8) & 15) + 1) * 100);
-            int side = -canvas.Down((((head >> 12) & 15) + 1) * 50);
+            int back = canvas.Across(((int)arrow.HeadLength + 1) * 100);
+            int side = -canvas.Down(((int)arrow.HeadWidth + 1) * 50);
             var tip = TextPoint(tipH, tipV);
             var tail = TextPoint(tailH, tailV);
             int dx = tip.X - tail.X, dy = tip.Y - tail.Y;
@@ -794,10 +791,10 @@ public static class ChartRenderer
             long alongX = (long)back * dx, alongY = (long)back * dy, acrossX = (long)side * -dy, acrossY = (long)side * dx;
             var barb1 = ((int)(tip.X - (acrossX + alongX) / length), (int)(tip.Y - (acrossY + alongY) / length));
             var barb2 = ((int)(tip.X - (alongX - acrossX) / length), (int)(tip.Y - (alongY - acrossY) / length));
-            bool hasHead = ((head >> 8) & 15) != 0, open = (head & 0x80) != 0;
+            bool hasHead = arrow.HeadStyle != ArrowHeadStyle.None, open = arrow.HeadStyle == ArrowHeadStyle.Open;
             // Under a filled head the shaft stops halfway between the barbs' middle and the tip (52.00).
             var end = hasHead && !open ? (((barb1.Item1 + barb2.Item1) / 2 + tip.X) / 2, ((barb1.Item2 + barb2.Item2) / 2 + tip.Y) / 2) : (tip.X, tip.Y);
-            int weight = (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(16)) >> 12) & 3;
+            int weight = (int)line.Weight;
             // The pen is the weight's twips square (38.01), and every line starts half of it left and up (38.06).
             int offsetX = canvas.Across(-(TwipsPerPixel * (weight + 1) >> 1)), offsetY = -canvas.Down(TwipsPerPixel * (weight + 1) >> 1);
             canvas.PenSize = (canvas.Across(TwipsPerPixel * (weight + 1)), canvas.Down(TwipsPerPixel * (weight + 1)));
@@ -1004,9 +1001,8 @@ public static class ChartRenderer
         // default series format.
         private ChartPointFormat SeriesFormat(int series)
         {
-            for (int i = 0; i < chart.PointFormats.Count; i++)
+            foreach (var format in chart.PointFormats)
             {
-                var format = chart.GetPointFormat(i);
                 if (format.SeriesOrPoint == series)
                 {
                     return format;

@@ -183,7 +183,7 @@ public sealed class ChartDocument
 
         for (int i = 0; i < chart.StoredPointFormatCount; i++)
         {
-            chart.PointFormats.Add(reader.ReadBytes(12));
+            chart.PointFormats.Add(new ChartPointFormat(reader.ReadBytes(ChartPointFormat.RecordSize)));
         }
 
         return chart;
@@ -283,10 +283,6 @@ public sealed class ChartDocument
         foreach (var chart in Charts)
         {
             RequireLength(chart.XAxisScale, Chart.ScaleSize, "Chart X-axis scale", allowNull: true);
-            foreach (var format in chart.PointFormats)
-            {
-                RequireLength(format, 12, "Chart point format");
-            }
         }
 
         var writer = new BigEndianWriter();
@@ -393,7 +389,7 @@ public sealed class ChartDocument
 
         foreach (var format in chart.PointFormats)
         {
-            writer.WriteBytes(format);
+            writer.WriteBytes(format.Bytes);
         }
     }
 
@@ -470,7 +466,7 @@ public sealed class ChartDocument
     /// Gets the version Excel 1.00 to 1.06 read the chart as: 2 and 3 are taken as 12 (spec §16.2), whose bit 2 says
     /// the real fonts are hidden in the records.
     /// </summary>
-    internal int OpenedVersion => Version is 2 or 3 ? CurrentVersion : Version;
+    public int OpenedVersion => Version is 2 or 3 ? CurrentVersion : Version;
 
     /// <summary>
     /// Gets the range of the data an axis of a chart shows, as Excel 1.00 takes it for an automatic scale

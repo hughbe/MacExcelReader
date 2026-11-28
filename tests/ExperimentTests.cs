@@ -156,7 +156,7 @@ public class ExperimentTests
         var chart = ChartDocument.Load(SamplePath("Pie Exploded")).MainChart;
         Assert.Equal(ChartType.Pie, chart.Type);
         Assert.Single(chart.PointFormats);
-        Assert.Equal(25, chart.GetPointFormat(0).Explosion);
+        Assert.Equal(25, chart.PointFormats[0].Explosion);
         Assert.Equal(0, chart.DefaultSeriesFormat.Explosion);
     }
 
@@ -172,7 +172,7 @@ public class ExperimentTests
         // and Excel 1.00 saved keeps the library's 0 (spec §16.5).
         var chart = ChartDocument.Load(SamplePath(sample)).MainChart;
         Assert.Equal(byte4, chart.CategoryCount);
-        Assert.Equal(byte5, chart.Record[5]);
+        Assert.Equal(byte5, chart.Excel15CategoryCount & 0xFF);
         Assert.Equal((byte4 << 8) | byte5, chart.Excel15CategoryCount);
     }
 
@@ -343,7 +343,7 @@ public class ExperimentTests
         Assert.Equal([0x00, 0x01, 0x00, 0x00, 0x0F, 0x00], overlay.Record[18..24]);
         Assert.Equal(ChartType.Line, overlay.Type);
         Assert.Equal(ChartType.ColumnOrBar, document.MainChart.Type);
-        Assert.Equal(0, document.MainChart.Record[22] & 0x0F);
+        Assert.Equal(0, document.MainChart.OverlayFlags);
     }
 
     [Fact]
@@ -398,7 +398,7 @@ public class ExperimentTests
         // GALLERY.AREA(3): drop lines, the line format at offset 254.
         var chart = ChartDocument.Load(SamplePath("Area Drop Lines")).MainChart;
         Assert.Equal(ChartType.Area, chart.Type);
-        Assert.Equal(1, chart.Record[255]);
+        Assert.Equal(ChartPattern.Solid, chart.DropLines.Pattern);
     }
 
     [Theory]
@@ -550,7 +550,7 @@ public class ExperimentTests
         var overlay = ChartDocument.Load(SamplePath("Overlay Axis")).OverlayChart!;
         Assert.Equal(ChartPattern.Solid, overlay.CategoryAxis.Line.Pattern);
         Assert.Equal(ChartPattern.None, overlay.ValueAxis.Line.Pattern);
-        Assert.Equal(0x0F, overlay.Record[22]);
+        Assert.Equal(0x0F, overlay.OverlayFlags);
     }
 
     [Theory]
@@ -579,7 +579,7 @@ public class ExperimentTests
     {
         // Pie format 3 pulls out the first slice: the override's series byte holds point 0 (spec §16.8).
         var chart = ChartDocument.Load(SamplePath("Pie Exploded")).MainChart;
-        Assert.Equal(0, chart.GetPointFormat(0).SeriesOrPoint);
+        Assert.Equal(0, chart.PointFormats[0].SeriesOrPoint);
     }
 
     [Fact]
@@ -658,8 +658,8 @@ public class ExperimentTests
         // record holds the point number and marker 7; the series keeps its hollow diamonds (spec §16.8).
         var chart = ChartDocument.Load(SamplePath("Point Markers")).MainChart;
         Assert.Equal(ChartMarker.Diamond, chart.DefaultSeriesFormat.Marker);
-        Assert.Equal([8, 10], Enumerable.Range(0, chart.PointFormats.Count).Select(i => (int)chart.GetPointFormat(i).SeriesOrPoint));
-        Assert.All(Enumerable.Range(0, chart.PointFormats.Count), i => Assert.Equal(ChartMarker.X, chart.GetPointFormat(i).Marker));
+        Assert.Equal([8, 10], Enumerable.Range(0, chart.PointFormats.Count).Select(i => (int)chart.PointFormats[i].SeriesOrPoint));
+        Assert.All(Enumerable.Range(0, chart.PointFormats.Count), i => Assert.Equal(ChartMarker.X, chart.PointFormats[i].Marker));
     }
 
     [Fact]
@@ -668,14 +668,15 @@ public class ExperimentTests
         // Excel 1.00: Format > Patterns on the first series of a column chart: vertical stripes, a grey thick border
         // (spec §16.8). Bytes 5, 9 and 10 stay 0.
         var chart = ChartDocument.Load(SamplePath("Column Fill")).MainChart;
-        var format = chart.GetPointFormat(0);
+        var format = chart.PointFormats[0];
         Assert.Equal(0, format.SeriesOrPoint);
         Assert.Equal(ChartPattern.VerticalStripes, format.AreaPattern);
         Assert.False(format.AutomaticArea);
         Assert.Equal(ChartPattern.Gray, format.Line.Pattern);
         Assert.Equal(ChartLineWeight.Thick, format.Line.Weight);
         Assert.False(format.AutomaticLine);
-        Assert.Equal(new byte[3], new[] { chart.PointFormats[0][5], chart.PointFormats[0][9], chart.PointFormats[0][10] });
+        var bytes = chart.PointFormats[0].ToArray();
+        Assert.Equal(new byte[3], new[] { bytes[5], bytes[9], bytes[10] });
     }
 
     [Fact]
@@ -2081,9 +2082,8 @@ public class ExperimentTests
         // result hidden and in the style bits (spec §16.4).
         var library = ChartDocument.Create(ChartType.ColumnOrBar);
         library.Version = 8;
-        var record = library.MainChart.Record;
-        (record[Chart.CategoryAxisOffset + 3], record[Chart.CategoryAxisOffset + 4]) = ((byte)categoryCode, (byte)categoryIndex);
-        (record[Chart.ValueAxisOffset + 3], record[Chart.ValueAxisOffset + 4]) = ((byte)valueCode, (byte)valueIndex);
+        (library.MainChart.CategoryAxis.Font.FontCode, library.MainChart.CategoryAxis.Font.SizeIndex) = ((byte)categoryCode, (byte)categoryIndex);
+        (library.MainChart.ValueAxis.Font.FontCode, library.MainChart.ValueAxis.Font.SizeIndex) = ((byte)valueCode, (byte)valueIndex);
         var excel = ChartDocument.Load(SamplePath(name));
         Assert.Equal(library.GetLabelFont(library.MainChart.CategoryAxis), excel.GetLabelFont(excel.MainChart.CategoryAxis));
         Assert.Equal(library.GetLabelFont(library.MainChart.ValueAxis), excel.GetLabelFont(excel.MainChart.ValueAxis));
@@ -2112,11 +2112,8 @@ public class ExperimentTests
         {
             axis.SavedFontNumber = 3;
             axis.SavedFontSize = 9;
+            (axis.Font.FontCode, axis.Font.SizeIndex) = (16, 1);
         }
-
-        var record = library.MainChart.Record;
-        (record[Chart.CategoryAxisOffset + 3], record[Chart.CategoryAxisOffset + 4]) = (16, 1);
-        (record[Chart.ValueAxisOffset + 3], record[Chart.ValueAxisOffset + 4]) = (16, 1);
         var excel = ChartDocument.Load(SamplePath($"Chart Version {version:00}"));
         Assert.Equal(12, excel.Version);
         Assert.Equal(excel.GetLabelFont(excel.MainChart.CategoryAxis), library.GetLabelFont(library.MainChart.CategoryAxis));
@@ -2142,9 +2139,7 @@ public class ExperimentTests
         for (int subCode = 0; subCode < 16; subCode++)
         {
             var series = ChartSeries.Create("S", [1, 2, 3], "Data", "R1C1:R1C3");
-            ushort word = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(series.Header.AsSpan(4));
-            word = (ushort)((word & ~0x1FC0) | (formatClass << 10) | (subCode << 6));
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(series.Header.AsSpan(4), word);
+            (series.ValueFormatClass, series.ValueFormatSubCode) = (formatClass, subCode);
             Assert.Equal(excel.Series[subCode].GetValueFormat(excel.Version), series.GetValueFormat(4));
         }
     }

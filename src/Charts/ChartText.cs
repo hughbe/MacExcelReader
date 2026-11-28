@@ -114,6 +114,51 @@ public sealed class ChartText
 
     private ChartAreaFormat? _area;
 
+    /// <summary>Gets the text's font descriptor (spec §16.4).</summary>
+    public ChartFontDescriptor Font => _font ??= new(Record, 10);
+
+    private ChartFontDescriptor? _font;
+
+    /// <summary>Gets or sets the text's Macintosh font number, which Excel saves at mem 20 (spec §16.7).</summary>
+    public byte SavedFontNumber { get => Record[18]; set => Record[18] = value; }
+
+    /// <summary>Gets or sets the text's point size, which Excel saves at mem 21; 0 is the System font's 12.</summary>
+    public byte SavedFontSize { get => Record[19]; set => Record[19] = value; }
+
+    /// <summary>Gets the text's font as Excel draws it: the saved number and size, with the style's bold and italic.</summary>
+    public ChartFont GetFont() => new(SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize, Font.IsBold, Font.IsItalic);
+
+    /// <summary>Sets the text's font as Excel saves it: the codes, the number and size, and the style.</summary>
+    public void SetFont(ChartFont font)
+    {
+        Font.SetCodes(font);
+        SavedFontNumber = (byte)font.Family;
+        SavedFontSize = (byte)font.Size;
+    }
+
+    /// <summary>
+    /// Gets or sets the text's horizontal position in thousandths of the chart's drawing rectangle (mem 0), which
+    /// Excel keeps in step with its box (spec §16.7).
+    /// </summary>
+    public short HorizontalPosition { get => (short)Word(0); set => SetWord(0, (ushort)value); }
+
+    /// <summary>Gets or sets an arrow tip's horizontal position in thousandths of the drawing rectangle (mem 38).</summary>
+    public short ArrowTipHorizontalPosition { get => (short)Word(36); set => SetWord(36, (ushort)value); }
+
+    /// <summary>
+    /// Gets or sets an arrow's tip, where its head is drawn, in twips (mem 46 and 48, spec §16.7). Its tail is the
+    /// point of its box nearest the tip.
+    /// </summary>
+    public ChartPoint ArrowTip
+    {
+        get => new((short)Word(44), (short)Word(42));
+        set
+        {
+            SetWord(44, (ushort)value.X);
+            SetWord(42, (ushort)value.Y);
+        }
+    }
+
     /// <summary>Gets or sets an arrow's head width.</summary>
     public ArrowHeadWidth HeadWidth { get => (ArrowHeadWidth)((Word(18) >> 12) & 3); set => SetWord(18, (ushort)((Word(18) & ~0x3000) | (((int)value & 3) << 12))); }
 

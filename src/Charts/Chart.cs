@@ -153,8 +153,8 @@ public sealed class Chart
     /// <summary>Gets the per-series word list (ignored by Excel on load).</summary>
     public List<ushort> SeriesWords { get; } = [];
 
-    /// <summary>Gets the 12-byte data-point format records.</summary>
-    public List<byte[]> PointFormats { get; } = [];
+    /// <summary>Gets the data-point formats: one for each series (or point) whose format is its own (spec §16.8).</summary>
+    public List<ChartPointFormat> PointFormats { get; } = [];
 
     /// <summary>
     /// Gets the top and left margins, in twips, of the chart's drawing rectangle, which Excel centres in the window's
@@ -205,6 +205,13 @@ public sealed class Chart
     public ushort Excel15CategoryCount => GetWord(4);
 
     /// <summary>
+    /// Gets or sets the four overlay option flags (bits 11–8 of record word 22): Excel sets all of them when it makes
+    /// an overlay; bits 11–10 have no effect, and bits 9 and 8 are <see cref="SharesValueAxisScale"/> and
+    /// <see cref="SharesXAxisScale"/> (spec §16.5).
+    /// </summary>
+    public int OverlayFlags { get => Record[22] & 0x0F; set => Record[22] = (byte)((Record[22] & 0xF0) | (value & 0x0F)); }
+
+    /// <summary>
     /// Gets or sets whether an overlay chart's value axis is scaled over the data of both charts, so the overlay plots
     /// against the main chart's value axis (record offset 22, bit 9). Excel sets it when it makes an overlay.
     /// </summary>
@@ -221,18 +228,15 @@ public sealed class Chart
 
     private ChartPointFormat? _defaultSeriesFormat;
 
-    /// <summary>Gets a view of one of the <see cref="PointFormats"/>.</summary>
-    public ChartPointFormat GetPointFormat(int index) => new(PointFormats[index], 0);
-
     /// <summary>
     /// Adds a data-point format record for one series (or one point of a chart with one series), starting as a copy
     /// of the default series format.
     /// </summary>
     public ChartPointFormat AddPointFormat(byte seriesOrPoint)
     {
-        var record = Record.AsSpan(366, 12).ToArray();
-        PointFormats.Add(record);
-        return new ChartPointFormat(record, 0) { SeriesOrPoint = seriesOrPoint };
+        var format = new ChartPointFormat(Record.AsSpan(366, ChartPointFormat.RecordSize).ToArray()) { SeriesOrPoint = seriesOrPoint };
+        PointFormats.Add(format);
+        return format;
     }
 
     private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(Record.AsSpan(offset));
@@ -278,6 +282,12 @@ public sealed class Chart
 
     /// <summary>Gets or sets the first series in the overlay chart (overlay chart).</summary>
     public int FirstOverlaySeries { get => GetField(0, 2, 8); set => SetField(0, 2, 8, value); }
+
+    /// <summary>
+    /// Gets or sets how much narrower the plot area became when Excel laid out the axes and tick labels, in twips: the
+    /// width before layout less the width after (chart header word 6, spec §16.5).
+    /// </summary>
+    public short PlotNarrowing { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets or sets the column/bar overlap percentage; negative when "Overlapped" is on.</summary>
     public short Overlap { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }
@@ -342,6 +352,43 @@ public sealed class Chart
 
     /// <summary>Gets or sets the legend position.</summary>
     public LegendPosition LegendPosition { get => (LegendPosition)GetField(154, 13, 3); set => SetField(154, 13, 3, (int)value); }
+
+    /// <summary>
+    /// Gets or sets the code for the space between the legend's entries and around them, (code + 2) × 40 twips:
+    /// 1 in charts Excel makes, 0 in the library's (bits 12–10 of the legend word, spec §16.5).
+    /// </summary>
+    public int LegendSpacingCode { get => GetField(154, 10, 3); set => SetField(154, 10, 3, value); }
+
+    /// <summary>Gets the space between the legend's entries and around them, in twips.</summary>
+    public int LegendSpacing => (LegendSpacingCode + 2) * 40;
+
+    /// <summary>
+    /// Gets or sets the legend's Macintosh font number, which Excel hides in bits 8–1 of the legend word and restores
+    /// on load when the chart version has bit 2 set (spec §16.4, §16.5).
+    /// </summary>
+    public int LegendSavedFontNumber { get => GetField(154, 1, 8); set => SetField(154, 1, 8, value); }
+
+    /// <summary>Gets or sets the legend's point size, which Excel hides in byte 7 of the legend's area format; 0 is 12.</summary>
+    public byte LegendSavedFontSize { get => Record[167]; set => Record[167] = value; }
+
+    /// <summary>Gets the legend's font descriptor (spec §16.4).</summary>
+    public ChartFontDescriptor LegendFont => _legendFont ??= new(Record, 156);
+
+    private ChartFontDescriptor? _legendFont;
+
+    /// <summary>
+    /// Gets the legend's font as Excel 1.00 opens it: the hidden number and size when the version has bit 2 set,
+    /// otherwise converted from the Microsoft Chart codes (spec §16.4).
+    /// </summary>
+    public ChartFont GetLegendFont(int version) => LegendFont.Resolve(version, LegendSavedFontNumber, LegendSavedFontSize == 0 ? 12 : LegendSavedFontSize);
+
+    /// <summary>Sets the legend's font as Excel saves it: the codes, the hidden number and size, and the style.</summary>
+    public void SetLegendFont(ChartFont font)
+    {
+        LegendFont.SetCodes(font);
+        LegendSavedFontNumber = font.Family;
+        LegendSavedFontSize = (byte)font.Size;
+    }
 
     /// <summary>Gets or sets the number of text objects as stored (updated on write).</summary>
     internal ushort StoredTextCount { get => GetWord(264); set => SetWord(264, value); }
@@ -452,8 +499,10 @@ public sealed class ChartAxis
     /// <summary>Gets the tick-mark length in twips, which Excel works out when it draws the chart.</summary>
     public short TickLength => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 6)));
 
-    /// <summary>Gets the tick-label font descriptor bytes (on disk, Microsoft Chart codes).</summary>
-    public ReadOnlySpan<byte> Font => _data.AsSpan(_offset + 2, 4);
+    /// <summary>Gets the tick labels' font descriptor (spec §16.4).</summary>
+    public ChartFontDescriptor Font => _font ??= new(_data, _offset + 2);
+
+    private ChartFontDescriptor? _font;
 
     /// <summary>
     /// Gets or sets the tick labels' Macintosh font number that Excel hides in bits 9–2 of the axis line's word, and
@@ -467,24 +516,18 @@ public sealed class ChartAxis
     /// </summary>
     public int SavedFontSize { get => GetHidden(18); set => SetHidden(18, value); }
 
-    /// <summary>Gets whether the tick labels are bold (style bit 4, spec §16.4).</summary>
-    public bool IsBold => (_data[_offset + 5] & 0x10) != 0;
+    /// <summary>
+    /// Gets the tick labels' font as Excel 1.00 opens it: the hidden number and size when the chart version has bit
+    /// 2 set, otherwise converted from the Microsoft Chart codes (spec §16.4).
+    /// </summary>
+    public ChartFont GetFont(int version) => Font.Resolve(version, SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize);
 
-    /// <summary>Gets whether the tick labels are italic (style bit 5, spec §16.4).</summary>
-    public bool IsItalic => (_data[_offset + 5] & 0x20) != 0;
-
-    // The font as Excel 1.00 opens it: the hidden number and size when the chart version has bit 2 set, otherwise
-    // converted back from the Microsoft Chart codes.
-    internal ChartFont GetFont(int version)
+    /// <summary>Sets the tick labels' font as Excel saves it: the codes, the hidden number and size, and the style.</summary>
+    public void SetFont(ChartFont font)
     {
-        if ((version & 4) != 0)
-        {
-            return new(SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize, IsBold, IsItalic);
-        }
-
-        int code = _data[_offset + 3];
-        var (family, size) = ChartFontCodes.FromCodes(code, _data[_offset + 4]);
-        return new(family, size, (code & 0x80) != 0, (code & 0x40) != 0);
+        Font.SetCodes(font);
+        SavedFontNumber = font.Family;
+        SavedFontSize = font.Size;
     }
 
     private int GetHidden(int offset) => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset)) >> 2) & 0xFF;
@@ -571,6 +614,72 @@ public sealed class ChartAreaFormat
 /// </summary>
 public readonly record struct ChartBox(short Top, short Left, short Height, short Width);
 
+/// <summary>A point in a chart's drawing, in twips: across from its left, and up from its foot.</summary>
+public readonly record struct ChartPoint(short X, short Y);
+
+/// <summary>
+/// A view of a 4-byte font descriptor (spec §16.4): on disk, Microsoft Chart's font and size codes, and in byte 3
+/// the style Excel draws with.
+/// </summary>
+public sealed class ChartFontDescriptor
+{
+    private readonly byte[] _data;
+    private readonly int _offset;
+
+    internal ChartFontDescriptor(byte[] data, int offset)
+    {
+        _data = data;
+        _offset = offset;
+    }
+
+    /// <summary>
+    /// Gets or sets the Microsoft Chart font byte: 1 for Geneva, 16 for New York and 32 for anything else, plus 0x80
+    /// for bold and 0x40 for italic.
+    /// </summary>
+    public byte FontCode { get => _data[_offset + 1]; set => _data[_offset + 1] = value; }
+
+    /// <summary>Gets or sets the Microsoft Chart size index, 0 to 2.</summary>
+    public byte SizeIndex { get => _data[_offset + 2]; set => _data[_offset + 2] = value; }
+
+    /// <summary>Gets or sets the style byte, whose bits 7–6 Excel sets in charts it makes without reading them.</summary>
+    public byte Style { get => _data[_offset + 3]; set => _data[_offset + 3] = value; }
+
+    /// <summary>Gets or sets whether the text is bold (style bit 4).</summary>
+    public bool IsBold { get => (Style & 0x10) != 0; set => Style = (byte)(value ? Style | 0x10 : Style & ~0x10); }
+
+    /// <summary>Gets or sets whether the text is italic (style bit 5).</summary>
+    public bool IsItalic { get => (Style & 0x20) != 0; set => Style = (byte)(value ? Style | 0x20 : Style & ~0x20); }
+
+    /// <summary>
+    /// Gets the font Excel opens the codes as: any font byte below 16 is Geneva, below 32 New York, otherwise the
+    /// System font; size index 0, 1 and 2 are 9, 12 and 18 points (12, 18 and 24 for the System font).
+    /// </summary>
+    public ChartFont FromCodes()
+    {
+        var (family, size) = ChartFontCodes.FromCodes(FontCode, SizeIndex);
+        return new(family, size, (FontCode & 0x80) != 0, (FontCode & 0x40) != 0);
+    }
+
+    /// <summary>
+    /// Sets the codes and style for a font as Excel's writer does: 16 for New York, 1 for Geneva and 32 for anything
+    /// else, with 0x80 for bold and 0x40 for italic; the size index (size − 9) / 3 for Geneva and New York and
+    /// (size − 12) / 6 otherwise, from 0 to 2.
+    /// </summary>
+    public void SetCodes(ChartFont font)
+    {
+        bool named = font.Family is 2 or 3;
+        int code = font.Family == 2 ? 16 : font.Family == 3 ? 1 : 32;
+        FontCode = (byte)(code | (font.Bold ? 0x80 : 0) | (font.Italic ? 0x40 : 0));
+        SizeIndex = (byte)Math.Min(2, Math.Max(0, named ? font.Size - 9 : font.Size - 12) / (named ? 3 : 6));
+        IsBold = font.Bold;
+        IsItalic = font.Italic;
+    }
+
+    // With bit 2 of the version, the font hidden in the record and the style; otherwise the codes.
+    internal ChartFont Resolve(int version, int savedNumber, int savedSize)
+        => (version & 4) != 0 ? new(savedNumber, savedSize, IsBold, IsItalic) : FromCodes();
+}
+
 /// <summary>
 /// A view of a 12-byte data-point format record, or the default series format (spec §16.8).
 /// </summary>
@@ -579,11 +688,30 @@ public sealed class ChartPointFormat
     private readonly byte[] _data;
     private readonly int _offset;
 
+    /// <summary>The size of a point-format record.</summary>
+    public const int RecordSize = 12;
+
     internal ChartPointFormat(byte[] data, int offset)
     {
         _data = data;
         _offset = offset;
     }
+
+    /// <summary>Creates a point format from its 12-byte record.</summary>
+    public ChartPointFormat(byte[] record)
+        : this(record, 0)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (record.Length != RecordSize)
+        {
+            throw new ArgumentException($"A point-format record is {RecordSize} bytes.", nameof(record));
+        }
+    }
+
+    /// <summary>Gets a copy of the record's bytes.</summary>
+    public byte[] ToArray() => _data.AsSpan(_offset, RecordSize).ToArray();
+
+    internal ReadOnlySpan<byte> Bytes => _data.AsSpan(_offset, RecordSize);
 
     private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset));
 

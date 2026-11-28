@@ -721,7 +721,13 @@ sealed class ChartCommand : Command<ChartSettings>
             table.AddRow("Options", $"stacked {Program.YesNo(chart.IsStacked)}, 100% {Program.YesNo(chart.IsPercent)}, vary by category {Program.YesNo(chart.VaryByCategory)}");
             table.AddRow("Overlap / cluster spacing", $"{chart.Overlap}% / {chart.ClusterSpacing}%");
             table.AddRow("First pie slice angle", $"{chart.FirstSliceAngle}°");
-            table.AddRow("Legend", chart.HasLegend ? chart.LegendPosition.ToString() : $"none (position {chart.LegendPosition} if added)");
+            table.AddRow("Legend", (chart.HasLegend ? chart.LegendPosition.ToString() : $"none (position {chart.LegendPosition} if added)")
+                + $"; {Font(chart.GetLegendFont(document.OpenedVersion))}, spacing {chart.LegendSpacing} twips");
+            if (chart.OverlayFlags != 0)
+            {
+                table.AddRow("Overlay flags", $"0x{chart.OverlayFlags:X}");
+            }
+
             table.AddRow("Category axis", Axis(chart.CategoryAxis));
             table.AddRow("Value axis", Axis(chart.ValueAxis));
             table.AddRow("Value scale", Scale(chart.ValueScale));
@@ -741,7 +747,7 @@ sealed class ChartCommand : Command<ChartSettings>
             }
 
             var (top, left) = chart.DrawingMargins;
-            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}; tick length {chart.ValueAxis.TickLength}");
+            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, narrowed by {chart.PlotNarrowing}; tick length {chart.ValueAxis.TickLength}");
             if (fonts is not null && chart.Type != ChartType.Pie)
             {
                 // The label boxes Excel lays out and how many labels it reckons fit (37.09, 37.0a; docs/Display.md).
@@ -765,7 +771,7 @@ sealed class ChartCommand : Command<ChartSettings>
             table.AddRow("Default series format", PointFormat(chart.DefaultSeriesFormat));
             for (int i = 0; i < chart.PointFormats.Count; i++)
             {
-                table.AddRow($"Point format {i + 1}", PointFormat(chart.GetPointFormat(i)));
+                table.AddRow($"Point format {i + 1}", PointFormat(chart.PointFormats[i]));
             }
             AnsiConsole.Write(table);
 
@@ -783,12 +789,12 @@ sealed class ChartCommand : Command<ChartSettings>
                         ChartTextKind.FreeText => "Free text",
                         _ => text.Kind.ToString(),
                     };
-                    texts.AddRow(kind, Program.Escape(text.IsArrow ? string.Empty : text.Text ?? "(automatic)"),
+                    texts.AddRow(kind + $" at {text.HorizontalPosition}‰", Program.Escape(text.IsArrow ? string.Empty : text.Text ?? "(automatic)"),
                         text.Kind == ChartTextKind.DataLabel ? $"series {text.SeriesNumber}, point {(text.PointNumber == 255 ? "all" : text.PointNumber)}" : string.Empty,
                         text.IsArrow
-                            ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, "
+                            ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, tip ({text.ArrowTip.X}, {text.ArrowTip.Y}), "
                               + (text.HeadStyle == ArrowHeadStyle.None ? "no head" : $"{text.HeadStyle.ToString().ToLowerInvariant()} head, {text.HeadWidth.ToString().ToLowerInvariant()} width, {text.HeadLength.ToString().ToLowerInvariant()} length")
-                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}");
+                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}");
                 }
 
                 AnsiConsole.Write(texts);
@@ -807,7 +813,7 @@ sealed class ChartCommand : Command<ChartSettings>
                     i < series.Values.Count ? series.Values[i].ToString() : string.Empty);
             }
 
-            table.Caption($"{series.SeriesType switch { 0 => "dates", 3 => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.Version)} / {series.GetValueFormat(document.Version)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
+            table.Caption($"{series.SeriesType switch { 0 => "dates", 3 => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
             AnsiConsole.Write(table);
         }
 
@@ -821,8 +827,11 @@ sealed class ChartCommand : Command<ChartSettings>
             + (format.SeriesLabel ? "; series label" : string.Empty) + (format.PointLabels ? "; point labels" : string.Empty) + (format.PercentLabels ? " (percentages)" : string.Empty)
             + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty);
 
+    private static string Font(ChartFont font)
+        => $"font {font.Family} size {font.Size}{(font.Bold ? " bold" : string.Empty)}{(font.Italic ? " italic" : string.Empty)}";
+
     private static string Axis(ChartAxis axis)
-        => $"font {axis.SavedFontNumber} size {axis.SavedFontSize}{(axis.IsBold ? " bold" : string.Empty)}{(axis.IsItalic ? " italic" : string.Empty)}; ticks major {axis.MajorTickMarks}, minor {axis.MinorTickMarks}; labels {axis.TickLabelPosition} (drawn at {axis.TickLabelsAt}); line {(axis.Line.Pattern == ChartPattern.None ? "hidden" : $"{axis.Line.Pattern} {axis.Line.Weight} at {axis.LineAt}")}; gridlines major {axis.MajorGridlines.Pattern}, minor {axis.MinorGridlines.Pattern}";
+        => $"font {axis.SavedFontNumber} size {axis.SavedFontSize}{(axis.Font.IsBold ? " bold" : string.Empty)}{(axis.Font.IsItalic ? " italic" : string.Empty)}; ticks major {axis.MajorTickMarks}, minor {axis.MinorTickMarks}; labels {axis.TickLabelPosition} (drawn at {axis.TickLabelsAt}); line {(axis.Line.Pattern == ChartPattern.None ? "hidden" : $"{axis.Line.Pattern} {axis.Line.Weight} at {axis.LineAt}")}; gridlines major {axis.MajorGridlines.Pattern}, minor {axis.MinorGridlines.Pattern}";
 
     // Automatic values show what the record holds too: what Excel last worked out when it drew the chart.
     private static string Scale(ChartScale scale)
@@ -1293,19 +1302,12 @@ sealed class NewChartCommand : Command<NewChartSettings>
 
         if (settings.AxisFont is { } axisFont)
         {
-            // The disk's Microsoft Chart codes (spec §16.4), and the real number and size Excel restores from bits 9-2
-            // of the axis line's and major gridlines' words.
+            // The disk's Microsoft Chart codes and the real number and size Excel restores (spec §16.4).
             var parts = axisFont.Split(':');
             int font = int.Parse(parts[0], CultureInfo.InvariantCulture), size = int.Parse(parts[1], CultureInfo.InvariantCulture);
-            foreach (int axis in new[] { 40, 64 })
+            foreach (var axis in new[] { document.MainChart.CategoryAxis, document.MainChart.ValueAxis })
             {
-                var record = document.MainChart.Record;
-                record[axis + 3] = (byte)(font == 2 ? 16 : font == 3 ? 1 : 32);
-                record[axis + 4] = (byte)(font is 2 or 3 ? (size - 9) / 3 : Math.Max(0, (size - 12) / 6));
-                record[axis + 14] = (byte)((record[axis + 14] & 0xFC) | (font >> 6));
-                record[axis + 15] = (byte)((record[axis + 15] & 0x03) | ((font << 2) & 0xFC));
-                record[axis + 18] = (byte)((record[axis + 18] & 0xFC) | (size >> 6));
-                record[axis + 19] = (byte)((record[axis + 19] & 0x03) | ((size << 2) & 0xFC));
+                axis.SetFont(new ChartFont(font, size, false, false));
             }
         }
 
