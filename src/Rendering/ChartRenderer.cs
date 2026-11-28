@@ -953,7 +953,10 @@ public static class ChartRenderer
             int right = boxLeft + boxWidth / TwipsPerPixel - 1;
             int boxHeight = (font.Ascent + font.Descent + font.Leading + 2) * TwipsPerPixel;
             var (_, top) = TextPoint(0, y + boxHeight / 2);
-            TextLine(style, right - font.MeasureText(label, style.Bold) - style.ItalicExtra, top + 1 + font.Ascent, label);
+            // The label's box is as wide as its text, trailing spaces included, and its line is centred in it by its width
+            // without them (33.1d, 33.1f), so a trailing space moves the text right by half its width.
+            int whole = font.MeasureText(label, style.Bold), trimmed = font.MeasureText(label.TrimEnd(' '), style.Bold);
+            TextLine(style, right - whole - style.ItalicExtra + (whole - trimmed + 1) / 2, top + 1 + font.Ascent, label);
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
