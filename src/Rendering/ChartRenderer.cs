@@ -544,8 +544,8 @@ public static class ChartRenderer
         // FixRatio, truncating.
         private static int FixRatio(int numerator, int denominator) => (int)(((long)numerator << 16) / denominator);
 
-        public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold)
-            => font.DrawText(_bitmap, _x + x, _y + baseline, text, bold, false);
+        public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic = false)
+            => font.DrawText(_bitmap, _x + x, _y + baseline, text, bold, italic);
     }
 
     // Draws one chart (the main chart or the overlay) into the canvas.
@@ -610,14 +610,15 @@ public static class ChartRenderer
             var series = document.GetSeries(chart);
             if (!titled && chart == document.MainChart && document.OverlayChart is null && series.Count == 1 && series[0].Name.Length > 0)
             {
-                var (font, bold) = _engine.TextFont(null);
+                var style = _engine.TextFont(null);
+                var font = style.Font;
                 var area = chart.ChartArea.Box;
                 var plot = chart.PlotArea.Box;
                 Span<Range> lines = stackalloc Range[16];
-                var (count, width) = ChartLayoutEngine.Wrap(series[0].Name, area.Width * 4 / 5 / TwipsPerPixel, font, bold, lines);
+                var (count, width) = ChartLayoutEngine.Wrap(series[0].Name, area.Width * 4 / 5 / TwipsPerPixel, style, lines);
                 int boxWidth = (width + 2) * TwipsPerPixel, boxHeight = (count * (font.Ascent + font.Descent + font.Leading) + 2) * TwipsPerPixel;
                 var box = new ChartBox((short)(area.Height - boxHeight), (short)(plot.Left + (plot.Width - boxWidth) / 2), (short)boxHeight, (short)boxWidth);
-                DrawTextBox(series[0].Name, box, (font, bold), ChartHorizontalAlignment.Center);
+                DrawTextBox(series[0].Name, box, style, ChartHorizontalAlignment.Center);
             }
         }
 
@@ -678,9 +679,9 @@ public static class ChartRenderer
         // A text object (33.1b): each line aligned a pixel inside its box, the first baseline a pixel and an ascent
         // below the top, each erasing behind itself (33.0a) unless the box is filled solid or white. Vertical text
         // stacks its characters a line apart in a column an M wide (33.09).
-        private void DrawTextBox(string content, ChartBox box, (MacBitmapFont Font, bool Bold) textFont, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0, bool erase = true)
+        private void DrawTextBox(string content, ChartBox box, LabelFont style, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0, bool erase = true)
         {
-            var (font, bold) = textFont;
+            var (font, bold, italic) = style;
             var (left, top) = TextPoint(box.Left, box.Top + box.Height);
 
             // A border moves the text in by its pen and narrows its room (33.1b).
@@ -689,7 +690,7 @@ public static class ChartRenderer
             int inner = box.Width / TwipsPerPixel - 2 - 2 * pen;
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             Span<Range> lines = stackalloc Range[64];
-            int count = vertical ? content.Length : ChartLayoutEngine.Wrap(content, inner, font, bold, lines).Lines;
+            int count = vertical ? content.Length : ChartLayoutEngine.Wrap(content, inner, style, lines).Lines;
             // Free text is aligned up and down in its room, the box less a pixel and the border (33.03).
             int room = canvas.Down(box.Height) - 1 - 2 * pen, textHeight = count * lineHeight;
             top += verticalAlignment switch
@@ -723,7 +724,7 @@ public static class ChartRenderer
 
                 for (int i = 0; i < content.Length; i++)
                 {
-                    canvas.Text(font, x, baseline + i * lineHeight, content.AsSpan(i, 1), bold);
+                    canvas.Text(font, x, baseline + i * lineHeight, content.AsSpan(i, 1), bold, italic);
                 }
 
                 return;
@@ -732,7 +733,7 @@ public static class ChartRenderer
             for (int i = 0; i < Math.Min(count, lines.Length); i++)
             {
                 var line = content.AsSpan()[lines[i]].TrimEnd(' ');
-                int width = font.MeasureText(line, bold);
+                int width = font.MeasureText(line, bold) + style.ItalicExtra;
                 int x = alignment switch
                 {
                     ChartHorizontalAlignment.Left => left + 1,
@@ -740,20 +741,22 @@ public static class ChartRenderer
                     _ => left + 1 + (inner + 1 - width) / 2,
                 };
 
-                TextLine(font, x, top + 1 + font.Ascent + i * lineHeight, line, bold, erase);
+                TextLine(style, x, top + 1 + font.Ascent + i * lineHeight, line, erase);
             }
         }
 
         // A line of text (33.09), on a rectangle erased from a pixel left of it to its end and from its ascent to a pixel
         // below its descent (33.0a), unless the text's box is filled solid or white.
-        private void TextLine(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> line, bool bold, bool erase = true)
+        // Italic text erases half its ascent further right.
+        private void TextLine(LabelFont style, int x, int baseline, ReadOnlySpan<char> line, bool erase = true)
         {
+            var (font, bold, italic) = style;
             if (erase)
             {
-                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold), baseline + font.Descent + 1, false);
+                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold) + style.ItalicExtra, baseline + font.Descent + 1, false);
             }
 
-            canvas.Text(font, x, baseline, line, bold);
+            canvas.Text(font, x, baseline, line, bold, italic);
         }
 
         // An arrow (52.00–52.04): its head at its tip (record offsets 42 and 44, mem 46 and 48) and its tail at the
@@ -867,21 +870,21 @@ public static class ChartRenderer
             }
 
             var plot = chart.PlotArea.Box;
-            var (font, bold) = _engine.ValueFont;
+            var style = _engine.ValueFont;
             int room = _engine.ValueLabelRoom(chart.ChartArea.Box, plot.Width);
             Span<char> text = stackalloc char[96];
             int count = TickCount(value: true);
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
-                int length = ChartLayoutEngine.FormatInRoom(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, font, bold, text);
+                int length = ChartLayoutEngine.FormatInRoom(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style.Font, style.Bold, text);
                 if (chart.IsBar)
                 {
-                    DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, font, bold);
+                    DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, style);
                 }
                 else
                 {
-                    DrawLabelBeside(text[..length], plot.Top + (int)((long)plot.Height * i / count), ChartAxisKind.Value, font, bold);
+                    DrawLabelBeside(text[..length], plot.Top + (int)((long)plot.Height * i / count), ChartAxisKind.Value, style);
                 }
             }
         }
@@ -900,7 +903,7 @@ public static class ChartRenderer
                 return;
             }
 
-            var (font, bold) = _engine.CategoryFont;
+            var style = _engine.CategoryFont;
             if (chart.XScale is { } xScale)
             {
                 // A scatter chart's X labels, at each major unit, as the value labels are.
@@ -909,8 +912,8 @@ public static class ChartRenderer
                 Span<char> number = stackalloc char[96];
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatInRoom(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, font, bold, number);
-                    DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, font, bold);
+                    int length = ChartLayoutEngine.FormatInRoom(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style.Font, style.Bold, number);
+                    DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
                 return;
@@ -923,19 +926,20 @@ public static class ChartRenderer
                 string label = _engine.CategoryTickLabel(i, chart.PlotArea.Box.Width, chart.ChartArea.Box, out int slot);
                 if (chart.IsBar)
                 {
-                    DrawLabelBeside(label, CategoryAt(i, categories), ChartAxisKind.Category, font, bold);
+                    DrawLabelBeside(label, CategoryAt(i, categories), ChartAxisKind.Category, style);
                 }
                 else
                 {
-                    DrawLabelBelow(label, CategoryAt(i, categories), chart.CategoryAxis, font, bold, slot);
+                    DrawLabelBelow(label, CategoryAt(i, categories), chart.CategoryAxis, style, slot);
                 }
             }
         }
 
         // A label beside an upright axis: right-aligned a pixel inside the axis's widest label box, which ends two tick
         // lengths left of the plot area, the box a line and a pixel's margin high, centred on the label's place.
-        private void DrawLabelBeside(ReadOnlySpan<char> label, int y, ChartAxisKind axis, MacBitmapFont font, bool bold)
+        private void DrawLabelBeside(ReadOnlySpan<char> label, int y, ChartAxisKind axis, LabelFont style)
         {
+            var font = style.Font;
             var plot = chart.PlotArea.Box;
             var (_, boxWidth) = document.GetTickLabelSize(chart, fonts, axis);
             int tick = (axis == ChartAxisKind.Value ? chart.ValueAxis : chart.CategoryAxis).TickLength;
@@ -943,18 +947,19 @@ public static class ChartRenderer
             int right = boxLeft + boxWidth / TwipsPerPixel - 1;
             int boxHeight = (font.Ascent + font.Descent + font.Leading + 2) * TwipsPerPixel;
             var (_, top) = TextPoint(0, y + boxHeight / 2);
-            TextLine(font, right - font.MeasureText(label, bold), top + 1 + font.Ascent, label, bold);
+            TextLine(style, right - font.MeasureText(label, style.Bold) - style.ItalicExtra, top + 1 + font.Ascent, label);
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
         // inside, the box's top two tick lengths below the axis.
-        private void DrawLabelBelow(ReadOnlySpan<char> label, int x, ChartAxis axis, MacBitmapFont font, bool bold, int slot = int.MaxValue / 2)
+        private void DrawLabelBelow(ReadOnlySpan<char> label, int x, ChartAxis axis, LabelFont style, int slot = int.MaxValue / 2)
         {
+            var font = style.Font;
             // Next to the axis, the box's top stands two tick lengths below its line; low, below the plot area; high,
             // its foot two tick lengths above the plot area.
             var plot = chart.PlotArea.Box;
             Span<Range> lines = stackalloc Range[16];
-            var (count, width) = ChartLayoutEngine.Wrap(label, slot, font, bold, lines);
+            var (count, width) = ChartLayoutEngine.Wrap(label, slot, style, lines);
             count = Math.Max(1, Math.Min(count, lines.Length));
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             int boxHeight = (count * lineHeight + 2) * TwipsPerPixel;
@@ -969,8 +974,8 @@ public static class ChartRenderer
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
-                int lineWidth = font.MeasureText(line, bold);
-                TextLine(font, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, bold);
+                int lineWidth = font.MeasureText(line, style.Bold) + style.ItalicExtra;
+                TextLine(style, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line);
             }
         }
 
@@ -1502,16 +1507,17 @@ public static class ChartRenderer
         // top there (2).
         private void DrawLabel(ChartText template, string text, int x, int y, int align, int vertical = 1)
         {
-            var (font, bold) = _engine.TextFont(template);
+            var style = _engine.TextFont(template);
+            var font = style.Font;
             Span<Range> lines = stackalloc Range[16];
-            var (count, width) = ChartLayoutEngine.Wrap(text, chart.ChartArea.Box.Width / 5 / TwipsPerPixel, font, bold, lines);
+            var (count, width) = ChartLayoutEngine.Wrap(text, chart.ChartArea.Box.Width / 5 / TwipsPerPixel, style, lines);
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             int boxWidth = (width + 2) * TwipsPerPixel, boxHeight = (Math.Max(1, count) * lineHeight + 2) * TwipsPerPixel;
             int left = align switch { 0 => x - (boxWidth >> 1), 1 => x, _ => x - boxWidth };
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
             var (boxLeft, boxTop) = TextPoint(left, bottom + boxHeight);
-            DrawTextBox(text, box, (font, bold), template.HorizontalAlignment);
+            DrawTextBox(text, box, style, template.HorizontalAlignment);
         }
 
         // 56.04: a slice's radii and edge. Each radius runs from the centre to the edge, both nudged by the pen
@@ -1561,7 +1567,8 @@ public static class ChartRenderer
             DrawArea(chart.LegendArea, box);
             bool stacked = chart.LegendPosition is LegendPosition.Vertical or LegendPosition.Corner;
             var layout = _engine.GetLegendLayout(chart.ChartArea.Box, stacked);
-            var (font, bold) = _engine.LegendFont;
+            var style = _engine.LegendFont;
+            var (font, bold, _) = style;
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             int left = box.Left + layout.Spacing, x = left, top = box.Top + box.Height - layout.Spacing, column = 0;
             Span<char> number = stackalloc char[64];
@@ -1569,13 +1576,13 @@ public static class ChartRenderer
             for (int i = 0; i < layout.Entries; i++)
             {
                 var text = _engine.LegendText(i, number);
-                var (count, _) = ChartLayoutEngine.Wrap(text, layout.TextRoom, font, bold, lines);
+                var (count, _) = ChartLayoutEngine.Wrap(text, layout.TextRoom, style, lines);
                 var (boxLeft, boxTop) = TextPoint(x, top);
                 int baseline = boxTop + 1 + font.Ascent;
                 DrawLegendKey(i, layout.Categories, boxLeft + 1, baseline, layout.Key / 2, font.Ascent);
                 for (int line = 0; line < Math.Min(count, lines.Length); line++)
                 {
-                    TextLine(font, boxLeft + layout.Key - 1, baseline + line * lineHeight, text[lines[line]].TrimEnd(' '), bold);
+                    TextLine(style, boxLeft + layout.Key - 1, baseline + line * lineHeight, text[lines[line]].TrimEnd(' '));
                 }
 
                 if (stacked)

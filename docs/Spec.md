@@ -1747,7 +1747,8 @@ converts the codes back, and the conversion is not the exact reverse:
 | 16–31 | New York | 9, 12, 18 |
 | 32–63 | System | 12, 18, 24 |
 
-So a 15-point Geneva comes back as 18. Font number 0 is the System font and 1 the application font, Geneva:
+So a 15-point Geneva comes back as 18. Library charts of version 8 with codes from 0 to `0x50`, opened and saved by
+Excel 1.00, came back as this table gives (`Font Codes H1` to `H4`). Font number 0 is the System font and 1 the application font, Geneva:
 charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library charts 0 and 0, the System font at
 12. `CLOCK.CH`'s hour labels, font byte `0xA0` and style `0xD0`, are bold.
 

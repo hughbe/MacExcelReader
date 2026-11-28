@@ -1843,6 +1843,7 @@ public class ExperimentTests
         ["Labels Small Window"] = 7,
         ["Layout Legend Corner Categories"] = 6,
         ["Draw Zero Stacked Area"] = 8,
+        ["Font Codes H3"] = 7,
     };
 
     public static TheoryData<string> AxisCharts() => new(AllSamples()
@@ -1910,6 +1911,7 @@ public class ExperimentTests
     [InlineData("Scale Bar Window 180", 6)]
     [InlineData("Library Line", 11)]
     [InlineData("Draw Zero Stacked Area", 8)]
+    [InlineData("Font Codes H3", 7)]
     public void Scale_LabelSpaces(string name, int expected)
     {
         if (SystemFonts.Value is not { } fonts)
@@ -2064,5 +2066,26 @@ public class ExperimentTests
         // logarithmic axis leaves out values that are not positive (37.16).
         var document = ChartDocument.Load(SamplePath(name));
         Assert.Equal((min, max), document.GetDataRange(document.MainChart));
+    }
+
+    [Theory]
+    [InlineData("Font Codes H1", 1, 2, 0x10, 1)]
+    [InlineData("Font Codes H2", 0, 1, 0x81, 0)]
+    [InlineData("Font Codes H3", 32, 2, 0x50, 2)]
+    [InlineData("Font Codes H4", 0x0F, 0, 0x1F, 2)]
+    public void FontCodes_OpenAsExcelConvertsThem(string name, int categoryCode, int categoryIndex, int valueCode, int valueIndex)
+    {
+        // Library charts of version 8, without the hidden fonts, with these codes in the axes' font descriptors,
+        // opened and saved by Excel 1.00: Excel converted the codes back as the library does, any code below 16 to
+        // Geneva and index 2 to 18 points (24 for the System font), with 0x80 bold and 0x40 italic, and saved the
+        // result hidden and in the style bits (spec §16.4).
+        var library = ChartDocument.Create(ChartType.ColumnOrBar);
+        library.Version = 8;
+        var record = library.MainChart.Record;
+        (record[Chart.CategoryAxisOffset + 3], record[Chart.CategoryAxisOffset + 4]) = ((byte)categoryCode, (byte)categoryIndex);
+        (record[Chart.ValueAxisOffset + 3], record[Chart.ValueAxisOffset + 4]) = ((byte)valueCode, (byte)valueIndex);
+        var excel = ChartDocument.Load(SamplePath(name));
+        Assert.Equal(library.GetLabelFont(library.MainChart.CategoryAxis), excel.GetLabelFont(excel.MainChart.CategoryAxis));
+        Assert.Equal(library.GetLabelFont(library.MainChart.ValueAxis), excel.GetLabelFont(excel.MainChart.ValueAxis));
     }
 }

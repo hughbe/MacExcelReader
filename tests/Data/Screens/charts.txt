@@ -80,3 +80,7 @@ Draw Labels General Line	G:G2 saved	0
 Draw Pie Percent Thirds	G:G3 saved	0
 Draw Pie Percent Small	G:G4 saved	0
 Draw Pie Values	G:G5 saved	0
+Font Codes H1	H:H1 saved	0
+Font Codes H2	H:H2 saved	0
+Font Codes H3	H:H3 saved	0
+Font Codes H4	H:H4 saved	0

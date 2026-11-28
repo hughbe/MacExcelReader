@@ -42,21 +42,11 @@ internal sealed class ChartLayoutEngine
     // The size of an axis's largest label box.
     private readonly record struct Extent(int Height, int Width);
 
-    // An axis's label font as Excel sets it for measuring (33.22).
-    private readonly record struct LabelFont(MacBitmapFont Font, bool Bold)
-    {
-        public int Height => Font.Ascent + Font.Descent;
-
-        public int LineHeight => Font.Ascent + Font.Descent + Font.Leading;
-
-        public int Measure(ReadOnlySpan<char> text) => Font.MeasureText(text, Bold);
-    }
-
     /// <summary>The value axis's label font, as Excel sets it to measure and draw the labels.</summary>
-    internal (MacBitmapFont Font, bool Bold) ValueFont => (_valueFont.Font, _valueFont.Bold);
+    internal LabelFont ValueFont => _valueFont;
 
     /// <summary>The category axis's label font.</summary>
-    internal (MacBitmapFont Font, bool Bold) CategoryFont => (_categoryFont.Font, _categoryFont.Bold);
+    internal LabelFont CategoryFont => _categoryFont;
 
     /// <summary>The room, in pixels, the value axis's number labels are formatted in (37.2c).</summary>
     internal int ValueLabelRoom(ChartBox area, int plotWidth)
@@ -338,7 +328,7 @@ internal sealed class ChartLayoutEngine
     internal ReadOnlySpan<char> CategoryText(int index, Span<char> number) => CategoryLabel(index, number);
 
     /// <summary>The legend's font.</summary>
-    internal (MacBitmapFont Font, bool Bold) LegendFont => (GetLegendFont().Font, GetLegendFont().Bold);
+    internal LabelFont LegendFont => GetLegendFont();
 
     // A single series' legend lists its categories, unless the chart is an area chart or an overlay has series.
     private bool LegendShowsCategories()
@@ -817,9 +807,11 @@ internal sealed class ChartLayoutEngine
     internal static (int Lines, int Width) Wrap(ReadOnlySpan<char> text, int width, MacBitmapFont font, bool bold, Span<Range> lines)
         => Wrap(text, width, new LabelFont(font, bold), lines);
 
-    private static (int Lines, int Width) Wrap(ReadOnlySpan<char> text, int width, LabelFont font, Span<Range> ranges)
+    // Italic text (33.1f) wraps in half the font's ascent less room, and each line is that much wider.
+    internal static (int Lines, int Width) Wrap(ReadOnlySpan<char> text, int width, LabelFont font, Span<Range> ranges)
     {
-        int lines = 0, widest = 0, start = 0;
+        int lines = 0, widest = 0, start = 0, extra = font.ItalicExtra;
+        width -= extra;
         while (start < text.Length)
         {
             int used = 0, words = 0, at = start;
@@ -873,7 +865,7 @@ internal sealed class ChartLayoutEngine
             }
 
             lines++;
-            widest = Math.Max(widest, used);
+            widest = Math.Max(widest, used + extra);
             start = at;
         }
 
@@ -913,7 +905,7 @@ internal sealed class ChartLayoutEngine
     private LabelFont GetFont(ChartAxis axis)
     {
         var font = _document.GetLabelFont(axis);
-        return GetFont(font.Family, font.Size, font.Bold);
+        return GetFont(font.Family, font.Size, font.Bold) with { Italic = font.Italic };
     }
 
     // The legend's font: the number Excel hides in bits 8-1 of the legend word and the size in the legend area's
@@ -921,26 +913,23 @@ internal sealed class ChartLayoutEngine
     private LabelFont GetLegendFont()
     {
         var record = _chart.Record;
-        if ((_document.Version & 4) != 0)
+        if ((_document.OpenedVersion & 4) != 0)
         {
             int number = (BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(154)) >> 1) & 0xFF;
-            return GetFont(number, record[167] == 0 ? 12 : record[167], (record[159] & 0x10) != 0);
+            return GetFont(number, record[167] == 0 ? 12 : record[167], (record[159] & 0x10) != 0) with { Italic = (record[159] & 0x20) != 0 };
         }
 
         var (family, size) = ChartFontCodes.FromCodes(record[157], record[158]);
-        return GetFont(family, size, (record[157] & 0x80) != 0);
+        return GetFont(family, size, (record[157] & 0x80) != 0) with { Italic = (record[157] & 0x40) != 0 };
     }
 
     // A text object's font: the Macintosh font number and size at record bytes 18 and 19 (mem 20 and 21, spec §16.7);
     // 0 and 0, as the library writes, are the System font at 12.
-    private LabelFont GetTextFont(ChartText text) => GetFont(text.Record[18], text.Record[19] == 0 ? 12 : text.Record[19], bold: (text.Record[13] & 0x10) != 0);
+    private LabelFont GetTextFont(ChartText text)
+        => GetFont(text.Record[18], text.Record[19] == 0 ? 12 : text.Record[19], bold: (text.Record[13] & 0x10) != 0) with { Italic = (text.Record[13] & 0x20) != 0 };
 
     /// <summary>A text object's font, or the automatic title's (Geneva 9).</summary>
-    internal (MacBitmapFont Font, bool Bold) TextFont(ChartText? text)
-    {
-        var font = text is null ? GetFont(3, 9, bold: false) : GetTextFont(text);
-        return (font.Font, font.Bold);
-    }
+    internal LabelFont TextFont(ChartText? text) => text is null ? GetFont(3, 9, bold: false) : GetTextFont(text);
 
     // 33.1d: a text object's box: its lines and widest line, or for vertical text its stacked columns, with a pixel of
     // margin all round and a pixel more each side for a border.
@@ -987,3 +976,16 @@ internal sealed class ChartLayoutEngine
 /// many tick labels Excel reckons fit along the value axis and the category (scatter X) axis.
 /// </summary>
 public readonly record struct ChartLayout(ChartBox ChartArea, int TopMargin, int LeftMargin, ChartBox PlotArea, short TickLength, int ValueLabelSpaces, int CategoryLabelSpaces);
+
+/// <summary>A chart text's font as Excel sets it to measure and draw (33.22): the bitmap, and bold and italic.</summary>
+internal readonly record struct LabelFont(MacBitmapFont Font, bool Bold, bool Italic = false)
+{
+    public int Height => Font.Ascent + Font.Descent;
+
+    public int LineHeight => Font.Ascent + Font.Descent + Font.Leading;
+
+    /// <summary>The width italic text takes beyond its characters: half the font's ascent (33.0a, 33.1f).</summary>
+    public int ItalicExtra => Italic ? Font.Ascent / 2 : 0;
+
+    public int Measure(ReadOnlySpan<char> text) => Font.MeasureText(text, Bold);
+}

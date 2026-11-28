@@ -464,7 +464,13 @@ public sealed class ChartDocument
     /// record (<see cref="ChartAxis.SavedFontNumber"/>, <see cref="ChartAxis.SavedFontSize"/>), or for a Microsoft Chart
     /// file, whose version lacks bit 2, the font converted back from its codes (spec §16.4).
     /// </summary>
-    public ChartFont GetLabelFont(ChartAxis axis) => axis.GetFont(Version);
+    public ChartFont GetLabelFont(ChartAxis axis) => axis.GetFont(OpenedVersion);
+
+    /// <summary>
+    /// Gets the version Excel 1.00 to 1.06 read the chart as: 2 and 3 are taken as 12 (spec §16.2), whose bit 2 says
+    /// the real fonts are hidden in the records.
+    /// </summary>
+    internal int OpenedVersion => Version is 2 or 3 ? CurrentVersion : Version;
 
     /// <summary>
     /// Gets the range of the data an axis of a chart shows, as Excel 1.00 takes it for an automatic scale

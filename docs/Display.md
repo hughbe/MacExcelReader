@@ -524,7 +524,10 @@ right, or centred at (room + 1 − width) / 2. Free text is aligned up and down 
 pixel and twice the pen (`33.03`): at the top, at the foot, or centred at (room − text height + 1) / 2. Vertical
 text stacks its characters a line apart in a column an M wide (`33.09`), the first baseline two pixels and an
 ascent below the top; the column erases one rectangle, as wide as its widest character. Text takes its font, size and style from its font descriptor (`33.22`; spec §16.4): bold from bit 4 of the
-style byte and italic from bit 5.
+style byte and italic from bit 5. Italic text is half the font's ascent wider: a line wraps in that much less
+room and is that much wider when aligned (`33.1f`), and its erased rectangle runs that much further right
+(`33.0a`); vertical italic text is that much taller (`33.1e`). QuickDraw slants each row of the glyphs right by
+half its distance from the bottom of the font's rectangle, rounded down (`Font Codes H3`).
 
 **Arrows** (`52.00`–`52.04`) are text objects (spec §16.7) drawn from the tail, the point of the box nearest the
 tip, to the tip, both mapped as points. A head's barbs stand (length + 1) × 100 twips back along the arrow and
@@ -567,7 +570,7 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, all 81 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, all 85 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, `CLOCK.CH`, and charts Excel
