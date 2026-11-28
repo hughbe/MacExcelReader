@@ -505,8 +505,10 @@ base, so an area whose values are all on the axis shows only its tops (`Draw Zer
 
 **Clipping** (`31.03`, `31.06`): the series are clipped to the plot area within the chart area, its foot taken 60
 twips (three pixels' worth at 72 dots an inch) lower for line, area and scatter charts, and a scatter chart's right
-side as much further. Drop lines, hi-lo lines and markers are clipped instead to the plot area widened by 4 pixels
-on every side, within the chart area (`53.00`, `54.00`), and labels are not clipped by the series.
+side as much further. Hi-lo lines and markers are clipped instead to the plot area widened by 4 pixels on every
+side, within the chart area (`53.00`, `54.00`); drop lines to the plot area widened by 4 pixels left and right only
+(`3c.06`; `Draw Thick Drop Lines`, whose thick line would otherwise run a row past the axis). Labels are not
+clipped by the series.
 
 **Pies** (`56.00`–`56.05`): the pie is a circle as wide as the plot area's smaller side, in its middle (`56.01`).
 Each slice runs from the running total of the values' sizes so far, as a share of 360°, truncated to whole
@@ -576,7 +578,8 @@ its foot there, centred or its top there up and down.
   middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
 * A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
   runs down; in a stacked chart of more than one series it is centred both ways on the middle of the column's own
-  part (`Draw Stacked Column Labels`); a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
+  part (`Draw Stacked Column Labels`), and a bar's is centred across the middle of its part with its foot on the
+  bar's upper edge (`39.04`; `Draw Stacked Bar Labels`); a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
   right of the point, centred on it up and down. They show the value in its series' values format (spec §16.9;
 `Draw Labels Format Percent`, `Draw Labels Format Scientific`), which for General is General in the room of a
 long line (`Draw Labels General`, `Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too
@@ -591,7 +594,7 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, 101 of the 104 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, 103 of the 104 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick
@@ -607,7 +610,4 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
   `Chart 102 Categories`).
 * Why value labels in the currency format, whose positive section ends in a space, stand 2 pixels right of where
   the renderer aligns them (`Draw Labels Format Currency`, 396 pixels): the layout's widths agree with Excel's.
-* Where stacked bars' labels stand: Excel puts them near the segments' ends rather than in their middles
-  (`Draw Stacked Bar Labels`, 513 pixels; `39.01` passes `39.04` a different mode for bars).
-* Why one thick drop line ends a row lower in the renderer than in Excel (`Draw Thick Drop Lines`, 3 pixels).
 * How Excel 1.03 and 1.5 draw charts, which no capture has yet.

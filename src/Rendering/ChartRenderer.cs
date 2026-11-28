@@ -1068,7 +1068,9 @@ public static class ChartRenderer
             var scale = chart.ValueScale;
             int baseAt = ValueAt(Math.Clamp(scale.CrossesAt, scale.Minimum, scale.Maximum));
             var labels = new List<(int Series, int Point, int Middle, int End, bool Below, bool Centred)>();
-            // Stacked columns of more than one series are labelled in the middle of their own part (39.01).
+            // Stacked columns and bars of more than one series are labelled over the middle of their own part (39.01,
+            // 39.04): a column's label centred on it both ways, a bar's centred across with its foot on the bar's upper
+            // edge.
             bool centred = stacked && all.Count > 1;
             for (int s = 0; s < all.Count; s++)
             {
@@ -1095,7 +1097,7 @@ public static class ChartRenderer
                     // A column's label is drawn even when the column is too short to draw.
                     if (format.PointLabels)
                     {
-                        labels.Add((s, i, from + width / 2, centred ? (at + foot) / 2 : at, at < baseAt, centred));
+                        labels.Add((s, i, centred && bar ? from + width : from + width / 2, centred ? (at + foot) / 2 : at, at < baseAt, centred));
                     }
 
                     // A column no pixel wide is drawn a pixel wide; one no pixel high is not drawn.
@@ -1148,7 +1150,7 @@ public static class ChartRenderer
                 {
                     if (bar)
                     {
-                        DrawLabel(template, text, end, middle, 0, 1);
+                        DrawLabel(template, text, end, middle, 0, 0);
                     }
                     else
                     {
@@ -1758,7 +1760,7 @@ public static class ChartRenderer
         private int LineValueAt(IReadOnlyList<ChartSeries> all, int series, int point, bool scatter)
             => chart.IsStacked && !scatter ? ValueAt(StackedTotal(all, series, point)) : ValueAt(all[series].Values[point].ToDouble());
 
-        // Drop lines, hi-lo lines and markers are clipped to the plot area widened by 4 pixels each side, within the
+        // Hi-lo lines and markers are clipped to the plot area widened by 4 pixels each side, within the
         // chart area (31.03).
         private void ClipToWidenedPlotArea()
         {
@@ -1787,7 +1789,10 @@ public static class ChartRenderer
                 return;
             }
 
-            ClipToWidenedPlotArea();
+            // Drop lines are clipped to the plot area widened by 4 pixels left and right only (3c.06).
+            var (left, top, right, bottom) = PlotRectangle();
+            var (areaLeft, _, areaRight, _) = AreaRectangle(chart.ChartArea.Box);
+            canvas.Clip((Math.Max(left - 4, areaLeft), top, Math.Min(right + 4, areaRight), bottom));
             SetPen(line.Weight);
             var (px, py) = LinePoint(x, y);
             canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);

@@ -98,8 +98,8 @@ Draw Legend Thick Shadow	C:L2 saved	0
 Draw Stacked Column Labels	C:S1 saved	0
 Draw Stacked Line Labels	C:S2 saved	0
 Draw Thick Gridlines	C:G1 saved	0
-Draw Thick Drop Lines	C:D1 saved	3
+Draw Thick Drop Lines	C:D1 saved	0
 Draw Medium Hi-Lo Lines	C:D2 saved	0
 Draw Medium Drop Lines Area	C:D3 saved	0
-Draw Stacked Bar Labels	C:B1 saved	513
+Draw Stacked Bar Labels	C:B1 saved	0
 Draw Stacked Column One Series	C:B2 saved	0
