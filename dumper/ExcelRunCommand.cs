@@ -46,12 +46,17 @@ sealed class RunSettings : CommandSettings
     public string[] Drag { get; init; } = [];
 
     [CommandOption("--click <TEXT>")]
-    [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box. Repeatable.")]
+    [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box, unless it is a check box already ticked. Repeatable.")]
     public string[] Click { get; init; } = [];
 
     [CommandOption("--capture-modal <TITLE>")]
-    [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button. TITLE=FILE names the PNG, as for --capture. Repeatable.")]
+    [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button, " +
+        "or click its Next button when the next --capture-modal is its next page (\"Preview: Page 2\" after \"Preview: Page 1\"). TITLE=FILE names the PNG, as for --capture. Repeatable, in the order the windows come up.")]
     public string[] CaptureModal { get; init; } = [];
+
+    [CommandOption("--memory")]
+    [Description("With each capture, also save the Mac's 4MB of memory beside the PNG, as FILE.ram, to read what Excel holds at that moment.")]
+    public bool Memory { get; init; }
 
     [CommandOption("-o|--output <DIR>")]
     [Description("Where to write captured windows (default: the current folder).")]
@@ -184,6 +189,10 @@ sealed class RunCommand : Command<RunSettings>
                 string png = Path.Combine(settings.Output, captures[i].File);
                 File.WriteAllBytes(png, ReadScreen(raw, File.ReadAllText(raw + ".rect")).ToPng());
                 AnsiConsole.MarkupLine($"Captured \"{Markup.Escape(captures[i].Title)}\" as [bold]{Markup.Escape(png)}[/].");
+                if (settings.Memory && File.Exists(raw + ".ram"))
+                {
+                    File.Copy(raw + ".ram", png + ".ram", overwrite: true);
+                }
             }
 
             AnsiConsole.MarkupLine($"Driver ran; Excel's saves are on [bold]{Markup.Escape(settings.Disk)}[/]. Next: [bold]excel-test check[/].");
@@ -366,7 +375,8 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
         config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
-        config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => $"[{Quote(MacRoman(c.Title))}] = {settings.Capture.Length + i + 1}"))} }},");
+        config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => $"{{ title = {Quote(MacRoman(c.Title))}, index = {settings.Capture.Length + i + 1} }}"))} }},");
+        config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");
         foreach (var (title, x1, y1, x2, y2) in drags)
@@ -465,10 +475,13 @@ sealed class RunCommand : Command<RunSettings>
         const int Width = 512, Height = 342, Stride = Width / 8;
         byte[] screen = File.ReadAllBytes(path);
         int left = 0, top = 0, right = Width, bottom = Height;
+        bool topRight = false, bottomLeft = false;
         if (rectangle is not null)
         {
             var parts = rectangle.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => int.Parse(p, CultureInfo.InvariantCulture)).ToArray();
             (left, top, right, bottom) = (Math.Max(parts[0], 0), Math.Max(parts[1], 0), Math.Min(parts[2], Width), Math.Min(parts[3], Height));
+            topRight = parts[1] >= 0 && parts[2] <= Width;
+            bottomLeft = parts[0] >= 0 && parts[3] <= Height;
         }
 
         var bitmap = new MonoBitmap(right - left, bottom - top);
@@ -481,10 +494,15 @@ sealed class RunCommand : Command<RunSettings>
         }
 
         // The shadow is the frame moved 1 pixel right and down, so the top right and bottom left corners are the
-        // desktop's: white, as ExcelRenderer draws them.
-        if (rectangle is not null)
+        // desktop's: white, as ExcelRenderer draws them. A window running off the screen, such as Print Preview's,
+        // which fills it, keeps what the screen has there.
+        if (topRight)
         {
             bitmap[bitmap.Width - 1, 0] = false;
+        }
+
+        if (bottomLeft)
+        {
             bitmap[0, bitmap.Height - 1] = false;
         }
 

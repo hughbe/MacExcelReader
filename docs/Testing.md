@@ -293,7 +293,15 @@ How it works:
   check box: `PRINT?()` in a `.commands` file shows the Print dialog, `--click Preview` ticks the box before the
   script answers it with Return, and `--capture-modal "Preview: Page 1=Preview.png"` captures Excel's preview
   window when it comes up and closes it with its Cancel button, after which Driver carries on. PRINT's own
-  arguments do not reach the box: `PRINT(1,,,1,TRUE)` prints.
+  arguments do not reach the box: `PRINT(1,,,1,TRUE)` prints. The box stays ticked from one Print to the next, so
+  `--click` leaves a check box that is already ticked alone. The `--capture-modal` captures are made in the order
+  given, each when its window comes up; one followed by the same title with the next number (`Preview: Page 2`
+  after `Preview: Page 1`) moves on with the window's Next button instead of closing it, so one Print can be
+  captured page by page, and several files' Prints one after another.
+- **Memory.** `--memory` saves the Mac's 4MB of memory with each capture, beside its PNG as `FILE.png.ram`, to read
+  what Excel holds at that moment. Print Preview's page is a QuickDraw picture in memory (version 1, framed by the
+  print record's page rectangle, such as `0000 0000 02F0 0280` followed by `11 01`), so the picture of each page can
+  be cut out of the memory and read opcode by opcode.
 - **Failures.** If Driver does not finish within `--timeout` seconds of emulated time (default 3600), `run`
   leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png`. `--work DIR`
   keeps it anyway, `--screen FILE` saves the last screen, and `--show` opens MAME's window at real speed to

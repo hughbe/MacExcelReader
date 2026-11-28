@@ -240,6 +240,20 @@ local function item_named(w, text)
   return nil
 end
 
+-- Whether a dialog's item is a check box (kind 5) that is already ticked: its control's value is 1.
+local function item_checked(w, item)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return false end
+  local p = (r32(items) & 0xFFFFFF) + 2
+  for _ = 2, item do
+    local length = r8(p + 13)
+    p = p + 14 + length + (length % 2)
+  end
+  if r8(p + 12) & 0x7F ~= 5 then return false end
+  local c = r32(p) & 0xFFFFFF
+  return c ~= 0 and r32(c) & 0xFFFFFF ~= 0 and s16((r32(c) & 0xFFFFFF) + 18) == 1
+end
+
 -- Whether the formula bar is being edited: its cancel and enter boxes are drawn only then, the cancel box at about
 -- x 99–113 and the enter box at x 117–131, y 21–35 on the screen. The enter box is looked at, clear of the pointer
 -- after a click on the cancel box.
@@ -311,16 +325,26 @@ local function wait_for_alert(text, seconds)
   local stop = now() + seconds
   while true do
     -- A window Driver's command left up that a --capture-modal names, such as Print Preview's: captured, then
-    -- closed with its Cancel button.
-    for title, index in pairs(CONFIG.modal) do
-      local m = not captured[index] and window_titled(title)
-      if m then
-        wait(3)
-        capture(index, title, m.address)
-        captured[index] = true
-        if not click_control(m.address, "Cancel") then say("no Cancel button in \"" .. title .. "\"") end
-        wait(2)
+    -- closed with its Cancel button, or moved on with its Next button when the next --capture-modal is another
+    -- window (the preview's next page). The captures are made in order.
+    local next_modal = nil
+    for _, m in ipairs(CONFIG.modal) do
+      if not captured[m.index] then next_modal = m break end
+    end
+    local m = next_modal and window_titled(next_modal.title)
+    if m then
+      wait(3)
+      capture(next_modal.index, next_modal.title, m.address)
+      captured[next_modal.index] = true
+      local after = nil
+      for _, n in ipairs(CONFIG.modal) do
+        if not captured[n.index] then after = n break end
       end
+      -- Next when the next capture is this window's next page ("Preview: Page 2" after "Preview: Page 1").
+      local stem, number = next_modal.title:match("^(.-)(%d+)$")
+      local button = (after and stem and after.title == stem .. (tonumber(number) + 1)) and "Next" or "Cancel"
+      if not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
+      wait(2)
     end
     local w = front()
     if w and w.kind == 2 then
@@ -328,10 +352,11 @@ local function wait_for_alert(text, seconds)
       local t = dialog_text(w.address)
       if t:find(text, 1, true) then return end
       say("dialog: " .. t)
-      -- Each --click item the dialog has, before Return.
+      -- Each --click item the dialog has, before Return. A check box already ticked, as Print's Preview box stays
+      -- from one Print to the next, is left as it is.
       for _, name in ipairs(CONFIG.clicks) do
         local item = item_named(w.address, name)
-        if item then
+        if item and not item_checked(w.address, item) then
           click_item(w.address, item)
           wait(1)
           say("clicked \"" .. name .. "\"")
@@ -411,6 +436,13 @@ capture = function(i, title, address)
   local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
   local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
   save_screen("capture" .. i .. ".bin")
+  if CONFIG.memory then
+    local t = {}
+    for m = 0, 0x3FFFFF, 4 do t[#t + 1] = string.pack(">I4", r32(m)) end
+    local f = io.open("capture" .. i .. ".bin.ram", "wb")
+    f:write(table.concat(t))
+    f:close()
+  end
   local f = io.open("capture" .. i .. ".bin.rect", "w")
   f:write(string.format("%d %d %d %d", left - 1, top - 19, right + 2, bottom + 2))
   f:close()
