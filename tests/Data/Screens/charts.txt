@@ -63,3 +63,15 @@ Draw Geneva 9 Window 09	G:G09 saved	0
 Draw Geneva 9 Window 10	G:G10 saved	0
 Draw Geneva 9 Window 11	G:G11 saved	0
 Draw Geneva 9 Window 12	G:G12 saved	0
+Draw Arrow	V:A1 saved	0
+Draw Arrow Heads	V:A2 saved	0
+Draw Arrow Patterns	V:A3 saved	0
+Draw Clock	V:A4 saved	0
+Draw Overlay Axis	V:A5 saved	0
+Draw Point Markers Arrow	V:A6 saved	0
+Draw Drop Lines	V:D1 saved	0
+Draw Drop Lines Area	V:D2 saved	0
+Draw Hi-Lo Lines	V:D3 saved	0
+Draw Drop And Hi-Lo Lines	V:D4 saved	0
+Draw Drop Lines Stacked Area	V:D5 saved	0
+Draw Zero Stacked Area	V:E1 saved	0

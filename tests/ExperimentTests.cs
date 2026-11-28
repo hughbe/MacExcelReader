@@ -1842,6 +1842,7 @@ public class ExperimentTests
         ["Scale Window New York 9"] = 5,
         ["Labels Small Window"] = 7,
         ["Layout Legend Corner Categories"] = 6,
+        ["Draw Zero Stacked Area"] = 8,
     };
 
     public static TheoryData<string> AxisCharts() => new(AllSamples()
@@ -1908,6 +1909,7 @@ public class ExperimentTests
     [InlineData("Scale Bar Window 120", 4)]
     [InlineData("Scale Bar Window 180", 6)]
     [InlineData("Library Line", 11)]
+    [InlineData("Draw Zero Stacked Area", 8)]
     public void Scale_LabelSpaces(string name, int expected)
     {
         if (SystemFonts.Value is not { } fonts)

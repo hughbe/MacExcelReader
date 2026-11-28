@@ -178,17 +178,25 @@ public static class ChartRenderer
             }
         }
 
+        /// <summary>The pen's size, in pixels: each point of a line is the pen's rectangle down and right of it.</summary>
+        public (int Width, int Height) PenSize { get; set; } = (1, 1);
+
         public void Line(int x1, int y1, int x2, int y2, ulong pen = Solid)
         {
+            if (PenSize.Width <= 0 || PenSize.Height <= 0)
+            {
+                return;
+            }
+
             if (x1 == x2)
             {
-                PenFill(x1, Math.Min(y1, y2), x1 + 1, Math.Max(y1, y2) + 1, pen);
+                LineFill(x1, Math.Min(y1, y2), x1 + 1, Math.Max(y1, y2) + 1, pen);
                 return;
             }
 
             if (y1 == y2)
             {
-                PenFill(Math.Min(x1, x2), y1, Math.Max(x1, x2) + 1, y1 + 1, pen);
+                LineFill(Math.Min(x1, x2), y1, Math.Max(x1, x2) + 1, y1 + 1, pen);
                 return;
             }
 
@@ -235,13 +243,17 @@ public static class ChartRenderer
                 int left = Math.Max((int)(leftEdge >> 16), minX), right = Math.Min((int)(rightEdge >> 16), maxX);
                 if (right > left)
                 {
-                    PenFill(left, y, right, y + 1, pen);
+                    LineFill(left, y, right, y + 1, pen);
                 }
 
                 leftEdge += slope;
                 rightEdge += slope;
             }
         }
+
+        // A slab of a line, widened by the pen's size.
+        private void LineFill(int left, int top, int right, int bottom, ulong pen)
+            => PenFill(left, top, right + PenSize.Width - 1, bottom + PenSize.Height - 1, pen);
 
         /// <summary>
         /// QuickDraw's FillPoly: the region the polygon's edges make. Each edge that is not upright adds PutLine's
@@ -588,7 +600,8 @@ public static class ChartRenderer
                     DrawArea(text.Area, text.Area.Box);
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
-                        text.Area.Border.Pattern != ChartPattern.None ? 1 : 0);
+                        text.Area.Border.Pattern != ChartPattern.None ? 1 : 0,
+                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White));
                 }
 
                 titled |= text.Kind == ChartTextKind.ChartTitle;
@@ -662,18 +675,13 @@ public static class ChartRenderer
             return (left, bottom - canvas.Down(box.Height + 19), left + canvas.Across(box.Width + 19), bottom);
         }
 
-        // A text object (33.1b): its box erased, from its left edge to a pixel short of its right and from a pixel
-        // below its top (inferred from the samples), then each line aligned a pixel inside, the first baseline a
-        // pixel and an ascent below the top. Vertical text stacks its characters a line apart in a column an M
-        // wide (33.09).
-        private void DrawTextBox(string content, ChartBox box, (MacBitmapFont Font, bool Bold) textFont, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0)
+        // A text object (33.1b): each line aligned a pixel inside its box, the first baseline a pixel and an ascent
+        // below the top, each erasing behind itself (33.0a) unless the box is filled solid or white. Vertical text
+        // stacks its characters a line apart in a column an M wide (33.09).
+        private void DrawTextBox(string content, ChartBox box, (MacBitmapFont Font, bool Bold) textFont, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0, bool erase = true)
         {
             var (font, bold) = textFont;
             var (left, top) = TextPoint(box.Left, box.Top + box.Height);
-            if (pen == 0)
-            {
-                canvas.Fill(left, top + 1, left + box.Width / TwipsPerPixel - 1, top + box.Height / TwipsPerPixel, false);
-            }
 
             // A border moves the text in by its pen and narrows its room (33.1b).
             left += pen;
@@ -700,9 +708,22 @@ public static class ChartRenderer
                     _ => left + 1 + (inner - column) / 2,
                 };
 
+                // A column of characters erases one rectangle, as wide as the widest (33.0a).
+                int widest = 0;
+                foreach (char c in content)
+                {
+                    widest = Math.Max(widest, font.MeasureText([c], bold));
+                }
+
+                int baseline = top + 2 + font.Ascent;
+                if (erase)
+                {
+                    canvas.Fill(x - 1, baseline - font.Ascent, x + widest, baseline + font.Descent + (content.Length - 1) * lineHeight + 1, false);
+                }
+
                 for (int i = 0; i < content.Length; i++)
                 {
-                    canvas.Text(font, x, top + 2 + font.Ascent + i * lineHeight, content.AsSpan(i, 1), bold);
+                    canvas.Text(font, x, baseline + i * lineHeight, content.AsSpan(i, 1), bold);
                 }
 
                 return;
@@ -719,8 +740,20 @@ public static class ChartRenderer
                     _ => left + 1 + (inner + 1 - width) / 2,
                 };
 
-                canvas.Text(font, x, top + 1 + font.Ascent + i * lineHeight, line, bold);
+                TextLine(font, x, top + 1 + font.Ascent + i * lineHeight, line, bold, erase);
             }
+        }
+
+        // A line of text (33.09), on a rectangle erased from a pixel left of it to its end and from its ascent to a pixel
+        // below its descent (33.0a), unless the text's box is filled solid or white.
+        private void TextLine(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> line, bool bold, bool erase = true)
+        {
+            if (erase)
+            {
+                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold), baseline + font.Descent + 1, false);
+            }
+
+            canvas.Text(font, x, baseline, line, bold);
         }
 
         // An arrow (52.00–52.04): its head at its tip (record offsets 42 and 44, mem 46 and 48) and its tail at the
@@ -759,24 +792,24 @@ public static class ChartRenderer
             var barb1 = ((int)(tip.X - (acrossX + alongX) / length), (int)(tip.Y - (acrossY + alongY) / length));
             var barb2 = ((int)(tip.X - (alongX - acrossX) / length), (int)(tip.Y - (alongY - acrossY) / length));
             bool hasHead = ((head >> 8) & 15) != 0, open = (head & 0x80) != 0;
-            var end = hasHead && !open ? ((barb1.Item1 + barb2.Item1) / 2, (barb1.Item2 + barb2.Item2) / 2) : (tip.X, tip.Y);
+            // Under a filled head the shaft stops halfway between the barbs' middle and the tip (52.00).
+            var end = hasHead && !open ? (((barb1.Item1 + barb2.Item1) / 2 + tip.X) / 2, ((barb1.Item2 + barb2.Item2) / 2 + tip.Y) / 2) : (tip.X, tip.Y);
             int weight = (System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(record.AsSpan(16)) >> 12) & 3;
+            // The pen is the weight's twips square (38.01), and every line starts half of it left and up (38.06).
             int offsetX = canvas.Across(-(TwipsPerPixel * (weight + 1) >> 1)), offsetY = -canvas.Down(TwipsPerPixel * (weight + 1) >> 1);
+            canvas.PenSize = (canvas.Across(TwipsPerPixel * (weight + 1)), canvas.Down(TwipsPerPixel * (weight + 1)));
             canvas.Line(tail.X + offsetX, tail.Y + offsetY, end.Item1 + offsetX, end.Item2 + offsetY, pen);
-            if (!hasHead)
-            {
-                return;
-            }
-
-            if (open)
+            if (hasHead && open)
             {
                 canvas.Line(barb1.Item1 + offsetX, barb1.Item2 + offsetY, tip.X + offsetX, tip.Y + offsetY, pen);
                 canvas.Line(barb2.Item1 + offsetX, barb2.Item2 + offsetY, tip.X + offsetX, tip.Y + offsetY, pen);
             }
-            else
+            else if (hasHead)
             {
                 canvas.FillPolygon([(tip.X, tip.Y), barb2, barb1], pen);
             }
+
+            canvas.PenSize = (1, 1);
         }
 
         // 52.02: a length by Newton's method in integers, from the larger side up.
@@ -910,7 +943,7 @@ public static class ChartRenderer
             int right = boxLeft + boxWidth / TwipsPerPixel - 1;
             int boxHeight = (font.Ascent + font.Descent + font.Leading + 2) * TwipsPerPixel;
             var (_, top) = TextPoint(0, y + boxHeight / 2);
-            canvas.Text(font, right - font.MeasureText(label, bold), top + 1 + font.Ascent, label, bold);
+            TextLine(font, right - font.MeasureText(label, bold), top + 1 + font.Ascent, label, bold);
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
@@ -933,14 +966,11 @@ public static class ChartRenderer
             };
             var (_, top) = TextPoint(0, topAt);
             var (boxLeft, _) = TextPoint(x - (width + 2) * TwipsPerPixel / 2, 0);
-            // The box is erased first, as a data label's is, from its left edge to a pixel short of its right and from a
-            // pixel below its top (inferred from the samples).
-            canvas.Fill(boxLeft, top + 1, boxLeft + width + 1, top + 1 + count * lineHeight, false);
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
                 int lineWidth = font.MeasureText(line, bold);
-                canvas.Text(font, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, bold);
+                TextLine(font, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, bold);
             }
         }
 
@@ -1009,7 +1039,7 @@ public static class ChartRenderer
             }
 
             // A bar chart's categories run up the plot area (37.24), its values across.
-            ClipToPlotArea();
+            ClipToSeries();
             bool bar = chart.IsBar;
             var plot = chart.PlotArea.Box;
             var all = document.GetSeries(chart);
@@ -1131,7 +1161,26 @@ public static class ChartRenderer
         }
 
         // Columns and areas are clipped to the plot area; a line chart's lines and markers, and data labels, are not.
-        private void ClipToPlotArea() => canvas.Clip(PlotRectangle());
+        // The series are clipped to the plot area within the chart area (31.03, 31.06), its foot taken 60 twips (three
+        // pixels' worth) lower for line, area and scatter charts, and a scatter chart's right side as much further.
+        private (int Left, int Top, int Right, int Bottom) SeriesClip()
+        {
+            var (left, top, right, bottom) = PlotRectangle();
+            if (chart.Type is ChartType.Line or ChartType.Area or ChartType.Scatter)
+            {
+                bottom += canvas.Down(3 * TwipsPerPixel);
+            }
+
+            if (chart.Type == ChartType.Scatter)
+            {
+                right += canvas.Across(3 * TwipsPerPixel);
+            }
+
+            var (areaLeft, areaTop, areaRight, areaBottom) = AreaRectangle(chart.ChartArea.Box);
+            return (Math.Max(left, areaLeft), Math.Max(top, areaTop), Math.Min(right, areaRight), Math.Min(bottom, areaBottom));
+        }
+
+        private void ClipToSeries() => canvas.Clip(SeriesClip());
 
         // An area's base at a category (55.02): the tops of the series below it when stacked; otherwise the category
         // axis's line, moved half a pen (10 twips) toward the area's top, so the area leaves the axis's line showing.
@@ -1173,7 +1222,7 @@ public static class ChartRenderer
             int categories = Math.Max(1, (int)chart.CategoryCount);
             var scale = chart.ValueScale;
             var below = new double[categories];
-            ClipToPlotArea();
+            ClipToSeries();
             var points = new List<(int X, int Y)>();
             var labels = new List<(int Series, int X, int Y)>();
             double[] topsOfLast = [];
@@ -1205,19 +1254,21 @@ public static class ChartRenderer
                 var format = SeriesFormat(s);
                 if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
                 {
-                    // The border runs along the tops, up the left side where the polygon closes, and down the right
-                    // side a pixel in (inferred: two samples show it), but not along the base, clipped to the area
-                    // itself (55.01), so it stops short of the polygon's right edge.
-                    canvas.ClipToRegion = true;
+                    // The border (55.01) runs along the tops, clipped short of the last point; down the right side a
+                    // pen in, from the last point (a pen lower when the tops fall to it) to a pen above the base; and
+                    // down the left side from the first point to a pen above the base. It does not run along the base.
+                    var (clipLeft, clipTop, clipRight, clipBottom) = SeriesClip();
+                    var last = points[count - 1];
+                    canvas.Clip((clipLeft, clipTop, Math.Min(clipRight, last.X), clipBottom));
                     for (int i = 0; i < count - 1; i++)
                     {
                         canvas.Line(points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y);
                     }
 
-                    canvas.Line(points[^1].X, points[^1].Y, points[0].X, points[0].Y);
-                    canvas.Line(points[count - 1].X - 1, points[count - 1].Y, points[count].X - 1, points[count].Y);
-
-                    canvas.ClipToRegion = false;
+                    int rightTop = count > 1 && last.Y < points[count - 2].Y ? last.Y + 1 : last.Y;
+                    canvas.Line(last.X - 1, rightTop, points[count].X - 1, points[count].Y - 1);
+                    canvas.Line(points[0].X, points[0].Y, points[^1].X, points[^1].Y - 1);
+                    ClipToSeries();
                 }
 
                 if (format.SeriesLabel && count > 0)
@@ -1239,7 +1290,6 @@ public static class ChartRenderer
             }
 
             // Drop lines from the top series' points, once every area is drawn (55.00).
-            canvas.Clip(null);
             if (all.Count > 0)
             {
                 for (int i = 0; i < Math.Min(all[^1].Values.Count, categories); i++)
@@ -1247,6 +1297,8 @@ public static class ChartRenderer
                     DrawDropLine(CategoryAt(i, categories), ValueAt(topsOfLast[i]));
                 }
             }
+
+            canvas.Clip(null);
 
             // A series' label (55.03) is centred halfway up the series between its two middle categories, once every
             // area is drawn.
@@ -1522,7 +1574,7 @@ public static class ChartRenderer
                 DrawLegendKey(i, layout.Categories, boxLeft + 1, baseline, layout.Key / 2, font.Ascent);
                 for (int line = 0; line < Math.Min(count, lines.Length); line++)
                 {
-                    canvas.Text(font, boxLeft + layout.Key - 1, baseline + line * lineHeight, text[lines[line]].TrimEnd(' '), bold);
+                    TextLine(font, boxLeft + layout.Key - 1, baseline + line * lineHeight, text[lines[line]].TrimEnd(' '), bold);
                 }
 
                 if (stacked)
@@ -1598,6 +1650,7 @@ public static class ChartRenderer
 
             // 53.00: each series' lines, with a drop line from each point as it goes; then the hi-lo lines (53.01);
             // then every series' markers (53.03).
+            ClipToSeries();
             int categories = Math.Max(1, (int)chart.CategoryCount);
             var all = document.GetSeries(chart);
             bool single = all.Count == 1;
@@ -1632,6 +1685,8 @@ public static class ChartRenderer
                 }
             }
 
+            // Hi-lo lines and markers are clipped as drop lines are (53.00, 54.00).
+            ClipToWidenedPlotArea();
             if (!scatter)
             {
                 DrawHiLoLines(all, categories);
@@ -1656,20 +1711,27 @@ public static class ChartRenderer
                 // Point labels (53.04) start 5 pixels right of their point, centred on it up and down.
                 if (format.PointLabels)
                 {
+                    canvas.Clip(null);
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
                         DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate), x + 5 * TwipsPerPixel, ValueAt(values[i].ToDouble()), 1, 1);
                     }
+
+                    ClipToWidenedPlotArea();
                 }
             }
+
+            canvas.Clip(null);
         }
 
-        // Drop and hi-lo lines are clipped to the plot area widened by 4 pixels each side (3c.06).
+        // Drop lines, hi-lo lines and markers are clipped to the plot area widened by 4 pixels each side, within the
+        // chart area (31.03).
         private void ClipToWidenedPlotArea()
         {
             var (left, top, right, bottom) = PlotRectangle();
-            canvas.Clip((left - 4, top, right + 4, bottom));
+            var (areaLeft, areaTop, areaRight, areaBottom) = AreaRectangle(chart.ChartArea.Box);
+            canvas.Clip((Math.Max(left - 4, areaLeft), Math.Max(top - 4, areaTop), Math.Min(right + 4, areaRight), Math.Min(bottom + 4, areaBottom)));
         }
 
         // The plot area as a pixel rectangle (38.04): its lower left corner mapped, and its size and 19 twips more
@@ -1695,7 +1757,7 @@ public static class ChartRenderer
             ClipToWidenedPlotArea();
             var (px, py) = LinePoint(x, y);
             canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);
-            canvas.Clip(null);
+            ClipToSeries();
         }
 
         // Hi-lo lines (53.01): at each category, from half a pen off the lowest point up to the highest.
@@ -1707,7 +1769,6 @@ public static class ChartRenderer
                 return;
             }
 
-            ClipToWidenedPlotArea();
             for (int i = 0; i < categories; i++)
             {
                 int low = int.MaxValue, high = int.MinValue;
@@ -1727,8 +1788,6 @@ public static class ChartRenderer
                     canvas.Line(px, py, px, py - canvas.Down(high - low), Patterns[(int)line.Pattern - 1]);
                 }
             }
-
-            canvas.Clip(null);
         }
 
         // Where an X value falls across a scatter chart's plot area.
