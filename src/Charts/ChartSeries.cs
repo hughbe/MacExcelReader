@@ -90,6 +90,53 @@ public sealed class ChartSeries
         set => Header[0] = (byte)((Header[0] & 0x1F) | ((value & 7) << 5));
     }
 
+    /// <summary>
+    /// Gets the Excel number-format index of the categories (the first array) as Excel 1.00 opens the series: from
+    /// header word 14 when the chart version has bit 3 set, otherwise derived from Microsoft Chart's format class and
+    /// sub-code in word 2, or for dates from byte 66 (spec §16.9).
+    /// </summary>
+    public int GetCategoryFormat(int version)
+    {
+        if ((version & 8) != 0)
+        {
+            return (Header[14] & 0x3F);
+        }
+
+        return SeriesType switch
+        {
+            3 => 0,
+            1 or 2 => FormatFromClass(Header[2], Header[3]),
+            _ => (Header[66] & 13) == 13 ? ((Header[3] & 0x30) == 0 ? 10 : 11)
+                : (Header[66] & 12) == 12 ? 12
+                : (Header[66] & 5) == 5 ? 13
+                : 10,
+        };
+    }
+
+    /// <summary>
+    /// Gets the Excel number-format index of the values (the second array) as Excel 1.00 opens the series: from
+    /// header word 16 when the chart version has bit 3 set, otherwise derived from the format class and sub-code in
+    /// word 4 (spec §16.9).
+    /// </summary>
+    public int GetValueFormat(int version) => (version & 8) != 0 ? Header[16] & 0x3F : FormatFromClass(Header[4], Header[5]);
+
+    // Microsoft Chart's format class (bits 12-10) and sub-code (bits 9-6) as an Excel format: a sub-code of 0 picks
+    // the format without decimals. Classes 6 and 7 set none; Excel 1.00 then took 0.00 (`Format Class` samples).
+    private static int FormatFromClass(byte high, byte low)
+    {
+        int word = (high << 8) | low, subCode = (word >> 6) & 0xF;
+        return ((word >> 10) & 7) switch
+        {
+            0 => 9,
+            1 => subCode == 0 ? 1 : 2,
+            2 => 0,
+            3 => 1,
+            4 => subCode == 0 ? 5 : 6,
+            5 => subCode == 0 ? 7 : 8,
+            _ => 2,
+        };
+    }
+
     /// <summary>Gets or sets whether the series belongs to the first list.</summary>
     public bool InFirstList
     {

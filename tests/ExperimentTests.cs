@@ -2088,4 +2088,64 @@ public class ExperimentTests
         Assert.Equal(library.GetLabelFont(library.MainChart.CategoryAxis), excel.GetLabelFont(excel.MainChart.CategoryAxis));
         Assert.Equal(library.GetLabelFont(library.MainChart.ValueAxis), excel.GetLabelFont(excel.MainChart.ValueAxis));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(16)]
+    [InlineData(28)]
+    public void ChartVersion_DecidesWhereFontsComeFrom(int version)
+    {
+        // Library charts of each version with Geneva 9 hidden in the axes and New York, index 1, in their codes,
+        // opened and saved by Excel 1.00 (`Chart Version` samples): a version with bit 2 set, or 2 or 3, which Open
+        // takes as 12, keeps the hidden fonts; the others convert the codes to New York 12. Excel refused version 1
+        // (spec §16.2, §16.4).
+        var library = ChartDocument.Create(ChartType.ColumnOrBar);
+        library.Version = (ushort)version;
+        foreach (var axis in new[] { library.MainChart.CategoryAxis, library.MainChart.ValueAxis })
+        {
+            axis.SavedFontNumber = 3;
+            axis.SavedFontSize = 9;
+        }
+
+        var record = library.MainChart.Record;
+        (record[Chart.CategoryAxisOffset + 3], record[Chart.CategoryAxisOffset + 4]) = (16, 1);
+        (record[Chart.ValueAxisOffset + 3], record[Chart.ValueAxisOffset + 4]) = (16, 1);
+        var excel = ChartDocument.Load(SamplePath($"Chart Version {version:00}"));
+        Assert.Equal(12, excel.Version);
+        Assert.Equal(excel.GetLabelFont(excel.MainChart.CategoryAxis), library.GetLabelFont(library.MainChart.CategoryAxis));
+        Assert.Equal(excel.GetLabelFont(excel.MainChart.ValueAxis), library.GetLabelFont(library.MainChart.ValueAxis));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void FormatClass_GivesTheFormatExcelOpensWith(int formatClass)
+    {
+        // Line charts of version 4 (bit 3 clear) whose 16 series give the values format class `formatClass` and
+        // sub-codes 0 to 15, opened and saved by Excel 1.00 (`Format Class` samples): Excel saved, in word 16, the
+        // format the library derives (spec §16.9).
+        var excel = ChartDocument.Load(SamplePath($"Format Class {formatClass}"));
+        Assert.Equal(16, excel.Series.Count);
+        for (int subCode = 0; subCode < 16; subCode++)
+        {
+            var series = ChartSeries.Create("S", [1, 2, 3], "Data", "R1C1:R1C3");
+            ushort word = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(series.Header.AsSpan(4));
+            word = (ushort)((word & ~0x1FC0) | (formatClass << 10) | (subCode << 6));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(series.Header.AsSpan(4), word);
+            Assert.Equal(excel.Series[subCode].GetValueFormat(excel.Version), series.GetValueFormat(4));
+        }
+    }
 }

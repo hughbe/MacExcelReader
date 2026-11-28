@@ -560,17 +560,21 @@ its foot there, centred or its top there up and down.
   middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
 * A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
   runs down; a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
-  right of the point, centred on it up and down. They show the value in General (`Draw Labels General`,
-`Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too short to draw still has its label.
+  right of the point, centred on it up and down. They show the value in its series' values format (spec §16.9;
+`Draw Labels Format Percent`, `Draw Labels Format Scientific`), which for General is General in the room of a
+long line (`Draw Labels General`, `Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too
+short to draw still has its label.
 
-**Labels and titles** sit as the layout put them (above): value labels right-aligned a pixel inside the widest
+**Labels and titles** sit as the layout put them (above). Value labels, and a scatter chart's X labels, are in the
+first series' values format (`37.35`; `Draw Labels Format Axis`), General with the room of the label's slot when
+that is General. Value labels right-aligned a pixel inside the widest
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
 centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
 axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, all 85 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, 88 of the 89 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, `CLOCK.CH`, and charts Excel
@@ -583,5 +587,7 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions,
   its scatter X labels, and 1.5's automatic titles and axis titles (`Area Drop Lines`, `Scatter`, `BREAK CHART`,
   `Chart 102 Categories`).
+* Why value labels in the currency format, whose positive section ends in a space, stand 2 pixels right of where
+  the renderer aligns them (`Draw Labels Format Currency`, 396 pixels): the layout's widths agree with Excel's.
 * How Excel draws what no capture has yet: stacked columns' and lines' data labels, minor ticks, thicker series
   lines and borders, the legend's border and background, and charts in Excel 1.03 and 1.5.

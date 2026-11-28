@@ -652,19 +652,19 @@ internal sealed class ChartLayoutEngine
             max = ChartAutomaticScale.Pow10(Floor(max));
         }
 
-        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit);
+        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit, NumberLabelFormat);
 
         static int Floor(double value) => (int)Math.Floor(value);
     }
 
     // 37.2c: of the ends (and, for a unit that is not whole, the values a unit inside them), the label with the most
     // characters, laid out in the slot.
-    private static Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit)
+    private static Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit, int format = 0)
     {
         int room = Math.Max(slot / TwipsPerPixel, 4 * font.Measure("0"));
-        Span<char> best = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
-        Span<char> text = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
-        int bestLength = FormatInRoom(min, room, font, best);
+        Span<char> best = stackalloc char[256];
+        Span<char> text = stackalloc char[256];
+        int bestLength = FormatNumberLabel(min, room, font, format, best);
         bool fractional = Math.Truncate(unit) - unit != 0;
         ReadOnlySpan<double> others = fractional ? [max, min + unit, max - unit] : [max];
         foreach (double value in others)
@@ -675,7 +675,7 @@ internal sealed class ChartLayoutEngine
                 continue;
             }
 
-            int length = FormatInRoom(value, room, font, text);
+            int length = FormatNumberLabel(value, room, font, format, text);
             if (length > bestLength)
             {
                 text[..length].CopyTo(best);
@@ -685,6 +685,25 @@ internal sealed class ChartLayoutEngine
 
         var (lines, width) = Wrap(best[..bestLength], slot / TwipsPerPixel, font);
         return Box(lines, width, font);
+    }
+
+    /// <summary>
+    /// The number format the value axis's labels (and a scatter chart's X labels) take: the first series' values
+    /// format (37.35), General when there is no series.
+    /// </summary>
+    internal int NumberLabelFormat => _document.SeriesOf(_chart) is { Length: > 0 } series ? series[0].GetValueFormat(_document.OpenedVersion) : 0;
+
+    /// <summary>A number label (33.01): General in the room, or the value in another format.</summary>
+    internal static int FormatNumberLabel(double value, int room, LabelFont font, int format, Span<char> destination)
+    {
+        if (format == 0)
+        {
+            return FormatInRoom(value, room, font, destination);
+        }
+
+        string text = ExcelValueFormatter.Format(value, format);
+        text.AsSpan(0, Math.Min(text.Length, destination.Length)).CopyTo(destination);
+        return Math.Min(text.Length, destination.Length);
     }
 
     // General in a cell `room` pixels wide: as many characters as 0s fit, less a minus sign (19.0d).
@@ -724,10 +743,10 @@ internal sealed class ChartLayoutEngine
             return MeasureLongestNumber(_categoryFont, numberSlot, 1, CategoryCount() / step * step, 1);
         }
 
-        // Otherwise each label is its category: text, or a number in the series' format for them (bits 13-8 of
-        // header word 14; General with the slot's room).
+        // Otherwise each label is its category: text, or a number in the series' format for them (General with the
+        // slot's room).
         int slot = SlotWidth(plotWidth, area, step) / TwipsPerPixel;
-        int format = (categoriesWord >> 8) & 0x3F;
+        int format = first.GetCategoryFormat(_document.OpenedVersion);
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
         int lines = 0, widest = 0;
         for (int i = 0; i < first.PointCount; i += step)
@@ -777,7 +796,7 @@ internal sealed class ChartLayoutEngine
             return index < first.CategoryTexts.Count ? first.CategoryTexts[index] : string.Empty;
         }
 
-        int format = (categoriesWord >> 8) & 0x3F;
+        int format = first.GetCategoryFormat(_document.OpenedVersion);
         double value = index < first.CategoryValues.Count ? first.CategoryValues[index].ToDouble() : index + 1;
         return format == 0
             ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)].ToString()

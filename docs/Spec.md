@@ -1680,7 +1680,7 @@ start.
 | Offset | Size | Value | Meaning |
 |-------:|-----:|-------|---------|
 | 0 | word | `0x018C` | Magic. Open rejects anything else. |
-| 2 | word | 1, 3 or 12 | Format version. Excel 1.00 to 1.06 write 12. Excel 1.5 writes 12, or 1 when either chart has more than 102 categories (the word at chart header offset 4): `Chart 102 Categories` is saved as 12 and `Chart 103 Categories` as 1. The layout is the same; 1.5's reader treats 1 as 12 (internally 28, whose extra bit nothing tests), while every earlier release refuses it, so the number keeps such charts from older releases. `CLOCK.CH`, on the 1.00 data disk, has 3, so it was saved by a build before the release; Excel 1.00 opens it and saves it back as 12. Excel 1.00's to 1.06's Open reject 1, treat 2 and 3 as 12, and use bit 2 and bit 3 to decide how to read fonts and series headers. |
+| 2 | word | 1, 3 or 12 | Format version. Excel 1.00 to 1.06 write 12. Excel 1.5 writes 12, or 1 when either chart has more than 102 categories (the word at chart header offset 4): `Chart 102 Categories` is saved as 12 and `Chart 103 Categories` as 1. The layout is the same; 1.5's reader treats 1 as 12 (internally 28, whose extra bit nothing tests), while every earlier release refuses it, so the number keeps such charts from older releases. `CLOCK.CH`, on the 1.00 data disk, has 3, so it was saved by a build before the release; Excel 1.00 opens it and saves it back as 12. Excel 1.00's to 1.06's Open reject 1, treat 2 and 3 as 12, and use bit 2 and bit 3 to decide how to read fonts and series headers: of library charts of versions 0 to 28, Excel 1.00 refused only 1, and read the hidden fonts for 2, 3 and every version with bit 2 set (`Chart Version` samples). |
 | 4 | word | `0x13E8` | Code signature (§4.1) |
 | 6 | 6 bytes | 0 | |
 | 12 | word | 1 | Number of embedded code segments |
@@ -2261,8 +2261,34 @@ Series type:
 
 Format class: 2 for General, 1 for formats 1–4, 4 for the currency formats 5–6, 5 for the percent formats 7–8;
 other formats go through a separate mapping. For files from Excel (version bit 3 set) Open takes the format
-indices from words 14 and 16 directly; for older Microsoft Chart files it derives them from the class and
-sub-code.
+indices from words 14 and 16 directly. For older Microsoft Chart files it derives them: the values' format from
+word 4's class and sub-code, and the categories' from word 2's for a number series, General for text categories,
+and for dates from byte 66 (below).
+
+| Class | Format, sub-code 0 | Format, other sub-codes |
+|------:|---|---|
+| 0 | 9 (`0.00E+00`) | 9 |
+| 1 | 1 (`0`) | 2 (`0.00`) |
+| 2 | 0 (General) | 0 |
+| 3 | 1 | 1 |
+| 4 | 5 (`$#,##0`) | 6 (`$#,##0.00`) |
+| 5 | 7 (`0%`) | 8 (`0.00%`) |
+| 6–7 | None: Open sets no format and keeps a value left over from memory, 2 (`0.00`) in the experiments | as for sub-code 0 |
+
+Library charts of version 4 with every class and sub-code, opened and saved by Excel 1.00, came back with these
+formats in word 16 (`Format Class 0` to `7`).
+
+Date categories, from byte 66:
+
+| Byte 66 | Format |
+|---|---|
+| All of bits 3, 2 and 0 set | 10 (`m/d/yy`) when bits 5–4 of word 2 are 0, else 11 (`d-mmm-yy`) |
+| Bits 3 and 2 set | 12 (`d-mmm`) |
+| Bits 2 and 0 set | 13 (`mmm-yy`) |
+| Otherwise | 10 |
+
+The first series' values format is also the format of the value axis's labels (and a scatter chart's X labels),
+and each series' is the format of its point labels ([Display](Display.md#drawing-a-chart)).
 
 ### 16.10 Gallery formats
 

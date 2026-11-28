@@ -872,12 +872,13 @@ public static class ChartRenderer
             var plot = chart.PlotArea.Box;
             var style = _engine.ValueFont;
             int room = _engine.ValueLabelRoom(chart.ChartArea.Box, plot.Width);
-            Span<char> text = stackalloc char[96];
+            Span<char> text = stackalloc char[256];
+            int format = _engine.NumberLabelFormat;
             int count = TickCount(value: true);
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
-                int length = ChartLayoutEngine.FormatInRoom(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style.Font, style.Bold, text);
+                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text);
                 if (chart.IsBar)
                 {
                     DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, style);
@@ -909,10 +910,11 @@ public static class ChartRenderer
                 // A scatter chart's X labels, at each major unit, as the value labels are.
                 var plot = chart.PlotArea.Box;
                 int ticks = TickCount(value: false);
-                Span<char> number = stackalloc char[96];
+                Span<char> number = stackalloc char[256];
+                int format = _engine.NumberLabelFormat;
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatInRoom(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style.Font, style.Bold, number);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -1135,7 +1137,7 @@ public static class ChartRenderer
             foreach (var (s, i, middle, end, below) in labels)
             {
                 var template = chart.PointLabelTemplate;
-                string text = ValueLabel(all[s].Values[i].ToDouble(), template);
+                string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s]);
                 int gap = 2 * TwipsPerPixel;
                 if (bar)
                 {
@@ -1434,11 +1436,12 @@ public static class ChartRenderer
             DrawPieLabels(diameter, angles);
         }
 
-        // A point label's text: the value in General (`Draw Labels General`).
-        private string ValueLabel(double value, ChartText template)
+        // A point label's text: the value in its series' values format (`Draw Labels Format`), General in the room
+        // of a long line when that is General (`Draw Labels General`).
+        private string ValueLabel(double value, ChartText template, ChartSeries series)
         {
-            Span<char> number = stackalloc char[64];
-            int length = ChartLayoutEngine.FormatInRoom(value, 1000, _engine.TextFont(template).Font, false, number);
+            Span<char> number = stackalloc char[256];
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number);
             return number[..length].ToString();
         }
 
@@ -1481,8 +1484,7 @@ public static class ChartRenderer
                 }
                 else
                 {
-                    int length = ChartLayoutEngine.FormatInRoom(values[i].ToDouble(), 1000, _engine.TextFont(template).Font, false, number);
-                    text = number[..length].ToString();
+                    text = ValueLabel(values[i].ToDouble(), template, document.GetSeries(chart)[0]);
                 }
 
                 int middle = (i == 0 ? 0 : angles[i - 1]) + angles[i];
@@ -1723,7 +1725,7 @@ public static class ChartRenderer
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate), x + 5 * TwipsPerPixel, ValueAt(values[i].ToDouble()), 1, 1);
+                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * TwipsPerPixel, ValueAt(values[i].ToDouble()), 1, 1);
                     }
 
                     ClipToWidenedPlotArea();
