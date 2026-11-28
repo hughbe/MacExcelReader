@@ -100,6 +100,17 @@ local function has_edit_text(w)
   return false
 end
 
+-- The first visible window with this title, of any kind: Print Preview's is one of Excel's own (kind 8).
+local function window_titled(title)
+  local w = r32(WindowList) & 0xFFFFFF
+  for _ = 1, 64 do
+    if w == 0 then return nil end
+    if r8(w + 110) ~= 0 and handle_string(r32(w + 134)) == title then return { address = w, title = title } end
+    w = r32(w + 144) & 0xFFFFFF
+  end
+  return nil
+end
+
 local function windows()
   local names = {}
   local w = r32(WindowList) & 0xFFFFFF
@@ -212,6 +223,23 @@ local function click_item(w, item)
   pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
 end
 
+-- The number of a dialog's item with this text (a button, check box or static text), or nil.
+local function item_named(w, text)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return nil end
+  local p = r32(items) & 0xFFFFFF
+  local count = s16(p) + 1
+  p = p + 2
+  for i = 1, math.min(count, 64) do
+    local length = r8(p + 13)
+    local t = {}
+    for k = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + k)) end
+    if table.concat(t) == text then return i end
+    p = p + 14 + length + (length % 2)
+  end
+  return nil
+end
+
 -- Whether the formula bar is being edited: its cancel and enter boxes are drawn only then, the cancel box at about
 -- x 99–113 and the enter box at x 117–131, y 21–35 on the screen. The enter box is looked at, clear of the pointer
 -- after a click on the cancel box.
@@ -257,15 +285,58 @@ end
 
 -- Waits for Excel to stop at a dialog. The alert Driver shows when it has finished ends the wait; any other is
 -- logged and answered with Return.
+-- Which captures have been made, and the function that makes one (below).
+local captured = {}
+local capture
+
+-- Clicks the control of window w whose title is this, such as a button Excel draws in a window of its own.
+local function click_control(w, title)
+  local c = r32(w + 140) & 0xFFFFFF
+  while c ~= 0 do
+    local p = r32(c) & 0xFFFFFF
+    if pstring(p + 40) == title then
+      local v = (s16(p + 8) + s16(p + 12)) // 2 - s16(w + 8)
+      local h = (s16(p + 10) + s16(p + 14)) // 2 - s16(w + 10)
+      local where = ((v & 0xFFFF) << 16) | (h & 0xFFFF)
+      pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
+      pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+      return true
+    end
+    c = r32(p) & 0xFFFFFF
+  end
+  return false
+end
+
 local function wait_for_alert(text, seconds)
   local stop = now() + seconds
   while true do
+    -- A window Driver's command left up that a --capture-modal names, such as Print Preview's: captured, then
+    -- closed with its Cancel button.
+    for title, index in pairs(CONFIG.modal) do
+      local m = not captured[index] and window_titled(title)
+      if m then
+        wait(3)
+        capture(index, title, m.address)
+        captured[index] = true
+        if not click_control(m.address, "Cancel") then say("no Cancel button in \"" .. title .. "\"") end
+        wait(2)
+      end
+    end
     local w = front()
     if w and w.kind == 2 then
       wait(1)
       local t = dialog_text(w.address)
       if t:find(text, 1, true) then return end
       say("dialog: " .. t)
+      -- Each --click item the dialog has, before Return.
+      for _, name in ipairs(CONFIG.clicks) do
+        local item = item_named(w.address, name)
+        if item then
+          click_item(w.address, item)
+          wait(1)
+          say("clicked \"" .. name .. "\"")
+        end
+      end
       key("\r")
       wait(2)
     end
@@ -335,8 +406,8 @@ end
 -- Copies the front window from the screen buffer as capture N: the window around its content, the 19-pixel title
 -- bar above, 1 pixel of frame left, and frame and shadow, 2 pixels, right and below. The content's place on the
 -- screen is its port rectangle less the port's bitmap bounds.
-local function capture(i, title)
-  local a = front().address
+capture = function(i, title, address)
+  local a = address or front().address
   local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
   local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
   save_screen("capture" .. i .. ".bin")
@@ -425,7 +496,6 @@ local function run()
   -- the button each tick, so a queued mouse-down alone would be released at once), the pointer moved a few pixels
   -- at a time to the second and the button released there, then the file saved in place (Command-S).
   local button = manager.machine.ioport.ports[":MOUSE0"].fields["Mouse Button"]
-  local captured = {}
   for i, d in ipairs(CONFIG.drags) do
     if bring(d.window) then
       wait(2)

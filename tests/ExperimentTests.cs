@@ -1619,6 +1619,16 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void PageBreaks_SaveTheLastRowAndColumnBeforeEachBreak()
+    {
+        // SET.PAGE.BREAK with B5 selected and then E14: column breaks after A and D, row breaks after rows 4 and 13
+        // (spec §14), each drawn over that row's or column's gridline (Render Page Breaks Two's capture).
+        var document = Load("Render Page Breaks Two");
+        Assert.Equal([0, 3], document.ColumnPageBreaks);
+        Assert.Equal([3, 12], document.RowPageBreaks);
+    }
+
+    [Fact]
     public void NameEquivalents_ExcelMatchesNamesIgnoringCaseAccentsAndLigatures()
     {
         // DEFINE.NAME in Excel 1.00: twelve names, then twelve more each equal to one of them but for case, accents or

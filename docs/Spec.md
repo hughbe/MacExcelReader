@@ -1171,7 +1171,7 @@ at 0 in the red one only, and leftover values at 123–126 of the windows never 
 
 ## 14. Section 7 — page breaks and print settings
 
-Three parts, each self-terminating. Only the `Page Breaks` experiment sample has page breaks; three of
+Three parts, each self-terminating. Only the `Page Breaks` and `Render Page Break` experiment samples have page breaks; three of
 Microsoft's samples have a print record (`MATRIX`, `BEARINGS`, `JAPAN`) and the rest a single `0x00` for it.
 
 **Excel 1.00: extra function names.** In a file without an extra header (§5, `n = 0`), when the function count

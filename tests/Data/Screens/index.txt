@@ -64,3 +64,7 @@ Render Random 21	Vals:V21 saved
 Render Random 22	Vals:V22 saved
 Render Random 23	Vals:V23 saved
 Render Random 24	Vals:V24 saved
+Render Page Break	Pb:P Break saved
+Render Page Breaks Two	Pb:P Break Two saved
+Render Page Break No Gridlines	Pb:P Break No Grid saved
+Render Page Breaks Geneva 12	Pb:P Break Geneva 12 saved

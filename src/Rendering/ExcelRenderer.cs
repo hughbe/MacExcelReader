@@ -19,6 +19,10 @@ public static class ExcelRenderer
     private const ulong Gray = 0xAA55AA55AA55AA55;
     private const ulong LightGray = 0x8822882288228822;
 
+    // Manual page breaks are drawn over their gridlines in this pattern, black but for one pixel in eight: row r is
+    // clear only in column r − 1 (`Render Page Breaks` samples).
+    private const ulong PageBreak = 0xFE7FBFDFEFF7FBFD;
+
     // The scroll bars' parts, 16 pixels square with their borders, as the System's control definition draws them.
     private static readonly ushort[] s_upArrow = Art(
         "################",
@@ -385,6 +389,9 @@ public static class ExcelRenderer
                 DrawGridlines();
             }
 
+            // Page breaks show whether or not the gridlines do.
+            DrawPageBreaks();
+
             DrawCells();
             DrawBorders();
             DrawSheetEdges();
@@ -409,6 +416,33 @@ public static class ExcelRenderer
             foreach (var (_, top) in _rows)
             {
                 _view.Pattern(_left, top + _rowHeight - 1, _right, top + _rowHeight, Gray, _phase);
+            }
+        }
+
+        // A manual page break falls after the row or column the file stores: on its bottom or right gridline, drawn
+        // with or without the gridlines.
+        private void DrawPageBreaks()
+        {
+            foreach (int row in _document.RowPageBreaks)
+            {
+                foreach (var (r, top) in _rows)
+                {
+                    if (r == row)
+                    {
+                        _view.Pattern(_left, top + _rowHeight - 1, _right, top + _rowHeight, PageBreak, _phase);
+                    }
+                }
+            }
+
+            foreach (int column in _document.ColumnPageBreaks)
+            {
+                foreach (var (c, left, width) in _columns)
+                {
+                    if (c == column)
+                    {
+                        _view.Pattern(left + width - 1, _top, left + width, _bottom, PageBreak, _phase);
+                    }
+                }
             }
         }
 

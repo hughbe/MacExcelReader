@@ -45,6 +45,14 @@ sealed class RunSettings : CommandSettings
         "TITLE=X1,Y1>X2,Y2, in pixels from the top left of the window's content, such as a split box to where the split goes. Repeatable. Pack with --keep-open.")]
     public string[] Drag { get; init; } = [];
 
+    [CommandOption("--click <TEXT>")]
+    [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box. Repeatable.")]
+    public string[] Click { get; init; } = [];
+
+    [CommandOption("--capture-modal <TITLE>")]
+    [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button. TITLE=FILE names the PNG, as for --capture. Repeatable.")]
+    public string[] CaptureModal { get; init; } = [];
+
     [CommandOption("-o|--output <DIR>")]
     [Description("Where to write captured windows (default: the current folder).")]
     public string Output { get; init; } = ".";
@@ -100,7 +108,7 @@ sealed class RunCommand : Command<RunSettings>
             return 2;
         }
 
-        var captures = settings.Capture.Select(ParseCapture).ToList();
+        var captures = settings.Capture.Concat(settings.CaptureModal).Select(ParseCapture).ToList();
         var drags = settings.Drag.Select(ParseDrag).ToList();
         var (testVolume, testFiles) = MfsImage.Read(File.ReadAllBytes(settings.Disk));
         if (!testFiles.Any(f => f.Name == ExcelTest.DriverName))
@@ -247,8 +255,14 @@ sealed class RunCommand : Command<RunSettings>
         static bool IsSystem(MfsFile f) => f.Type == "ZSYS" && f.Name == "System";
         static bool IsFinder(MfsFile f) => f.Type == "FNDR" && f.Name == "Finder";
         static string Folder(string path) => path.Contains(':') ? path[..path.LastIndexOf(':')] : "";
+
+        // The printer drivers beside the System, which the Printing Manager opens from the startup disk: without
+        // one, PRINT and PAGE.SETUP give #VALUE!.
+        static List<MfsFile> Printers(List<(string Path, MfsFile File)> files, (string Path, MfsFile File) system)
+            => [.. files.Where(f => f.File.Type is "PRES" or "PRER" or "PRDR" && system.File is not null && Folder(f.Path) == Folder(system.Path)).Select(f => f.File)];
         var system = programFiles.FirstOrDefault(f => IsSystem(f.File));
         var finder = programFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
+        var printers = Printers(programFiles, system);
         bool hfs = programBytes is not null && HfsImage.IsHfs(programBytes);
         byte[] bootBlocks;
         if (hfs && system.File is not null && finder.File is not null)
@@ -266,6 +280,7 @@ sealed class RunCommand : Command<RunSettings>
             var systemFiles = HfsImage.IsHfs(systemBytes) ? HfsImage.Read(systemBytes) : [.. MfsImage.Read(systemBytes).Files.Select(f => (f.Name, f))];
             system = systemFiles.FirstOrDefault(f => IsSystem(f.File));
             finder = systemFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
+            printers = Printers(systemFiles, system);
             if (system.File is null || finder.File is null)
             {
                 throw new InvalidOperationException($"No System and Finder on {systemImage}.");
@@ -287,7 +302,7 @@ sealed class RunCommand : Command<RunSettings>
                 throw new InvalidOperationException($"The startup application's name, {excel.File.Name}, is longer than {MaxStartupName} characters.");
             }
 
-            var add = new[] { system.File, finder.File }.Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
+            var add = new[] { system.File, finder.File }.Concat(printers).Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
             image = MfsImage.AddFiles(programBytes, add, 800);
         }
         else
@@ -300,6 +315,7 @@ sealed class RunCommand : Command<RunSettings>
             }
 
             var files = new List<MfsFile> { system.File, finder.File, excel.File };
+            files.AddRange(printers);
             files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
             image = MfsImage.Write("Excel", files, 800);
         }
@@ -349,7 +365,9 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  finished = {Quote(ExcelTest.FinishedAlert)},");
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
         config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
-        config.AppendLine($"  captures = {{ {string.Join(", ", captures.Select(c => Quote(MacRoman(c.Title))))} }},");
+        config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
+        config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => $"[{Quote(MacRoman(c.Title))}] = {settings.Capture.Length + i + 1}"))} }},");
+        config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");
         foreach (var (title, x1, y1, x2, y2) in drags)
         {

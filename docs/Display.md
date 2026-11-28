@@ -241,6 +241,12 @@ down by the pane's pattern phase (offsets 19–22, one for each pane): in a pane
 x + y is even. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
 Monaco 9, so their dots fall on odd x + y.
 
+**Page breaks** (spec §14) are drawn over the gridline after the row or column each one stores, the bottom
+gridline of the row or the right gridline of the column, across the pane's cells, in a pattern that is black but
+for one pixel in eight: row *r* of the pattern is clear only in column *r* − 1 (`FE 7F BF DF EF F7 FB FD`),
+lined up and rotated by the pane's phase as the gridlines are. They show whether or not the gridlines do
+(`Render Page Break` samples, matched pixel for pixel).
+
 **Borders** are solid lines on a cell's edges: the left border on the gridline before the cell, the top border on
 the gridline above it, the right and bottom borders on its own gridlines.
 
