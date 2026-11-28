@@ -935,12 +935,6 @@ public sealed class ExcelDocument
     public byte[] ToArray() => Serialize(pooled: false).ToArray();
 
     /// <summary>
-    /// Puts <see cref="Names"/> in the alphabetical order Excel keeps them in, ignoring case and accents, renumbering the name
-    /// tokens of every formula and definition to match (spec §11). Excel finds a name typed in a formula by searching
-    /// that order, so a name out of place gives <c>#NAME?</c> (<c>Names Unsorted</c>). Saving does this first unless
-    /// the names are the ones read from the file, unchanged: Excel saves the names it read in the order it read them.
-    /// </summary>
-    /// <summary>
     /// Finds a defined name as Excel matches names: ignoring case and accents, so that <c>Café</c> finds <c>CAFE</c>
     /// (spec §11). Returns null if the document has no such name.
     /// </summary>
@@ -957,6 +951,12 @@ public sealed class ExcelDocument
         return null;
     }
 
+    /// <summary>
+    /// Puts <see cref="Names"/> in the alphabetical order Excel keeps them in, ignoring case and accents, renumbering the name
+    /// tokens of every formula and definition to match (spec §11). Excel finds a name typed in a formula by searching
+    /// that order, so a name out of place gives <c>#NAME?</c> (<c>Names Unsorted</c>). Saving does this first unless
+    /// the names are the ones read from the file, unchanged: Excel saves the names it read in the order it read them.
+    /// </summary>
     public void SortNames()
     {
         var order = SortedNameOrder();
