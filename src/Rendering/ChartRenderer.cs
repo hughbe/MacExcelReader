@@ -598,7 +598,7 @@ public static class ChartRenderer
                     DrawArea(text.Area, text.Area.Box);
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
-                        text.Area.Border.Pattern != ChartPattern.None ? 1 : 0,
+                        text.Area.Border.Pattern != ChartPattern.None ? PenSize(text.Area.Border.Weight).Width : 0,
                         text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White));
                 }
 
@@ -658,11 +658,20 @@ public static class ChartRenderer
 
             if (format.Border.Pattern != ChartPattern.None)
             {
+                // FrameRect with the border's pen (38.00): bands as wide and high as the pen, inside the box.
                 var pen = Patterns[(int)format.Border.Pattern - 1];
-                canvas.Line(left, top, right - 1, top, pen);
-                canvas.Line(left, bottom - 1, right - 1, bottom - 1, pen);
-                canvas.Line(left, top, left, bottom - 1, pen);
-                canvas.Line(right - 1, top, right - 1, bottom - 1, pen);
+                var (width, height) = PenSize(format.Border.Weight);
+                for (int i = 0; i < height; i++)
+                {
+                    canvas.Line(left, top + i, right - 1, top + i, pen);
+                    canvas.Line(left, bottom - 1 - i, right - 1, bottom - 1 - i, pen);
+                }
+
+                for (int i = 0; i < width; i++)
+                {
+                    canvas.Line(left + i, top, left + i, bottom - 1, pen);
+                    canvas.Line(right - 1 - i, top, right - 1 - i, bottom - 1, pen);
+                }
             }
         }
 
@@ -1058,7 +1067,9 @@ public static class ChartRenderer
             int step = (int)((long)width * chart.Overlap / 100) + width;
             var scale = chart.ValueScale;
             int baseAt = ValueAt(Math.Clamp(scale.CrossesAt, scale.Minimum, scale.Maximum));
-            var labels = new List<(int Series, int Point, int Middle, int End, bool Below)>();
+            var labels = new List<(int Series, int Point, int Middle, int End, bool Below, bool Centred)>();
+            // Stacked columns of more than one series are labelled in the middle of their own part (39.01).
+            bool centred = stacked && all.Count > 1;
             for (int s = 0; s < all.Count; s++)
             {
                 var values = all[s].Values;
@@ -1082,9 +1093,9 @@ public static class ChartRenderer
                     var (x1, y1) = bar ? TextPoint(low, from + width) : TextPoint(from, high);
                     var (x2, y2) = bar ? TextPoint(high, from) : TextPoint(from + width, low);
                     // A column's label is drawn even when the column is too short to draw.
-                    if (format.PointLabels && !stacked)
+                    if (format.PointLabels)
                     {
-                        labels.Add((s, i, from + width / 2, at, at < baseAt));
+                        labels.Add((s, i, from + width / 2, centred ? (at + foot) / 2 : at, at < baseAt, centred));
                     }
 
                     // A column no pixel wide is drawn a pixel wide; one no pixel high is not drawn.
@@ -1128,12 +1139,23 @@ public static class ChartRenderer
             // Point labels (39.01) stand 2 pixels beyond a column's end, centred on it: above, or below one that runs
             // down; beside a bar's end, centred on it.
             canvas.Clip(null);
-            foreach (var (s, i, middle, end, below) in labels)
+            foreach (var (s, i, middle, end, below, centredLabel) in labels)
             {
                 var template = chart.PointLabelTemplate;
                 string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s]);
                 int gap = 2 * TwipsPerPixel;
-                if (bar)
+                if (centredLabel)
+                {
+                    if (bar)
+                    {
+                        DrawLabel(template, text, end, middle, 0, 1);
+                    }
+                    else
+                    {
+                        DrawLabel(template, text, middle, end, 0, 1);
+                    }
+                }
+                else if (bar)
                 {
                     DrawLabel(template, text, below ? end - gap : end + gap, middle, below ? 2 : 1, 1);
                 }
@@ -1667,7 +1689,7 @@ public static class ChartRenderer
                 for (int i = 0; i < count; i++)
                 {
                     int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                    var twips = (X: x, Y: ValueAt(values[i].ToDouble()));
+                    var twips = (X: x, Y: LineValueAt(all, s, i, scatter));
                     // The segment to a point takes that point's format (its own, with one series); a scatter chart
                     // draws lines only where the line is not automatic.
                     var format = SeriesFormat(single ? i : s);
@@ -1675,9 +1697,11 @@ public static class ChartRenderer
                     if (previous is { } p && drawn)
                     {
                         // Each segment starts half a pen from its point and runs for its length in pixels (32.07).
+                        SetPen(format.Line.Weight);
                         var start = LinePoint(p.X, p.Y);
                         int dx = canvas.Across(twips.X - p.X), dy = -canvas.Down(twips.Y - p.Y);
                         canvas.Line(start.X, start.Y, start.X + dx, start.Y + dy, Patterns[(int)format.Line.Pattern - 1]);
+                        ResetPen();
                     }
 
                     if (!scatter)
@@ -1708,7 +1732,7 @@ public static class ChartRenderer
                     var pointFormat = single ? SeriesFormat(i) : format;
                     var marker = pointFormat.AutomaticMarker ? (ChartMarker)(AutomaticIndex(chart, s) % 8 + 1) : pointFormat.Marker;
                     int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                    var (px, py) = TextPoint(x, ValueAt(values[i].ToDouble()));
+                    var (px, py) = TextPoint(x, LineValueAt(all, s, i, scatter));
                     DrawMarker(px, py, marker);
                 }
 
@@ -1719,7 +1743,7 @@ public static class ChartRenderer
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * TwipsPerPixel, ValueAt(values[i].ToDouble()), 1, 1);
+                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * TwipsPerPixel, LineValueAt(all, s, i, scatter), 1, 1);
                     }
 
                     ClipToWidenedPlotArea();
@@ -1728,6 +1752,11 @@ public static class ChartRenderer
 
             canvas.Clip(null);
         }
+
+        // Where a line or scatter point stands up the value axis: at its value, or in a stacked line chart at the running
+        // total of the values' sizes so far (a percentage in a 100% chart), as a stacked column stands.
+        private int LineValueAt(IReadOnlyList<ChartSeries> all, int series, int point, bool scatter)
+            => chart.IsStacked && !scatter ? ValueAt(StackedTotal(all, series, point)) : ValueAt(all[series].Values[point].ToDouble());
 
         // Drop lines, hi-lo lines and markers are clipped to the plot area widened by 4 pixels each side, within the
         // chart area (31.03).
@@ -1776,11 +1805,12 @@ public static class ChartRenderer
             for (int i = 0; i < categories; i++)
             {
                 int low = int.MaxValue, high = int.MinValue;
-                foreach (var series in all)
+                for (int s = 0; s < all.Count; s++)
                 {
+                    var series = all[s];
                     if (i < series.Values.Count)
                     {
-                        int y = ValueAt(series.Values[i].ToDouble());
+                        int y = LineValueAt(all, s, i, scatter: false);
                         low = Math.Min(low, y);
                         high = Math.Max(high, y);
                     }
@@ -1861,7 +1891,27 @@ public static class ChartRenderer
 
         // A chart point (twips) as a pixel, for a line of a one-pixel pen centred on it: the pen hangs half a pixel
         // left of and above the point.
-        private (int X, int Y) LinePoint(int x, int y) => canvas.Point(_left + x - TwipsPerPixel / 2, _bottom + y + TwipsPerPixel / 2);
+        private (int X, int Y) LinePoint(int x, int y)
+            => canvas.Point(_left + x - TwipsPerPixel * (_penWeight + 1) / 2, _bottom + y + TwipsPerPixel * (_penWeight + 1) / 2);
+
+        // The weight of the line being drawn: the pen is its twips square, (weight + 1) × 20, mapped across and down
+        // (38.00, 38.01), and a line starts half of it left of and above its point (38.06).
+        private int _penWeight;
+
+        private void SetPen(ChartLineWeight weight)
+        {
+            _penWeight = (int)weight;
+            canvas.PenSize = PenSize(weight);
+        }
+
+        private void ResetPen() => SetPen(ChartLineWeight.Hairline);
+
+        // A weight's pen, in pixels across and down (38.01).
+        private (int Width, int Height) PenSize(ChartLineWeight weight)
+        {
+            int w = (int)weight, twips = TwipsPerPixel * (w + 1);
+            return w <= 2 ? (canvas.Across(twips), canvas.Down(twips)) : (0, 0);
+        }
 
         // Gridlines, before the axes (3a.00): the value axis's minor then major, then the category axis's, each across
         // the plot area from its start, half a pen off, in the gridline's pattern. Minor gridlines on a logarithmic
@@ -1978,28 +2028,50 @@ public static class ChartRenderer
             // Each line runs from its start, half a pen off, for its length in pixels (3a.03, 32.07).
             if (upright.Line.Pattern != ChartPattern.None)
             {
+                SetPen(upright.Line.Weight);
                 int x = upright.LineAt;
                 var (px, py) = LinePoint(x, bottom);
                 var pen = Patterns[(int)upright.Line.Pattern - 1];
                 canvas.Line(px, py, px, py - canvas.Down(top - bottom), pen);
+                if (upright.MinorTickMarks != TickMarkType.Invisible)
+                {
+                    foreach (int offset in MinorTickOffsets(!chart.IsBar, top - bottom))
+                    {
+                        TickAcross(x, bottom + offset, upright.MinorTickMarks, pen, MinorTickLength);
+                    }
+                }
+
                 int count = TickCount(!chart.IsBar);
                 for (int i = 0; i <= count && count > 0; i++)
                 {
-                    TickAcross(x, bottom + (int)((long)(top - bottom) * i / count), upright.MajorTickMarks, pen);
+                    TickAcross(x, bottom + (int)((long)(top - bottom) * i / count), upright.MajorTickMarks, pen, MajorTickLength);
                 }
+
+                ResetPen();
             }
 
             if (across.Line.Pattern != ChartPattern.None)
             {
+                SetPen(across.Line.Weight);
                 int y = across.LineAt;
                 var (px, py) = LinePoint(left, y);
                 var pen = Patterns[(int)across.Line.Pattern - 1];
                 canvas.Line(px, py, px + canvas.Across(right - left), py, pen);
+                if (across.MinorTickMarks != TickMarkType.Invisible)
+                {
+                    foreach (int offset in MinorTickOffsets(chart.IsBar, right - left))
+                    {
+                        TickUp(left + offset, y, across.MinorTickMarks, pen, MinorTickLength);
+                    }
+                }
+
                 int count = TickCount(chart.IsBar);
                 for (int i = 0; i <= count && count > 0; i++)
                 {
-                    TickUp(left + (int)((long)(right - left) * i / count), y, across.MajorTickMarks, pen);
+                    TickUp(left + (int)((long)(right - left) * i / count), y, across.MajorTickMarks, pen, MajorTickLength);
                 }
+
+                ResetPen();
             }
         }
 
@@ -2033,30 +2105,87 @@ public static class ChartRenderer
             }
         }
 
+        // Minor ticks are a 100th of the plot area's smaller side, and at least a pixel and a half (3a.00).
+        private int MinorTickLength
+        {
+            get
+            {
+                var plot = chart.PlotArea.Box;
+                return Math.Max(Math.Min(plot.Width, plot.Height) / 100, canvas.TwipsAcross(1) * 3 / 2);
+            }
+        }
+
+        // Where minor ticks fall along an axis `length` twips long, the major places included: every minor unit of the
+        // value axis (2 to 9 times each power of ten on a logarithmic scale), and every half category (3a.06).
+        private List<int> MinorTickOffsets(bool value, int length)
+        {
+            var offsets = new List<int>();
+            if (!value)
+            {
+                int spans = 2 * TickCount(value: false);
+                for (int i = 0; i <= spans && spans > 0; i++)
+                {
+                    offsets.Add((int)((long)length * i / spans));
+                }
+
+                return offsets;
+            }
+
+            var scale = chart.ValueScale;
+            double range = scale.Maximum - scale.Minimum;
+            if (range <= 0)
+            {
+                return offsets;
+            }
+
+            if (scale.IsLogarithmic)
+            {
+                for (double decade = Math.Floor(scale.Minimum); decade < scale.Maximum; decade++)
+                {
+                    for (int k = 1; k <= 9; k++)
+                    {
+                        double f = (decade + Math.Log10(k) - scale.Minimum) / range;
+                        if (f >= 0 && f <= 1)
+                        {
+                            offsets.Add((int)(length * (scale.ValuesInReverseOrder ? 1 - f : f)));
+                        }
+                    }
+                }
+            }
+            else if (scale.MinorUnit > 0)
+            {
+                int minors = (int)Math.Round(range / scale.MinorUnit);
+                for (int i = 0; i <= minors && minors <= 1000; i++)
+                {
+                    offsets.Add((int)((long)length * i / minors));
+                }
+            }
+
+            return offsets;
+        }
+
         // A tick on an upright axis (3a.04, 3a.05): from its start, half a pen off, for its length in pixels; a tick
         // outside or across starts its length left of the axis.
-        private void TickAcross(int x, int y, TickMarkType marks, ulong pen)
+        private void TickAcross(int x, int y, TickMarkType marks, ulong pen, int length)
         {
             if (marks == TickMarkType.Invisible)
             {
                 return;
             }
 
-            int length = MajorTickLength;
             int start = marks is TickMarkType.Outside or TickMarkType.Cross ? x - length : x;
             var (px, py) = LinePoint(start, y);
             canvas.Line(px, py, px + canvas.Across(marks == TickMarkType.Cross ? 2 * length : length), py, pen);
         }
 
         // A tick on an axis across: one outside or across starts its length below the axis and runs up.
-        private void TickUp(int x, int y, TickMarkType marks, ulong pen)
+        private void TickUp(int x, int y, TickMarkType marks, ulong pen, int length)
         {
             if (marks == TickMarkType.Invisible)
             {
                 return;
             }
 
-            int length = MajorTickLength;
             int start = marks is TickMarkType.Outside or TickMarkType.Cross ? y - length : y;
             var (px, py) = LinePoint(x, start);
             canvas.Line(px, py, px, py - canvas.Down(marks == TickMarkType.Cross ? 2 * length : length), pen);

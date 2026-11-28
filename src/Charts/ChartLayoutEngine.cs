@@ -240,7 +240,9 @@ internal sealed class ChartLayoutEngine
             (height, width) = LegendSize(area, position is LegendPosition.Vertical or LegendPosition.Corner);
         }
 
-        int down = height + TwipsPerPixel, across = width + TwipsPerPixel;
+        // The legend takes its box, its shadow (a fortieth of the chart area's smaller side) and a pixel (57.04, 38.02).
+        int shadow = _chart.LegendArea.HasShadow ? Math.Min(area.Height, area.Width) / 40 : 0;
+        int down = height + shadow + TwipsPerPixel, across = width + shadow + TwipsPerPixel;
         switch (position)
         {
             case LegendPosition.Bottom:

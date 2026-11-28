@@ -88,3 +88,12 @@ Draw Labels Format Percent	N:N1 saved	0
 Draw Labels Format Currency	N:N2 saved	396
 Draw Labels Format Axis	N:N3 saved	0
 Draw Labels Format Scientific	N:N4 saved	0
+Draw Minor Ticks	C:M1 saved	0
+Draw Minor Ticks Cross	C:M2 saved	0
+Draw Medium Lines	C:T1 saved	0
+Draw Thick Lines And Axes	C:T2 saved	0
+Draw Thick Column Borders	C:T3 saved	0
+Draw Legend Border Fill	C:L1 saved	0
+Draw Legend Thick Shadow	C:L2 saved	0
+Draw Stacked Column Labels	C:S1 saved	0
+Draw Stacked Line Labels	C:S2 saved	0

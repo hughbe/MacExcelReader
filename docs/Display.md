@@ -414,7 +414,8 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    wrapped in a third of the chart area's width; at the top or bottom they go in as many columns as fit the chart
    area's width (the text in a fifth of it, or its share), rows as even as they can be, no more than half the
    chart area high. A legend of fixed size keeps its saved box. The box and a pixel (20 twips) come off the bottom,
-   the top or the right; a corner legend takes them off the right and the top, unless it is more than half the chart
+   the top or the right, with the legend's shadow (a fortieth of the chart area's smaller side) on top of them
+   (`57.04`, `38.02`; `Draw Legend Thick Shadow`); a corner legend takes them off the right and the top, unless it is more than half the chart
    area high, when it goes on the right.
 5. **The tick length** of both axes is the smaller side of what is left, divided by 70.
 6. **The axis titles** (`37.05`, `37.06`), the category axis's first: a title beside the plot area (the value
@@ -445,13 +446,20 @@ odd twip below it **(inferred: windows sized so show it)**.
 **Lines.** Every line is QuickDraw's: a one-pixel pen run from the top end down a scanline at a time, each row a
 slab whose edges start half a pixel in and half the slope along and step by the slope, 16.16 fixed point with the
 slope truncated (the Mac Plus ROM's DrawLine). Excel moves to a point and draws a line of a given length
-(`32.05`, `32.07`), with the start half a pen (10 twips) left of and below the point:
+(`32.05`, `32.07`), with the start half a pen left of and below the point. The pen is the line's weight square,
+(weight + 1) × 20 twips mapped across and down (`38.00`, `38.01`): a pixel for a hairline, 2 for medium, 3 for
+thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks and series lines take their own weight
+(`Draw Medium Lines`, `Draw Thick Lines And Axes`); a column's frame stays a pixel whatever its weight
+(`Draw Thick Column Borders`):
 
 * **Axes** (`3a.03`) run from the plot area's foot or left edge for the plot area's height or width. The value axis
   stands at its saved position in a column or line chart; a bar chart swaps the two axes.
 * **Ticks** (`3a.04`–`3a.06`) are drawn a 70th of the plot area's smaller side long, and at least a pixel and a
   half (`3a.00`; the saved tick length, a 70th of the chart area's, only lays the chart out). A tick outside or
-  across starts its length out from the axis and runs back to it.
+  across starts its length out from the axis and runs back to it. Minor ticks are a 100th of the plot area's
+  smaller side long, at least a pixel and a half, and follow the same rule (`3a.00`, `3a.04`): at every minor unit
+  of the value axis, the major places included, and every half category of the category axis (`Draw Minor Ticks`,
+  `Draw Minor Ticks Cross`).
 * **Gridlines** (`3a.08`, `3a.0f`) cross the plot area in their pattern, before the axes are drawn: the value
   axis's minor then major, then the category axis's. Minor gridlines on a logarithmic scale fall at 2 to 9 times
   each power of ten.
@@ -465,7 +473,9 @@ slope truncated (the Mac Plus ROM's DrawLine). Excel moves to a point and draws 
 * **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
   run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
-  (`37.23`), mapped without the pen's offset.
+  (`37.23`), mapped without the pen's offset. A stacked line chart plots each point at the running total of the
+  values' sizes so far, as a stacked column stands (`Draw Stacked Line Labels`); its labels show the point's own
+  value.
 
 **Markers** (`53.08`) are 8-pixel bitmaps from Excel's resources, from 4 pixels left of and above the point to 3
 right of and below it: Excel clears a mask a pixel larger than the marker, then draws the marker (CopyBits, srcBic
@@ -519,7 +529,8 @@ column or area chart with drop lines starts its automatic patterns 2 on, or 4 on
 Each is its box mapped as a rectangle (`38.04`): its lower left corner mapped as a point, its width and height plus
 19 twips mapped as lengths. A shadow (spec §16.5) is the rectangle moved a fortieth of the chart area's smaller
 side down and right, in black; then the box is filled with its background, white under a shadow, and framed a
-pixel inside its right and bottom edges with its border's pattern. An area with no border, background or shadow
+pixel inside its right and bottom edges with its border's pattern, in bands as wide and high as the border's pen
+(FrameRect). The legend's area is drawn the same way (`Draw Legend Border Fill`, `Draw Legend Thick Shadow`). An area with no border, background or shadow
 draws nothing.
 
 **Text objects** (`33.1b`): a bordered object moves its text in by the border's pen and narrows its room by twice the pen. Each line is aligned a pixel inside: left,
@@ -562,7 +573,8 @@ its foot there, centred or its top there up and down.
 * An area's series label (`55.03`) is centred halfway up the series between its two middle categories, the
   middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
 * A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
-  runs down; a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
+  runs down; in a stacked chart of more than one series it is centred both ways on the middle of the column's own
+  part (`Draw Stacked Column Labels`); a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
   right of the point, centred on it up and down. They show the value in its series' values format (spec §16.9;
 `Draw Labels Format Percent`, `Draw Labels Format Scientific`), which for General is General in the room of a
 long line (`Draw Labels General`, `Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too
@@ -577,10 +589,11 @@ axis. A scatter chart's X labels stand at its X scale's major units, and a logar
 powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
 centred over the plot area at the top of the chart area.
 
-Drawn this way, 88 of the 89 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+Drawn this way, 97 of the 98 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
 exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
-dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, `CLOCK.CH`, and charts Excel
+dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick
+lines and borders, bordered and shadowed legends, stacked charts' labels, `CLOCK.CH`, and charts Excel
 made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 
 ## Open questions
@@ -592,5 +605,5 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
   `Chart 102 Categories`).
 * Why value labels in the currency format, whose positive section ends in a space, stand 2 pixels right of where
   the renderer aligns them (`Draw Labels Format Currency`, 396 pixels): the layout's widths agree with Excel's.
-* How Excel draws what no capture has yet: stacked columns' and lines' data labels, minor ticks, thicker series
-  lines and borders, the legend's border and background, and charts in Excel 1.03 and 1.5.
+* How Excel draws what no capture has yet: thick drop and hi-lo lines and gridlines, stacked bars' labels, and
+  charts in Excel 1.03 and 1.5.
