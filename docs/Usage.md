@@ -363,7 +363,7 @@ document.Unprotect("secret");   // false, leaving it protected, for a wrong pass
 ```
 
 `document.Windows` holds the saved windows (position, active cell, selection, display options, splits, each pane's
-first and last rows and columns, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
+first and last rows and columns and the last column shown whole, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
 `RowPageBreaks` and `ColumnPageBreaks` the manual page breaks, and `PrintSetup` the header, footer, margins
 and print options.
 

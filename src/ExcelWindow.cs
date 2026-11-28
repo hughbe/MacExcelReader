@@ -90,30 +90,20 @@ public sealed class ExcelWindow
     /// <summary>Gets or sets the first column shown in the right panes (offset 12).</summary>
     public byte LeftColumnRightPanes { get => _state[12]; set => _state[12] = value; }
 
-    /// <summary>
-    /// Gets or sets the last column shown in the left panes: the byte at offset 13 and its word companion at 15, which
-    /// Excel compares with the last column that is not hidden (spec §13).
-    /// </summary>
-    public ushort RightColumn
-    {
-        get => Word(15);
-        set
-        {
-            _state[13] = (byte)value;
-            SetWord(15, value);
-        }
-    }
+    /// <summary>Gets or sets the last column the left panes show, even in part (offset 13).</summary>
+    public byte RightColumn { get => _state[13]; set => _state[13] = value; }
 
-    /// <summary>Gets or sets the last column shown in the right panes (offsets 14 and 17).</summary>
-    public ushort RightColumnRightPanes
-    {
-        get => Word(17);
-        set
-        {
-            _state[14] = (byte)value;
-            SetWord(17, value);
-        }
-    }
+    /// <summary>Gets or sets the last column the right panes show, even in part (offset 14).</summary>
+    public byte RightColumnRightPanes { get => _state[14]; set => _state[14] = value; }
+
+    /// <summary>
+    /// Gets or sets the last column the left panes show whole, its right gridline aside (offset 15), which Excel
+    /// compares with the last column that is not hidden (spec §13).
+    /// </summary>
+    public ushort LastWholeColumn { get => Word(15); set => SetWord(15, value); }
+
+    /// <summary>Gets or sets the last column the right panes show whole (offset 17).</summary>
+    public ushort LastWholeColumnRightPanes { get => Word(17); set => SetWord(17, value); }
 
     /// <summary>
     /// Gets a pane's pattern phase, 0 to 7 (offsets 19–22): how many bytes Excel rotates its patterns by before

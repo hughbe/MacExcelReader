@@ -114,8 +114,7 @@ public static class ExcelRenderer
         int x0 = options.Frame ? 1 : 0, y0 = options.Frame ? 19 : 0;
         var bitmap = new MonoBitmap(width + (options.Frame ? 3 : 0), height + (options.Frame ? 21 : 0));
         var view = new View(bitmap, x0, y0, width, height);
-        var sheet = new SheetLayout(document, window, font, view, options);
-        sheet.Draw();
+        DrawWindow(document, window, font, view, options);
         if (options.Frame)
         {
             DrawFrame(bitmap, width, height, options.Title ?? "Worksheet", fonts.GetFont(0, 12) ?? font);
@@ -125,16 +124,32 @@ public static class ExcelRenderer
     }
 
     // The window's contents in the bitmap: an origin and a size, local coordinates measured from the origin as
-    // QuickDraw's window coordinates are. Patterns line up with the origin.
+    // QuickDraw's window coordinates are. Patterns line up with the origin. Drawing is clipped to the bitmap, and
+    // for a pane to the pane's rectangle.
     private readonly record struct View(MonoBitmap Bitmap, int X, int Y, int Width, int Height)
     {
+        private int ClipLeft { get; init; } = -X;
+        private int ClipTop { get; init; } = -Y;
+        private int ClipRight { get; init; } = Bitmap.Width - X;
+        private int ClipBottom { get; init; } = Bitmap.Height - Y;
+
+        // The same view, drawing only inside a rectangle.
+        public View Clip(int left, int top, int right, int bottom) => this with
+        {
+            ClipLeft = Math.Max(left, ClipLeft),
+            ClipTop = Math.Max(top, ClipTop),
+            ClipRight = Math.Min(right, ClipRight),
+            ClipBottom = Math.Min(bottom, ClipBottom),
+        };
+
         public void Fill(int left, int top, int right, int bottom, bool black)
-            => Bitmap.FillRect(X + Math.Max(left, -X), Y + Math.Max(top, -Y), X + right, Y + bottom, black);
+            => Bitmap.FillRect(X + Math.Max(left, ClipLeft), Y + Math.Max(top, ClipTop), X + Math.Min(right, ClipRight), Y + Math.Min(bottom, ClipBottom), black);
 
         public void Pattern(int left, int top, int right, int bottom, ulong pattern, int phase = 0)
-            => Bitmap.FillPattern(X + left, Y + top, X + right, Y + bottom, pattern, -X, phase - Y);
+            => Bitmap.FillPattern(X + Math.Max(left, ClipLeft), Y + Math.Max(top, ClipTop), X + Math.Min(right, ClipRight), Y + Math.Min(bottom, ClipBottom), pattern, -X, phase - Y);
 
-        public void Invert(int left, int top, int right, int bottom) => Bitmap.InvertRect(X + left, Y + top, X + right, Y + bottom);
+        public void Invert(int left, int top, int right, int bottom)
+            => Bitmap.InvertRect(X + Math.Max(left, ClipLeft), Y + Math.Max(top, ClipTop), X + Math.Min(right, ClipRight), Y + Math.Min(bottom, ClipBottom));
 
         public void Art(ushort[] art, int left, int top)
         {
@@ -146,11 +161,139 @@ public static class ExcelRenderer
         }
 
         public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int clipLeft, int clipTop, int clipRight, int clipBottom)
-            => font.DrawText(Bitmap, X + x, Y + baseline, text, bold, italic, X + clipLeft, Y + clipTop, X + clipRight, Y + clipBottom);
+            => font.DrawText(Bitmap, X + x, Y + baseline, text, bold, italic, X + Math.Max(clipLeft, ClipLeft), Y + Math.Max(clipTop, ClipTop), X + Math.Min(clipRight, ClipRight), Y + Math.Min(clipBottom, ClipBottom));
     }
 
-    // Everything about the sheet's part of the window: which rows and columns show, and where.
-    private sealed class SheetLayout
+    // A window's panes (spec §13): split across at the saved horizontal split S, the upper panes keep the window's
+    // top and end at S and the lower ones start at S + 4, below a bar of black lines at S and S + 3; split down at
+    // the vertical split the same way. Only the upper panes have column headings and only the left ones row
+    // headings. Each part of a split scroll bar scrolls its own panes.
+    private static void DrawWindow(ExcelDocument document, ExcelWindow window, MacBitmapFont font, View view, ExcelRenderOptions options)
+    {
+        int w = view.Width, h = view.Height;
+        int across = window.HorizontalSplit, down = window.VerticalSplit;
+        bool splitAcross = across > 0 && across + 4 < h - 15, splitDown = down > 0 && down + 4 < w - 15;
+        view.Fill(0, 0, w, h, false);
+        var lefts = SheetLefts(document.State);
+        for (int pane = 0; pane < 4; pane++)
+        {
+            bool lower = pane >= 2, right = (pane & 1) != 0;
+            if ((lower && !splitAcross) || (right && !splitDown))
+            {
+                continue;
+            }
+
+            int top = lower ? across + 4 : 0, bottom = splitAcross && !lower ? across : h - 15;
+            int left = right ? down + 4 : 0, end = splitDown && !right ? down : w - 15;
+            new PaneLayout(document, window, font, view.Clip(left, top, end, bottom), options, lefts,
+                left, top, end, bottom,
+                lower ? window.TopRowLowerPanes : window.TopRow, right ? window.LeftColumnRightPanes : window.LeftColumn,
+                columnHeadings: !lower, rowHeadings: !right, phase: window.GetPatternPhase(pane)).Draw();
+        }
+
+        // The bars between the panes: two lines each, cleared between them over the cells.
+        if (splitAcross)
+        {
+            view.Fill(0, across, w, across + 1, true);
+            view.Fill(0, across + 3, w, across + 4, true);
+        }
+
+        if (splitDown)
+        {
+            view.Fill(down, 0, down + 1, h, true);
+            view.Fill(down + 3, 0, down + 4, h, true);
+        }
+
+        if (splitAcross)
+        {
+            view.Fill(0, across + 1, w - 15, across + 3, false);
+        }
+
+        if (splitDown)
+        {
+            view.Fill(down + 1, 0, down + 3, h - 15, false);
+        }
+
+        DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0);
+    }
+
+    // Each column's left edge in pixels from column A, from the state block's widths (docs/Display.md).
+    private static int[] SheetLefts(ExcelSheetState state)
+    {
+        var lefts = new int[ExcelCellGrid.MaxColumns + 2];
+        for (int c = 0; c <= ExcelCellGrid.MaxColumns; c++)
+        {
+            lefts[c + 1] = lefts[c] + (c < ExcelCellGrid.MaxColumns ? state.GetColumnWidth(c) : 0);
+        }
+
+        return lefts;
+    }
+
+    // The System's scroll bars on the window's right and bottom edges. An unsplit bar starts with Excel's black split
+    // box, 4 pixels long; a split one is in two parts, each with an arrow at both ends, the first ending at the
+    // split and the second starting 4 pixels after it.
+    private static void DrawScrollBars(ExcelWindow window, View view, int across, int down)
+    {
+        int w = view.Width, h = view.Height;
+        view.Fill(w - 15, -1, w + 1, h - 14, true);
+        if (across > 0)
+        {
+            VerticalBar(view, -1, across, window.TopRow);
+            VerticalBar(view, across + 4, h - 14, window.TopRowLowerPanes);
+        }
+        else
+        {
+            VerticalBar(view, 4, h - 14, window.TopRow);
+        }
+
+        view.Fill(-1, h - 15, w - 14, h + 1, true);
+        if (down > 0)
+        {
+            HorizontalBar(view, -1, down, window.LeftColumn);
+            HorizontalBar(view, down + 4, w - 14, window.LeftColumnRightPanes);
+        }
+        else
+        {
+            HorizontalBar(view, 4, w - 14, window.LeftColumn);
+        }
+
+        view.Art(s_growBox, w - 15, h - 15);
+    }
+
+    // A vertical scroll bar from top to bottom, its border included: the up arrow, a light grey track with the
+    // thumb, and the down arrow.
+    private static void VerticalBar(View view, int top, int bottom, int topRow)
+    {
+        int x = view.Width - 15;
+        view.Fill(x + 1, top + 1, x + 15, bottom - 1, false);
+        view.Pattern(x + 1, top + 16, x + 15, bottom - 16, LightGray);
+        view.Art(s_upArrow, x, top);
+        int offset = VerticalThumbOffset(topRow, bottom - top - 48);
+        Thumb(view, x + 1, top + 16 + offset, x + 15, top + 32 + offset);
+        view.Art(s_downArrow, x, bottom - 16);
+    }
+
+    // A horizontal scroll bar from left to right, the same on its side.
+    private static void HorizontalBar(View view, int left, int right, int leftColumn)
+    {
+        int y = view.Height - 15;
+        view.Fill(left + 1, y + 1, right - 1, y + 15, false);
+        view.Pattern(left + 16, y + 1, right - 16, y + 15, LightGray);
+        view.Art(s_leftArrow, left, y);
+        int offset = HorizontalThumbOffset(leftColumn, right - left - 48);
+        Thumb(view, left + 16 + offset, y + 1, left + 32 + offset, y + 15);
+        view.Art(s_rightArrow, right - 16, y);
+    }
+
+    // The thumb: a white square inside the track, at its start for a pane scrolled to the top or left.
+    private static void Thumb(View view, int left, int top, int right, int bottom)
+    {
+        view.Fill(left, top, right, bottom, true);
+        view.Fill(left + 1, top + 1, right - 1, bottom - 1, false);
+    }
+
+    // One pane's part of the sheet: which rows and columns show, and where.
+    private sealed class PaneLayout
     {
         private readonly ExcelDocument _document;
         private readonly ExcelWindow _window;
@@ -161,22 +304,27 @@ public static class ExcelRenderer
         private readonly bool _formulas;
         private readonly int _rowHeight;
         private readonly int _ascent;
+        private readonly bool _columnHeadings, _rowHeadings;
+        private readonly int _leftColumn, _topRow;
 
-        // The pane's pattern phase (window state offset 19, spec §13): Excel rotates its pattern down by this many rows
-        // before drawing in the pane.
+        // The pane's pattern phase (window state offsets 19–22, spec §13): Excel rotates its pattern down by this many
+        // rows before drawing in the pane.
         private readonly int _phase;
 
-        // The cell area: right of the row headings, below the column headings, and left of and above the scroll bars.
+        // The pane, its headings included, and its cell area: right of the row headings, below the column headings,
+        // and left of and above the scroll bars or the split.
+        private readonly int _paneLeft, _paneTop;
         private readonly int _left, _top, _right, _bottom;
 
         // The visible columns and rows, with the left edge of each column and the top of each row.
         private readonly List<(int Column, int Left, int Width)> _columns = [];
         private readonly List<(int Row, int Top)> _rows = [];
 
-        // Each column's left edge in pixels from column A, from the state block's widths (docs/Display.md).
-        private readonly int[] _sheetLefts = new int[ExcelCellGrid.MaxColumns + 2];
+        // Each column's left edge in pixels from column A.
+        private readonly int[] _sheetLefts;
 
-        public SheetLayout(ExcelDocument document, ExcelWindow window, MacBitmapFont font, View view, ExcelRenderOptions options)
+        public PaneLayout(ExcelDocument document, ExcelWindow window, MacBitmapFont font, View view, ExcelRenderOptions options, int[] sheetLefts,
+            int left, int top, int right, int bottom, int topRow, int leftColumn, bool columnHeadings, bool rowHeadings, int phase)
         {
             _document = document;
             _window = window;
@@ -184,26 +332,28 @@ public static class ExcelRenderer
             _view = view;
             _options = options;
             _state = document.State;
+            _sheetLefts = sheetLefts;
             _formulas = window.DisplayFormulas;
-            _phase = window.GetPatternPhase(0);
+            _phase = phase;
             var metrics = MacFont.Find(_state.StandardFont, _state.StandardFontSize);
             _rowHeight = metrics?.RowHeight ?? Math.Max(1, (int)_state.CachedRowHeight);
             _ascent = metrics?.Ascent ?? font.Ascent;
+            _leftColumn = leftColumn;
+            _topRow = topRow;
 
             bool headings = window.DisplayHeadings;
-            _left = headings ? window.RowHeadingWidth : 0;
-            _top = headings ? _rowHeight : 0;
-            _right = view.Width - 15;
-            _bottom = view.Height - 15;
-
-            for (int c = 0; c <= ExcelCellGrid.MaxColumns; c++)
-            {
-                _sheetLefts[c + 1] = _sheetLefts[c] + (c < ExcelCellGrid.MaxColumns ? _state.GetColumnWidth(c) : 0);
-            }
+            _columnHeadings = headings && columnHeadings;
+            _rowHeadings = headings && rowHeadings;
+            _paneLeft = left;
+            _paneTop = top;
+            _left = left + (_rowHeadings ? window.RowHeadingWidth : 0);
+            _top = top + (_columnHeadings ? _rowHeight : 0);
+            _right = right;
+            _bottom = bottom;
 
             // Excel shows formulas in columns twice as wide (spec §13).
             int x = _left;
-            for (int c = window.LeftColumn; c < ExcelCellGrid.MaxColumns && x < _right; c++)
+            for (int c = leftColumn; c < ExcelCellGrid.MaxColumns && x < _right; c++)
             {
                 int w = _state.GetColumnWidth(c) * (_formulas ? 2 : 1);
                 if (w > 0)
@@ -213,7 +363,7 @@ public static class ExcelRenderer
                 }
             }
 
-            for (int r = window.TopRow, y = _top; r < ExcelCellGrid.MaxRows && y < _bottom; r++, y += _rowHeight)
+            for (int r = topRow, y = _top; r < ExcelCellGrid.MaxRows && y < _bottom; r++, y += _rowHeight)
             {
                 _rows.Add((r, y));
             }
@@ -221,7 +371,6 @@ public static class ExcelRenderer
 
         public void Draw()
         {
-            _view.Fill(0, 0, _view.Width, _view.Height, false);
             if (_window.DisplayGridlines)
             {
                 DrawGridlines();
@@ -230,10 +379,7 @@ public static class ExcelRenderer
             DrawCells();
             DrawBorders();
             DrawSheetEdges();
-            if (_window.DisplayHeadings)
-            {
-                DrawHeadings();
-            }
+            DrawHeadings();
 
             if (_options.Selection)
             {
@@ -241,8 +387,6 @@ public static class ExcelRenderer
             }
 
             DrawPastSheet();
-
-            DrawScrollBars();
         }
 
         private void DrawGridlines()
@@ -281,38 +425,44 @@ public static class ExcelRenderer
             if (_columns.Count > 0 && _columns[^1].Column == ExcelCellGrid.MaxColumns - 1)
             {
                 int end = _columns[^1].Left + _columns[^1].Width;
-                _view.Pattern(end, 0, _right, _bottom, Gray, _phase);
+                _view.Pattern(end, _paneTop, _right, _bottom, Gray, _phase);
             }
 
             if (_rows.Count > 0 && _rows[^1].Row == ExcelCellGrid.MaxRows - 1)
             {
-                _view.Pattern(0, _rows[^1].Top + _rowHeight, _right, _bottom, Gray, _phase);
+                _view.Pattern(_paneLeft, _rows[^1].Top + _rowHeight, _right, _bottom, Gray, _phase);
             }
         }
 
         private void DrawHeadings()
         {
             // The column headings: a bold letter centred over each column, solid lines between them and below.
-            Span<char> name = stackalloc char[2];
-            foreach (var (column, left, width) in _columns)
+            if (_columnHeadings)
             {
-                int length = ColumnName(column, name);
-                CenterText(name[..length], left, width - 1, 0);
-                _view.Fill(left + width - 1, 0, left + width, _top, true);
-            }
+                Span<char> name = stackalloc char[2];
+                foreach (var (column, left, width) in _columns)
+                {
+                    int length = ColumnName(column, name);
+                    CenterText(name[..length], left, width - 1, _paneTop);
+                    _view.Fill(left + width - 1, _paneTop, left + width, _top, true);
+                }
 
-            _view.Fill(0, _top - 1, _right, _top, true);
+                _view.Fill(_paneLeft, _top - 1, _right, _top, true);
+            }
 
             // The row headings: a bold number centred in the strip, solid lines between them and to the right.
-            Span<char> number = stackalloc char[5];
-            foreach (var (row, top) in _rows)
+            if (_rowHeadings)
             {
-                (row + 1).TryFormat(number, out int length);
-                CenterText(number[..length], 0, _left - 1, top);
-                _view.Fill(0, top + _rowHeight - 1, _left, top + _rowHeight, true);
-            }
+                Span<char> number = stackalloc char[5];
+                foreach (var (row, top) in _rows)
+                {
+                    (row + 1).TryFormat(number, out int length);
+                    CenterText(number[..length], _paneLeft, _left - 1 - _paneLeft, top);
+                    _view.Fill(_paneLeft, top + _rowHeight - 1, _left, top + _rowHeight, true);
+                }
 
-            _view.Fill(_left - 1, 0, _left, _bottom, true);
+                _view.Fill(_left - 1, _paneTop, _left, _bottom, true);
+            }
         }
 
         private void CenterText(ReadOnlySpan<char> text, int left, int width, int top)
@@ -338,7 +488,7 @@ public static class ExcelRenderer
         private void DrawCells()
         {
             var grid = _document.Cells;
-            int scroll = _sheetLefts[_window.LeftColumn];
+            int scroll = _sheetLefts[_leftColumn];
             foreach (var (row, top) in _rows)
             {
                 if (row >= grid.RowCount || _columns.Count == 0)
@@ -479,74 +629,25 @@ public static class ExcelRenderer
             // with an inverted outline.
             foreach (var range in _window.Selection)
             {
-                if (Bounds(range) is { } r)
-                {
-                    _view.Invert(Math.Max(r.Left - 2, _left), Math.Max(r.Top - 2, _top), Math.Min(r.Right + 1, _right), Math.Min(r.Bottom + 1, _bottom));
-                }
+                var r = Bounds(range);
+                _view.Invert(Math.Max(r.Left - 2, _left), Math.Max(r.Top - 2, _top), Math.Min(r.Right + 1, _right), Math.Min(r.Bottom + 1, _bottom));
             }
 
-            if (Bounds(new ExcelRange(_window.ActiveRow, _window.ActiveColumn, _window.ActiveRow, _window.ActiveColumn)) is { } active)
-            {
-                _view.Invert(Math.Max(active.Left + 1, _left), Math.Max(active.Top + 1, _top), Math.Min(active.Right - 2, _right), Math.Min(active.Bottom - 2, _bottom));
-            }
+            var active = Bounds(new ExcelRange(_window.ActiveRow, _window.ActiveColumn, _window.ActiveRow, _window.ActiveColumn));
+            _view.Invert(Math.Max(active.Left + 1, _left), Math.Max(active.Top + 1, _top), Math.Min(active.Right - 2, _right), Math.Min(active.Bottom - 2, _bottom));
         }
 
-        // The pixels a range covers in the cell area, from its first cell's left and top edges to just past the
-        // gridlines after its last cell, or null if none of it shows.
-        private (int Left, int Top, int Right, int Bottom)? Bounds(ExcelRange range)
+        // The pixels a range covers in the pane, from its first cell's left and top edges to just past the gridlines
+        // after its last cell, worked out from the pane's first row and column whether or not the range shows, so
+        // that a selection ending just before the pane still inverts its first pixel.
+        private (int Left, int Top, int Right, int Bottom) Bounds(ExcelRange range)
         {
-            int left = int.MaxValue, right = int.MinValue, top = int.MaxValue, bottom = int.MinValue;
-            foreach (var (column, x, width) in _columns)
-            {
-                if (column >= range.FirstColumn && column <= range.LastColumn)
-                {
-                    left = Math.Min(left, x);
-                    right = Math.Max(right, x + width);
-                }
-            }
-
-            foreach (var (row, y) in _rows)
-            {
-                if (row >= range.FirstRow && row <= range.LastRow)
-                {
-                    top = Math.Min(top, y);
-                    bottom = Math.Max(bottom, y + _rowHeight);
-                }
-            }
-
-            return left > right || top > bottom ? null : (left, top, right, bottom);
-        }
-
-        private void DrawScrollBars()
-        {
-            int w = _view.Width, h = _view.Height;
-
-            // Vertical: Excel's black split box, the up arrow, the thumb, a light grey track and the down arrow.
-            _view.Fill(w - 15, -1, w + 1, h - 14, true);
-            _view.Fill(w - 14, 4, w, h - 15, false);
-            _view.Pattern(w - 14, 20, w, h - 30, LightGray);
-            _view.Art(s_upArrow, w - 15, 4);
-            int down = VerticalThumbOffset(_window.TopRow, h - 30 - 20 - 16);
-            Thumb(w - 14, 20 + down, w, 36 + down);
-            _view.Art(s_downArrow, w - 15, h - 30);
-
-            // Horizontal, the same on its side.
-            _view.Fill(-1, h - 15, w - 14, h + 1, true);
-            _view.Fill(4, h - 14, w - 15, h, false);
-            _view.Pattern(20, h - 14, w - 30, h, LightGray);
-            _view.Art(s_leftArrow, 4, h - 15);
-            int across = HorizontalThumbOffset(_window.LeftColumn, w - 30 - 20 - 16);
-            Thumb(20 + across, h - 14, 36 + across, h);
-            _view.Art(s_rightArrow, w - 30, h - 15);
-
-            _view.Art(s_growBox, w - 15, h - 15);
-        }
-
-        // The thumb: a white square inside the track, at its start for a window scrolled to the top or left.
-        private void Thumb(int left, int top, int right, int bottom)
-        {
-            _view.Fill(left, top, right, bottom, true);
-            _view.Fill(left + 1, top + 1, right - 1, bottom - 1, false);
+            int scale = _formulas ? 2 : 1, origin = _sheetLefts[_leftColumn];
+            int left = _left + (_sheetLefts[Math.Clamp(range.FirstColumn, 0, ExcelCellGrid.MaxColumns)] - origin) * scale;
+            int right = _left + (_sheetLefts[Math.Clamp(range.LastColumn + 1, 0, ExcelCellGrid.MaxColumns)] - origin) * scale;
+            int top = _top + (range.FirstRow - _topRow) * _rowHeight;
+            int bottom = _top + (range.LastRow + 1 - _topRow) * _rowHeight;
+            return (left, top, right, bottom);
         }
     }
 

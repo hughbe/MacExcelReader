@@ -628,6 +628,10 @@ sealed class DumpCommand : Command<FileSettings>
                 new ExcelCellAddress(s.FirstRow, s.FirstColumn) + (s.FirstRow == s.LastRow && s.FirstColumn == s.LastColumn ? string.Empty : ":" + new ExcelCellAddress(s.LastRow, s.LastColumn)))));
             table.AddRow("Display", $"formulas {Program.YesNo(window.DisplayFormulas)}, gridlines {Program.YesNo(window.DisplayGridlines)}, headings {Program.YesNo(window.DisplayHeadings)}");
             table.AddRow("Splits", $"horizontal {window.HorizontalSplit}, vertical {window.VerticalSplit}");
+            table.AddRow("Panes", $"rows {window.TopRow + 1}–{window.BottomRow + 1} and {window.TopRowLowerPanes + 1}–{window.BottomRowLowerPanes + 1}; " +
+                $"columns {ExcelCellAddress.ColumnName(window.LeftColumn)}–{ExcelCellAddress.ColumnName(window.RightColumn)} (whole to {ExcelCellAddress.ColumnName(Math.Min((int)window.LastWholeColumn, 255))}) " +
+                $"and {ExcelCellAddress.ColumnName(window.LeftColumnRightPanes)}–{ExcelCellAddress.ColumnName(window.RightColumnRightPanes)} (whole to {ExcelCellAddress.ColumnName(Math.Min((int)window.LastWholeColumnRightPanes, 255))}); " +
+                $"active {window.ActivePane}; pattern phases {string.Join(" ", Enumerable.Range(0, 4).Select(window.GetPatternPhase))}");
             if (window.HasVersion18State)
             {
                 table.AddRow("Frozen panes", window.PanesFrozen ? $"yes, at {new ExcelCellAddress(window.FrozenRow!.Value, window.FrozenColumn!.Value)}" : "no");

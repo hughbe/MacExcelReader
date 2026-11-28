@@ -1108,15 +1108,15 @@ one that stores the cursor, and the DISPLAY command:
 | 2 | byte | 0 | **Active pane** (0–3); it indexes the per-pane bytes at offset 19 |
 | 3 | word | 0 | Top row, upper panes |
 | 5 | word | 0 | Top row, lower panes |
-| 7 | word | rows − 2 | Bottom row, upper panes |
+| 7 | word | rows − 2 | Bottom row, upper panes: the last row they show, even in part |
 | 9 | word | rows − 2 | Bottom row, lower panes |
 | 11 | byte | 0 | Left column, left panes |
 | 12 | byte | 0 | Left column, right panes |
-| 13 | byte | cols − 1 | Right column, left panes |
+| 13 | byte | cols − 1 | Right column, left panes: the last column they show, even in part |
 | 14 | byte | cols − 1 | Right column, right panes |
-| 15 | word | cols − 1 | Word companion of offset 13; compared against the last-non-hidden-column bound (§6, 0x016) when drawing |
-| 17 | word | cols − 1 | Word companion of offset 14 |
-| 19 | 4 bytes | 0 | One byte per pane: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9. |
+| 15 | word | cols − 1 | Last column the left panes show whole, its right gridline aside: offset 13, or one less when that column is cut off. Compared against the last-non-hidden-column bound (§6, 0x016) when drawing |
+| 17 | word | cols − 1 | Last column the right panes show whole |
+| 19 | 4 bytes | 0 | One byte per pane, upper left, upper right, lower left and lower right: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in a new window in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9. Scrolling changes it, from 0 in each pane of a newly split window: scrolling the right panes 84 columns of 75 pixels added 4 (6,300 mod 8) to both right panes, and scrolling the lower panes 6,396 rows of 13 pixels (from row 9 to row 6405, by dragging the thumb) added 7 to both lower panes, so the lower right pane has 4 + 7 − 8 = 3. Why those rows add 7 rather than 4 (83,148 mod 8) is **(unknown)**. |
 | 23 | 3 bytes | | Pointer to the selection list, left over from memory |
 | 26 | byte | 1 on a macro sheet | **Display formulas** |
 | 27 | byte | 1 | **Display gridlines** |
@@ -1133,7 +1133,11 @@ first value of each pair describes the upper (or left) panes, the second the low
 comes from the print code, which builds a temporary window and stores the title rows in offsets 3 and 7, the
 body rows in 5 and 9, and the boundary in 37, and does the same for columns with 11/13, 12/14 and 39.
 
-None of the samples is split, so their second values are leftovers (for example bottom rows 17 and 20 in
+Dragging a split box splits the window: Excel saves the split two pixels before where the button was let go
+(dragged to y = 120, the horizontal split is 118), and starts the second panes at the row or column the split
+cuts through, the last the first panes show, so that row or column shows in part on both sides (`Render Split`
+samples: rows 8 and 6 in Geneva 10 and 12, columns C and B). In a window that is not split the second values
+are those it was made with or left over from an earlier split (for example bottom rows 17 and 20 in
 `Expenses`). When formulas are displayed, columns are drawn at double width, which is why the macro sheets
 show a right column of 2.
 
@@ -2404,6 +2408,7 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
+* How scrolling a pane down changes its pattern phase: 6,396 rows of 13 pixels added 7 (§13).
 
 ---
 

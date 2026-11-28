@@ -49,8 +49,8 @@ The library targets .NET 9 and has no dependencies.
   scales are worked out as Excel 1.00 draws them, to the bit.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
-  borders, the selection and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
-  ROM stretches them. It matches all 27 windows captured from Excel 1.00's screen pixel for pixel, and draws a
+  borders, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
+  ROM stretches them. It matches all 38 windows captured from Excel 1.00's screen pixel for pixel, split windows included, and draws a
   window in about 0.2 ms whatever the sheet's size. `ChartRenderer` draws a chart's window the same way: axes,
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 107 chart windows

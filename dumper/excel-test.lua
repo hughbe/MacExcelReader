@@ -280,11 +280,15 @@ local function bring(title)
   -- Excel 1.00 puts the volume in the title of a file on another disk ("Render:R Basics saved"); 1.03 and 1.5 do
   -- not, so a title with a volume also matches the title without it.
   local bare = title:match("^[^:]+:(.+)$")
-  local first = nil
+  -- In a split window ACTIVATE.NEXT moves to the next pane first, keeping the title, so the search ends only when
+  -- the first title comes back after another.
+  local first, moved = nil, false
   for step = 1, 64 do
     local w = front()
     if w and w.kind ~= 2 and (w.title == title or w.title == bare) then return true end
-    if step == 1 then first = w and w.title elseif not w or w.title == first then return false end
+    if step == 1 then first = w and w.title
+    elseif not w or (w.title == first and moved) then return false
+    elseif w.title ~= first then moved = true end
     key("w", CMD | OPTION, "\183")
     wait(2)
   end
@@ -326,6 +330,20 @@ local function type_formula(i, entry)
     say("typed " .. entry.cell .. " " .. entry.text .. (alert ~= "" and "; alert: " .. alert or ""))
     typed:write("typed\t", i, "\n")
   end
+end
+
+-- Copies the front window from the screen buffer as capture N: the window around its content, the 19-pixel title
+-- bar above, 1 pixel of frame left, and frame and shadow, 2 pixels, right and below. The content's place on the
+-- screen is its port rectangle less the port's bitmap bounds.
+local function capture(i, title)
+  local a = front().address
+  local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
+  local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
+  save_screen("capture" .. i .. ".bin")
+  local f = io.open("capture" .. i .. ".bin.rect", "w")
+  f:write(string.format("%d %d %d %d", left - 1, top - 19, right + 2, bottom + 2))
+  f:close()
+  say("captured \"" .. title .. "\"")
 end
 
 local function run()
@@ -403,25 +421,58 @@ local function run()
     end
   end
 
-  -- Each capture: its window to the front, then the screen buffer.
-  for i, title in ipairs(CONFIG.captures) do
-    local found = bring(title)
-    if found then
-      wait(3)
-      local w = front()
-      -- The window around its content: the 19-pixel title bar above, 1 pixel of frame left, and frame and shadow,
-      -- 2 pixels, right and below. The content's place on the screen is its port rectangle less
-      -- the port's bitmap bounds.
-      local a = w.address
+  -- Each drag: its window to the front, the pointer at the first point, MAME's mouse button held (the ROM reads
+  -- the button each tick, so a queued mouse-down alone would be released at once), the pointer moved a few pixels
+  -- at a time to the second and the button released there, then the file saved in place (Command-S).
+  local button = manager.machine.ioport.ports[":MOUSE0"].fields["Mouse Button"]
+  local captured = {}
+  for i, d in ipairs(CONFIG.drags) do
+    if bring(d.window) then
+      wait(2)
+      local a = front().address
       local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
-      local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
-      save_screen("capture" .. i .. ".bin")
-      local f = io.open("capture" .. i .. ".bin.rect", "w")
-      f:write(string.format("%d %d %d %d", left - 1, top - 19, right + 2, bottom + 2))
-      f:close()
-      say("captured \"" .. title .. "\"")
+      point(left + d.x1, top + d.y1)
+      wait(0.5)
+      button:set_value(1)
+      wait(0.5)
+      local steps = math.max(1, math.max(math.abs(d.x2 - d.x1), math.abs(d.y2 - d.y1)) // 4)
+      for step = 1, steps do
+        point(left + d.x1 + (d.x2 - d.x1) * step // steps, top + d.y1 + (d.y2 - d.y1) * step // steps)
+        wait(0.05)
+      end
+      wait(0.5)
+      button:set_value(0)
+      wait(2)
+      point(0, 0)
+      wait(1)
+      key("s", CMD)
+      wait(3)
+      wait_for("the save of " .. d.window, 60, function() local f = front() return f and f.kind ~= 2 end)
+      say(string.format("dragged in \"%s\" from %d,%d to %d,%d and saved", d.window, d.x1, d.y1, d.x2, d.y2))
+      -- A window dragged in is captured now, before bringing another to the front can change its active pane.
+      if i == #CONFIG.drags or CONFIG.drags[i + 1].window ~= d.window then
+        for c, title in ipairs(CONFIG.captures) do
+          if title == d.window and not captured[c] then
+            wait(1)
+            capture(c, title)
+            captured[c] = true
+          end
+        end
+      end
     else
-      say("no window \"" .. title .. "\"; windows " .. windows())
+      say("no window \"" .. d.window .. "\" to drag in; windows " .. windows())
+    end
+  end
+
+  -- Each other capture: its window to the front, then the screen buffer.
+  for i, title in ipairs(CONFIG.captures) do
+    if not captured[i] then
+      if bring(title) then
+        wait(3)
+        capture(i, title)
+      else
+        say("no window \"" .. title .. "\"; windows " .. windows())
+      end
     end
   end
 

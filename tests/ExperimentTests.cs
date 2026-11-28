@@ -1577,6 +1577,47 @@ public class ExperimentTests
         Assert.Equal(phase, window.GetPatternPhase(0));
     }
 
+    [Theory]
+    [InlineData("Render Split H", 118, 0, 8, 8, 5)]
+    [InlineData("Render Split V", 0, 198, 0, 0, 2)]
+    [InlineData("Render Split Both", 118, 198, 8, 8, 2)]
+    [InlineData("Render Split Geneva 12", 118, 198, 6, 6, 1)]
+    public void SplitWindows_StartTheirSecondPanesWhereTheSplitCuts(string name, int across, int down, int bottomRow, int lowerTopRow, int rightLeftColumn)
+    {
+        // Excel 1.00's windows split by dragging the split boxes to y = 120 and x = 200: the split is saved two pixels
+        // before where the button was let go, and the second panes start at the row or column the split cuts through,
+        // the first panes' last (spec §13). Geneva 10 rows are 13 pixels and columns 75; Geneva 12 rows 16, columns 85.
+        var window = Load(name).Windows[0];
+        Assert.Equal(across, window.HorizontalSplit);
+        Assert.Equal(down, window.VerticalSplit);
+        if (across > 0)
+        {
+            Assert.Equal(bottomRow, window.BottomRow);
+            Assert.Equal(lowerTopRow, window.TopRowLowerPanes);
+        }
+
+        if (down > 0)
+        {
+            // The left panes show that column in part, and the one before it whole.
+            Assert.Equal(rightLeftColumn, window.LeftColumnRightPanes);
+            Assert.Equal(rightLeftColumn, window.RightColumn);
+            Assert.Equal(rightLeftColumn - 1, window.LastWholeColumn);
+        }
+    }
+
+    [Fact]
+    public void SplitWindows_KeepAPatternPhaseForEachPane()
+    {
+        // The window split both ways, then the lower panes scrolled 6,396 rows (to row 6405) and the right panes 84
+        // columns (to CI), each by dragging a thumb: the phases
+        // are upper left, upper right, lower left and lower right, the last the sum of the two between (spec §13).
+        var window = Load("Render Split Scroll").Windows[0];
+        Assert.Equal(6404, window.TopRowLowerPanes);
+        Assert.Equal(86, window.LeftColumnRightPanes);
+        Assert.Equal([0, 4, 7, 3], Enumerable.Range(0, 4).Select(window.GetPatternPhase));
+        Assert.Equal((window.GetPatternPhase(1) + window.GetPatternPhase(2)) % 8, window.GetPatternPhase(3));
+    }
+
     [Fact]
     public void NameEquivalents_ExcelMatchesNamesIgnoringCaseAccentsAndLigatures()
     {

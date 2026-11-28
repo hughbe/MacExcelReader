@@ -30,3 +30,10 @@ Format Count 17	F:G17 saved
 Format Count 21	F:G21 saved
 Format Missing	F:H19 saved
 Format Missing 63	F:K63 saved
+Render Split H	Split:R Split H saved
+Render Split V	Split:R Split V saved
+Render Split Both	Split:R Split Both saved
+Render Split Sel	Split:R Split Sel saved
+Render Split Scroll	Split:R Split Scroll saved
+Render Split Geneva 12	Split:R Split Geneva 12 saved
+Render Split No Headings	Split:R Split No Headings saved

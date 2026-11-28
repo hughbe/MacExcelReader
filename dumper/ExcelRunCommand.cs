@@ -40,6 +40,11 @@ sealed class RunSettings : CommandSettings
         "TITLE=FILE names the PNG; otherwise it is the title with ':' as ' - '. Repeatable. Pack with --keep-open.")]
     public string[] Capture { get; init; } = [];
 
+    [CommandOption("--drag <DRAG>")]
+    [Description("After Driver has run, and before any capture, bring the window with this title to the front, drag the mouse in it and save it in place (Command-S). " +
+        "TITLE=X1,Y1>X2,Y2, in pixels from the top left of the window's content, such as a split box to where the split goes. Repeatable. Pack with --keep-open.")]
+    public string[] Drag { get; init; } = [];
+
     [CommandOption("-o|--output <DIR>")]
     [Description("Where to write captured windows (default: the current folder).")]
     public string Output { get; init; } = ".";
@@ -96,6 +101,7 @@ sealed class RunCommand : Command<RunSettings>
         }
 
         var captures = settings.Capture.Select(ParseCapture).ToList();
+        var drags = settings.Drag.Select(ParseDrag).ToList();
         var (testVolume, testFiles) = MfsImage.Read(File.ReadAllBytes(settings.Disk));
         if (!testFiles.Any(f => f.Name == ExcelTest.DriverName))
         {
@@ -116,7 +122,7 @@ sealed class RunCommand : Command<RunSettings>
             var typing = testFiles.FirstOrDefault(f => f.Name == ExcelTest.TypingName) is { } list
                 ? ExcelTest.ReadTable(list.Data, 3).Select(p => (File: p[0], Window: testVolume + ":" + ExcelTest.SavedName(p[0]), Cell: p[1], Text: p[2])).ToList()
                 : [];
-            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, captures, typing, settings));
+            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, captures, drags, typing, settings));
 
             int exit = RunMame(settings, work, disk);
             string log = Path.Combine(work, "result.txt");
@@ -190,6 +196,19 @@ sealed class RunCommand : Command<RunSettings>
         return equals > 0 && text.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
             ? (text[..equals], text[(equals + 1)..])
             : (text, text.Replace(":", " - ") + ".png");
+    }
+
+    private static (string Title, int X1, int Y1, int X2, int Y2) ParseDrag(string text)
+    {
+        int equals = text.LastIndexOf('=');
+        string[] ends = equals > 0 ? text[(equals + 1)..].Split('>') : [];
+        int[][] points = ends.Select(e => e.Split(',').Select(n => int.TryParse(n, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : int.MinValue).ToArray()).ToArray();
+        if (points.Length != 2 || points.Any(p => p.Length != 2 || p.Contains(int.MinValue)))
+        {
+            throw new ArgumentException($"--drag takes TITLE=X1,Y1>X2,Y2, not \"{text}\".");
+        }
+
+        return (text[..equals], points[0][0], points[0][1], points[1][0], points[1][1]);
     }
 
     // A disk that boots straight into Excel, with Excel as the startup application named in the boot blocks
@@ -319,7 +338,7 @@ sealed class RunCommand : Command<RunSettings>
         File.WriteAllBytes(Path.Combine(folder, "341-0332-a.bin"), new byte[1024]);
     }
 
-    private static string Script(string application, string volume, List<(string Title, string File)> captures, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
+    private static string Script(string application, string volume, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
     {
         static string Quote(string text) => "\"" + string.Concat(text.Select(c => c is '\\' or '"' || c < ' ' || c > '~' ? $"\\{(int)c:D3}" : c.ToString())) + "\"";
         var config = new StringBuilder();
@@ -331,6 +350,13 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
         config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Select(c => Quote(MacRoman(c.Title))))} }},");
+        config.AppendLine("  drags = {");
+        foreach (var (title, x1, y1, x2, y2) in drags)
+        {
+            config.AppendLine(CultureInfo.InvariantCulture, $"    {{ window = {Quote(MacRoman(title))}, x1 = {x1}, y1 = {y1}, x2 = {x2}, y2 = {y2} }},");
+        }
+
+        config.AppendLine("  },");
         config.AppendLine("  typing = {");
         foreach (var (_, window, cell, text) in typing)
         {

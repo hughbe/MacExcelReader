@@ -279,6 +279,14 @@ How it works:
   (`R Basics saved`), so a title with a volume also matches the window without it. Driver cannot bring a window
   to the front with `ACTIVATE`, which gave an error for every saved file's title (`Render:R Basics saved`,
   `R Basics saved`, `Render:R Basics`, `R Basics`) when run from a second macro in 1.00.
+- **Drags.** For each `--drag "TITLE=X1,Y1>X2,Y2"`, in order and before any capture, the script brings that window
+  to the front, puts the pointer at the first point (pixels from the top left of the window's content), holds
+  down MAME's mouse button, moves the pointer to the second a few pixels at a time, lets go and saves the file in
+  place with Command-S. The button is MAME's own input rather than a queued event because the ROM reads the button
+  every tick and would let go of a queued mouse-down at once. A window dragged in is captured straight after its
+  last drag. Dragging a split box splits a window (`--drag "Render:R Split saved=485,2>485,120"` in a 493-pixel-wide
+  window), which Excel 1.00 offers no macro command for. In a split window `ACTIVATE.NEXT` moves to the next pane
+  before the next window, so the script looks for a window until the first title comes back after another one.
 - **Failures.** If Driver does not finish within `--timeout` seconds of emulated time (default 3600), `run`
   leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png`. `--work DIR`
   keeps it anyway, `--screen FILE` saves the last screen, and `--show` opens MAME's window at real speed to
@@ -435,6 +443,7 @@ window, so they differ from the renderer where it lies.
 | Nov 2026 | 1.00 | Six more library charts: thick and medium gridlines, drop lines and hi-lo lines, and labels on stacked bars and on a one-series stacked column; the gridline clip (`3a.08`, `3a.0c`, `3a.0f`) decompiled | Gridlines, drop and hi-lo lines take their weight's pen; gridlines are clipped to the plot area widened by half the pen and skip the one on the other axis's line. All six match pixel for pixel once drop lines are clipped as `3c.06` clips them, 4 pixels wider left and right only, and stacked bars' labels stand over the middle of their part on the bar's upper edge (`39.01`, `39.04`) ([Display](Display.md#drawing-a-chart)) |
 | Nov 2026 | 1.00 | The currency value labels of `Draw Labels Format Currency` again, the last chart window that differed | They match once a label's box takes its whole text, trailing spaces included, and the text is centred in it by its width without them: `$4 ` stands half a space right of `($3)`. All 104 chart windows now match ([Display](Display.md#drawing-a-chart)) |
 | Nov 2026 | 1.00 | Library charts whose chart area has a medium border, a shadow, and a thick border with a shadow | Excel's layout takes the border's weight and two pixels off each side and the shadow off the right and bottom, as the library had inferred; on screen the automatic title stands below the border, which the renderer now does. All three match (`Draw Chart Area Border` and the others; [Display](Display.md#laying-out-a-chart)) |
+| Nov 2026 | 1.00 | Seven sheets split by dragging their split boxes (`run --drag`): across, down, both ways, with a selection, with the panes scrolled apart, in Geneva 12 and without headings, each saved and captured | Excel saves the split two pixels before where the button was let go and starts the second panes at the row or column the split cuts through. Offsets 13 and 15 differ when a column is cut off: the byte is the last column shown and the word the last shown whole. The pattern phases are per pane, upper left to lower right, the lower right the sum of the two between; why scrolling 6,396 rows down adds 7 is unknown. `ExcelRenderer` now draws the panes, the split bars and split scroll bars, and all seven match pixel for pixel (spec §13, [Display](Display.md); the `Render Split` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

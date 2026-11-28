@@ -229,9 +229,9 @@ edge, one under the heading row, and one at each column's right edge and each ro
 
 **Gridlines** (offset 27) are dotted in QuickDraw's `gray` pattern along each column's right edge and each row's
 bottom edge, from the headings to the scroll bars. The pattern lines up with the window's content area, rotated
-down by the pane's pattern phase (offset 19): in a window with phase 0 a dot is black where x + y is even. Excel
-saves phase 0 for Geneva 10 and 5 for Geneva 11 and 12, and 3 for New York 10 and Monaco 9, so their dots fall on
-odd x + y.
+down by the pane's pattern phase (offsets 19–22, one for each pane): in a pane with phase 0 a dot is black where
+x + y is even. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
+Monaco 9, so their dots fall on odd x + y.
 
 **Borders** are solid lines on a cell's edges: the left border on the gridline before the cell, the top border on
 the gridline above it, the right and bottom borders on its own gridlines.
@@ -241,16 +241,27 @@ formula's text or a constant (numbers in General), from *L* + 2, left aligned an
 
 **The selection.** Each selected area is inverted from the pixel left of the gridline before its first column to
 the pixel right of the gridline after its last column, and from the pixel above the gridline over its first row to
-the pixel below the gridline under its last row, clipped to the cell area. The active cell is then inverted back
+the pixel below the gridline under its last row, clipped to the cell area. In a split window each pane does this from
+its own first row and column, whether or not the area shows in it, so an area ending in the column just before a
+pane's first still inverts that pane's first pixel across (`Render Split Geneva 12`). The active cell is then inverted back
 inside a one-pixel frame, from *L* + 1 to *R* − 3 and from its top + 1 to its bottom − 3, so it shows as it is
 with an inverted outline.
 
 **The sheet's end.** Below row 16384 and right of column IV the window is grey (`gray`, the headings' strip
 included), and the last row's and column's gridlines are solid lines.
 
+**Split windows** (spec §13, offsets 37 and 39). Split across at *S*, the upper panes end at *S* and the lower ones
+start at *S* + 4, without headings of their own, below a bar of two black lines across the window at *S* and
+*S* + 3, white between them except in the scroll bar. Split down at *S* the same, the lines running from the top of
+the window to the bottom; where the bars cross, each bar's white is drawn over the other's lines. Each pane draws as
+an unsplit window does, from its own top row (offset 3 or 5), left column (11 or 12) and pattern phase, clipped to
+the pane, and the headings belong to the upper and left panes (`Render Split` samples, matched pixel for pixel).
+
 **Scroll bars.** The System's scroll bars sit on the content area's right and bottom edges, 16 pixels wide, with
 the grow box in the corner. Excel draws a black split box, 4 pixels long, before each bar's first arrow; dragging it
-splits the window (spec §13, offsets 37 and 39). The thumb is a 14 × 16 white square inside the track, which is filled
+splits the window. A split bar has no split box and is in two parts, each a scroll bar of its own with an arrow at
+both ends: the first from the window's edge to *S*, its last pixel on *S* − 1, and the second from *S* + 4, with
+black between them. Each part's thumb shows its own panes' top row or left column. The thumb is a 14 × 16 white square inside the track, which is filled
 with `ltGray`. The bars are controls with a minimum of 0: the horizontal bar's value is the left column and its
 maximum 255, the vertical bar's maximum is 17982 and its value comes from the top row (`18.0c` sets them,
 `18.01` and `18.11` set the value with `SetCtlValue`, and dragging the thumb maps the value back with `18.13`;
