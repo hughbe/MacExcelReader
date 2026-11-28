@@ -2172,4 +2172,29 @@ public class ExperimentTests
         Assert.Null(document.GetNumberFormat(21));
         Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(document.Cells[2, 0], document, 0));
     }
+
+    [Theory]
+    [InlineData("Excel 1.00/System Code 1", null)]
+    [InlineData("Excel 1.01/System Code 1", (byte)0)]
+    [InlineData("Excel 1.03/System Code 1", (byte)0)]
+    public void SystemCode_IsTheReadersOwnWhenSaved(string sample, byte? code)
+    {
+        // A sheet with system code 1, opened with alerts on: Excel 1.01 and 1.03 warned (alert 0x106, "All predefined
+        // output formats for this foreign file will be converted"), Excel 1.00 did not; each saved its own extra header,
+        // none from 1.00 and code 0 from the later releases (spec §5).
+        Assert.Equal(code, ExcelDocument.Load(SampleFile(sample)).SystemCode);
+    }
+
+    [Fact]
+    public void ExtraHeader_FurtherBytesAreSkipped()
+    {
+        // A sheet with a 3-byte extra header (0, AA, BB) and a section table left two bytes short: Excel 1.00, 1.01
+        // and 1.03 opened it and saved it as they saved the same sheet with a 1-byte header (spec §5), and so does
+        // the library.
+        var document = ExcelDocument.Load(Path.Combine(AppContext.BaseDirectory, "Data", "Extra Header Long"));
+        Assert.Equal([0x00, 0xAA, 0xBB], document.ExtraHeader.ToArray());
+        Assert.Equal(42, document.Cells["A1"].Value.Number);
+        Assert.Equal("=A1*2", document.Cells["A2"].Formula!.ToText(document));
+        Assert.Single(document.Windows);
+    }
 }

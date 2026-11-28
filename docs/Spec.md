@@ -333,7 +333,7 @@ worksheet or a macro sheet; and where each section starts. At `header.dataOffset
 | 632 | byte | **Document kind** (below) |
 | 633 | 8 longs | Section table: stream positions (§1.2) of sections 0…7. Written last, by seeking back. Open *skips* this table and reads sequentially; it is redundant but reliable. |
 | 665 | word | `n` = number of extra header bytes that follow: 0 from Excel 1.00, 1 from 1.01 and later. Excel 1.00's Open reads `n` and skips that many bytes, so it reads later files' extra header without trouble. |
-| 667 | n bytes | Extra header. Byte 0, when present, is a system/locale code (high byte of an application global; 0 in every sample, and in the French 1.01's own data); from 1.01 on, Open warns with alert 0x106 if it differs from the reader's. Open skips any further bytes, so this is the format's forward-compatibility hook. |
+| 667 | n bytes | Extra header. Byte 0, when present, is a system/locale code (high byte of an application global; 0 in every sample, and in the French 1.01's own data); from 1.01 on, Open warns with alert 0x106 if it differs from the reader's ("All predefined output formats for this foreign file will be converted"; a macro that has turned alerts off with `ERROR(FALSE)` sees nothing). Excel 1.00 neither checks nor keeps it: it saves no extra header. 1.01 and later save their own code, 0, whatever the file had (`System Code 1` samples). Open skips any further bytes, so this is the format's forward-compatibility hook: a sheet with a 3-byte extra header, its section table left two bytes short, opens in Excel 1.00, 1.01 and 1.03 and saves as the same sheet with a 1-byte header does. |
 
 Document kind:
 

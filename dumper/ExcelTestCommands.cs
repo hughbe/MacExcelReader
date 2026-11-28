@@ -31,6 +31,10 @@ sealed class PackSettings : CommandSettings
     [Description("The Excel that will run Driver: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5, where Driver also runs by itself when opened (Auto_Open).")]
     public string Excel { get; init; } = "1.0";
 
+    [CommandOption("--alerts")]
+    [Description("Leave Excel's alerts on (no ERROR(FALSE)), so the run shows and logs the alerts Open gives. A failing command then stops Driver.")]
+    public bool Alerts { get; init; }
+
     [CommandOption("--keep-open")]
     [Description("Leave each file open after saving it, so its windows can be looked at.")]
     public bool KeepOpen { get; init; }
@@ -317,8 +321,12 @@ sealed class PackCommand : Command<PackSettings>
 
         static string Quote(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
 
-        // Carry on past errors, so one bad file does not stop the rest; its probes come back as error values.
-        Put("=ERROR(FALSE)", "start");
+        // Carry on past errors, so one bad file does not stop the rest; its probes come back as error values. ERROR(FALSE)
+        // also stops Excel showing alerts, so --alerts leaves it out.
+        if (!settings.Alerts)
+        {
+            Put("=ERROR(FALSE)", "start");
+        }
         foreach (var (name, sheet) in targets)
         {
             // The file's block of rows, laid out first so the guards after OPEN know where the next file starts.

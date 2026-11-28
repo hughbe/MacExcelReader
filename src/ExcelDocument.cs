@@ -397,11 +397,21 @@ public sealed class ExcelDocument
         document.ReadNames(reader);
         int cellData = reader.Position;
         document.Cells.AttachSource(data, cellTable, cellData, rows, columns);
-        int windows = table[6] >= cellData && table[6] <= table[7] && table[7] <= data.Length
-            ? table[6]
-            : MeasureCellData(data, cellTable, cellData, rows, columns);
-        reader.Position = windows;
-        document.ReadWindows(reader);
+        // The section table says where the windows start, which saves measuring the cell data. Excel does not read it,
+        // so a file whose table is out of step still opens in Excel (`Extra Header Long`, spec §5): when the windows
+        // do not read where the table says, measure the cell data and read them from its end.
+        bool fromTable = table[6] >= cellData && table[6] <= table[7] && table[7] <= data.Length;
+        reader.Position = fromTable ? table[6] : MeasureCellData(data, cellTable, cellData, rows, columns);
+        try
+        {
+            document.ReadWindows(reader);
+        }
+        catch (ExcelFormatException) when (fromTable)
+        {
+            document.Windows.Clear();
+            reader.Position = MeasureCellData(data, cellTable, cellData, rows, columns);
+            document.ReadWindows(reader);
+        }
         var printSettings = reader;
         if (document.ExtraHeader.Length == 0)
         {
