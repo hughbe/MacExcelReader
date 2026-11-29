@@ -376,15 +376,21 @@ macro sheet is in `tests/Data/format-commands.txt`):
   or constants, 3 the values, a formula's result entered as typed (`=A5*3` showing 3 pastes the integer 3) and a
   constant as it is stored, 4 the formats alone; formulas and values keep the target's formats. An empty copied cell
   empties its target. Operation 2 to 5 adds, subtracts, multiplies or divides the number it lands on by the pasted
-  one, entered as typed (10 added to 1 is the integer 11). Excel 1.00 and 1.5 ignore a third argument on a worksheet
-  (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)` pastes blanks too. `CANCEL.COPY()` forgets what was copied.
+  one, entered as typed (10 added to 1 is the integer 11); pasting formulas, a copied formula becomes part of a new
+  one (`=A8+1` added to 3 one column right is `=3+(D8+1)`). On an empty target the copied cell is pasted as with no
+  operation (a stored 5 stays a stored number), and text on either side leaves the target as it was (`Edge
+  Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
+  pastes blanks too. `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
   selection, its references relative to the active cell.
 * `DATA.SERIES(rows or columns, type, date unit, step, stop)` continues each row (1) or column (2) of the selection
   from its first cell, adding the step (type 1) or multiplying by it (type 2), each value entered as typed, until
   one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
-  leaves the fifth cell as it was.
+  leaves the fifth cell as it was; 2.5 with step −1 and stop 0 gives 2.5, 1.5, 0.5. Type 3 steps dates by the unit:
+  1 days, 2 weekdays (from Tuesday 1/31/84: 2/1, 2/2, 2/3, then Monday 2/6), 3 months and 4 years, which count from
+  the first date as DATE counts them (1/31/84 by months: 3/2/84, 3/31/84, 5/1/84, 5/31/84; 2/29/84 by years: 3/1/85
+  and on to 2/29/88), each date shown as the first is (`Edge Commands`).
 * `CREATE.NAMES(top, left, bottom, right)` names each column after the text in its top (or bottom) row, for the
   cells below (or above), and each row after its left (or right) column's text: `Alpha` is `=$P$2`, `Gamma`
   `=$T$1`. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
@@ -407,24 +413,45 @@ Input`, a database D1:F8 with criteria H1:H2; the macro sheets are in `tests/Dat
   negative, so −0 comes before 0. Lines whose keys are all equal keep their order: `2a.01` falls back to their
   places, so Excel's heapsort (`2c.06`, `2c.07`) gives the one order any sort would. The cells move whole; a formula
   among them keeps its relative references relative, as a copy does (`=D1` moved 13 rows up is `=#REF!`), and no
-  other reference changes: `=D3` beside the range still refers to D3. A protected document, or a selection of
-  several ranges, refuses it.
-* `DATA.FIND(TRUE)` looks for the first record that matches the criteria (the database functions' rules, below)
-  below the active cell's row and selects it across the database, the active cell keeping its column: from D1 it
-  finds row 3, from E6, itself a match, row 8. `DATA.FIND.NEXT()` and `DATA.FIND.PREV()` move to the next and
-  previous match and give TRUE, or give FALSE and stay at the last or first. `DATA.FIND(FALSE)` leaves find mode,
-  the record still selected; both forms give TRUE.
-* `EXTRACT(FALSE)` copies the fields the selected row names, from each matching record in turn, into the rows below
-  it, constants as they are stored, and selects the names with what it copied (J1:K1 to J1:K5).
+  other reference changes: `=D3` beside the range still refers to D3. Whole rows sort across every column, and
+  whole columns put in order take their widths with them (`Edge Commands`). A protected document, or a selection
+  of several ranges, refuses it.
+* `DATA.FIND(TRUE)` looks for the first record that matches the criteria (the database functions' rules, below,
+  computed criteria included) below the active cell's row and selects it across the database, the active cell
+  keeping its column: from D1 it finds row 3, from E6, itself a match, row 8. From outside the database (A1, H5, or
+  E12 below it) it finds the first match, the active cell in the database's first column. `DATA.FIND.NEXT()` and
+  `DATA.FIND.PREV()` move to the next and previous match and give TRUE, or give FALSE and stay at the last or
+  first; out of find mode, NEXT finds as DATA.FIND does. With no match DATA.FIND gives FALSE and leaves the
+  selection. `DATA.FIND(FALSE)` leaves find mode, the record still selected, and gives TRUE.
+* `EXTRACT(unique)` empties the cells below the names the selected row holds, then copies those fields from each
+  matching record in turn into the rows below, constants as they are stored and a formula's result as typed (70
+  from `=E3*10`), and selects the names with what it copied (J1:K1 to J1:K5). It empties the cells below even when
+  nothing matches. With unique TRUE, a record whose copied fields all equal those of one already copied is left out.
 * `DATA.DELETE()` deletes the matching records, the database's cells below each moving up, so `Database` shrinks
   from D1:F8 to D1:F4 for four records.
 
+FORMULA.FIND and TABLE (`Edge Commands`, macro sheet `QM saved` in `tests/Data/edge-commands.txt`, with the sheets
+above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
+
+* `FORMULA.FIND(text, in, at, by, direction)` finds the next cell (2: the previous) whose text matches, from the
+  active cell along rows (2: down columns), wrapping round and coming to the active cell last (`1e.16` in 1.00).
+  In a selection of more than one cell it looks only there and moves the active cell; otherwise it looks over the
+  sheet's grid and selects the cell. At 1 the text matches all of a cell's text, with `?` and `*` as wildcards and
+  case ignored (the criteria's matching, `4c.1f`); at 2 any cell containing it. Empty text finds an empty cell. In 1
+  a cell's text is its formula, A1 style (`=D1&"!"`), or its constant as typed (123.5 formatted `0.00` is
+  `123.5`), leaving out hidden formulas on a protected document; in 2 it is the value as displayed (`123.50`),
+  leaving out hidden columns. It gives TRUE when it finds one and FALSE, changing nothing, when not. Arguments left
+  out take the last search's, and `FORMULA.FIND.NEXT()` and `.PREV()` repeat it forward or back.
+* `TABLE(row input, column input)` makes a table (Tables, below) of the selection's cells below its first row and right
+  of its first column, with the record spec §12.6 describes.
+
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
-with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out SORT of whole
-rows or columns; DATA.FIND from outside the database's columns or below it, or with computed criteria; EXTRACT of
-unique records, of formulas, or onto cells already below the names; or a date series,
-PASTE.SPECIAL of everything with an operation, or an operation on anything but two numbers, which no experiment has
-shown.
+with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out what no
+experiment has shown: DATA.FIND.PREV from outside the database; a PASTE.SPECIAL operation with an empty copied cell,
+onto a formula, a logical value or an error, or of everything with a copied formula; a date series by weekdays,
+months or years from a fraction or by a step below 1; FORMULA.FIND in a selection of several ranges; and TABLE with
+one argument (Excel bugs). Whether EXTRACT clears formats below the names, and whether PASTE.SPECIAL of everything
+with an operation takes the copied formats, are **(unknown)**: the experiments' cells had none.
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.
@@ -615,6 +642,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: TABLE, FORMULA.FIND and FORMULA.GOTO, the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
+  not above: FORMULA.GOTO, the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.

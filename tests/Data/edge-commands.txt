@@ -1,0 +1,585 @@
+# Edge cases of the commands, run by Excel 1.00 (the Edge Commands folder: QM saved, and Excel's results, each from its own
+# sheet: Sort Whole Rows and Sort Whole Columns from tests/Data/Sort Input; Find From Outside and Not Found from Database
+# Input; Extract Formulas, Extract Unique, Computed Criteria, Paste Operations and Formula Find from their inputs in
+# tests/Data; Date Series from Format Blank Input). Each ran with =RUN("'Test:QM saved'!Name"); each macro records what
+# every step gave and where the active cell was (row × 1000 + column, the selection rows × 1000 + columns) and at the
+# end writes them into column Z. The macro sheet:
+external !
+name Rows =$C$1 command a
+name Cols =$D$1 command b
+name FindOut =$E$1 command c
+name ExtF =$F$1 command d
+name ExtU =$G$1 command e
+name Comp =$H$1 command f
+name Paste =$I$1 command g
+name Dates =$J$1 command h
+name Find =$K$1 command i
+name Miss =$L$1 command j
+## Macros
+=1
+cell C1 =SELECT(!$E$11)
+cell C2 =FORMULA("#N/A")
+cell C3 =SELECT(!$1:$14)
+cell C4 =SORT(1,!$E$1,1)
+cell C5 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell C6 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell C7 =SELECT(!$Z$1)
+cell C8 =FORMULA(C4)
+cell C9 =SELECT(!$Z$2)
+cell C10 =FORMULA(C5)
+cell C11 =SELECT(!$Z$3)
+cell C12 =FORMULA(C6)
+cell C13 =RETURN()
+cell D1 =SELECT(!$E$11)
+cell D2 =FORMULA("#N/A")
+cell D3 =COLUMN.WIDTH(2,!$D$1)
+cell D4 =COLUMN.WIDTH(3,!$E$1)
+cell D5 =COLUMN.WIDTH(4,!$F$1)
+cell D6 =COLUMN.WIDTH(5,!$G$1)
+cell D7 =COLUMN.WIDTH(6,!$H$1)
+cell D8 =SELECT(!$D:$H)
+cell D9 =SORT(2,!$D$1,1)
+cell D10 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell D11 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell D12 =SELECT(!$Z$1)
+cell D13 =FORMULA(D9)
+cell D14 =SELECT(!$Z$2)
+cell D15 =FORMULA(D10)
+cell D16 =SELECT(!$Z$3)
+cell D17 =FORMULA(D11)
+cell D18 =RETURN()
+cell E1 =SELECT(!$D$1:$F$8)
+cell E2 =SET.DATABASE()
+cell E3 =SELECT(!$H$1:$H$2)
+cell E4 =SET.CRITERIA()
+cell E5 =DATA.FIND.NEXT()
+cell E6 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E7 =SELECT(!$A$1)
+cell E8 =DATA.FIND(TRUE)
+cell E9 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E10 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell E11 =DATA.FIND.NEXT()
+cell E12 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E13 =DATA.FIND(FALSE)
+cell E14 =SELECT(!$E$12)
+cell E15 =DATA.FIND(TRUE)
+cell E16 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E17 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell E18 =DATA.FIND.PREV()
+cell E19 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E20 =DATA.FIND(FALSE)
+cell E21 =SELECT(!$H$5)
+cell E22 =DATA.FIND(TRUE)
+cell E23 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell E24 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell E25 =DATA.FIND(FALSE)
+cell E26 =SELECT(!$Z$1)
+cell E27 =FORMULA(E5)
+cell E28 =SELECT(!$Z$2)
+cell E29 =FORMULA(E6)
+cell E30 =SELECT(!$Z$3)
+cell E31 =FORMULA(E8)
+cell E32 =SELECT(!$Z$4)
+cell E33 =FORMULA(E9)
+cell E34 =SELECT(!$Z$5)
+cell E35 =FORMULA(E10)
+cell E36 =SELECT(!$Z$6)
+cell E37 =FORMULA(E11)
+cell E38 =SELECT(!$Z$7)
+cell E39 =FORMULA(E12)
+cell E40 =SELECT(!$Z$8)
+cell E41 =FORMULA(E13)
+cell E42 =SELECT(!$Z$9)
+cell E43 =FORMULA(E15)
+cell E44 =SELECT(!$Z$10)
+cell E45 =FORMULA(E16)
+cell E46 =SELECT(!$Z$11)
+cell E47 =FORMULA(E17)
+cell E48 =SELECT(!$Z$12)
+cell E49 =FORMULA(E18)
+cell E50 =SELECT(!$Z$13)
+cell E51 =FORMULA(E19)
+cell E52 =SELECT(!$Z$14)
+cell E53 =FORMULA(E20)
+cell E54 =SELECT(!$Z$15)
+cell E55 =FORMULA(E22)
+cell E56 =SELECT(!$Z$16)
+cell E57 =FORMULA(E23)
+cell E58 =SELECT(!$Z$17)
+cell E59 =FORMULA(E24)
+cell E60 =SELECT(!$Z$18)
+cell E61 =FORMULA(E25)
+cell E62 =RETURN()
+cell F1 =SELECT(!$D$1:$F$8)
+cell F2 =SET.DATABASE()
+cell F3 =SELECT(!$H$1:$H$2)
+cell F4 =SET.CRITERIA()
+cell F5 =SELECT(!$J$1:$K$1)
+cell F6 =EXTRACT(FALSE)
+cell F7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell F8 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell F9 =SELECT(!$Z$1)
+cell F10 =FORMULA(F6)
+cell F11 =SELECT(!$Z$2)
+cell F12 =FORMULA(F7)
+cell F13 =SELECT(!$Z$3)
+cell F14 =FORMULA(F8)
+cell F15 =RETURN()
+cell G1 =SELECT(!$D$1:$F$8)
+cell G2 =SET.DATABASE()
+cell G3 =SELECT(!$H$1:$H$2)
+cell G4 =SET.CRITERIA()
+cell G5 =SELECT(!$J$1:$K$1)
+cell G6 =EXTRACT(TRUE)
+cell G7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G8 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell G9 =SELECT(!$Z$1)
+cell G10 =FORMULA(G6)
+cell G11 =SELECT(!$Z$2)
+cell G12 =FORMULA(G7)
+cell G13 =SELECT(!$Z$3)
+cell G14 =FORMULA(G8)
+cell G15 =RETURN()
+cell H1 =SELECT(!$D$1:$F$8)
+cell H2 =SET.DATABASE()
+cell H3 =SELECT(!$L$1:$L$2)
+cell H4 =SET.CRITERIA()
+cell H5 =SELECT(!$D$1)
+cell H6 =DATA.FIND(TRUE)
+cell H7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell H8 =DATA.FIND.NEXT()
+cell H9 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell H10 =DATA.FIND(FALSE)
+cell H11 =DATA.DELETE()
+cell H12 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell H13 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell H14 =SELECT(!$Z$1)
+cell H15 =FORMULA(H6)
+cell H16 =SELECT(!$Z$2)
+cell H17 =FORMULA(H7)
+cell H18 =SELECT(!$Z$3)
+cell H19 =FORMULA(H8)
+cell H20 =SELECT(!$Z$4)
+cell H21 =FORMULA(H9)
+cell H22 =SELECT(!$Z$5)
+cell H23 =FORMULA(H10)
+cell H24 =SELECT(!$Z$6)
+cell H25 =FORMULA(H11)
+cell H26 =SELECT(!$Z$7)
+cell H27 =FORMULA(H12)
+cell H28 =SELECT(!$Z$8)
+cell H29 =FORMULA(H13)
+cell H30 =RETURN()
+cell I1 =SELECT(!$B$6:$B$9)
+cell I2 =COPY()
+cell I3 =SELECT(!$D$6)
+cell I4 =PASTE.SPECIAL(1,2)
+cell I5 =SELECT(!$B$6:$B$9)
+cell I6 =COPY()
+cell I7 =SELECT(!$E$6)
+cell I8 =PASTE.SPECIAL(2,2)
+cell I9 =SELECT(!$B$6:$B$9)
+cell I10 =COPY()
+cell I11 =SELECT(!$F$6)
+cell I12 =PASTE.SPECIAL(3,2)
+cell I13 =SELECT(!$B$6:$B$9)
+cell I14 =COPY()
+cell I15 =SELECT(!$G$6)
+cell I16 =PASTE.SPECIAL(3,4)
+cell I17 =SELECT(!$B$6:$B$9)
+cell I18 =COPY()
+cell I19 =SELECT(!$H$6)
+cell I20 =PASTE.SPECIAL(4,2)
+cell I21 =CANCEL.COPY()
+cell I22 =SELECT(!$Z$1)
+cell I23 =FORMULA(I4)
+cell I24 =SELECT(!$Z$2)
+cell I25 =FORMULA(I8)
+cell I26 =SELECT(!$Z$3)
+cell I27 =FORMULA(I12)
+cell I28 =SELECT(!$Z$4)
+cell I29 =FORMULA(I16)
+cell I30 =SELECT(!$Z$5)
+cell I31 =FORMULA(I20)
+cell I32 =RETURN()
+cell J1 =SELECT(!$D$1)
+cell J2 =FORMULA("1/31/84")
+cell J3 =SELECT(!$D$1:$D$5)
+cell J4 =DATA.SERIES(2,3,1,1)
+cell J5 =SELECT(!$E$1)
+cell J6 =FORMULA("1/31/84")
+cell J7 =SELECT(!$E$1:$E$5)
+cell J8 =DATA.SERIES(2,3,2,1)
+cell J9 =SELECT(!$F$1)
+cell J10 =FORMULA("1/31/84")
+cell J11 =SELECT(!$F$1:$F$5)
+cell J12 =DATA.SERIES(2,3,3,1)
+cell J13 =SELECT(!$G$1)
+cell J14 =FORMULA("2/29/84")
+cell J15 =SELECT(!$G$1:$G$5)
+cell J16 =DATA.SERIES(2,3,4,1)
+cell J17 =SELECT(!$H$1)
+cell J18 =FORMULA("1/31/84")
+cell J19 =SELECT(!$H$1:$H$5)
+cell J20 =DATA.SERIES(2,3,1,10,30690)
+cell J21 =SELECT(!$I$1)
+cell J22 =FORMULA(2.5)
+cell J23 =SELECT(!$I$1:$I$5)
+cell J24 =DATA.SERIES(2,1,1,-1,0)
+cell J25 =SELECT(!$Z$1)
+cell J26 =FORMULA(J4)
+cell J27 =SELECT(!$Z$2)
+cell J28 =FORMULA(J8)
+cell J29 =SELECT(!$Z$3)
+cell J30 =FORMULA(J12)
+cell J31 =SELECT(!$Z$4)
+cell J32 =FORMULA(J16)
+cell J33 =SELECT(!$Z$5)
+cell J34 =FORMULA(J20)
+cell J35 =SELECT(!$Z$6)
+cell J36 =FORMULA(J24)
+cell J37 =RETURN()
+cell K1 =SELECT(!$D$3)
+cell K2 =FORMAT.NUMBER("0.00")
+cell K3 =SELECT(!$A$1)
+cell K4 =FORMULA.FIND("apple",1,2,1,1)
+cell K5 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K6 =FORMULA.FIND.NEXT()
+cell K7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K8 =FORMULA.FIND.NEXT()
+cell K9 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K10 =FORMULA.FIND.NEXT()
+cell K11 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K12 =FORMULA.FIND.NEXT()
+cell K13 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K14 =FORMULA.FIND.PREV()
+cell K15 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K16 =SELECT(!$A$1)
+cell K17 =FORMULA.FIND("apple",2,2,1,1)
+cell K18 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K19 =FORMULA.FIND.NEXT()
+cell K20 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K21 =FORMULA.FIND.NEXT()
+cell K22 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K23 =SELECT(!$A$1)
+cell K24 =FORMULA.FIND("apple",1,1,1,1)
+cell K25 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K26 =SELECT(!$A$1)
+cell K27 =FORMULA.FIND("a*e",1,1,1,1)
+cell K28 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K29 =SELECT(!$A$1)
+cell K30 =FORMULA.FIND("apple",1,2,2,1)
+cell K31 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K32 =FORMULA.FIND.NEXT()
+cell K33 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K34 =FORMULA.FIND.NEXT()
+cell K35 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K36 =SELECT(!$A$1)
+cell K37 =FORMULA.FIND("123.5",1,1,1,1)
+cell K38 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K39 =SELECT(!$A$1)
+cell K40 =FORMULA.FIND("123.50",2,1,1,1)
+cell K41 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K42 =SELECT(!$A$1)
+cell K43 =FORMULA.FIND("SUM",1,2,1,1)
+cell K44 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K45 =SELECT(!$A$1)
+cell K46 =FORMULA.FIND("apple",1,2,1,2)
+cell K47 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K48 =SELECT(!$D$1:$E$4)
+cell K49 =FORMULA.FIND("apple",1,2,1,1)
+cell K50 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K51 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell K52 =FORMULA.FIND.NEXT()
+cell K53 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K54 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell K55 =SELECT(!$A$1)
+cell K56 =FORMULA.FIND("x?y",1,1,1,1)
+cell K57 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K58 =SELECT(!$A$1)
+cell K59 =FORMULA.FIND("",1,1,1,1)
+cell K60 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K61 =SELECT(!$A$1)
+cell K62 =FORMULA.FIND("=D1&""!""",1,1,1,1)
+cell K63 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K64 =COLUMN.WIDTH(0,!$F$1)
+cell K65 =SELECT(!$E$2)
+cell K66 =FORMULA.FIND("apple",2,2,1,1)
+cell K67 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K68 =SELECT(!$E$2)
+cell K69 =FORMULA.FIND("apple",1,2,1,1)
+cell K70 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell K71 =SELECT(!$Z$1)
+cell K72 =FORMULA(K4)
+cell K73 =SELECT(!$Z$2)
+cell K74 =FORMULA(K5)
+cell K75 =SELECT(!$Z$3)
+cell K76 =FORMULA(K6)
+cell K77 =SELECT(!$Z$4)
+cell K78 =FORMULA(K7)
+cell K79 =SELECT(!$Z$5)
+cell K80 =FORMULA(K8)
+cell K81 =SELECT(!$Z$6)
+cell K82 =FORMULA(K9)
+cell K83 =SELECT(!$Z$7)
+cell K84 =FORMULA(K10)
+cell K85 =SELECT(!$Z$8)
+cell K86 =FORMULA(K11)
+cell K87 =SELECT(!$Z$9)
+cell K88 =FORMULA(K12)
+cell K89 =SELECT(!$Z$10)
+cell K90 =FORMULA(K13)
+cell K91 =SELECT(!$Z$11)
+cell K92 =FORMULA(K14)
+cell K93 =SELECT(!$Z$12)
+cell K94 =FORMULA(K15)
+cell K95 =SELECT(!$Z$13)
+cell K96 =FORMULA(K17)
+cell K97 =SELECT(!$Z$14)
+cell K98 =FORMULA(K18)
+cell K99 =SELECT(!$Z$15)
+cell K100 =FORMULA(K19)
+cell K101 =SELECT(!$Z$16)
+cell K102 =FORMULA(K20)
+cell K103 =SELECT(!$Z$17)
+cell K104 =FORMULA(K21)
+cell K105 =SELECT(!$Z$18)
+cell K106 =FORMULA(K22)
+cell K107 =SELECT(!$Z$19)
+cell K108 =FORMULA(K24)
+cell K109 =SELECT(!$Z$20)
+cell K110 =FORMULA(K25)
+cell K111 =SELECT(!$Z$21)
+cell K112 =FORMULA(K27)
+cell K113 =SELECT(!$Z$22)
+cell K114 =FORMULA(K28)
+cell K115 =SELECT(!$Z$23)
+cell K116 =FORMULA(K30)
+cell K117 =SELECT(!$Z$24)
+cell K118 =FORMULA(K31)
+cell K119 =SELECT(!$Z$25)
+cell K120 =FORMULA(K32)
+cell K121 =SELECT(!$Z$26)
+cell K122 =FORMULA(K33)
+cell K123 =SELECT(!$Z$27)
+cell K124 =FORMULA(K34)
+cell K125 =SELECT(!$Z$28)
+cell K126 =FORMULA(K35)
+cell K127 =SELECT(!$Z$29)
+cell K128 =FORMULA(K37)
+cell K129 =SELECT(!$Z$30)
+cell K130 =FORMULA(K38)
+cell K131 =SELECT(!$Z$31)
+cell K132 =FORMULA(K40)
+cell K133 =SELECT(!$Z$32)
+cell K134 =FORMULA(K41)
+cell K135 =SELECT(!$Z$33)
+cell K136 =FORMULA(K43)
+cell K137 =SELECT(!$Z$34)
+cell K138 =FORMULA(K44)
+cell K139 =SELECT(!$Z$35)
+cell K140 =FORMULA(K46)
+cell K141 =SELECT(!$Z$36)
+cell K142 =FORMULA(K47)
+cell K143 =SELECT(!$Z$37)
+cell K144 =FORMULA(K49)
+cell K145 =SELECT(!$Z$38)
+cell K146 =FORMULA(K50)
+cell K147 =SELECT(!$Z$39)
+cell K148 =FORMULA(K51)
+cell K149 =SELECT(!$Z$40)
+cell K150 =FORMULA(K52)
+cell K151 =SELECT(!$Z$41)
+cell K152 =FORMULA(K53)
+cell K153 =SELECT(!$Z$42)
+cell K154 =FORMULA(K54)
+cell K155 =SELECT(!$Z$43)
+cell K156 =FORMULA(K56)
+cell K157 =SELECT(!$Z$44)
+cell K158 =FORMULA(K57)
+cell K159 =SELECT(!$Z$45)
+cell K160 =FORMULA(K59)
+cell K161 =SELECT(!$Z$46)
+cell K162 =FORMULA(K60)
+cell K163 =SELECT(!$Z$47)
+cell K164 =FORMULA(K62)
+cell K165 =SELECT(!$Z$48)
+cell K166 =FORMULA(K63)
+cell K167 =SELECT(!$Z$49)
+cell K168 =FORMULA(K66)
+cell K169 =SELECT(!$Z$50)
+cell K170 =FORMULA(K67)
+cell K171 =SELECT(!$Z$51)
+cell K172 =FORMULA(K69)
+cell K173 =SELECT(!$Z$52)
+cell K174 =FORMULA(K70)
+cell K175 =RETURN()
+cell L1 =SELECT(!$D$1:$F$8)
+cell L2 =SET.DATABASE()
+cell L3 =SELECT(!$H$1:$H$2)
+cell L4 =SET.CRITERIA()
+cell L5 =SELECT(!$A$1)
+cell L6 =FORMULA.FIND("zebra",1,2,1,1)
+cell L7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell L8 =SELECT(!$H$2)
+cell L9 =FORMULA(">100")
+cell L10 =SELECT(!$D$1)
+cell L11 =DATA.FIND(TRUE)
+cell L12 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell L13 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell L14 =EXTRACT(FALSE)
+cell L15 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell L16 =SELECT(!$Z$1)
+cell L17 =FORMULA(L6)
+cell L18 =SELECT(!$Z$2)
+cell L19 =FORMULA(L7)
+cell L20 =SELECT(!$Z$3)
+cell L21 =FORMULA(L11)
+cell L22 =SELECT(!$Z$4)
+cell L23 =FORMULA(L12)
+cell L24 =SELECT(!$Z$5)
+cell L25 =FORMULA(L13)
+cell L26 =SELECT(!$Z$6)
+cell L27 =FORMULA(L14)
+cell L28 =SELECT(!$Z$7)
+cell L29 =FORMULA(L15)
+cell L30 =RETURN()
+
+# db2 input:
+# recalc 1
+# value D1 Name
+# value E1 Qty
+# value F1 Price
+# value D2 a
+# value E2 3
+# cell F2 =E2*10
+# value D3 b
+# value E3 7
+# cell F3 =E3*10
+# value D4 c
+# value E4 9
+# cell F4 =E4*10
+# value D5 d
+# value E5 1
+# value F5 4
+# value D6 e
+# value E6 6
+# value F6 5
+# value D7 f
+# value E7 2
+# value F7 6
+# value D8 g
+# value E8 8
+# value F8 7
+# value H1 Qty
+# value H2 >5
+# value J1 Name
+# value K1 Price
+# value J9 old
+# value K12 old2
+# ## W
+# =1
+
+# db3 input:
+# recalc 1
+# value D1 Name
+# value E1 Qty
+# value F1 Price
+# value D2 a
+# value E2 3
+# value F2 1
+# value D3 b
+# value E3 7
+# value F3 2
+# value D4 b
+# value E4 9
+# value F4 2
+# value D5 d
+# value E5 1
+# value F5 4
+# value D6 e
+# value E6 6
+# value F6 5
+# value D7 f
+# value E7 2
+# value F7 6
+# value D8 b
+# value E8 8
+# value F8 2
+# value H1 Qty
+# value H2 >5
+# value J1 Name
+# value K1 Price
+# ## W
+# =1
+
+# db4 input:
+# recalc 1
+# value D1 Name
+# value E1 Qty
+# value F1 Price
+# value D2 a
+# value E2 3
+# value F2 1
+# value D3 b
+# value E3 7
+# value F3 2
+# value D4 c
+# value E4 9
+# value F4 3
+# value D5 d
+# value E5 1
+# value F5 4
+# value D6 e
+# value E6 6
+# value F6 5
+# value D7 f
+# value E7 2
+# value F7 6
+# value D8 g
+# value E8 8
+# value F8 7
+# value H1 Qty
+# value H2 >5
+# value J1 Name
+# value K1 Price
+# value L1 Big
+# cell L2 =E2>6
+# ## W
+# =1
+
+# paste input:
+# recalc 1
+# value B6 10
+# value B7 abc
+# cell B8 =A8+1
+# value B9 5
+# value D6 1
+# value D7 2
+# value D8 x
+# value E6 1
+# value E7 2
+# value E8 3
+# value F6 1
+# value F7 2
+# value F8 x
+# value G6 3
+# value G7 4
+# value G8 5
+# value G9 6
+# value H6 1
+# ## W
+# =1
+
+# fd input:
+# recalc 1
+# value D1 apple pie
+# cell D2 =D1&"!"
+# value D3 123.5
+# value E1 Apple
+# cell E2 =SUM(D3,1)
+# value F3 pineapple
+# value D4 crabapple
+# value F1 x?y
+# ## W
+# =1

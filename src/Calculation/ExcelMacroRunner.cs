@@ -90,6 +90,9 @@ public sealed class ExcelMacroRunner
     // Whether DATA.FIND has the active document in find mode.
     internal bool FindMode { get; set; }
 
+    // What FORMULA.FIND last looked for, which its arguments left out and FORMULA.FIND.NEXT and .PREV repeat.
+    internal FormulaSearch LastSearch { get; set; } = new(string.Empty, Values: false, Part: false, ByColumns: false, Backward: false);
+
     // The documents the runner's commands have edited, which GET.DOCUMENT(4) reports as changed.
     internal HashSet<ExcelDocument> Changed { get; } = [];
 
@@ -181,7 +184,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.CreateNames or FunctionNumber.SetDatabase or FunctionNumber.SetCriteria or FunctionNumber.Calculation or
             FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument or
             FunctionNumber.Sort or FunctionNumber.DataFind or FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev or
-            FunctionNumber.Extract or FunctionNumber.DataDelete;
+            FunctionNumber.Extract or FunctionNumber.DataDelete or FunctionNumber.FormulaFind or FunctionNumber.FormulaFindNext or
+            FunctionNumber.FormulaFindPrev or FunctionNumber.Table;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -329,6 +333,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Extract(e, arguments, active);
             case FunctionNumber.DataDelete:
                 return DataDelete(e, active);
+            case FunctionNumber.FormulaFind:
+                return FormulaFind(e, arguments, active);
+            case FunctionNumber.FormulaFindNext or FunctionNumber.FormulaFindPrev:
+                return active is null ? Operand.Missing : Find(active, Runner.LastSearch with { Backward = number == FunctionNumber.FormulaFindPrev });
+            case FunctionNumber.Table:
+                return Table(arguments, active);
             default:
                 return Operand.Missing;
         }

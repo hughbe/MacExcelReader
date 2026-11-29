@@ -719,6 +719,60 @@ public sealed class ExcelDocument
     public string FinderType => Kind == ExcelDocumentKind.MacroSheet ? "XLPG" : "XLBN";
 
     /// <summary>
+    /// Makes a table (spec §12.6) of a range of cells, as the TABLE command does with the range below and right of the
+    /// selection's first row and column: each cell is worked out with its row's value (from the column left of the range)
+    /// in <paramref name="columnInput"/> and its column's value (from the row above) in <paramref name="rowInput"/>. The
+    /// top-left cell holds the table's record; the bytes Excel leaves over from memory are written as 0, and the list
+    /// pointers as 0 and <c>FF FF</c>, as a table saved after Open has them (spec §12.6).
+    /// </summary>
+    /// <exception cref="ArgumentException">Neither input is given.</exception>
+    public void SetTable(ExcelRange range, ExcelCellAddress? rowInput, ExcelCellAddress? columnInput)
+    {
+        range.Validate(nameof(range));
+        if (rowInput is null && columnInput is null)
+        {
+            throw new ArgumentException("A table needs a row input, a column input or both.", nameof(rowInput));
+        }
+
+        // The first input is the row input when there is one; byte 14 says which and whether there is a second.
+        var first = rowInput ?? columnInput!.Value;
+        var second = rowInput is not null ? columnInput : null;
+        var anchor = new byte[3 + TableRecordSize];
+        BinaryPrimitives.WriteUInt16BigEndian(anchor, FormulaTokens.SharedAnchorMarker);
+        var record = anchor.AsSpan(3);
+        BinaryPrimitives.WriteUInt16BigEndian(record, (ushort)range.FirstRow);
+        BinaryPrimitives.WriteUInt16BigEndian(record[2..], (ushort)range.LastRow);
+        record[4] = (byte)range.FirstColumn;
+        record[5] = (byte)range.LastColumn;
+        record[9] = (byte)first.Column;
+        BinaryPrimitives.WriteUInt16BigEndian(record[10..], (ushort)(first.Row << TableInputRowShift));
+        BinaryPrimitives.WriteUInt16BigEndian(record[12..], 0xFFFF);
+        record[14] = (byte)((second is not null ? TableHasSecondInput : 0) | (rowInput is not null ? TableFirstIsRowInput : 0));
+        if (second is { } column)
+        {
+            record[15] = (byte)column.Column;
+            BinaryPrimitives.WriteUInt16BigEndian(record[16..], (ushort)(column.Row << TableInputRowShift));
+        }
+
+        for (int row = range.FirstRow; row <= range.LastRow; row++)
+        {
+            for (int c = range.FirstColumn; c <= range.LastColumn; c++)
+            {
+                byte[] trailer = row == range.FirstRow && c == range.FirstColumn
+                    ? anchor
+                    : [(byte)(range.FirstRow >> 8), (byte)range.FirstRow, (byte)range.FirstColumn];
+                var formula = new ExcelFormula([0x02, 0, 0, 0], trailer);
+                formula.SetResult(0);
+                Cells[row, c].SetFormula(formula);
+            }
+        }
+    }
+
+    // A table's in-memory record (spec §12.6): its size, where an input's row sits in its word, and byte 14's flags.
+    private const int TableRecordSize = 18, TableInputRowShift = 2;
+    private const byte TableHasSecondInput = 0x80, TableFirstIsRowInput = 0x40;
+
+    /// <summary>
     /// Enters an array formula, such as <c>=TREND(B1:B5)</c>, into a range of cells (spec §12.6). The top-left cell
     /// holds the shared formula; the other cells refer to it. Braces around the text are optional.
     /// </summary>

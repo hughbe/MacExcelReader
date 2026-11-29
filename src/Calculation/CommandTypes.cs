@@ -58,3 +58,12 @@ internal enum SeriesType
     /// <summary>Adds the step in days, weekdays, months or years.</summary>
     Date,
 }
+
+/// <summary>DATA.SERIES's third argument: the unit a date series steps in.</summary>
+internal enum DateUnit
+{
+    Day = 1,
+    Weekday,
+    Month,
+    Year,
+}

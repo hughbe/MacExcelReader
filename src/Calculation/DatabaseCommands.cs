@@ -23,8 +23,9 @@ internal sealed partial class CommandSession
     /// up to three keys, each the column (or row) of a cell in the selection and 1 ascending or 2 descending; with no
     /// key, its first column (or row) ascending (2c.02, 2c.03 in 1.00). Ascending puts numbers first in their order,
     /// then text ignoring case, FALSE, TRUE and errors, all equal; descending the reverse; blanks go last either way.
-    /// Lines whose keys are all equal keep their order (2a.01). The cells move whole (CellEditing.Reorder). A protected
-    /// document or a selection of several ranges refuses it; whole rows or columns are not carried out.
+    /// Lines whose keys are all equal keep their order (2a.01). The cells move whole (CellEditing.Reorder); whole rows
+    /// or columns sort as far as the sheet's grid reaches, and whole columns put in order take their widths with them
+    /// (`Edge Commands`). A protected document or a selection of several ranges refuses it.
     /// </summary>
     private Operand Sort(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -97,10 +98,6 @@ internal sealed partial class CommandSession
         }
 
         var document = active.Document;
-        if (range.FirstColumn == 0 && range.LastColumn == ExcelCellGrid.MaxColumns - 1 || range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1)
-        {
-            return Operand.Missing;
-        }
 
         // Only the lines the sheet's grid reaches move; any beyond are blank and stay last.
         int first = rows ? range.FirstRow : range.FirstColumn;
@@ -134,8 +131,23 @@ internal sealed partial class CommandSession
         });
 
         var moved = rows
-            ? new ExcelRange(first, range.FirstColumn, last, range.LastColumn)
-            : new ExcelRange(range.FirstRow, first, range.LastRow, last);
+            ? new ExcelRange(first, range.FirstColumn, last, Math.Min(range.LastColumn, Math.Max(range.FirstColumn, document.Cells.ColumnCount - 1)))
+            : new ExcelRange(range.FirstRow, first, Math.Min(range.LastRow, Math.Max(range.FirstRow, document.Cells.RowCount - 1)), last);
+        if (!rows && range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1)
+        {
+            var state = document.State;
+            var widths = new ushort[order.Length];
+            for (int i = 0; i < order.Length; i++)
+            {
+                widths[i] = state.GetColumnWidth(first + order[i]);
+            }
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                state.SetColumnWidth(first + i, widths[i]);
+            }
+        }
+
         return Done(active, CellEditing.Reorder(document, moved, rows, order));
     }
 
@@ -237,9 +249,10 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// DATA.FIND(TRUE) finds the first record matching the criteria below the active cell's row and selects it across
-    /// the database, the active cell keeping its column; DATA.FIND(FALSE) leaves find mode with the record still
-    /// selected. Both give TRUE (`Database Commands`: from D1 row 3, from E6, itself a match, row 8). An active cell
-    /// outside the database's columns or below it, no match, and computed criteria are not carried out.
+    /// the database, the active cell keeping its column; from outside the database it finds the first match, the active
+    /// cell in the database's first column. With none it gives FALSE and leaves the selection. DATA.FIND(FALSE) leaves
+    /// find mode with the record still selected. (`Database Commands`: from D1 row 3, from E6, itself a match, row 8;
+    /// `Edge Commands`: from A1, H5 and E12, D3.)
     /// </summary>
     private Operand DataFind(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -260,26 +273,20 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var cell = Runner.ActiveCell;
-        if (cell.Row > database.LastRow || cell.Column < database.FirstColumn || cell.Column > database.LastColumn)
+        if (!TryFindRecord(e, active, forward: true, out bool found))
         {
             return Operand.Missing;
         }
 
-        if (!TryFindRecord(e, active, Math.Max(cell.Row, database.FirstRow), forward: true, out bool found) || !found)
-        {
-            return Operand.Missing;
-        }
-
-        Runner.FindMode = true;
-        return Operand.Of(true);
+        Runner.FindMode |= found;
+        return Operand.Of(found);
     }
 
     // DATA.FIND.NEXT() and DATA.FIND.PREV(): the next or previous matching record selected, TRUE; FALSE, staying, when
-    // there is none (`Database Commands`).
+    // there is none. Out of find mode NEXT finds as DATA.FIND does (`Database Commands`, `Edge Commands`).
     private Operand DataFindNext(FormulaEvaluator e, ExcelCalculator? active, bool forward)
     {
-        if (active is null || !Runner.FindMode || !TryFindRecord(e, active, Runner.ActiveCell.Row, forward, out bool found))
+        if (active is null || !TryFindRecord(e, active, forward, out bool found))
         {
             return Operand.Missing;
         }
@@ -287,8 +294,10 @@ internal sealed partial class CommandSession
         return Operand.Of(found);
     }
 
-    // Selects the first matching record after (or before) a row; false when the database or criteria will not do.
-    private bool TryFindRecord(FormulaEvaluator e, ExcelCalculator active, int from, bool forward, out bool found)
+    // Selects the first matching record after (or before) the active cell's row, or the first match from outside the
+    // database; false when the database or criteria will not do, or for PREV from outside it, which no experiment has
+    // shown.
+    private bool TryFindRecord(FormulaEvaluator e, ExcelCalculator active, bool forward, out bool found)
     {
         found = false;
         if (!TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
@@ -296,13 +305,21 @@ internal sealed partial class CommandSession
             return false;
         }
 
+        var cell = Runner.ActiveCell;
+        bool inside = cell.Row >= database.FirstRow && cell.Row <= database.LastRow && cell.Column >= database.FirstColumn && cell.Column <= database.LastColumn;
+        if (!inside && !forward)
+        {
+            return false;
+        }
+
+        int from = inside ? cell.Row : database.FirstRow, column = inside ? cell.Column : database.FirstColumn;
         int step = forward ? 1 : -1;
         for (int row = from + step; row > database.FirstRow && row <= database.LastRow; row += step)
         {
             if (matches[row - database.FirstRow - 1])
             {
                 Runner.Selection = [new ExcelRange(row, database.FirstColumn, row, database.LastColumn)];
-                Runner.ActiveCell = new ExcelCellAddress(row, Runner.ActiveCell.Column);
+                Runner.ActiveCell = new ExcelCellAddress(row, column);
                 found = true;
                 break;
             }
@@ -312,15 +329,16 @@ internal sealed partial class CommandSession
     }
 
     /// <summary>
-    /// EXTRACT(unique): copies the fields the selected row names, from each matching record in turn, into the rows
-    /// below it, constants as they are stored, and selects the names with what was copied (`Database Commands`: J1:K1
-    /// to J1:K5). Unique records, a field holding a formula, and cells already below the names, which no experiment has
-    /// shown, are not carried out.
+    /// EXTRACT(unique): empties the cells below the names the selected row holds, then copies those fields from each
+    /// matching record in turn into the rows below, constants as they are stored and a formula's result as typed, and
+    /// selects the names with what was copied (`Database Commands`: J1:K1 to J1:K5). With unique, a record whose fields
+    /// are all equal to one already copied is left out (`Edge Commands`).
     /// </summary>
     private Operand Extract(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (uniqueArgument, _) = arguments;
-        if (active is null || active.Document.State.IsProtected || Logical(e, uniqueArgument) is true || Runner.Selection.Count != 1
+        bool unique = Logical(e, uniqueArgument) ?? false;
+        if (active is null || active.Document.State.IsProtected || Runner.Selection.Count != 1
             || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
         {
             return Operand.Missing;
@@ -341,43 +359,42 @@ internal sealed partial class CommandSession
             {
                 return Operand.Missing;
             }
-
-            for (int row = names.FirstRow + 1; row < document.Cells.RowCount; row++)
-            {
-                if (document.Cells.Find(row, names.FirstColumn + i) is { HasValue: true })
-                {
-                    return Operand.Missing;
-                }
-            }
         }
 
         var records = new List<int>();
         for (int r = 0; r < matches.Length; r++)
         {
-            if (!matches[r])
-            {
-                continue;
-            }
-
             int row = database.FirstRow + 1 + r;
-            foreach (int field in fields)
+            if (matches[r] && !(unique && records.Exists(kept => SameFields(active, database, fields, kept, row))))
             {
-                if (document.Cells.Find(row, database.FirstColumn + field)?.Formula is not null)
-                {
-                    return Operand.Missing;
-                }
+                records.Add(row);
             }
+        }
 
-            records.Add(row);
+        for (int c = 0; c < fields.Length; c++)
+        {
+            for (int row = names.FirstRow + 1; row < document.Cells.RowCount; row++)
+            {
+                document.Cells.Find(row, names.FirstColumn + c)?.Clear();
+            }
         }
 
         for (int i = 0; i < records.Count; i++)
         {
             for (int c = 0; c < fields.Length; c++)
             {
-                if (document.Cells.Find(records[i], database.FirstColumn + fields[c]) is { HasValue: true } source)
+                if (document.Cells.Find(records[i], database.FirstColumn + fields[c]) is not { HasValue: true } source)
                 {
-                    var target = document.Cells[names.FirstRow + 1 + i, names.FirstColumn + c];
+                    continue;
+                }
+
+                var target = document.Cells[names.FirstRow + 1 + i, names.FirstColumn + c];
+                if (source.Formula is { } formula)
+                {
+                    target.SetValue(formula.Result);
+                }
+                else
+                {
                     var formats = new ExcelCell();
                     formats.CopyFrom(target);
                     target.CopyFrom(source);
@@ -390,6 +407,23 @@ internal sealed partial class CommandSession
         Runner.ActiveCell = new ExcelCellAddress(names.FirstRow, names.FirstColumn);
         Recalculate(active);
         return Operand.Of(true);
+    }
+
+    // Whether two records hold equal values in the fields EXTRACT copies (text compared ignoring case).
+    private static bool SameFields(ExcelCalculator active, CellArea database, int[] fields, int a, int b)
+    {
+        foreach (int field in fields)
+        {
+            var x = active.GetCellValue(a, database.FirstColumn + field);
+            var y = active.GetCellValue(b, database.FirstColumn + field);
+            bool same = x.Kind == y.Kind && (x.Kind == ExcelValueKind.Text ? ExcelText.Equal(x.Text!, y.Text!) : x.Equals(y));
+            if (!same)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

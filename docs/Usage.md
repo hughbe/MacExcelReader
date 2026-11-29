@@ -302,6 +302,13 @@ releases they cannot read it.
 document.SetArrayFormula(ExcelRange.Parse("C1:C5"), "{=B1:B5*2}");
 ```
 
+**Tables** work out the formulas above and beside a range with each row's and column's value in the inputs, as the
+TABLE command makes them:
+
+```csharp
+document.SetTable(ExcelRange.Parse("E11:J16"), rowInput: null, columnInput: ExcelCellAddress.Parse("X1"));
+```
+
 Pass the document whenever the formula uses names or external references; otherwise `null` is fine.
 Invalid text raises `ExcelFormulaSyntaxException`, whose `Position` is the zero-based offset of the problem. So does
 SERIES (`IsChartOnly`), which Excel compiles only in a chart's series formulas, never in a sheet's cells.

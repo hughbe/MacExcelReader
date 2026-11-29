@@ -1061,10 +1061,10 @@ reads as it is and the TABLE command builds:
 | 2 | word | Last row |
 | 4 | byte | First column |
 | 5 | byte | Last column |
-| 6 | 3 bytes | Memory pointer linking the record into one of Excel's table lists, or 0. A table waiting to be calculated goes on a list that the table calculation takes and empties, and removing a table unlinks its record. Open reads the saved value: when it is not 0, Open links the table into a list again. A table saved with a non-zero value in Excel 1.00 was not calculated on Open and was saved back with 0. Write 0, as every saved table has. |
+| 6 | 3 bytes | Memory pointer linking the record into one of Excel's table lists, or 0. A table waiting to be calculated goes on a list that the table calculation takes and empties, and removing a table unlinks its record. Open reads the saved value: when it is not 0, Open links the table into a list again. A table saved with a non-zero value in Excel 1.00 was not calculated on Open and was saved back with 0. Tables saved straight after the TABLE command made them keep the pointers they had (`Tables`: `FF FF 04`, `00 00 0A`, `FE B1 0E`); write 0, as a table saved after Open has. |
 | 9 | byte | Column of the first input cell |
 | 10 | word | Row of the first input cell, with two flags (input word, below) |
-| 12 | word | With bits 5–0 of byte 14, a pointer linking the record into Excel's list of all tables; Open links every table it reads. Left over from memory (`FF FF` in every table seen). |
+| 12 | word | With bits 5–0 of byte 14, a pointer linking the record into Excel's list of all tables; Open links every table it reads. Left over from memory: `FF FF` at the end of the list, which is every table saved after Open, while `Tables`, saved straight after TABLE made four, links each to the one made before (`00 04`, `FE B1`, `FE 71`). |
 | 14 | byte | Input flags and the top of the pointer at offset 12 (below) |
 | 15 | byte | Column of the second input cell |
 | 16 | word | Row of the second input cell, with the same flags as offset 10 |

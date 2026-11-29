@@ -3474,4 +3474,113 @@ public class ExperimentTests
         Assert.Equal(window.Selection, runner.Selection);
         Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
     }
+
+    [Theory]
+    [InlineData("Rows", "Sort Input", "Sort Whole Rows")]
+    [InlineData("Cols", "Sort Input", "Sort Whole Columns")]
+    [InlineData("FindOut", "Database Input", "Find From Outside")]
+    [InlineData("ExtF", "Extract Formulas Input", "Extract Formulas")]
+    [InlineData("ExtU", "Extract Unique Input", "Extract Unique")]
+    [InlineData("Comp", "Computed Criteria Input", "Computed Criteria")]
+    [InlineData("Paste", "Paste Operations Input", "Paste Operations")]
+    [InlineData("Dates", "Format Blank Input", "Date Series")]
+    [InlineData("Find", "Formula Find Input", "Formula Find")]
+    [InlineData("Miss", "Database Input", "Not Found")]
+    public void EdgeCommands_DoWhatExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran QM's macros (tests/Data/edge-commands.txt), each on its own sheet, each writing what every step
+        // gave and where the active cell was into column Z: SORT of whole rows, and of whole columns with their widths;
+        // DATA.FIND from outside the database and NEXT out of find mode; EXTRACT of formulas onto filled cells and of
+        // unique records; DATA.FIND and DATA.DELETE with a computed criterion; PASTE.SPECIAL's operations on text,
+        // blanks and formulas; date series by days, weekdays, months and years; FORMULA.FIND every way; and searches
+        // that find nothing. The runner leaves each sheet, its names, widths and selection as Excel did.
+        var macros = Load("Excel 1.00/Edge Commands/QM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.00/Edge Commands/" + result);
+        if (sheet.State.RecalculationState != ExcelRecalculationState.Clean)
+        {
+            new ExcelCalculator(sheet).Recalculate();
+        }
+
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        // B4 keeps the list's =1 where Excel had no reason to recalculate it.
+        AssertSameCells(excel, sheet, (row, column) => (row, column) == (3, 1) && excel.Cells.Find(row, column)?.Formula is { } formula && formula.Result.IsEmpty is false && sheet.State.RecalculationState == ExcelRecalculationState.Clean && excel.Cells[row, column].Value.Equals(ExcelValue.FromNumber(0)));
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + n.GetDefinitionText(document)).Order(StringComparer.Ordinal));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        Assert.Equal(Convert.ToHexString(excel.State.RawData[0x042..0x242]), Convert.ToHexString(sheet.State.RawData[0x042..0x242]));
+        var window = excel.Windows[0];
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+    }
+
+    [Fact]
+    public void TableCommand_BuildsTheTablesExcelDid()
+    {
+        // Excel 1.00's TABLE made the four tables in Tables (tests/Data/tables-1.00.txt): column input only, row input
+        // only, both, and a column input holding a formula. With their cells emptied, the runner's TABLE makes the same
+        // records, but for the bytes Excel leaves over from memory (spec §12.6), and the same results.
+        var excel = Load("Excel 1.00/Tables");
+        var sheet = Load("Excel 1.00/Tables");
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=SELECT(!$D$10:$J$16)", "=TABLE(,!$X$1)", "=SELECT(!$D$20:$H$23)", "=TABLE(!$X$2,)", "=SELECT(!$D$30:$G$33)", "=TABLE(!$X$2,!$X$1)", "=SELECT(!$D$40:$E$42)", "=TABLE(,!$X$5)", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros));
+        }
+
+        var tables = new List<(int Row, int Column)>();
+        foreach (var entry in sheet.Cells.NonEmptyCells)
+        {
+            if (entry.GetCell().Formula is { IsTable: true })
+            {
+                tables.Add((entry.Row, entry.Column));
+            }
+        }
+
+        Assert.NotEmpty(tables);
+        foreach (var (row, column) in tables)
+        {
+            sheet.Cells[row, column].Clear();
+        }
+
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        foreach (var (row, column) in tables)
+        {
+            var ours = sheet.Cells[row, column].Formula!;
+            var theirs = excel.Cells[row, column].Formula!;
+            Assert.True(ours.IsTable);
+            byte[] expected = theirs.Fixups.ToArray(), actual = ours.Fixups.ToArray();
+            if (expected.Length > 3)
+            {
+                // The two list pointers (bytes 6–8, and 12–13 with bits 5–0 of byte 14) and, without a second input,
+                // bytes 15–17 are left over from memory; Excel saved these tables with the pointers it had just made.
+                expected.AsSpan(3 + 6, 3).Clear();
+                expected[3 + 12] = expected[3 + 13] = 0xFF;
+                expected[3 + 14] &= 0xC0;
+                if ((expected[3 + 14] & 0x80) == 0)
+                {
+                    expected.AsSpan(3 + 15).Clear();
+                }
+            }
+
+            Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(actual));
+
+            // Row 16's input is D16, =1/0, which Excel saved without recalculating it (0; calc-differences.txt), while the
+            // runner recalculates it first.
+            if (row != 15)
+            {
+                Assert.Equal($"{new ExcelCellAddress(row, column)} {theirs.Result}", $"{new ExcelCellAddress(row, column)} {ours.Result}");
+            }
+        }
+    }
 }

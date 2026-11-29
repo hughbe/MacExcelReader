@@ -315,7 +315,8 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// Which records of a database (its rows after the first) match the criteria, as the database functions and the
-    /// database commands find them; null when a criterion is computed, which the commands do not work out.
+    /// database commands find them, a computed criterion worked out on the criteria's document; null for a database
+    /// or criteria with no records.
     /// </summary>
     internal static bool[]? MatchingRecords(FormulaEvaluator e, CellArea database, CellArea criteria)
     {
@@ -325,10 +326,6 @@ internal static partial class WorksheetFunctions
         }
 
         var compiled = CompileCriteria(e, database, criteria, out var columns, out _);
-        if (Array.IndexOf(columns, -1) >= 0)
-        {
-            return null;
-        }
 
         var matches = new bool[database.Rows - 1];
         for (int row = database.FirstRow + 1; row <= database.LastRow; row++)
@@ -355,7 +352,7 @@ internal static partial class WorksheetFunctions
                 all = criterion.Kind switch
                 {
                     CriterionKind.Any => true,
-                    CriterionKind.Computed => ComputedMatches(e, database, new ExcelCellAddress(criteria.FirstRow + r + 1, criteria.FirstColumn + c), row),
+                    CriterionKind.Computed => ComputedMatches(e, criteria.Source ?? e.Calculator, database, new ExcelCellAddress(criteria.FirstRow + r + 1, criteria.FirstColumn + c), row),
                     _ => Satisfies(criterion, e.CellValue(database, row, database.FirstColumn + columns[c])),
                 };
             }
@@ -431,7 +428,7 @@ internal static partial class WorksheetFunctions
 
     // ? matches any one character and * any run of them, without regard to case (4c.1f); with no operator the pattern
     // need only match the start of the text.
-    private static bool WildcardMatch(string text, string pattern, bool prefix)
+    internal static bool WildcardMatch(string text, string pattern, bool prefix)
     {
         int t = 0, p = 0, star = -1, resume = 0;
         while (t < text.Length)
@@ -472,13 +469,13 @@ internal static partial class WorksheetFunctions
     // A computed criterion (4c.1b, 4c.1e): its formula, written for the first record, worked out with each reference
     // into the database's columns whose row is relative moved down to the record; or a constant. TRUE, a number other
     // than 0 and the text TRUE match.
-    private static bool ComputedMatches(FormulaEvaluator e, CellArea database, ExcelCellAddress cell, int row)
+    private static bool ComputedMatches(FormulaEvaluator e, ExcelCalculator criteria, CellArea database, ExcelCellAddress cell, int row)
     {
-        var stored = e.Document.Cells.Find(cell);
+        var stored = criteria.Document.Cells.Find(cell);
         ExcelValue value;
         if (stored?.Formula is { } formula)
         {
-            if (!e.TryEvaluateForRecord(formula, cell, database, row, out value))
+            if (!criteria.TryEvaluate(formula, cell, new RecordContext(row - database.FirstRow - 1, database.FirstColumn, database.LastColumn), out value))
             {
                 e.Unsupported();
                 return false;
@@ -486,7 +483,7 @@ internal static partial class WorksheetFunctions
         }
         else
         {
-            value = e.CellValue(cell.Row, cell.Column);
+            value = criteria.GetCellValue(cell.Row, cell.Column);
         }
 
         return FormulaEvaluator.TryBoolean(value, out bool result, out _) && result;

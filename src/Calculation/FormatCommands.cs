@@ -252,13 +252,18 @@ internal sealed partial class CommandSession
 
     // DATA.SERIES(rows or columns, type, date unit, step, stop): each row (or column) of the selection continued from
     // its first cell, adding the step (linear) or multiplying by it (growth), each value entered as typed, until one
-    // would pass the stop (`Format Commands`: 1, 3, 5, 7, 9 and 2, 6, 18, 54 stopping before 162). Dates, and a first
-    // cell that is not a number, are not carried out.
+    // would pass the stop (`Format Commands`: 1, 3, 5, 7, 9 and 2, 6, 18, 54 stopping before 162). A date series
+    // (`Edge Commands`) steps in days, in weekdays (skipping Saturdays and Sundays), or in months or years counted from
+    // the first date as DATE counts them (1/31/84 by months: 3/2/84, 3/31/84, 5/1/84), each taking the first cell's
+    // number format. A first cell that is not a number, and a date series by weekdays, months or years from a fraction
+    // or by a step that is not a whole number above 0, are not carried out.
     private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        var (inArgument, typeArgument, _, stepArgument, stopArgument) = arguments;
+        var (inArgument, typeArgument, unitArgument, stepArgument, stopArgument) = arguments;
+        var unit = DateUnit.Day;
         if (active is null || !TryCode(e, inArgument, SeriesIn.Rows, SeriesIn.Columns, out var direction)
-            || !TryCode(e, typeArgument, SeriesType.Linear, SeriesType.Date, out var type) || type == SeriesType.Date)
+            || !TryCode(e, typeArgument, SeriesType.Linear, SeriesType.Date, out var type)
+            || unitArgument.IsGiven() && !TryCode(e, unitArgument, DateUnit.Day, DateUnit.Year, out unit))
         {
             return Operand.Missing;
         }
@@ -295,9 +300,24 @@ internal sealed partial class CommandSession
             }
 
             double value = first.Number;
+            bool calendar = type == SeriesType.Date && unit != DateUnit.Day;
+            if (calendar && (step < 1 || step != Math.Truncate(step) || value != Math.Truncate(value) || !ExcelDates.TryParts(value, out _)))
+            {
+                return Operand.Missing;
+            }
+
+            int format = document.Cells.Find(row, column)?.NumberFormat ?? 0;
             for (int i = 1; i < length; i++)
             {
-                value = type == SeriesType.Linear ? arithmetic.Add(value, step) : arithmetic.Multiply(value, step);
+                if (!calendar)
+                {
+                    value = type == SeriesType.Growth ? arithmetic.Multiply(value, step) : arithmetic.Add(value, step);
+                }
+                else if (!TryNextDate(first.Number, value, unit, (int)step, i, out value))
+                {
+                    return Operand.Missing;
+                }
+
                 if (arithmetic.Failed)
                 {
                     arithmetic = default;
@@ -309,13 +329,51 @@ internal sealed partial class CommandSession
                     break;
                 }
 
-                document.Cells[down ? row + i : row, down ? column : column + i].SetValue(value);
+                var cell = document.Cells[down ? row + i : row, down ? column : column + i];
+                cell.SetValue(value);
+                if (type == SeriesType.Date)
+                {
+                    cell.NumberFormat = format;
+                }
             }
         }
 
         Recalculate(active);
         return Operand.Of(true);
     }
+
+    // The i-th date of a series by weekdays (from the last), months or years (from the first).
+    private static bool TryNextDate(double first, double last, DateUnit unit, int step, int i, out double next)
+    {
+        next = last;
+        if (unit == DateUnit.Weekday)
+        {
+            for (int n = 0; n < step; n++)
+            {
+                do
+                {
+                    next++;
+                }
+                while (Weekday(next) is Saturday or Sunday);
+            }
+
+            return true;
+        }
+
+        if (!ExcelDates.TryParts(first, out var parts))
+        {
+            return false;
+        }
+
+        return unit == DateUnit.Month
+            ? ExcelDates.TryDate(parts.Year, parts.Month + (double)i * step, parts.Day, out next)
+            : ExcelDates.TryDate(parts.Year + (double)i * step, parts.Month, parts.Day, out next);
+    }
+
+    // The day of the week of a serial, 0 Sunday: day 0, 1 January 1904, was a Friday.
+    private const int Sunday = 0, Saturday = 6, FirstDayWeekday = 5;
+
+    private static int Weekday(double serial) => (int)((Math.Floor(serial) + FirstDayWeekday) % 7);
 
     // CREATE.NAMES(top row, left column, bottom row, right column): names each column of the selection after the text
     // in its top (or bottom) row, for the cells below (or above) it, and each row after its left (or right) column's

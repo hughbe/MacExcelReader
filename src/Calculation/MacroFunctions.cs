@@ -1029,7 +1029,7 @@ internal static partial class WorksheetFunctions
     }
 
     // A constant as a formula shows it: a number as General does, text as it is (or quoted), TRUE, FALSE or an error.
-    private static string ConstantText(ExcelValue value, bool quoted = false) => value.Kind switch
+    internal static string ConstantText(ExcelValue value, bool quoted = false) => value.Kind switch
     {
         ExcelValueKind.Number => ExcelValueFormatter.FormatGeneral(value.Number),
         ExcelValueKind.Text => quoted ? "\"" + value.Text!.Replace("\"", "\"\"") + "\"" : value.Text!,
