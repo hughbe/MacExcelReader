@@ -130,7 +130,7 @@ internal static partial class WorksheetFunctions
                     {
                         for (int column = area.FirstColumn; column <= area.LastColumn; column++)
                         {
-                            values.Add((e.CellValue(row, column), false));
+                            values.Add((e.CellValue(area, row, column), false));
                         }
                     }
                 }
@@ -698,7 +698,7 @@ internal static partial class WorksheetFunctions
 
         public ExcelValue this[int row, int column] => operand.Kind switch
         {
-            OperandKind.Reference => e.CellValue(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column),
+            OperandKind.Reference => e.CellValue(operand.GetArea(0), operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column),
             OperandKind.Array => operand.Array![row, column],
             _ => e.ToValue(operand),
         };
@@ -706,7 +706,7 @@ internal static partial class WorksheetFunctions
         public bool IsReference => operand.Kind == OperandKind.Reference;
 
         public Operand Cell(int row, int column) => IsReference
-            ? Operand.Of(CellArea.Of(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column))
+            ? Operand.Of(CellArea.Of(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column) with { Source = operand.GetArea(0).Source })
             : Operand.Of(this[row, column]);
     }
 

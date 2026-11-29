@@ -141,6 +141,17 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   1 when Excel starts, and it carries on from one document to the next: the first `RAND` after starting is
   0.2564544677734375 (16,807/65,536). The calculator keeps the seed in `RandomSeed` (`Rand Now 1`, `Rand Now 2`).
 
+## Links to other documents
+
+An external reference (`CASHBUDGET!$B$18`, `SUM(CASHBUDGET!$B$35:$B$41)`, `VLOOKUP(PartNo,INVENTORY!$A$13:$D$28,2)`)
+reads the other document's cells, and a name after the `!` is that document's name, worked out there (spec §15.4).
+Excel reads a closed document's values from its file as they were saved, and an open one's as they are now; the
+calculator reads the linked document's cells as they hold now, through `DocumentResolver`, and a formula whose
+document it cannot get keeps its saved result. The entry `00` (`!A1`) and an empty name are the document itself.
+Microsoft's samples check it: all 153 formulas of `QUARTER TEMPLATE`, `QUARTER3`, `BREAKEVEN` and `INVOICE TEMPLATE`
+that link to `GREAT BRITAIN`, `WEST GERMANY`, `AUSTRALIA`, `JAPAN`, `CASHBUDGET` and `INVENTORY` give the results
+Excel 1.5 saved.
+
 ## Tables
 
 A table (the TABLE command, spec §12.6) works out one formula again and again with other values in its input cells.
@@ -226,6 +237,10 @@ out too (`Database 01`–`04`, `Database Headers`).
 * Text compares without regard to case (`"a"="A"`), and as text even when it looks like a number (`"10"<"9"`).
   Numbers sort before text, and text before TRUE and FALSE (`1<"a"`, `"a"<TRUE`, `TRUE>1`).
 * TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`.
+* `IF` works out only the branch its condition takes: the jump after the condition skips the first branch when it
+  is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
+  worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
+  is a range or array in an array formula takes every branch (Arrays, above).
 * `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case.
 
 ## Errors
@@ -264,6 +279,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Links to other documents, whose formulas keep their saved results.
+* Calls to function macros (`'COMMISSION MACROS'!Bonus(SALES)`), which run a macro sheet; such a formula keeps its
+  saved result when the call is reached.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

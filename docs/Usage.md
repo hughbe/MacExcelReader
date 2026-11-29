@@ -368,7 +368,13 @@ double Excel gives, a result outside the normal double range is #NUM! or 0, and 
 its square root one unit low where Excel's is. `TryEvaluate` works out one formula from the values its cells hold now;
 `Recalculate` works out every formula after the cells it depends on and stores the results. Each cell of an array
 formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
-A formula that refers to another document keeps its saved result.
+A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
+external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved
+result:
+
+```csharp
+calculator.DocumentResolver = name => ExcelDocument.Load(Path.Combine(folder, name[(name.LastIndexOf(':') + 1)..]));
+```
 
 ```csharp
 var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)

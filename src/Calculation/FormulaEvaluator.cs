@@ -13,6 +13,9 @@ internal readonly record struct RecordContext(int Shift, int FirstColumn, int La
 
 internal readonly record struct CellArea(int FirstRow, int LastRow, int FirstColumn, int LastColumn)
 {
+    /// <summary>The calculator of the document the area is in when it is another document (an external reference).</summary>
+    public ExcelCalculator? Source { get; init; }
+
     public int Rows => LastRow - FirstRow + 1;
 
     public int Columns => LastColumn - FirstColumn + 1;
@@ -105,6 +108,14 @@ internal sealed class FormulaEvaluator
     private int _nameDepth;
     private RecordContext _record = RecordContext.None;
 
+    // Inside an external reference, the calculator of the document it names, and its entry in the external-document
+    // table; null for the formula's own document.
+    private ExcelCalculator? _source;
+    private ExcelExternalDocument? _externalEntry;
+
+    // The calculator whose document names and references are read in.
+    private ExcelCalculator Current => _source ?? _calculator;
+
     // An array formula is worked out cell by cell, each cell showing its own element of the result.
     private bool _arrayFormula;
     private int _elementRow, _elementColumn;
@@ -162,6 +173,7 @@ internal sealed class FormulaEvaluator
         _arithmetic = default;
         _unsupported = false;
         _nameDepth = 0;
+        _source = null;
         var fixups = new FormulaDecompiler.FixupSource(fixupBytes);
         Run(expression, ref fixups, definition: false);
         if (_unsupported || _count != 1)
@@ -182,6 +194,12 @@ internal sealed class FormulaEvaluator
         Span<byte> errors = stackalloc byte[4];
         int pendingErrors = 0;
         bool external = false;
+        ExcelCalculator? outerSource = _source;
+
+        // IF and CHOOSE being worked out: 0 every branch, 1 the first (condition true), 2 the second (false), 3 done.
+        Span<byte> branchModes = stackalloc byte[32];
+        Span<int> branchBases = stackalloc int[32];
+        int branches = 0;
         int skipTo = 0;
         foreach (var token in FormulaTokens.Enumerate(expression))
         {
@@ -220,22 +238,70 @@ internal sealed class FormulaEvaluator
                     Push(Operand.Of(ExcelValue.FromText(MacRoman.GetString(expression.Slice(p + 1, expression[p])))));
                     break;
                 case 0x19:
-                    // SUM with one argument is an attribute (spec §15.2). IF's and CHOOSE's jumps are not needed: every
-                    // branch is worked out and the function picks one.
-                    if ((expression[p] & 0x10) != 0)
+                {
+                    // SUM with one argument is an attribute (spec §15.2).
+                    byte flags = expression[p];
+                    if ((flags & 0x10) != 0)
                     {
                         CallClass = 2;
                         Call(4, 1);
                     }
 
+                    // IF works out only the branch its condition takes, as Excel's jumps do (spec §15.2): the other
+                    // stands in as a missing argument. An array of conditions takes every branch, as does CHOOSE.
+                    if ((flags & 0x06) != 0)
+                    {
+                        if (branches == branchModes.Length)
+                        {
+                            Unsupported();
+                            break;
+                        }
+
+                        byte mode = 0;
+                        if ((flags & 0x02) != 0 && _count > 0 && !_stack[_count - 1].IsArrayLike
+                            && TryBoolean(ToValue(_stack[_count - 1]), out bool condition, out _))
+                        {
+                            mode = condition ? (byte)1 : (byte)2;
+                            if (!condition)
+                            {
+                                Push(Operand.Missing);
+                                skipTo = Math.Max(skipTo, token.Offset + token.Length + expression[p + 1]);
+                            }
+                        }
+
+                        branchBases[branches] = _count - (mode == 2 ? 2 : 1);
+                        branchModes[branches++] = mode;
+                    }
+                    else if ((flags & 0x08) != 0 && branches > 0 && branchModes[branches - 1] == 1)
+                    {
+                        // The taken first branch ends: the rest, up to the IF token, are skipped.
+                        branchModes[branches - 1] = 3;
+                        skipTo = Math.Max(skipTo, token.Offset + token.Length + expression[p + 1] + 1 - 3);
+                    }
+
                     break;
+                }
                 case 0x1A:
-                    fixups.NextWord(expression, token);
+                {
+                    // An external reference: the operand up to 1B is in another document (spec §15.4), worked out by
+                    // that document's calculator, or keeps the saved result when the document is not to be had.
+                    ushort index = fixups.NextWord(expression, token);
+                    outerSource = _source;
+                    var entries = Current.Document.ExternalDocuments;
+                    _externalEntry = index >= 1 && index <= entries.Count ? entries[index - 1] : null;
+                    _source = Current.ResolveExternal(index);
                     external = true;
-                    Unsupported();
+                    if (_source is null)
+                    {
+                        Unsupported();
+                    }
+
                     break;
+                }
+
                 case 0x1B:
                     external = false;
+                    _source = outerSource;
                     break;
                 case 0x1C:
                     Push(Operand.Of((ExcelError)expression[p]));
@@ -271,23 +337,37 @@ internal sealed class FormulaEvaluator
                 }
 
                 case 0x22 or 0x3A:
+                {
+                    int number = expression[p + 1] + (token.Code == 0x3A ? 256 : 0);
+                    int count = expression[p] & 0x7F;
+                    if (number is 1 or 180 && branches > 0)
+                    {
+                        // The branches an IF skipped stand in as missing arguments, which it never reads.
+                        int start = branchBases[--branches];
+                        while (branchModes[branches] != 0 && _count < start + count)
+                        {
+                            Push(Operand.Missing);
+                        }
+                    }
+
                     CallClass = token.RawCode >> 5 & 3;
-                    Call(expression[p + 1] + (token.Code == 0x3A ? 256 : 0), expression[p] & 0x7F);
+                    Call(number, count);
                     ApplyClass(token.RawCode);
                     break;
+                }
                 case 0x23 or 0x30:
                 {
                     ushort index = fixups.NextWord(expression, token);
                     if (external)
                     {
-                        Unsupported();
+                        PushExternalName(index);
                     }
                     else
                     {
                         PushName(index);
-                        ApplyClass(token.RawCode);
                     }
 
+                    ApplyClass(token.RawCode);
                     break;
                 }
 
@@ -376,14 +456,41 @@ internal sealed class FormulaEvaluator
 
     private void PushName(ushort index)
     {
-        var names = Document.Names;
+        var names = Current.Document.Names;
         if (index == 0 || index > names.Count || _nameDepth >= MaxNameDepth)
         {
             Unsupported();
             return;
         }
 
-        var name = names[index - 1];
+        RunName(names[index - 1]);
+    }
+
+    // A name after an external document (Budget!Total): the index is into that document's list in this document
+    // (spec §8), and the name is looked up and worked out in the other document.
+    private void PushExternalName(ushort index)
+    {
+        var used = _externalEntry?.Names;
+        if (_source is null || used is null || index == 0 || index > used.Count || _nameDepth >= MaxNameDepth)
+        {
+            Unsupported();
+            return;
+        }
+
+        foreach (var name in _source.Document.Names)
+        {
+            if (ExcelText.Equal(name.Name, used[index - 1]))
+            {
+                RunName(name);
+                return;
+            }
+        }
+
+        Push(Operand.Of(ExcelError.Name));
+    }
+
+    private void RunName(ExcelDefinedName name)
+    {
         var definition = name.Definition.Span;
         if (definition.IsEmpty)
         {
@@ -507,7 +614,7 @@ internal sealed class FormulaEvaluator
         }
 
         var area = operand.GetArea(0);
-        return CellValue(area.FirstRow + r, area.FirstColumn + c);
+        return CellValue(area, area.FirstRow + r, area.FirstColumn + c);
     }
 
     // The rows and columns of an array or a reference's first area; one by one for a value.
@@ -523,6 +630,18 @@ internal sealed class FormulaEvaluator
         if (_count == _stack.Length)
         {
             System.Array.Resize(ref _stack, _stack.Length * 2);
+        }
+
+        // A reference inside an external reference is to the other document's cells.
+        if (_source is not null && operand.Kind == OperandKind.Reference)
+        {
+            var areas = new CellArea[operand.AreaCount];
+            for (int i = 0; i < areas.Length; i++)
+            {
+                areas[i] = operand.GetArea(i) with { Source = _source };
+            }
+
+            operand = operand.IsArrayClass ? Operand.Of(areas).AsArrayClass() : Operand.Of(areas);
         }
 
         _stack[_count++] = operand;
@@ -564,6 +683,9 @@ internal sealed class FormulaEvaluator
     // A cell's value as a formula sees it.
     public ExcelValue CellValue(int row, int column) => _calculator.GetCellValue(row, column);
 
+    // A cell of an area, read from the document the area is in.
+    public ExcelValue CellValue(in CellArea area, int row, int column) => (area.Source ?? _calculator).GetCellValue(row, column);
+
     // NOW's clock and RAND's generator are the calculator's.
     public DateTime LocalNow => _calculator.TimeProvider.GetLocalNow().DateTime;
 
@@ -597,17 +719,17 @@ internal sealed class FormulaEvaluator
         var area = operand.GetArea(0);
         if (area.IsCell)
         {
-            return CellValue(area.FirstRow, area.FirstColumn);
+            return CellValue(area, area.FirstRow, area.FirstColumn);
         }
 
         if (area.FirstColumn == area.LastColumn && Cell.Row >= area.FirstRow && Cell.Row <= area.LastRow)
         {
-            return CellValue(Cell.Row, area.FirstColumn);
+            return CellValue(area, Cell.Row, area.FirstColumn);
         }
 
         if (area.FirstRow == area.LastRow && Cell.Column >= area.FirstColumn && Cell.Column <= area.LastColumn)
         {
-            return CellValue(area.FirstRow, Cell.Column);
+            return CellValue(area, area.FirstRow, Cell.Column);
         }
 
         return ExcelValue.FromError(ExcelError.Value);
@@ -929,7 +1051,7 @@ internal sealed class FormulaEvaluator
             {
                 var a = operand.GetArea(i);
                 bounds = new CellArea(Math.Min(bounds.FirstRow, a.FirstRow), Math.Max(bounds.LastRow, a.LastRow),
-                    Math.Min(bounds.FirstColumn, a.FirstColumn), Math.Max(bounds.LastColumn, a.LastColumn));
+                    Math.Min(bounds.FirstColumn, a.FirstColumn), Math.Max(bounds.LastColumn, a.LastColumn)) { Source = bounds.Source };
             }
         }
     }
@@ -937,7 +1059,7 @@ internal sealed class FormulaEvaluator
     // The intersection operator: the cells both operands share, #NULL! when there are none.
     private static Operand Intersection(in Operand left, in Operand right)
     {
-        Span<CellArea> found = stackalloc CellArea[16];
+        var found = new CellArea[16];
         int count = 0;
         for (int i = 0; i < left.AreaCount; i++)
         {
@@ -949,7 +1071,7 @@ internal sealed class FormulaEvaluator
                 int firstColumn = Math.Max(a.FirstColumn, b.FirstColumn), lastColumn = Math.Min(a.LastColumn, b.LastColumn);
                 if (firstRow <= lastRow && firstColumn <= lastColumn && count < found.Length)
                 {
-                    found[count++] = new CellArea(firstRow, lastRow, firstColumn, lastColumn);
+                    found[count++] = new CellArea(firstRow, lastRow, firstColumn, lastColumn) { Source = a.Source };
                 }
             }
         }

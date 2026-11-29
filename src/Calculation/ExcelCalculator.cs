@@ -5,8 +5,8 @@ namespace MacExcelReader;
 /// double result, a result outside the normal double range is #NUM! or 0, and each function follows Excel's own rules.
 /// </summary>
 /// <remarks>
-/// A formula the calculator cannot work out (one that refers to another document, a table, or a function it does not
-/// implement yet) keeps the result Excel saved, and <see cref="TryEvaluate(ExcelCellAddress, out ExcelValue)"/> says so.
+/// A formula the calculator cannot work out (one that refers to a document <see cref="DocumentResolver"/> does not
+/// give, or that calls a function macro) keeps the result Excel saved, and <see cref="TryEvaluate(ExcelCellAddress, out ExcelValue)"/> says so.
 /// </remarks>
 public sealed class ExcelCalculator
 {
@@ -141,6 +141,11 @@ public sealed class ExcelCalculator
     /// </summary>
     public int NextRandom()
     {
+        if (_root is { } root)
+        {
+            return root.NextRandom();
+        }
+
         uint seed = (uint)RandomSeed;
         uint low = 16807u * (seed & 0xFFFF);
         uint high = 16807u * (seed >> 16) + (low >> 16);
@@ -154,6 +159,50 @@ public sealed class ExcelCalculator
         RandomSeed = (int)next;
         short word = (short)next;
         return word == short.MinValue ? 0 : word;
+    }
+
+    /// <summary>
+    /// Gets or sets how the calculator finds the documents external references name (<c>Budget!A1</c>): given an
+    /// entry's name in the document's external-document table (a file name, or sometimes a path), the document, or
+    /// null when it is not to be had, in which case those formulas keep their saved results. A linked document's cells
+    /// are read as they hold now, as Excel reads a closed document's from its file; documents it links to are found the
+    /// same way.
+    /// </summary>
+    public Func<string, ExcelDocument?>? DocumentResolver { get; set; }
+
+    // The calculators of linked documents, by name, sharing this one's clock and generator.
+    private readonly Dictionary<string, ExcelCalculator?> _linked = new(StringComparer.Ordinal);
+    private ExcelCalculator? _root;
+
+    // The calculator for the document an external reference names: this one for the active sheet (the entry named
+    // 00) or itself (an empty name), otherwise the resolved document's, or null.
+    internal ExcelCalculator? ResolveExternal(int index)
+    {
+        var entries = _document.ExternalDocuments;
+        if (index < 1 || index > entries.Count)
+        {
+            return null;
+        }
+
+        string name = entries[index - 1].Name;
+        if (name.Length == 0 || name == "\0")
+        {
+            return this;
+        }
+
+        if (!_linked.TryGetValue(name, out var linked))
+        {
+            var document = DocumentResolver?.Invoke(name);
+            linked = document is null ? null : new ExcelCalculator(document, Version)
+            {
+                DocumentResolver = DocumentResolver,
+                TimeProvider = TimeProvider,
+                _root = _root ?? this,
+            };
+            _linked[name] = linked;
+        }
+
+        return linked;
     }
 
     // While a table is worked out, its input cells hold the values the table puts in them and every formula is worked

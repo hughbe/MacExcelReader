@@ -38,6 +38,7 @@ internal static partial class WorksheetFunctions
 
         var database = a[0].GetArea(0);
         var criteria = a[2].GetArea(0);
+
         if (database.Rows < 2 || criteria.Rows < 2)
         {
             return Operand.Of(ExcelError.Value);
@@ -62,10 +63,16 @@ internal static partial class WorksheetFunctions
         var columns = new int[width];
         for (int c = 0; c < width; c++)
         {
-            columns[c] = FieldNamed(e, database, e.CellValue(criteria.FirstRow, criteria.FirstColumn + c));
+            columns[c] = FieldNamed(e, database, e.CellValue(criteria, criteria.FirstRow, criteria.FirstColumn + c));
             for (int r = 1; r < criteria.Rows; r++)
             {
-                var cell = e.CellValue(criteria.FirstRow + r, criteria.FirstColumn + c);
+                var cell = e.CellValue(criteria, criteria.FirstRow + r, criteria.FirstColumn + c);
+                if (!cell.IsEmpty && columns[c] < 0 && criteria.Source is not null)
+                {
+                    // A computed criterion in another document is not worked out.
+                    e.Unsupported();
+                }
+
                 compiled[(r - 1) * width + c] = cell.IsEmpty ? new Criterion(CriterionKind.Any, 0)
                     : columns[c] < 0 ? new Criterion(CriterionKind.Computed, 0)
                     : Compile(cell);
@@ -88,7 +95,7 @@ internal static partial class WorksheetFunctions
                 continue;
             }
 
-            var value = e.CellValue(row, database.FirstColumn + field);
+            var value = e.CellValue(database, row, database.FirstColumn + field);
             if (value.Kind == ExcelValueKind.Number)
             {
                 numbers.Add(value.Number);
@@ -152,7 +159,7 @@ internal static partial class WorksheetFunctions
 
         for (int c = 0; c < database.Columns; c++)
         {
-            var header = e.CellValue(database.FirstRow, database.FirstColumn + c);
+            var header = e.CellValue(database, database.FirstRow, database.FirstColumn + c);
             if (header.Kind == ExcelValueKind.Text && ExcelText.Equal(header.Text!, name.Text!))
             {
                 return c;
@@ -294,7 +301,7 @@ internal static partial class WorksheetFunctions
                 {
                     CriterionKind.Any => true,
                     CriterionKind.Computed => ComputedMatches(e, database, new ExcelCellAddress(criteria.FirstRow + r + 1, criteria.FirstColumn + c), row),
-                    _ => Satisfies(criterion, e.CellValue(row, database.FirstColumn + columns[c])),
+                    _ => Satisfies(criterion, e.CellValue(database, row, database.FirstColumn + columns[c])),
                 };
             }
 

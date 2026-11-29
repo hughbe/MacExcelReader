@@ -5,6 +5,13 @@ public class CalculatorTests
     private static string DifferencesFile => Path.Combine(AppContext.BaseDirectory, "Data", "calc-differences.txt");
 
     // The release whose rules a sample's folder stands for.
+    // A linked document's name (a file name, or a path ending in one after the last ':') as a sample in the same folder.
+    private static ExcelDocument? LinkedSample(string folder, string name)
+    {
+        string file = Path.Combine(TestData.SampleFile(folder), name[(name.LastIndexOf(':') + 1)..]);
+        return File.Exists(file) ? ExcelDocument.Read(File.ReadAllBytes(file)) : null;
+    }
+
     private static ExcelVersion VersionOf(string folder) => folder["Excel ".Length..] switch
     {
         "1.01" => ExcelVersion.Excel101,
@@ -48,7 +55,11 @@ public class CalculatorTests
             }
 
             string folder = path[..path.IndexOfAny(['/', '\\'])];
-            var calculator = new ExcelCalculator(document, VersionOf(folder));
+
+            // Linked documents are the samples of the same name in the same folder (Microsoft's samples link to each
+            // other: QUARTER TEMPLATE to GREAT BRITAIN and the rest, BREAKEVEN to CASHBUDGET, INVOICE TEMPLATE to
+            // INVENTORY).
+            var calculator = new ExcelCalculator(document, VersionOf(folder)) { DocumentResolver = name => LinkedSample(folder, name) };
             foreach (var cell in document.Cells.NonEmptyCells)
             {
                 if (document.Cells[cell.Row, cell.Column].Formula is not { } formula
@@ -424,6 +435,51 @@ public class CalculatorTests
         }
 
         Assert.Equal(expected, string.Join(",", results));
+    }
+
+    [Theory]
+    [InlineData("=Budget!A1*2", "10")]
+    [InlineData("=SUM(Budget!A1:A3)", "15")]
+    [InlineData("=Budget!Total+1", "8")]                            // a name looked up in the linked document
+    [InlineData("=VLOOKUP(2,Budget!B1:C2,2)", "two")]
+    [InlineData("=INDEX(Budget!A1:A3,3)", "3")]
+    public void Links_ReadTheLinkedDocument(string formula, string expected)
+    {
+        // Budget: A1:A3 5, 7, 3; B1:C2 a lookup table; Total = $A$2. The calculator finds it through DocumentResolver.
+        var budget = ExcelDocument.CreateWorksheet();
+        budget.Cells["A1"].SetNumber(5);
+        budget.Cells["A2"].SetNumber(7);
+        budget.Cells["A3"].SetNumber(3);
+        budget.Cells["B1"].SetNumber(1);
+        budget.Cells["C1"].SetText("one");
+        budget.Cells["B2"].SetNumber(2);
+        budget.Cells["C2"].SetText("two");
+        var total = new ExcelDefinedName("Total");
+        total.SetDefinition("=$A$2", default, budget);
+        budget.Names.Add(total);
+
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Budget") { Names = { "Total" } });
+        var calculator = new ExcelCalculator(document) { DocumentResolver = name => name == "Budget" ? budget : null };
+        Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula, document), ExcelCellAddress.Parse("A1"), out var value));
+        Assert.Equal(expected, value.ToString());
+
+        // Without the document the formula keeps its saved result.
+        Assert.False(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse(formula, document), ExcelCellAddress.Parse("A1"), out _));
+    }
+
+    [Theory]
+    [InlineData("=IF(TRUE,1,RAND())", "1")]
+    [InlineData("=IF(FALSE,RAND(),2)", "2")]
+    [InlineData("=IF(FALSE,RAND())", "FALSE")]
+    [InlineData("=IF(1=1,IF(FALSE,RAND(),3),RAND())", "3")]
+    public void If_WorksOutOnlyTheBranchItTakes(string formula, string expected)
+    {
+        // Excel's IF jumps past the branch it does not take (spec §15.2), so a RAND there does not move the generator.
+        var calculator = new ExcelCalculator(ExcelDocument.CreateWorksheet());
+        Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula), default, out var value));
+        Assert.Equal(expected, value.ToString());
+        Assert.Equal(1, calculator.RandomSeed);
     }
 
     [Theory]
