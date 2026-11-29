@@ -2,6 +2,7 @@
 # docs/Calculation.md): sample, cell, formula, our result and Excel's, a number as its double's bits and General.
 # CalculatorTests checks that every other formula Excel calculated matches bit for bit, and that every one listed still
 # differs, so a fix removes its lines.
+# The TEXT lines are Excel's bug: the exponent's count is a byte left on the stack by an earlier TEXT (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Fill Format	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Link Open	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0

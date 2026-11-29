@@ -111,8 +111,8 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   #VALUE!. It then formats as a cell does, and is #VALUE! where the value's section is a date Excel cannot show
   (2³² seconds from 1904 or more, so 50039 in `m/d/yy`; a negative date is its magnitude with a minus sign) or the
   result passes 255 characters (`1E+300` in `0`). This gives all but five of the 1,770 `TEXT` results Excel
-  calculated in the samples; those five put digits or literals after an exponent's sign (`0,00.00E+00+`), see the open
-  questions.
+  calculated in the samples. The other five are padded thousands formats with an exponent, whose digit count Excel
+  takes from a byte an earlier `TEXT` call left on the stack (Excel bugs); the library takes it as 0.
 
 ## References
 
@@ -164,9 +164,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* How an exponent prints when the compiler stored its digit count as 0, which it does when digits or literals follow
-  the exponent's sign in an unusual order (`0,00.00E+00+` shows 0 as `0,000.00+00+`; five `TEXT` results). The
-  digits come from the digit token after it (`19.0d`), but the padding rule for a count of 0 is not yet worked out.
 * `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
   implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.

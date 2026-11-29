@@ -147,6 +147,12 @@ count where its byte was before the insertion: on the character of the `E` liter
 shows a control character where the `E` should be, and the exponent takes a count left over from memory, which
 need not be the same when TEXT compiles the format again: 1E10 shows as `1,000` and the exponent's digits.
 
+TEXT (`43.00`) compiles its format into a buffer in its own stack frame, so the count is whatever byte an earlier
+TEXT call left at that place, as long as nothing else used that stack between them. Taking it so explains all five
+such results in the `TEXT Formats` samples: `0,00.00E+00+` shows 0 as `0,000.00+00+` with a count of 1 left by the
+row before, and `0,0"N"0E-000` shows 36161.5 as `3,61N6000` with a 4, so the exponent's 1 never shows. The library
+takes the count as 0, so these formats show the exponent as if it had no placeholders.
+
 ## A format with two exponents crashes TEXT (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, with 280 random formats one to a sheet. FORMAT.NUMBER refuses a format with two
