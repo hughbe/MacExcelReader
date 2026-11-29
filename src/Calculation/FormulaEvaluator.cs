@@ -24,7 +24,13 @@ internal sealed class MacroRun(MacroArgument[] arguments)
 
     public int ResultType { get; set; } = 7;
 
-    public ExcelValue? Returned { get; set; }
+    // What RETURN gave (a reference keeps its cells on the macro sheet), or HALT.
+    public Operand? Returned { get; set; }
+
+    public bool Halted { get; set; }
+
+    // The cell whose formula called the macro (CALLER).
+    public CellArea Caller { get; init; }
 
     public ExcelCellAddress? Jump { get; set; }
 }
@@ -133,6 +139,9 @@ internal sealed class FormulaEvaluator
 
     // The calculator whose document names and references are read in.
     private ExcelCalculator Current => _source ?? _calculator;
+
+    /// <summary>The calculator of the document the formula is worked out in.</summary>
+    public ExcelCalculator Calculator => Current;
 
     // An array formula is worked out cell by cell, each cell showing its own element of the result.
     private bool _arrayFormula;
@@ -698,7 +707,7 @@ internal sealed class FormulaEvaluator
             return;
         }
 
-        if (number is 53 or 55 or 83 or 171 && _calculator.CurrentRun is { } run)
+        if (number is 53 or 54 or 55 or 83 or 120 or 171 or 194 && _calculator.CurrentRun is { } run)
         {
             _count = start + argumentCount;
             var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
@@ -758,14 +767,31 @@ internal sealed class FormulaEvaluator
             arguments[i - 1] = new MacroArgument(WithSource(operand, Current), ToValue(operand), operand.Kind == OperandKind.Missing);
         }
 
-        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, out var value))
+        var caller = new CellArea(Cell.Row, Cell.Row, Cell.Column, Cell.Column) { Source = Current };
+        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, out var returned, out int resultType))
         {
             Unsupported();
             return;
         }
 
+        // A reference RETURN gave: taken whole (an array- or reference-class call) under RESULT(8), it is the same
+        // cells on the calling sheet; otherwise its value, the cell in the caller's row or column of the macro sheet's.
         _count = start;
-        Push(Operand.Of(value));
+        if (returned.Kind == OperandKind.Reference && CallClass != 2 && (resultType & 8) != 0)
+        {
+            var areas = new CellArea[returned.AreaCount];
+            for (int i = 0; i < areas.Length; i++)
+            {
+                areas[i] = returned.GetArea(i) with { Source = _source };
+            }
+
+            Push(Operand.Of(areas));
+            return;
+        }
+
+        // A reference RESULT allows (8) gives its value as it is; anything else is converted to RESULT's type.
+        var value = ToValue(returned);
+        Push(Operand.Of(returned.Kind == OperandKind.Reference && (resultType & 8) != 0 ? value : ConvertToType(value, resultType)));
     }
 
     private static Operand WithSource(in Operand operand, ExcelCalculator source)
@@ -848,10 +874,36 @@ internal sealed class FormulaEvaluator
 
                 return Operand.Of(true);
             case 55:
+                run.Returned = a.Length > 0 && a[0].Kind != OperandKind.Missing ? WithSource(a[0], _calculator) : Operand.Of(true);
+                return Operand.Of(true);
+            case 54:
+                // HALT ends the run; the call is #N/A.
+                run.Halted = true;
+                return Operand.Of(true);
+            case 120:
+                return Operand.Of(run.Caller);
+            case 194:
             {
-                var value = a.Length > 0 && a[0].Kind != OperandKind.Missing ? ToValue(a[0]) : ExcelValue.FromBoolean(true);
-                run.Returned = value;
-                return Operand.Of(value);
+                // SET.VALUE(cells, values): the macro sheet's cells take the values, each the matching element.
+                if (a.Length < 2 || a[0].Kind != OperandKind.Reference || (a[0].GetArea(0).Source ?? _calculator) != _calculator)
+                {
+                    return Operand.Missing;
+                }
+
+                for (int i = 0; i < a[0].AreaCount; i++)
+                {
+                    var area = a[0].GetArea(i);
+                    for (int r = 0; r < area.Rows; r++)
+                    {
+                        for (int c = 0; c < area.Columns; c++)
+                        {
+                            var value = a[1].IsArrayLike ? Element(a[1], r, c) : ToValue(a[1]);
+                            _calculator.SetMacroValue(area.FirstRow + r, area.FirstColumn + c, value);
+                        }
+                    }
+                }
+
+                return Operand.Of(true);
             }
 
             default:

@@ -214,21 +214,25 @@ public sealed class ExcelCalculator
 
     internal MacroRun? CurrentRun => _runs.Count > 0 ? _runs.Peek() : null;
 
+    // SET.VALUE: a macro sheet cell holds a value until it is worked out again.
+    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[(row << 8) | column] = value;
+
     /// <summary>
     /// Runs a function macro on this macro sheet from its first cell, down the column (docs/Calculation.md): each
     /// formula is worked out in turn and its cell keeps the result; cells without one are passed over; RETURN ends the
     /// run with its value, converted to RESULT's type; GOTO carries on from another cell; past the last row it is #N/A.
     /// False for a formula the calculator cannot work out.
     /// </summary>
-    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, out ExcelValue value)
+    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, out Operand returned, out int resultType)
     {
-        value = default;
+        returned = default;
+        resultType = 7;
         if (_runs.Count >= 32)
         {
             return false;
         }
 
-        var run = new MacroRun(arguments);
+        var run = new MacroRun(arguments) { Caller = caller };
         _runs.Push(run);
         try
         {
@@ -237,7 +241,7 @@ public sealed class ExcelCalculator
             {
                 if (row > lastRow)
                 {
-                    value = ExcelValue.FromError(ExcelError.NotAvailable);
+                    returned = Operand.Of(ExcelError.NotAvailable);
                     return true;
                 }
 
@@ -250,9 +254,16 @@ public sealed class ExcelCalculator
                     }
 
                     _macroValues[Key(address)] = result;
-                    if (run.Returned is { } returned)
+                    if (run.Halted)
                     {
-                        value = FormulaEvaluator.ConvertToType(returned, run.ResultType);
+                        returned = Operand.Of(ExcelError.NotAvailable);
+                        return true;
+                    }
+
+                    if (run.Returned is { } value)
+                    {
+                        returned = value;
+                        resultType = run.ResultType;
                         return true;
                     }
 

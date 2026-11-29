@@ -5,10 +5,11 @@ public class CalculatorTests
     private static string DifferencesFile => Path.Combine(AppContext.BaseDirectory, "Data", "calc-differences.txt");
 
     // The release whose rules a sample's folder stands for.
-    // A linked document's name (a file name, or a path ending in one after the last ':') as a sample in the same folder.
-    private static ExcelDocument? LinkedSample(string folder, string name)
+    // A linked document's name (a file name, or a path ending in one after the last ':') as a sample beside the one
+    // linking to it.
+    private static ExcelDocument? LinkedSample(string sample, string name)
     {
-        string file = Path.Combine(TestData.SampleFile(folder), name[(name.LastIndexOf(':') + 1)..]);
+        string file = Path.Combine(Path.GetDirectoryName(TestData.SampleFile(sample))!, name[(name.LastIndexOf(':') + 1)..]);
         return File.Exists(file) ? ExcelDocument.Read(File.ReadAllBytes(file)) : null;
     }
 
@@ -59,7 +60,7 @@ public class CalculatorTests
             // Linked documents are the samples of the same name in the same folder (Microsoft's samples link to each
             // other: QUARTER TEMPLATE to GREAT BRITAIN and the rest, BREAKEVEN to CASHBUDGET, INVOICE TEMPLATE to
             // INVENTORY).
-            var calculator = new ExcelCalculator(document, VersionOf(folder)) { DocumentResolver = name => LinkedSample(folder, name) };
+            var calculator = new ExcelCalculator(document, VersionOf(folder)) { DocumentResolver = name => LinkedSample(path, name) };
             foreach (var cell in document.Cells.NonEmptyCells)
             {
                 if (document.Cells[cell.Row, cell.Column].Formula is not { } formula
@@ -513,6 +514,79 @@ public class CalculatorTests
         Assert.Equal("#VALUE!", Evaluate("=Macros!Typed(\"abc\")"));
         Assert.Equal("#N/A", Evaluate("=Macros!NoReturn(1)"));        // no RETURN before the last row
         Assert.Equal(ExcelValueKind.Text, calculator.TryEvaluate(ExcelFormula.Parse("=Macros!Typed(1)", sheet), default, out var text) ? text.Kind : default);
+    }
+
+    [Theory]
+    [InlineData("=SUM(OFFSET(Z1:Z2,v,0))", "2", "7")]               // OFFSET moves a range
+    [InlineData("=SUM(OFFSET(Z1:Z2,v,0))", "-1", "#REF!")]           // past the sheet's edge
+    [InlineData("=SUM(ABSREF(\"R[1]C:R[2]C\",Z1))", "0", "5")]
+    [InlineData("=RELREF(Z3:Z4,Z1)", "0", "R[2]C:R[3]C")]
+    [InlineData("=DEREF(Z2)+v", "1", "3")]
+    [InlineData("=GET.FORMULA(Z6)", "0", "=R[-5]C+R2C26")]           // R1C1, relative to the cell
+    [InlineData("=GET.FORMULA(Z7)", "0", "hello")]
+    [InlineData("=GET.NAME(\"v\")", "7", "=7")]                       // the value ARGUMENT bound
+    [InlineData("=ROW(CALLER())*1000+COLUMN(CALLER())", "0", "4005")] // the calling cell, E4
+    public void MacroFunctions_InFunctionMacros_AreExcels(string body, string argument, string expected)
+    {
+        // A macro sheet with Z1:Z5 1–5, Z6 =Z1+$Z$2 and Z7 hello; Fn at C1 is ARGUMENT("v") then RETURN(body).
+        var macros = ExcelDocument.CreateMacroSheet();
+        var v = new ExcelDefinedName("v");
+        v.SetDefinition("=#N/A", default, macros);
+        macros.Names.Add(v);
+        var fn = new ExcelDefinedName("Fn") { MacroKind = ExcelMacroKind.Function };
+        fn.SetDefinition("=$C$1", default, macros);
+        macros.Names.Add(fn);
+        for (int i = 0; i < 5; i++)
+        {
+            macros.Cells[$"Z{i + 1}"].SetNumber(i + 1);
+        }
+
+        macros.Cells["Z6"].SetFormula(ExcelFormula.Parse("=Z1+$Z$2", macros));
+        macros.Cells["Z7"].SetText("hello");
+        macros.Cells["C1"].SetFormula(ExcelFormula.Parse("=ARGUMENT(\"v\")", macros));
+        macros.Cells["C2"].SetFormula(ExcelFormula.Parse("=RETURN(" + body[1..] + ")", macros));
+
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.ExternalDocuments.Add(new ExcelExternalDocument("Macros") { Names = { "Fn" } });
+        var calculator = new ExcelCalculator(sheet) { DocumentResolver = name => name == "Macros" ? macros : null };
+        Assert.True(calculator.TryEvaluate(ExcelFormula.Parse($"=Macros!Fn({argument})", sheet), ExcelCellAddress.Parse("E4"), out var value));
+        Assert.Equal(expected, value.ToString());
+    }
+
+    [Fact]
+    public void SetValue_KeepsTheValueForLaterCalls()
+    {
+        // Set: SET.VALUE(Y1,v*10) then RETURN(Y1); Peek: RETURN(Y1). Excel's cells keep a set value between calls.
+        var macros = ExcelDocument.CreateMacroSheet();
+        var v = new ExcelDefinedName("v");
+        v.SetDefinition("=#N/A", default, macros);
+        macros.Names.Add(v);
+        foreach (var (name, cell) in new[] { ("Peek", "$D$1"), ("Set", "$C$1") })
+        {
+            var macro = new ExcelDefinedName(name) { MacroKind = ExcelMacroKind.Function };
+            macro.SetDefinition("=" + cell, default, macros);
+            macros.Names.Add(macro);
+        }
+
+        macros.Cells["Y1"].SetNumber(100);
+        macros.Cells["C1"].SetFormula(ExcelFormula.Parse("=ARGUMENT(\"v\")", macros));
+        macros.Cells["C2"].SetFormula(ExcelFormula.Parse("=SET.VALUE(Y1,v*10)", macros));
+        macros.Cells["C3"].SetFormula(ExcelFormula.Parse("=RETURN(Y1+0)", macros));
+        macros.Cells["D1"].SetFormula(ExcelFormula.Parse("=RETURN(Y1)", macros));
+
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.ExternalDocuments.Add(new ExcelExternalDocument("Macros") { Names = { "Peek", "Set" } });
+        var calculator = new ExcelCalculator(sheet) { DocumentResolver = name => name == "Macros" ? macros : null };
+        string Evaluate(string formula)
+        {
+            Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula, sheet), default, out var value));
+            return value.ToString();
+        }
+
+        Assert.Equal("100", Evaluate("=Macros!Peek()"));
+        Assert.Equal("40", Evaluate("=Macros!Set(4)"));
+        Assert.Equal("40", Evaluate("=Macros!Peek()"));
+        Assert.Equal(ExcelValue.FromNumber(100), macros.Cells["Y1"].Value);          // the document itself is not changed
     }
 
     [Theory]

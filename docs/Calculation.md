@@ -168,6 +168,22 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
 * `GOTO(cell)` carries on from that cell; inside `IF` only when the condition takes it.
 * Each formula's cell keeps its result after the run, and each name its binding, from one call to the next, so a
   macro that reads another's cell sees the last call's value. Calls nest, on the same sheet or another.
+* `RETURN` of a reference: as a value, the call gives the cell in the caller's row or column of the macro sheet's
+  range (`RETURN(Z1:Z3)` called from row 2 is Z2's value, from row 18 #VALUE!). Under `RESULT(8)` a call taken whole
+  (`SUM(…)`'s argument) gives the same cells on the calling sheet instead: `SUM(Fn())` with `RETURN(Z2:Z4)` adds the
+  caller's Z2:Z4. `ARGUMENT(name,8)` binds a reference from the macro sheet itself (a call from another macro).
+* `HALT()` ends the run: the call is #N/A. An error in a step does not stop it.
+* `SET.VALUE(cells, values)` gives the macro sheet's cells values, formula cells too, which they keep for later
+  calls; `CALLER()` is the calling cell.
+* `OFFSET(reference, rows, columns)` moves a reference, a range as a whole; past the sheet's edge it is #REF!.
+  `ABSREF("R[1]C:R[2]C", reference)` reads R1C1 text relative to the reference's first cell, and `RELREF(reference,
+  relative to)` writes it (`R[2]C:R[3]C`). `DEREF(reference)` is its value, a range's cell in the formula's row or
+  column.
+* `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6), a
+  constant as its text and an empty cell as empty text. `GET.NAME(name)` gives a definition the same way
+  (`=R1C11`), or the value `ARGUMENT` bound (`=7`).
+
+Checked in Excel 1.00 (`Macro Functions` and `Macro References`, each folder with its macro sheet `FM saved`).
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
@@ -300,7 +316,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Function macros that use other macro functions or commands than ARGUMENT, RESULT, RETURN and GOTO; a call to
-  one keeps its saved result.
+* Function macros that use commands or other macro functions than ARGUMENT, RESULT, RETURN, GOTO, HALT,
+  SET.VALUE, CALLER, OFFSET, ABSREF, RELREF, DEREF, GET.FORMULA and GET.NAME; a call to one keeps its saved result.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.
