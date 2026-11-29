@@ -1,0 +1,418 @@
+namespace MacExcelReader;
+
+// SORT and the database commands (docs/Calculation.md, `Sort`, `Database Commands`).
+internal sealed partial class CommandSession
+{
+    // How SORT ranks a cell (2a.01 in 1.00): numbers first, then text, TRUE, FALSE and errors, and blanks last
+    // whatever the order.
+    private const int NumberRank = 0, TextRank = 1, BlankRank = 3;
+
+    // Within text's rank: text, then logical values, then errors.
+    private enum RankedKind
+    {
+        Text,
+        Logical,
+        Error,
+    }
+
+    // A key's place: its row (sorting columns) or column (sorting rows), and whether it sorts descending.
+    private readonly record struct SortKey(int Line, bool Descending);
+
+    /// <summary>
+    /// SORT(1 rows or 2 columns, key, order, key, order, key, order): the selection's rows (or columns) put in order by
+    /// up to three keys, each the column (or row) of a cell in the selection and 1 ascending or 2 descending; with no
+    /// key, its first column (or row) ascending (2c.02, 2c.03 in 1.00). Ascending puts numbers first in their order,
+    /// then text ignoring case, FALSE, TRUE and errors, all equal; descending the reverse; blanks go last either way.
+    /// Lines whose keys are all equal keep their order (2a.01). The cells move whole (CellEditing.Reorder). A protected
+    /// document or a selection of several ranges refuses it; whole rows or columns are not carried out.
+    /// </summary>
+    private Operand Sort(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        if (active is null || active.Document.State.IsProtected || Runner.Selection.Count != 1)
+        {
+            return Operand.Missing;
+        }
+
+        var range = Runner.Selection[0];
+        bool rows = true;
+        if (arguments.Length > 0 && arguments[0].IsGiven())
+        {
+            if (!TryCode(e, arguments[0], 1, 2, out int by))
+            {
+                return Operand.Missing;
+            }
+
+            rows = by == 1;
+        }
+
+        // The keys: a cell's column when sorting rows, its row when sorting columns, inside the range.
+        var keys = new List<SortKey> { new(rows ? range.FirstColumn : range.FirstRow, false) };
+        for (int i = 1; i < 7; i += 2)
+        {
+            var key = i < arguments.Length ? arguments[i] : Operand.Missing;
+            var orderArgument = i + 1 < arguments.Length ? arguments[i + 1] : Operand.Missing;
+            int slot = i / 2;
+            bool descending = false;
+            if (orderArgument.IsGiven())
+            {
+                if (!TryCode(e, orderArgument, 1, 2, out int code))
+                {
+                    return Operand.Missing;
+                }
+
+                descending = code == 2;
+            }
+
+            if (!key.IsGiven())
+            {
+                if (slot == 0)
+                {
+                    keys[0] = keys[0] with { Descending = descending };
+                }
+
+                continue;
+            }
+
+            if (key.Kind != OperandKind.Reference || key.GetArea(0).Source != active)
+            {
+                return Operand.Missing;
+            }
+
+            var cell = key.GetArea(0);
+            int line = rows ? cell.FirstColumn : cell.FirstRow;
+            if (rows ? line < range.FirstColumn || line > range.LastColumn : line < range.FirstRow || line > range.LastRow)
+            {
+                return Operand.Missing;
+            }
+
+            var sortKey = new SortKey(line, descending);
+            if (slot == 0)
+            {
+                keys[0] = sortKey;
+            }
+            else
+            {
+                keys.Add(sortKey);
+            }
+        }
+
+        var document = active.Document;
+        if (range.FirstColumn == 0 && range.LastColumn == ExcelCellGrid.MaxColumns - 1 || range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1)
+        {
+            return Operand.Missing;
+        }
+
+        // Only the lines the sheet's grid reaches move; any beyond are blank and stay last.
+        int first = rows ? range.FirstRow : range.FirstColumn;
+        int last = Math.Min(rows ? range.LastRow : range.LastColumn, (rows ? document.Cells.RowCount : document.Cells.ColumnCount) - 1);
+        if (last < first)
+        {
+            return Operand.Of(true);
+        }
+
+        var order = new int[last - first + 1];
+        for (int i = 0; i < order.Length; i++)
+        {
+            order[i] = i;
+        }
+
+        Array.Sort(order, (x, y) =>
+        {
+            foreach (var key in keys)
+            {
+                var (a, b) = rows
+                    ? (document.Cells.Find(first + x, key.Line), document.Cells.Find(first + y, key.Line))
+                    : (document.Cells.Find(key.Line, first + x), document.Cells.Find(key.Line, first + y));
+                int compared = CompareSortKeys(a, b, out bool blank);
+                if (compared != 0)
+                {
+                    return blank || !key.Descending ? compared : -compared;
+                }
+            }
+
+            return x.CompareTo(y);
+        });
+
+        var moved = rows
+            ? new ExcelRange(first, range.FirstColumn, last, range.LastColumn)
+            : new ExcelRange(range.FirstRow, first, range.LastRow, last);
+        return Done(active, CellEditing.Reorder(document, moved, rows, order));
+    }
+
+    // Two key cells in ascending order (2a.01): negative when the first goes first. Blank when a blank decided it,
+    // which goes last in either order.
+    private static int CompareSortKeys(ExcelCell? a, ExcelCell? b, out bool blank)
+    {
+        int rankA = SortRank(a), rankB = SortRank(b);
+        blank = rankA != rankB && (rankA == BlankRank || rankB == BlankRank);
+        if (rankA != rankB)
+        {
+            return rankA.CompareTo(rankB);
+        }
+
+        switch (rankA)
+        {
+            case NumberRank:
+                return CompareSortNumbers(SortNumber(a!), SortNumber(b!));
+            case TextRank:
+            {
+                var (kindA, valueA) = SortValue(a!);
+                var (kindB, valueB) = SortValue(b!);
+                if (kindA != kindB)
+                {
+                    return kindA.CompareTo(kindB);
+                }
+
+                return kindA switch
+                {
+                    RankedKind.Text => Math.Sign(ExcelText.Compare(valueA.Text!, valueB.Text!)),
+                    RankedKind.Logical => valueA.Boolean.CompareTo(valueB.Boolean),
+                    _ => 0,
+                };
+            }
+
+            default:
+                return 0;
+        }
+    }
+
+    private static int SortRank(ExcelCell? cell) => cell?.Type switch
+    {
+        null or ExcelCellType.Empty => BlankRank,
+        ExcelCellType.Integer or ExcelCellType.Number or ExcelCellType.NumericFormula => NumberRank,
+        _ => TextRank,
+    };
+
+    private static double SortNumber(ExcelCell cell) => cell.Type switch
+    {
+        ExcelCellType.Integer => cell.IntegerValue,
+        ExcelCellType.Number => cell.NumberValue,
+        _ => cell.Formula!.Result.Number,
+    };
+
+    private static (RankedKind Kind, ExcelValue Value) SortValue(ExcelCell cell)
+    {
+        var value = cell.Formula is { } formula ? formula.Result : cell.Value;
+        return (value.Kind switch
+        {
+            ExcelValueKind.Boolean => RankedKind.Logical,
+            ExcelValueKind.Error => RankedKind.Error,
+            _ => RankedKind.Text,
+        }, value);
+    }
+
+    // Excel compares two numbers by their doubles' bits as whole numbers, the other way round when both are negative,
+    // so −0 comes before 0 (2a.01's helper).
+    private static int CompareSortNumbers(double a, double b)
+    {
+        long x = BitConverter.DoubleToInt64Bits(a), y = BitConverter.DoubleToInt64Bits(b);
+        return (x & y) < 0 ? y.CompareTo(x) : x.CompareTo(y);
+    }
+
+    // The names the database commands work on: what SET.DATABASE and SET.CRITERIA define, as areas of the document.
+    private bool TryDatabase(ExcelCalculator active, out CellArea database, out CellArea criteria)
+    {
+        database = criteria = default;
+        if (!TryNamedArea(active, DatabaseName, out database) || !TryNamedArea(active, CriteriaName, out criteria))
+        {
+            return false;
+        }
+
+        return database.Rows >= 2 && criteria.Rows >= 2;
+    }
+
+    private static bool TryNamedArea(ExcelCalculator active, string nameText, out CellArea area)
+    {
+        area = default;
+        var document = active.Document;
+        if (FindName(document, nameText) is not { Definition.IsEmpty: false } name
+            || !ExcelRange.TryParse(name.GetDefinitionText(document).TrimStart('=').Replace("$", "", StringComparison.Ordinal), out var range))
+        {
+            return false;
+        }
+
+        area = new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn) { Source = active };
+        return true;
+    }
+
+    /// <summary>
+    /// DATA.FIND(TRUE) finds the first record matching the criteria below the active cell's row and selects it across
+    /// the database, the active cell keeping its column; DATA.FIND(FALSE) leaves find mode with the record still
+    /// selected. Both give TRUE (`Database Commands`: from D1 row 3, from E6, itself a match, row 8). An active cell
+    /// outside the database's columns or below it, no match, and computed criteria are not carried out.
+    /// </summary>
+    private Operand DataFind(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (findArgument, _) = arguments;
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        if (Logical(e, findArgument) is false)
+        {
+            Runner.FindMode = false;
+            return Operand.Of(true);
+        }
+
+        if (!TryDatabase(active, out var database, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var cell = Runner.ActiveCell;
+        if (cell.Row > database.LastRow || cell.Column < database.FirstColumn || cell.Column > database.LastColumn)
+        {
+            return Operand.Missing;
+        }
+
+        if (!TryFindRecord(e, active, Math.Max(cell.Row, database.FirstRow), forward: true, out bool found) || !found)
+        {
+            return Operand.Missing;
+        }
+
+        Runner.FindMode = true;
+        return Operand.Of(true);
+    }
+
+    // DATA.FIND.NEXT() and DATA.FIND.PREV(): the next or previous matching record selected, TRUE; FALSE, staying, when
+    // there is none (`Database Commands`).
+    private Operand DataFindNext(FormulaEvaluator e, ExcelCalculator? active, bool forward)
+    {
+        if (active is null || !Runner.FindMode || !TryFindRecord(e, active, Runner.ActiveCell.Row, forward, out bool found))
+        {
+            return Operand.Missing;
+        }
+
+        return Operand.Of(found);
+    }
+
+    // Selects the first matching record after (or before) a row; false when the database or criteria will not do.
+    private bool TryFindRecord(FormulaEvaluator e, ExcelCalculator active, int from, bool forward, out bool found)
+    {
+        found = false;
+        if (!TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        {
+            return false;
+        }
+
+        int step = forward ? 1 : -1;
+        for (int row = from + step; row > database.FirstRow && row <= database.LastRow; row += step)
+        {
+            if (matches[row - database.FirstRow - 1])
+            {
+                Runner.Selection = [new ExcelRange(row, database.FirstColumn, row, database.LastColumn)];
+                Runner.ActiveCell = new ExcelCellAddress(row, Runner.ActiveCell.Column);
+                found = true;
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// EXTRACT(unique): copies the fields the selected row names, from each matching record in turn, into the rows
+    /// below it, constants as they are stored, and selects the names with what was copied (`Database Commands`: J1:K1
+    /// to J1:K5). Unique records, a field holding a formula, and cells already below the names, which no experiment has
+    /// shown, are not carried out.
+    /// </summary>
+    private Operand Extract(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (uniqueArgument, _) = arguments;
+        if (active is null || active.Document.State.IsProtected || Logical(e, uniqueArgument) is true || Runner.Selection.Count != 1
+            || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        {
+            return Operand.Missing;
+        }
+
+        var document = active.Document;
+        var names = Runner.Selection[0];
+        if (names.FirstRow != names.LastRow)
+        {
+            return Operand.Missing;
+        }
+
+        var fields = new int[names.LastColumn - names.FirstColumn + 1];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            fields[i] = WorksheetFunctions.DatabaseField(e, database, active.GetCellValue(names.FirstRow, names.FirstColumn + i));
+            if (fields[i] < 0)
+            {
+                return Operand.Missing;
+            }
+
+            for (int row = names.FirstRow + 1; row < document.Cells.RowCount; row++)
+            {
+                if (document.Cells.Find(row, names.FirstColumn + i) is { HasValue: true })
+                {
+                    return Operand.Missing;
+                }
+            }
+        }
+
+        var records = new List<int>();
+        for (int r = 0; r < matches.Length; r++)
+        {
+            if (!matches[r])
+            {
+                continue;
+            }
+
+            int row = database.FirstRow + 1 + r;
+            foreach (int field in fields)
+            {
+                if (document.Cells.Find(row, database.FirstColumn + field)?.Formula is not null)
+                {
+                    return Operand.Missing;
+                }
+            }
+
+            records.Add(row);
+        }
+
+        for (int i = 0; i < records.Count; i++)
+        {
+            for (int c = 0; c < fields.Length; c++)
+            {
+                if (document.Cells.Find(records[i], database.FirstColumn + fields[c]) is { HasValue: true } source)
+                {
+                    var target = document.Cells[names.FirstRow + 1 + i, names.FirstColumn + c];
+                    var formats = new ExcelCell();
+                    formats.CopyFrom(target);
+                    target.CopyFrom(source);
+                    target.CopyFormatsFrom(formats);
+                }
+            }
+        }
+
+        Runner.Selection = [new ExcelRange(names.FirstRow, names.FirstColumn, names.FirstRow + records.Count, names.LastColumn)];
+        Runner.ActiveCell = new ExcelCellAddress(names.FirstRow, names.FirstColumn);
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// DATA.DELETE(): deletes the matching records, the database's cells below each moving up as EDIT.DELETE moves
+    /// them, so the name Database shrinks (`Database Commands`: D1:F8 to D1:F4 for four records).
+    /// </summary>
+    private Operand DataDelete(FormulaEvaluator e, ExcelCalculator? active)
+    {
+        if (active is null || active.Document.State.IsProtected
+            || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        {
+            return Operand.Missing;
+        }
+
+        for (int r = matches.Length - 1; r >= 0; r--)
+        {
+            if (matches[r] && !CellEditing.Shift(active.Document, rows: true, database.FirstRow + 1 + r, -1, database.FirstColumn, database.LastColumn))
+            {
+                return Operand.Missing;
+            }
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+}

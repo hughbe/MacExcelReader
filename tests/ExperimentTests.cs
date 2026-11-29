@@ -3392,4 +3392,86 @@ public class ExperimentTests
 
         Assert.Equal(Convert.ToHexString(saved.RawData[0x248..0x256]), Convert.ToHexString(state.RawData[0x248..0x256]));
     }
+
+    // A cell as the command tests compare it: formula, type, value, format and style.
+    private static string ShowCell(ExcelDocument document, ExcelCell? cell)
+        => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && !cell.Italic && cell.Alignment == ExcelAlignment.General)
+            ? string.Empty
+            : $"{cell.Formula?.ToText(document)}|{cell.Type}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Italic}|{cell.Alignment}";
+
+    private static void AssertSameCells(ExcelDocument excel, ExcelDocument ours, Func<int, int, bool>? skip = null)
+    {
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in ours.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            if (skip?.Invoke(row, column) == true)
+            {
+                continue;
+            }
+
+            var address = new ExcelCellAddress(row, column);
+            Assert.Equal($"{address} {ShowCell(excel, excel.Cells.Find(row, column))}", $"{address} {ShowCell(ours, ours.Cells.Find(row, column))}");
+        }
+    }
+
+    [Theory]
+    [InlineData("Sort1", "Sort Ascending")]
+    [InlineData("Sort2", "Sort Descending")]
+    [InlineData("Sort3", "Sort Two Keys")]
+    [InlineData("Sort4", "Sort Columns")]
+    public void SortCommand_OrdersTheSheetAsExcelDid(string macro, string result)
+    {
+        // Excel 1.00 ran SM's sorts (tests/Data/sort-commands.txt) on tests/Data/Sort Input: D1:H14 by E ascending and
+        // descending, over numbers, text, TRUE, FALSE, errors, formulas of each and a blank; by H then D descending; and
+        // D1:H3's columns by row 1. Formulas in the moved cells refer to their own row, to the next and absolutely. The
+        // runner orders the cells as Excel did, ties included.
+        var macros = Load("Excel 1.00/Sort Commands/SM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Sort Input")));
+        var excel = Load("Excel 1.00/Sort Commands/" + result);
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        AssertSameCells(excel, sheet);
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+    }
+
+    [Theory]
+    [InlineData("SM saved", "Find", "Find Then Back")]
+    [InlineData("SM saved", "Ext", "Extract Records")]
+    [InlineData("SM saved", "Del", "Delete Records")]
+    [InlineData("FD saved", "Find", "Find Records")]
+    [InlineData("FD saved", "Find2", "Find Records Back")]
+    public void DatabaseCommands_FindExtractAndDeleteAsExcelDid(string macroSheet, string macro, string result)
+    {
+        // Excel 1.00 ran these on tests/Data/Database Input, a database D1:F8 with criteria H1:H2 (Qty >5)
+        // (tests/Data/database-commands.txt and sort-commands.txt): DATA.FIND, DATA.FIND.NEXT and DATA.FIND.PREV from D1 and from E6, FD's
+        // macros writing where each landed and what each gave into column M or N; EXTRACT into J1:K1; DATA.DELETE. The
+        // runner leaves the sheet, its names and the selection as Excel did.
+        string folder = macroSheet == "SM saved" ? "Sort Commands" : "Database Commands";
+        var macros = Load($"Excel 1.00/{folder}/{macroSheet}");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Database Input")));
+        var excel = Load("Excel 1.00/Database Commands/" + result);
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        AssertSameCells(excel, sheet);
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + n.GetDefinitionText(document)).Order(StringComparer.Ordinal));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        var window = excel.Windows[0];
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+    }
 }

@@ -294,8 +294,8 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
 * `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
-  (`=$C$2*2`). Other text is read as a typed entry: a number (`12.5`), TRUE or FALSE, a date, given the m/d/yy
-  format (`1/2/84`), or else text. A number or logical value is entered as it is.
+  (`=$C$2*2`). Other text is read as a typed entry: a number (`12.5`), TRUE or FALSE, an error value (`#N/A`, `Sort`
+  samples), a date, given the m/d/yy format (`1/2/84`), or else text. A number or logical value is entered as it is.
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
 * `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
@@ -394,8 +394,35 @@ macro sheet is in `tests/Data/format-commands.txt`):
 * `DISPLAY(formulas, gridlines, headings)` sets the active window's three, and `PROTECT.DOCUMENT(TRUE)` protects
   the document with no password.
 
+SORT and the database commands were checked the same way (`Sort Commands`: the macro sheet `SM saved`, each sort run
+on `tests/Data/Sort Input`; `Database Commands`: `SM saved`'s and `FD saved`'s macros run on `tests/Data/Database
+Input`, a database D1:F8 with criteria H1:H2; the macro sheets are in `tests/Data/sort-commands.txt` and
+`database-commands.txt`):
+
+* `SORT(by, key, order, key, order, key, order)` puts the selection's rows (1) or columns (2) in order by up to three
+  keys, each the column (or row) of a cell in the selection, 1 ascending or 2 descending; with no key, the first
+  column (or row) ascending (`2c.02`, `2c.03` in 1.00). Ascending puts numbers first in their order, then text
+  ignoring case, then FALSE, TRUE, then errors, all equal; descending the reverse; blanks go last either way
+  (`2a.01`). Excel compares two numbers by their doubles' bits as whole numbers, the other way round when both are
+  negative, so −0 comes before 0. Lines whose keys are all equal keep their order: `2a.01` falls back to their
+  places, so Excel's heapsort (`2c.06`, `2c.07`) gives the one order any sort would. The cells move whole; a formula
+  among them keeps its relative references relative, as a copy does (`=D1` moved 13 rows up is `=#REF!`), and no
+  other reference changes: `=D3` beside the range still refers to D3. A protected document, or a selection of
+  several ranges, refuses it.
+* `DATA.FIND(TRUE)` looks for the first record that matches the criteria (the database functions' rules, below)
+  below the active cell's row and selects it across the database, the active cell keeping its column: from D1 it
+  finds row 3, from E6, itself a match, row 8. `DATA.FIND.NEXT()` and `DATA.FIND.PREV()` move to the next and
+  previous match and give TRUE, or give FALSE and stay at the last or first. `DATA.FIND(FALSE)` leaves find mode,
+  the record still selected; both forms give TRUE.
+* `EXTRACT(FALSE)` copies the fields the selected row names, from each matching record in turn, into the rows below
+  it, constants as they are stored, and selects the names with what it copied (J1:K1 to J1:K5).
+* `DATA.DELETE()` deletes the matching records, the database's cells below each moving up, so `Database` shrinks
+  from D1:F8 to D1:F4 for four records.
+
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
-with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out a date series,
+with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out SORT of whole
+rows or columns; DATA.FIND from outside the database's columns or below it, or with computed criteria; EXTRACT of
+unique records, of formulas, or onto cells already below the names; or a date series,
 PASTE.SPECIAL of everything with an operation, or an operation on anything but two numbers, which no experiment has
 shown.
 
@@ -588,7 +615,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: SORT, TABLE, the database commands (DATA.FIND, EXTRACT, DATA.DELETE), FORMULA.FIND and FORMULA.GOTO,
-  the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
+  not above: TABLE, FORMULA.FIND and FORMULA.GOTO, the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.

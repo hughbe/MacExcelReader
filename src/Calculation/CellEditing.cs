@@ -240,6 +240,48 @@ internal static class CellEditing
     }
 
     /// <summary>
+    /// SORT's move: line <c>i</c> of the range (a row, or a column) takes what line <c>order[i]</c> held, the cells
+    /// moved whole, a formula's relative references moving with it as a copy's do (off the sheet #REF!), and no other
+    /// reference changing (`Sort`).
+    /// </summary>
+    public static bool Reorder(ExcelDocument document, ExcelRange range, bool rows, int[] order)
+    {
+        if (HasSharedFormulas(document))
+        {
+            return false;
+        }
+
+        int first = rows ? range.FirstRow : range.FirstColumn;
+        int bandFirst = rows ? range.FirstColumn : range.FirstRow, bandLast = rows ? range.LastColumn : range.LastRow;
+        var cells = new ExcelCell?[order.Length, bandLast - bandFirst + 1];
+        for (int line = 0; line < order.Length; line++)
+        {
+            for (int b = bandFirst; b <= bandLast; b++)
+            {
+                cells[line, b - bandFirst] = rows ? Snapshot(document, first + line, b) : Snapshot(document, b, first + line);
+            }
+        }
+
+        for (int line = 0; line < order.Length; line++)
+        {
+            int moved = line - order[line];
+            for (int b = bandFirst; b <= bandLast; b++)
+            {
+                var cell = cells[order[line], b - bandFirst];
+                bool done = rows
+                    ? Put(document, first + line, b, cell, moved, 0)
+                    : Put(document, b, first + line, cell, 0, moved);
+                if (!done)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// INSERT and EDIT.DELETE: rows (or columns) of cells inserted (<paramref name="count"/> above 0) or deleted at
     /// <paramref name="at"/>, within the band of the other axis, the cells after them moving; every reference follows
     /// (see <see cref="ReferenceEditor.Shift"/>).

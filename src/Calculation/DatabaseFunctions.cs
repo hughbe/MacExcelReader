@@ -63,26 +63,11 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        // Each criteria cell compiled once, row by row.
-        int width = criteria.Columns;
-        var compiled = new Criterion[(criteria.Rows - 1) * width];
-        var columns = new int[width];
-        for (int c = 0; c < width; c++)
+        var compiled = CompileCriteria(e, database, criteria, out var columns, out bool elsewhere);
+        if (elsewhere)
         {
-            columns[c] = FieldNamed(e, database, e.CellValue(criteria, criteria.FirstRow, criteria.FirstColumn + c));
-            for (int r = 1; r < criteria.Rows; r++)
-            {
-                var cell = e.CellValue(criteria, criteria.FirstRow + r, criteria.FirstColumn + c);
-                if (!cell.IsEmpty && columns[c] < 0 && criteria.Source is not null)
-                {
-                    // A computed criterion in another document is not worked out.
-                    e.Unsupported();
-                }
-
-                compiled[(r - 1) * width + c] = cell.IsEmpty ? new Criterion(CriterionKind.Any, 0)
-                    : columns[c] < 0 ? new Criterion(CriterionKind.Computed, 0)
-                    : Compile(cell);
-            }
+            // A computed criterion in another document is not worked out.
+            e.Unsupported();
         }
 
         // Its own list: a computed criterion's formula may use the shared one.
@@ -303,6 +288,59 @@ internal static partial class WorksheetFunctions
 
         return false;
     }
+
+    // Each criteria cell compiled once, row by row, with the database column each criteria column names (−1 for none, a
+    // computed criterion). Elsewhere when a computed criterion is in another document.
+    private static Criterion[] CompileCriteria(FormulaEvaluator e, CellArea database, CellArea criteria, out int[] columns, out bool elsewhere)
+    {
+        int width = criteria.Columns;
+        var compiled = new Criterion[(criteria.Rows - 1) * width];
+        columns = new int[width];
+        elsewhere = false;
+        for (int c = 0; c < width; c++)
+        {
+            columns[c] = FieldNamed(e, database, e.CellValue(criteria, criteria.FirstRow, criteria.FirstColumn + c));
+            for (int r = 1; r < criteria.Rows; r++)
+            {
+                var cell = e.CellValue(criteria, criteria.FirstRow + r, criteria.FirstColumn + c);
+                elsewhere |= !cell.IsEmpty && columns[c] < 0 && criteria.Source is not null;
+                compiled[(r - 1) * width + c] = cell.IsEmpty ? new Criterion(CriterionKind.Any, 0)
+                    : columns[c] < 0 ? new Criterion(CriterionKind.Computed, 0)
+                    : Compile(cell);
+            }
+        }
+
+        return compiled;
+    }
+
+    /// <summary>
+    /// Which records of a database (its rows after the first) match the criteria, as the database functions and the
+    /// database commands find them; null when a criterion is computed, which the commands do not work out.
+    /// </summary>
+    internal static bool[]? MatchingRecords(FormulaEvaluator e, CellArea database, CellArea criteria)
+    {
+        if (database.Rows < 2 || criteria.Rows < 2)
+        {
+            return null;
+        }
+
+        var compiled = CompileCriteria(e, database, criteria, out var columns, out _);
+        if (Array.IndexOf(columns, -1) >= 0)
+        {
+            return null;
+        }
+
+        var matches = new bool[database.Rows - 1];
+        for (int row = database.FirstRow + 1; row <= database.LastRow; row++)
+        {
+            matches[row - database.FirstRow - 1] = Matches(e, database, criteria, compiled, columns, row);
+        }
+
+        return matches;
+    }
+
+    /// <summary>The database column (from 0) a field name names, ignoring case; −1 for none.</summary>
+    internal static int DatabaseField(FormulaEvaluator e, CellArea database, ExcelValue name) => FieldNamed(e, database, name);
 
     // Whether a record matches any criteria row (12.03): every cell of the row must match.
     private static bool Matches(FormulaEvaluator e, CellArea database, CellArea criteria, Criterion[] compiled, int[] columns, int row)

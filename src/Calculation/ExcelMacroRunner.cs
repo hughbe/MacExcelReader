@@ -87,6 +87,9 @@ public sealed class ExcelMacroRunner
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
 
+    // Whether DATA.FIND has the active document in find mode.
+    internal bool FindMode { get; set; }
+
     // The documents the runner's commands have edited, which GET.DOCUMENT(4) reports as changed.
     internal HashSet<ExcelDocument> Changed { get; } = [];
 
@@ -176,7 +179,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.CellProtection or FunctionNumber.Font or FunctionNumber.DeleteFormat or FunctionNumber.PasteSpecial or
             FunctionNumber.CancelCopy or FunctionNumber.FormulaFill or FunctionNumber.FormulaArray or FunctionNumber.DataSeries or
             FunctionNumber.CreateNames or FunctionNumber.SetDatabase or FunctionNumber.SetCriteria or FunctionNumber.Calculation or
-            FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument;
+            FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument or
+            FunctionNumber.Sort or FunctionNumber.DataFind or FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev or
+            FunctionNumber.Extract or FunctionNumber.DataDelete;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -314,6 +319,16 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Display(e, arguments, active);
             case FunctionNumber.ProtectDocument:
                 return ProtectDocument(e, arguments, active);
+            case FunctionNumber.Sort:
+                return Sort(e, arguments, active);
+            case FunctionNumber.DataFind:
+                return DataFind(e, arguments, active);
+            case FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev:
+                return DataFindNext(e, active, forward: number == FunctionNumber.DataFindNext);
+            case FunctionNumber.Extract:
+                return Extract(e, arguments, active);
+            case FunctionNumber.DataDelete:
+                return DataDelete(e, active);
             default:
                 return Operand.Missing;
         }
@@ -396,13 +411,19 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     // The built-in format m/d/yy.
     private const int DateFormat = 10;
 
-    // Text typed into a cell or a dialog: TRUE or FALSE, a number or date (shown m/d/yy), or else the text.
+    // Text typed into a cell or a dialog: TRUE or FALSE, an error value (`Sort`: FORMULA("#N/A")), a number or date
+    // (shown m/d/yy), or else the text.
     private static ExcelValue TypedValue(string text, out bool date)
     {
         date = false;
         if (BooleanText.TryParse(text, out bool logical))
         {
             return logical;
+        }
+
+        if (ExcelErrorExtensions.TryParse(text, out var error))
+        {
+            return ExcelValue.FromError(error);
         }
 
         return ExcelNumberText.TryParse(text, out double number, out date) ? number : text;
