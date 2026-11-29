@@ -227,8 +227,8 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 
 ## Limitations
 
-- **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the 3,856 formulas Excel
-  calculated in the samples, 3,688 come out bit for bit, the math, date and finance functions all of them. Functions it does not implement yet (RATE, IRR, MIRR, the
+- **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the formulas Excel
+  calculated in the samples, 4,413 of 4,780 come out bit for bit, the math, date and finance functions all of them. Functions it does not implement yet (RATE, IRR, MIRR, the
   database and array functions, NOW, RAND), array formulas, tables and links to other documents keep the result
   Excel saved, and several math, date and TEXT rules still differ (`tests/Data/calc-differences.txt`). Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when

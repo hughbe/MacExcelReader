@@ -24,8 +24,8 @@ makes Excel 1.03:
 
 The library always leaves the margin blank when it writes the last-index form.
 
-Excel 3.0 also hung while converting a 578-formula sheet written before this fix, which broke the margin. That
-the margin caused it is **(inferred)**: the sheet was not retested after the fix.
+Excel 3.0 also hung while converting a 578-formula sheet the library wrote before this fix, with values in the
+margin. Excel 3.0 needs System 6, which none of the harness's disks has, so the sheet has not been run in it since.
 
 ## Opening a large macro sheet runs out of memory (Excel 1.03)
 

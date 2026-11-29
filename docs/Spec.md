@@ -16,8 +16,8 @@ describes the code itself and where each part of the spec was read from.
 compact byte code for an imaginary stack machine, which let a large program fit a 512K Macintosh. A 68000
 interpreter in the application runs it. An instruction pushes a constant, loads a variable, does arithmetic or
 calls a procedure; a procedure can also drop into 68000 code for speed or to call the Macintosh Toolbox. The
-machine's pointers are 8086-style segment:offset pairs (§1.3), so it was most likely shared with Microsoft's
-software for the IBM PC **(inferred)**.
+machine's pointers are 8086-style segment:offset pairs (§1.3): an address is a segment word times 16 plus an
+offset.
 
 **Memory and the file.** Excel keeps a document in memory as a handful of blocks: the cell table, the cell data,
 the names, the windows and so on. Save mostly writes each block out as it is in memory, one section after another
@@ -188,8 +188,8 @@ A format using only what earlier releases read saves as 17 (`Format Two Sections
 version-18 file among Microsoft's samples, has none of these: the released 1.5 opens it and saves it as version
 17 without the warning (`SIMUL EQUATIONS Saved`). The rule depends only on what the file keeps: Save checks
 the state of each window on the document, the same bytes it writes for that window, and every entry of the
-format list, all of which it writes. So the file was saved by a build with the same embedded code (§2.3) but a
-different version rule **(inferred)**.
+format list, all of which it writes. Its embedded code is the released 1.5's (§2.3), so it was saved by a build
+with that code but another version rule.
 
 A version-17 document can also need a later release without changing its version, because it uses a function
 the reader lacks. The function count at the start of the data area (§5) records that, and Excel 1.5 warns
@@ -1310,7 +1310,7 @@ not exist.
 | 23 | 7 | Name. In a cell formula all seven bytes are left over from memory (the first three look like a pointer) and the index is in the fix-ups (§12.5). In a name definition the first two bytes are the 1-based name index (§11) and the other five are left over. |
 | 24 | 3 | Cell reference: row word, column byte |
 | 25 | 6 | Area reference: first row word, last row word, first column byte, last column byte |
-| 26 | 4 | Memory area: three bytes left over from memory, then the length in bytes of the subexpression that follows. Wraps a union or intersection of plain cell references; the areas it stands for are in the fix-ups (§12.5, §15.4). At recalculation Excel rewrites a memory token by its result: `26` when the areas were worked out, `27` when the expression gave an error, `28` when there was no memory to hold the list. |
+| 26 | 4 | Memory area: three bytes left over from memory, then the length in bytes of the subexpression that follows. Wraps a union or intersection of plain cell references; the areas it stands for are in the fix-ups (§12.5, §15.4). Recalculation takes the areas from the fix-ups and skips the subexpression: a `26` whose list is empty is a reference to no cells, #VALUE! where a value is needed (`Recalculated`, saved by a build that wrote `26` for `=A1 B1`; the compiler writes `27` with #NULL! for it, `Calc Intersections`). At recalculation Excel rewrites a memory token by its result: `26` when the areas were worked out, `27` when the expression gave an error, `28` when there was no memory to hold the list. |
 | 27, 28 | 4 | Memory error and memory with no memory: forms of `26` that the compiler and recalculation write (§15.4). Operand bytes: 0, the error code (§12.4), a byte left over from memory, then the length as in `26`. The compiler writes `27` in place of a memory area that does not stand for exactly one area when a single value is needed: #NULL! (`00`) for no area, #VALUE! (`0F`) for more than one. Recalculation writes `28` when it cannot get memory for the area list. |
 | 29 | 1 | Memory function: the length in bytes of the subexpression that follows. Wraps a range or union that involves a function result or a name (§15.4). |
 | 2A | 3 | Deleted cell reference. The bytes look like the former row word and column (`2A 00 84 02`); nothing reads them. |
@@ -1403,7 +1403,7 @@ Function flags:
 | Flag | Meaning |
 |-----:|---------|
 | `0x01` | Macro sheets only |
-| `0x02` | Cannot be used in a cell formula: set on SERIES, which belongs in charts, and on the unnamed placeholders 176, 203 and 204. Excel 1.00's FORMULA would not enter `=SERIES("a",R1C1,R1C2,1)` in a macro-sheet cell (`Empty Arguments` sample). |
+| `0x02` | Charts only: set on SERIES and on the unnamed placeholders 176, 203 and 204. The compiler takes a function only when this flag matches whether the active document is a chart, so these compile only in a chart's series formulas and no other function compiles there; Excel 1.00's FORMULA would not enter `=SERIES("a",R1C1,R1C2,1)` in a macro-sheet cell (`Empty Arguments` sample). Paste Function leaves them out. |
 | `0x04` | Has a dialog-box form: the compiler accepts `NAME?(…)` only for functions with this flag |
 | `0x08` | Volatile: set on INDEX, RAND, NOW, AREAS, ROWS and COLUMNS; formulas that call these start with `19 01` |
 
@@ -1474,8 +1474,9 @@ The arguments of `IF` and `CHOOSE` follow these rules like any other: `=IF(A1,NO
 can return one, while an IF in the condition gets value class (`If Classes`, Excel 1.00, typed and through
 FORMULA alike; `formulas-1.5`, Excel 1.5). The macro sheets of the 1.00 disk (`COMMANDS`, `DB.FORM`, `REPLACE`,
 `MATRIX`, `CLOCK.MS`) instead have reference class for every function call directly inside IF or CHOOSE,
-`=IF(ISERROR(A2),GOTO(A15))` as `… 21 03 … 21 35 …`. Excel never recompiles a formula when it opens a file, so
-those tokens come from the compiler of an earlier build **(inferred)**; a reader decompiles both the same way.
+`=IF(ISERROR(A2),GOTO(A15))` as `… 21 03 … 21 35 …`. Excel never recompiles a formula when it opens a file, and
+1.00's compiler gives value class there, so those tokens were compiled by another build than the one that saved
+them; a reader decompiles both the same way.
 
 **Array formulas and name definitions.** In a name definition, operands of operators and arguments that accept
 arrays (type bit `0x40`) take array class where the rules above give value class. In the shared expression of

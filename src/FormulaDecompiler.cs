@@ -532,6 +532,26 @@ internal static class FormulaDecompiler
             return false;
         }
 
+        // The areas a memory-area token stands for, as the fix-ups hold them: six bytes each (spec §12.5).
+        public bool TryReadMemoryAreas(out ReadOnlySpan<byte> areas)
+        {
+            areas = default;
+            if (!_fromBytes || _bytes.IsEmpty)
+            {
+                return false;
+            }
+
+            int count = FormulaTokens.ReadWord(_bytes, ref _position);
+            if (_position + count * 6 > _bytes.Length)
+            {
+                return false;
+            }
+
+            areas = _bytes.Slice(_position, count * 6);
+            _position += count * 6;
+            return true;
+        }
+
         public void SkipMemoryArea()
         {
             if (_fromBytes && !_bytes.IsEmpty)

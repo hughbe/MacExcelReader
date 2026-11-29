@@ -188,6 +188,10 @@ release is given.
 
 * `22.07`, `4a.05` in 1.03: …numbering (PROTECT.DOCUMENT is 24.07 and TABLE 4b.05 in 1.00
 * `11.00` in 1.00: …accepts NAME?(…) only for functions with this flag
+* `11.00` (`03f6`) in 1.00: …this flag matches whether the active document is a chart (`g250a`, set by `1c.01` and
+  `21.09` from the document type)
+* `2b.05` in 1.00: …Paste Function leaves them out (its list skips entries with flag `0x02`, and macro-only ones
+  outside a macro sheet)
 
 **15.4 How Excel compiles formula text**
 

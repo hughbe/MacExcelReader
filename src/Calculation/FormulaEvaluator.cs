@@ -126,16 +126,24 @@ internal sealed class FormulaEvaluator
 
     private void Run(ReadOnlySpan<byte> expression, ref FormulaDecompiler.FixupSource fixups, bool definition)
     {
-        // Memory-error tokens (0x27) stand for an error in place of the subexpression that follows them (spec §15.2).
+        // Memory-error tokens (0x27) stand for an error in place of the subexpression that follows them, whose length in
+        // bytes is their last operand byte (spec §15.2).
         Span<int> errorEnds = stackalloc int[4];
         Span<byte> errors = stackalloc byte[4];
         int pendingErrors = 0;
         bool external = false;
+        int skipTo = 0;
         foreach (var token in FormulaTokens.Enumerate(expression))
         {
             if (_unsupported)
             {
                 return;
+            }
+
+            // The subexpression of a memory area Excel takes from its stored areas.
+            if (token.Offset < skipTo)
+            {
+                continue;
             }
 
             int p = token.Offset + 1;
@@ -246,17 +254,20 @@ internal sealed class FormulaEvaluator
                     Push(Operand.Of(ExcelError.Reference));
                     break;
                 case 0x26 or 0x33:
-                    // The areas a memory token stands for are in the fix-ups; the tokens that follow work them out again.
-                    if (!definition)
+                    // Excel takes a memory area from the areas stored in the fix-ups, not from the subexpression that
+                    // follows, so an empty list (`Recalculated`) is a reference to no cells, #VALUE! as a value (spec
+                    // §15.2). A name definition holds none; there the subexpression is worked out.
+                    if (!definition && fixups.TryReadMemoryAreas(out var stored))
                     {
-                        fixups.SkipMemoryArea();
+                        Push(Operand.Of(ReadAreas(stored)));
+                        skipTo = token.Offset + token.Length + expression[p + 3];
                     }
 
                     break;
                 case 0x27 or 0x34:
                     if (pendingErrors < errorEnds.Length)
                     {
-                        errorEnds[pendingErrors] = token.Offset + token.Length + BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p + 2));
+                        errorEnds[pendingErrors] = token.Offset + token.Length + expression[p + 3];
                         errors[pendingErrors++] = expression[p + 1];
                     }
                     else
@@ -320,6 +331,19 @@ internal sealed class FormulaEvaluator
         {
             Unsupported();
         }
+    }
+
+    private static CellArea[] ReadAreas(ReadOnlySpan<byte> stored)
+    {
+        var areas = new CellArea[stored.Length / 6];
+        for (int i = 0; i < areas.Length; i++)
+        {
+            var entry = stored.Slice(i * 6, 6);
+            int firstRow = RowWord.Row(BinaryPrimitives.ReadUInt16BigEndian(entry)), lastRow = RowWord.Row(BinaryPrimitives.ReadUInt16BigEndian(entry[2..]));
+            areas[i] = new CellArea(Math.Min(firstRow, lastRow), Math.Max(firstRow, lastRow), Math.Min(entry[4], entry[5]), Math.Max(entry[4], entry[5]));
+        }
+
+        return areas;
     }
 
     private static ExcelValue[,] ReadArray(ReadOnlySpan<byte> block)

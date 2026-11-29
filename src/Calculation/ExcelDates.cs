@@ -49,26 +49,33 @@ internal static class ExcelDates
     }
 
     /// <summary>
-    /// TIME (<c>2f.0f</c>): a negative part is #NUM!; seconds carry into minutes and minutes into hours, and the hours
-    /// wrap at 24.
+    /// TIME (<c>2f.0f</c>): a negative part is #NUM!, and each part is held at 32767; seconds carry into minutes and
+    /// minutes into hours in 16-bit words, a carry that wraps negative being #NUM!, and the hours wrap at 24.
     /// </summary>
     public static bool TryTime(double hours, double minutes, double seconds, out double serial)
     {
         serial = 0;
-        int h = (int)Math.Truncate(hours), m = (int)Math.Truncate(minutes), s = (int)Math.Truncate(seconds);
-        if (h < 0 || m < 0 || s < 0)
+        if (hours < 0 || minutes < 0 || seconds < 0)
         {
             return false;
         }
 
-        m += s / 60;
-        s %= 60;
-        h += m / 60;
-        m %= 60;
-        if (h < 0 || m < 0)
+        // The carries are in 16-bit words, and one that wraps negative is #NUM!.
+        short h = ToWord(hours), m = ToWord(minutes), s = ToWord(seconds);
+        m = (short)(m + s / 60);
+        if (m < 0)
         {
             return false;
         }
+
+        s %= 60;
+        h = (short)(h + m / 60);
+        if (h < 0)
+        {
+            return false;
+        }
+
+        m %= 60;
 
         serial = FromSeconds(ToSeconds(FirstYear, 1, 1) + (uint)((h % 24 * 60 + m) * 60 + s), 0);
         return true;
@@ -128,9 +135,12 @@ internal static class ExcelDates
         return true;
     }
 
-    // The interpreter's conversion of a number to a whole number: its magnitude, truncated, so -1 is 1
-    // (DATE(1984,1,-1) is 1 January 1984, DAY(-1) is 1) (inferred).
-    private static int ToInteger(double value) => (int)Math.Min(Math.Truncate(Math.Abs(value)), int.MaxValue);
+    // The interpreter's conversion of a number to a whole number (f2int): its magnitude, truncated, as a signed 16-bit
+    // word, so -1 is 1 and 65535 is -1 (DATE(1984,1,-1) is 1 January 1984, DATE(1904,1,65535) day -1).
+    private static int ToInteger(double value) => (short)(ushort)(uint)Math.Min(Math.Truncate(Math.Abs(value)), uint.MaxValue);
+
+    // TIME's conversion of its arguments (13.0f): held at 32767.
+    private static short ToWord(double value) => (short)Math.Min(Math.Truncate(value), short.MaxValue);
 
     // Secs2Date (Mac Plus ROM 0x17052).
     private static DateParts FromSecondsSince1904(uint seconds)

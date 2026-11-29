@@ -4,6 +4,23 @@ namespace MacExcelReader.Tests;
 
 public class FormulaParserTests
 {
+    [Theory]
+    [InlineData(151, true)]   // SERIES
+    [InlineData(176, true)]   // the unnamed placeholders
+    [InlineData(203, true)]
+    [InlineData(204, true)]
+    [InlineData(4, false)]    // SUM
+    [InlineData(53, false)]   // GOTO, macro-only
+    public void ChartOnlyFunctions_AreSeriesAndThePlaceholders(int number, bool chartOnly)
+    {
+        // Flag 0x02 (spec §15.3): the compiler takes these only in a chart and Paste Function leaves them out
+        // (11.00, 2b.05 in Excel 1.00).
+        var function = ExcelFunctions.Get(number);
+        Assert.NotNull(function);
+        Assert.Equal(chartOnly, function.IsChartOnly);
+        Assert.Equal(chartOnly, (function.TableFlags & 0x02) != 0);
+    }
+
     public static TheoryData<string> Sheets => AllSheets();
 
     /// <summary>

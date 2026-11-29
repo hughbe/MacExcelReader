@@ -86,7 +86,11 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   part, carries seconds into minutes and minutes into hours, and wraps the hours at 24.
 * `DAY`, `MONTH`, `YEAR`, `WEEKDAY`, `HOUR`, `MINUTE` and `SECOND` (`09.1b`, `2f.10`) add half a second to the
   serial, convert it to seconds and split them with the ROM's Secs2Date. The interpreter's conversion of a number to
-  a whole number drops its sign, so `DAY(-1)` is 1 and `DATE(1984,1,-1)` 1 January 1984 **(inferred)**.
+  a whole number drops its sign and keeps 16 bits, read as signed: `DAY(-1)` is 1, `DATE(1984,1,-1)` is 1 January
+  1984 and `DATE(1904,1,65535)` has day −1. `TIME`'s parts are held at 32767 and its carries are 16-bit words, so
+  `TIME(100000,0,0)` is 7:00 and `TIME(0,32767,32767)` #NUM!. These give all 694 formulas of
+  `calc-dates-1.00.txt` (`Calc Dates 01`–`07`): `DATE` over a grid of years, months and days in and out of range,
+  `TIME` at its limits, and every date part of serials around 0, 2³¹ and 2³² seconds.
 * A month or day past the end rolls over (`DATE(1984,13,1)` is 1 January 1985, `DATE(1984,2,30)` 1 March 1984).
 * `TIME(25,0,0)` wraps to 1:00; a negative time is #NUM!. `HOUR`, `MINUTE` and `SECOND` round the time to the
   nearest second first, so 0.999995 (23:59:59.57) is 0, 0 and 0, and half a second is 1 second.
@@ -101,6 +105,13 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
 * `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses.
+
+## References
+
+* An intersection with no cells is #NULL! (the compiler stores it as a memory error, spec §15.2): `=D1 E1`,
+  `=SUM(D1:E2 F5:G6)`. Recalculation takes a memory area's cells from its stored list, so one stored empty is #VALUE!
+  as a value (`Recalculated`). An intersection of more than one cell beside neither the formula's row nor its column
+  is #VALUE! as a value, and `SUM` adds its cells (`Calc Intersections`, the same in 1.00 and 1.03).
 
 ## Comparisons and logic
 
@@ -149,8 +160,6 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
   implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
-* An intersection with no cells inside a memory-area token: Excel 1.03's recalculation of `=A1 B1` gave #VALUE!
-  (`Recalculated`), where the compiler marks such an area #NULL! (spec §15.2).
 * Excel's own conversion of number text to a double (`str2num`): `=123456789012350000` is `437B69B4BA630F35` in
   Excel, `437B69B4BA631043` (the nearest double) in the library's formula parser.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

@@ -131,6 +131,149 @@ public class CalculatorTests
     public void Comparisons_OrderNumbersTextAndLogicals(string formula, bool expected)
         => Assert.Equal(ExcelValue.FromBoolean(expected), Evaluate(formula));
 
+    // Excel's results as calc-1.00.txt records them: a double's bits, or an error.
+    public static TheoryData<string, string> MeasuredFormulas()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "calc-1.00.txt")))
+        {
+            if (line.StartsWith('=') && line.Split('\t') is [var formula, var result, ..])
+            {
+                data.Add(formula, result.Split("  ")[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(MeasuredFormulas))]
+    public void MeasuredFormulas_GiveExcelsResults(string text, string expected)
+    {
+        // Each formula of calc-1.00.txt worked out on an empty sheet, against the result Excel 1.00 saved for it. A few
+        // were written from tokens no text compiles to (constants below 1E-307, docs/Calculation.md), and the library
+        // reads 18-digit text as the nearest double where Excel's str2num does not.
+        ExcelFormula formula;
+        try
+        {
+            formula = ExcelFormula.Parse(text);
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return;
+        }
+
+        if (text == "=123456789012350000" || !new ExcelCalculator(ExcelDocument.CreateWorksheet()).TryEvaluate(formula, default, out var value))
+        {
+            return;
+        }
+
+        string actual = value.Kind switch
+        {
+            ExcelValueKind.Number => BitConverter.DoubleToInt64Bits(value.Number).ToString("X16"),
+            ExcelValueKind.Text => $"\"{value.Text}\"",
+            _ => value.ToString(),
+        };
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData("=SQRT(3)", "3FFBB67AE8584CAA")]          // 49.00: one Newton step from a 32-bit estimate
+    [InlineData("=LN(2)", "3FE62E42FEFA39EF")]            // 49.01: Cody and Waite with split constants
+    [InlineData("=LOG10(2)", "3FD34413509F79FF")]         // LN times log10 e
+    [InlineData("=EXP(1)", "4005BF0A8B14576A")]           // 49.02: a unit high
+    [InlineData("=SIN(PI())", "3CA1A62000000000")]        // π/2 in two parts
+    [InlineData("=COS(PI()/2)", "3CB0000000000000")]      // 2^-52
+    [InlineData("=TAN(PI()/2)", "434D02A0ACEDA9C7")]
+    [InlineData("=ATAN(1)", "3FE921FB54442D1A")]          // 49.06: two high
+    [InlineData("=ATAN2(1,1)", "3FE921FB54442D1A")]
+    [InlineData("=ASIN(0.5)", "3FE0C152382D7366")]
+    [InlineData("=ACOS(0.5)", "3FF0C152382D7365")]
+    [InlineData("=MOD(100,0.000001)", "3CF4613000000000")] // 2f.05: the divisor split so f·yh is exact
+    [InlineData("=NPV(0.1,1,2,3)", "4013438298B71ABC")]   // (v1 + v2/g + v3/g²)/g
+    [InlineData("=VAR({0.1,0.2,0.3})", "3F847AE147AE1474")] // one-pass sums
+    [InlineData("=STDEV({0.1,0.2,0.3})", "3FB9999999999996")]
+    [InlineData("=PV(0.05,10,100)", "C0882163504157B8")]  // -(k·pmt + fv)/g
+    [InlineData("=FV(0.05,10,-100)", "4093A728321579E6")] // -(pv·g + k·pmt)
+    [InlineData("=PMT(0.01,12,1000)", "C05636528DBFAC53")] // -(pv·g + fv)/k
+    [InlineData("=NPER(0.01,-100,1000)", "40252D62CE7C6385")]
+    [InlineData("=DATE(1904,1,0)", "40CEE85D7CC6BB5B")]   // day 0 is 65,535 days on in Date2Secs's 16 bits
+    [InlineData("=DATE(2040,12,31)", "40748BAF98D76B55")] // 1 December plus 30 days, past 2^32 seconds
+    [InlineData("=DATE(1984,0,1)", "40DD014000000000")]   // month 0 in Date2Secs's month arithmetic
+    [InlineData("=DATE(1984,1,-1)", "40DC890000000000")]  // -1 converts as 1: 1 January 1984
+    [InlineData("=DATE(1904,1,65535)", "40CEE7DD7CC6BB5B")] // 65535 converts as the word -1
+    [InlineData("=DATE(84,1,1)", "40DC890000000000")]     // a year below 1904 has 1900 added
+    [InlineData("=TIME(100000,0,0)", "3FD2AAAAAAAAAAAB")] // held at 32767 hours, 7 o'clock
+    [InlineData("=TIME(0,0,86399)", "3FD84598153D0F8D")]  // held at 32767 seconds
+    [InlineData("=DAY(-1)", "3FF0000000000000")]          // -1 day converts as 1: 1 January 1904
+    [InlineData("=WEEKDAY(0)", "4018000000000000")]       // 1 January 1904 was a Friday
+    public void ExcelsRules_GiveItsDoubles(string formula, string bits)
+    {
+        var value = Evaluate(formula);
+        Assert.Equal(ExcelValueKind.Number, value.Kind);
+        Assert.Equal(bits, BitConverter.DoubleToInt64Bits(value.Number).ToString("X16"));
+    }
+
+    [Theory]
+    [InlineData("=EXP(710)", ExcelError.Number)]          // overflow
+    [InlineData("=TAN(100000000)", ExcelError.Number)]    // the tangent's argument past 2^26
+    [InlineData("=SIN(1000000000)", ExcelError.Number)]   // half of it past 2^26
+    [InlineData("=MOD(134217728,1)", ExcelError.Number)]  // a quotient of 2^27
+    [InlineData("=MOD(1,0)", ExcelError.DivideByZero)]
+    [InlineData("=TIME(-0.5,0,0)", ExcelError.Number)]    // any negative part
+    [InlineData("=TIME(0,32767,32767)", ExcelError.Number)] // the minutes' carry wraps negative in 16 bits
+    [InlineData("=DATE(2041,1,1)", ExcelError.Number)]
+    [InlineData("=VAR(1)", ExcelError.DivideByZero)]
+    [InlineData("=ASIN(1.5)", ExcelError.Number)]
+    [InlineData("=ATAN2(0,0)", ExcelError.DivideByZero)]
+    [InlineData("=LN(0)", ExcelError.Number)]
+    public void ExcelsRules_GiveItsErrors(string formula, ExcelError error)
+    {
+        var value = Evaluate(formula);
+        Assert.Equal(ExcelValueKind.Error, value.Kind);
+        Assert.Equal(error, value.Error);
+    }
+
+    [Theory]
+    [InlineData("=EXP(-710)", 0)]                         // underflow is 0
+    [InlineData("=SIN(1E-10)", 1E-10)]                    // below 2^-28 the sine is its argument
+    [InlineData("=COS(1E-10)", 1)]
+    [InlineData("=EXP(1E-17)", 1)]                        // below 2^-54 e^x is 1
+    [InlineData("=SIGN(0)", 0)]
+    [InlineData("=MOD(-7,3)", 2)]                         // the divisor's sign
+    [InlineData("=MOD(7,-3)", -2)]
+    [InlineData("=ACOS(-1)", Math.PI)]
+    public void ExcelsRules_GiveItsNumbers(string formula, double expected)
+        => Assert.Equal(ExcelValue.FromNumber(expected), Evaluate(formula));
+
+    [Theory]
+    [InlineData("=D1 E1", "#NULL!")]                      // the compiler's memory error (27) for no cells
+    [InlineData("=SUM(D1:E2 D2:E3)", "9")]                // the shared cells, D2 and E2
+    [InlineData("=D1:E2 D2:E3", "#VALUE!")]               // two cells beside neither the formula's row nor column
+    [InlineData("=ISERROR(D1 E1)", "TRUE")]
+    [InlineData("=SUM(D1:E1 E1:E2)", "7")]
+    public void Intersections_AreExcels(string formula, string expected)
+    {
+        // Calc Intersections: D1 5, E1 7, D2 9, the formulas in column B (Excel 1.00 and 1.03 agree).
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["D1"].SetNumber(5);
+        document.Cells["E1"].SetNumber(7);
+        document.Cells["D2"].SetNumber(9);
+        var cell = ExcelCellAddress.Parse("B4");
+        Assert.True(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse(formula, document), cell, out var value));
+        Assert.Equal(expected, value.ToString());
+    }
+
+    [Fact]
+    public void MemoryArea_IsTakenFromItsStoredAreas()
+    {
+        // Recalculated: =A1 B1 saved with a memory-area token (26) whose stored list is empty. Excel 1.03 recalculated it
+        // from that list, not from the intersection after it, and an empty list as a value is #VALUE! (spec §15.2).
+        var document = TestData.Load("Recalculated");
+        Assert.True(new ExcelCalculator(document, ExcelVersion.Excel103).TryEvaluate(ExcelCellAddress.Parse("B7"), out var value));
+        Assert.Equal(ExcelValue.FromError(ExcelError.Value), value);
+    }
+
     [Fact]
     public void Recalculate_FollowsTheDependencies()
     {
