@@ -77,7 +77,7 @@ public class RenderTests
         return fork;
     }
 
-    internal static MacFontSet BoxFonts() => MacFontSet.FromResourceFork(ResourceFork(3 * 128 + 10, BoxFontResource()));
+    public static MacFontSet BoxFonts() => MacFontSet.FromResourceFork(ResourceFork(3 * 128 + 10, BoxFontResource()));
 
     [Fact]
     public void FontSet_ReadsTheFontResource()
@@ -87,7 +87,9 @@ public class RenderTests
         Assert.Equal((3, 10, 10, 2), (font.Family, font.Size, font.Ascent, font.Descent));
         Assert.Equal(14, font.MeasureText("ab"));
         Assert.Equal(16, font.MeasureText("ab", bold: true));
-        Assert.Null(BoxFonts().GetFont(4, 9));
+
+        // A family the System lacks is drawn in the application font, Geneva, as the Font Manager substitutes it.
+        Assert.Equal(3, BoxFonts().GetFont(4, 9)!.Family);
     }
 
     [Fact]
@@ -102,25 +104,15 @@ public class RenderTests
         Assert.Equal(31, font.MeasureText("abc"));
     }
 
-    [Theory]
-    [InlineData(11, 12, 234)]
-    [InlineData(16, 18, 227)]
-    [InlineData(12, 9, 341)]
-    [InlineData(15, 10, 384)]
-    public void FontScale_IsFixRatioShiftedRight8Bits(int size, int bitmapSize, int numer)
-    {
-        // FMSwapFont returns numer ÷ 256 rather than size ÷ bitmap size (docs/Display.md).
-        Assert.Equal(numer, MacExcelReader.Internal.MacFontScale.Numer(size, bitmapSize));
-    }
-
     [Fact]
-    public void FontScale_TextWidthRoundsDownAndMetricsRound()
+    public void FontScale_IsFixRatioShiftedRight8Bits()
     {
-        // 1E+04 is 38 pixels in Geneva 12: 38 × 234/256 = 34.7 in Geneva 11. Its ascent 12 becomes 11, descent 3 stays 3.
-        Assert.Equal(34, MacExcelReader.Internal.MacFontScale.Width(38, 234));
-        Assert.Equal(11, MacExcelReader.Internal.MacFontScale.Round(12, 234));
-        Assert.Equal(3, MacExcelReader.Internal.MacFontScale.Round(3, 234));
-        Assert.Equal(-11, MacExcelReader.Internal.MacFontScale.Round(-12, 234));
+        // FMSwapFont scales by numer ÷ 256, FixRatio(13, 10) >> 8 = 332, rather than by 13 ÷ 10 (docs/Display.md): ten
+        // 7-pixel characters are 70 × 332 / 256 = 90.8, rounded down to 90 where 1.3 would give 91. The metrics round
+        // to the nearest: ascent 10 × 332 / 256 = 13.0, descent 2 × 332 / 256 = 2.6.
+        var font = BoxFonts().GetFont(3, 13)!;
+        Assert.Equal(90, font.MeasureText(new string('a', 10)));
+        Assert.Equal((13, 3), (font.Ascent, font.Descent));
     }
 
     [Fact]
@@ -229,8 +221,11 @@ public class RenderTests
     {
         var document = ExcelDocument.CreateWorksheet();
         Assert.Throws<InvalidOperationException>(() => ExcelRenderer.Render(document, BoxFonts(), new ExcelRenderOptions { Window = 1 }));
+
+        // A standard font the System lacks is drawn in Geneva instead.
+        byte[] geneva = ExcelRenderer.Render(document, BoxFonts()).ToPng();
         document.State.StandardFont = 2;
-        Assert.Throws<InvalidOperationException>(() => ExcelRenderer.Render(document, BoxFonts()));
+        Assert.Equal(geneva, ExcelRenderer.Render(document, BoxFonts()).ToPng());
     }
 
     [Fact]

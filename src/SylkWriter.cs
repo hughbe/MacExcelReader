@@ -319,10 +319,10 @@ internal sealed class SylkWriter : IDisposable
             Append(";H"u8);
         }
 
-        // Excel 1.5: the gridline and heading colour, from 1, when it is not automatic (window bytes 127 and 128).
-        if (_excel15 && window is { HasVersion18State: true } && window.State[127] == 0)
+        // Excel 1.5: the gridline and heading colour, from 1, when it is not automatic.
+        if (_excel15 && window?.GridlineColor is { } color)
         {
-            AppendField('L', window.State[128] + 1);
+            AppendField('L', (int)color + 1);
         }
 
         AppendField('N', _document.State.StandardFont);

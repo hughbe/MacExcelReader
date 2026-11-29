@@ -66,6 +66,11 @@ public class ChartDocumentTests
         axis.MinorTickMarks = TickMarkType.Cross;
         axis.MajorGridlines.Pattern = ChartPattern.LightGray;
         axis.MinorGridlines.Pattern = ChartPattern.DarkGray;
+        axis.SetFont(new ChartFont(2, 12, true, true));
+        chart.SetLegendFont(new ChartFont(3, 15, false, true));
+        chart.LegendSpacingCode = 3;
+        chart.OverlayFlags = 0x0C;
+        chart.PlotNarrowing = 266;
         var scale = chart.ValueScale;
         scale.Minimum = -10;
         scale.Maximum = 20;
@@ -101,7 +106,16 @@ public class ChartDocumentTests
         Assert.Equal(1, reread.ValueScale.MinorUnit);
         Assert.Equal(2, reread.ValueScale.CrossesAt);
         Assert.True(reread.ValueScale.IsLogarithmic && reread.ValueScale.ValuesInReverseOrder);
-        Assert.Equal(4, reread.CategoryAxis.Font.Length);
+        // A font set as Excel saves it reads back from the hidden fields, and from the codes for older versions,
+        // where 15 points comes back as 18 (spec §16.4).
+        Assert.Equal(new ChartFont(2, 12, true, true), reread.CategoryAxis.GetFont(12));
+        Assert.Equal(new ChartFont(2, 12, true, true), reread.CategoryAxis.GetFont(8));
+        Assert.Equal(new ChartFont(3, 15, false, true), reread.GetLegendFont(12));
+        Assert.Equal(new ChartFont(3, 18, false, true), reread.GetLegendFont(8));
+        Assert.Equal(200, reread.LegendSpacing);
+        Assert.Equal(0x0C, reread.OverlayFlags);
+        Assert.Equal(266, reread.PlotNarrowing);
+        Assert.False(reread.SharesValueAxisScale);
     }
 
     [Fact]
@@ -116,8 +130,16 @@ public class ChartDocumentTests
         text.VerticalAlignment = ChartVerticalAlignment.Center;
         text.ShowKey = true;
         text.ShowValue = true;
+        text.SetFont(new ChartFont(2, 10, true, false));
+        text.ArrowTip = new ChartPoint(1234, -56);
+        text.HorizontalPosition = 500;
+        text.ArrowTipHorizontalPosition = 750;
         document.MainChart.Texts.Add(text);
         var reread = ChartDocument.Read(document.ToArray()).MainChart.Texts.Single();
+
+        Assert.Equal(new ChartFont(2, 10, true, false), reread.GetFont());
+        Assert.Equal(new ChartPoint(1234, -56), reread.ArrowTip);
+        Assert.Equal((500, 750), (reread.HorizontalPosition, reread.ArrowTipHorizontalPosition));
 
         Assert.Equal(ChartTextKind.DataLabel, reread.Kind);
         Assert.Equal(2, reread.SeriesNumber);
@@ -135,13 +157,14 @@ public class ChartDocumentTests
     {
         var document = ChartDocument.Create(ChartType.ColumnOrBar);
         document.CodeSegment = new byte[] { 1, 2, 3 };
-        document.PageSetup = Enumerable.Range(0, 664).Select(i => (byte)i).ToArray();
+        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", PrintHeadings = true };
+        document.PageSetup.SetPrintRecord(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i).ToArray());
         document.Charts.Insert(0, Chart.Create(ChartType.Line));
         document.MainChart.SeriesWords.AddRange([10, 20]);
-        document.MainChart.PointFormats.Add(new byte[12]);
+        document.MainChart.PointFormats.Add(new ChartPointFormat(new byte[ChartPointFormat.RecordSize]));
 
         var textSeries = ChartSeries.Create("Categories", [], "Data", "R2C1:R2C2", "R1C1:R1C2");
-        textSeries.SeriesType = 3;
+        textSeries.SeriesType = ChartSeriesType.Text;
         textSeries.CategoryTexts.AddRange(["One", "Two"]);
         textSeries.Values.AddRange([MicrosoftDecimal.FromDouble(3), MicrosoftDecimal.FromDouble(4)]);
         document.Series.Add(textSeries);
@@ -153,7 +176,10 @@ public class ChartDocumentTests
             var reread = ChartDocument.Load(path);
             Assert.NotNull(reread.OverlayChart);
             Assert.Equal([1, 2, 3], reread.CodeSegment.ToArray());
-            Assert.Equal(document.PageSetup, reread.PageSetup);
+            Assert.Equal(document.PageSetup.ToArray(), reread.PageSetup!.ToArray());
+            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.BottomMargin, reread.PageSetup.LeftMargin, reread.PageSetup.RightMargin));
+            Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.PrintHeadings));
+            Assert.Equal(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i), reread.PageSetup.PrintRecord.ToArray());
             Assert.Equal([10, 20], reread.MainChart.SeriesWords);
             Assert.Single(reread.MainChart.PointFormats);
             Assert.Equal(["One", "Two"], reread.Series[0].CategoryTexts);
@@ -191,8 +217,11 @@ public class ChartDocumentTests
 
         var chart = Chart.Create(ChartType.Line);
         Assert.Null(chart.XScale);
-        chart.XAxisScale = new byte[Chart.ScaleSize];
-        Assert.NotNull(chart.XScale);
+        var x = chart.AddXScale();
+        Assert.Same(x, chart.AddXScale());
+        Assert.True(x.AutomaticMinimum);
+        chart.RemoveXScale();
+        Assert.Null(chart.XScale);
         var text = ChartText.Create(ChartTextKind.ChartTitle, "x");
         text.IsAutomaticText = true;
         text.IsAutomaticText = false;
@@ -201,25 +230,11 @@ public class ChartDocumentTests
     [Fact]
     public void ChartDocument_RejectsInvalidFixedSizeBuffers()
     {
-        var chartHeader = ChartDocument.Create(ChartType.Line);
-        chartHeader.ChartSetHeader = new byte[7];
-        Assert.Throws<InvalidOperationException>(() => chartHeader.ToArray());
+        var pageSetup = new ChartPageSetup();
+        Assert.Throws<ArgumentException>(() => pageSetup.SetPrintRecord(new byte[ChartPageSetup.PrintRecordSize - 1]));
+        Assert.Throws<ArgumentException>(() => pageSetup.Header = new string('x', 256));
 
-        var window = ChartDocument.Create(ChartType.Line);
-        window.Window = new byte[11];
-        Assert.Throws<InvalidOperationException>(() => window.ToArray());
-
-        var pageSetup = ChartDocument.Create(ChartType.Line);
-        pageSetup.PageSetup = new byte[663];
-        Assert.Throws<InvalidOperationException>(() => pageSetup.ToArray());
-
-        var scale = ChartDocument.Create(ChartType.Scatter);
-        scale.MainChart.XAxisScale = new byte[Chart.ScaleSize - 1];
-        Assert.Throws<InvalidOperationException>(() => scale.ToArray());
-
-        var pointFormat = ChartDocument.Create(ChartType.Line);
-        pointFormat.MainChart.PointFormats.Add(new byte[11]);
-        Assert.Throws<InvalidOperationException>(() => pointFormat.ToArray());
+        Assert.Throws<ArgumentException>(() => new ChartPointFormat(new byte[ChartPointFormat.RecordSize - 1]));
     }
 
     [Fact]
@@ -260,6 +275,28 @@ public class ChartDocumentTests
     }
 
     [Fact]
+    public void SeriesFormats_RoundTripAndResolve()
+    {
+        // With version bit 3 the stored indices; without it, the class and sub-code, or a date series' flags
+        // (spec §16.9).
+        var series = ChartSeries.Create("S", [1, 2], "Data", "R1C1:R1C2", "R2C1:R2C2", [1, 2]);
+        series.CategoryFormatIndex = 14;
+        series.ValueFormatIndex = 8;
+        (series.CategoryFormatClass, series.CategoryFormatSubCode) = (4, 0);
+        (series.ValueFormatClass, series.ValueFormatSubCode) = (5, 3);
+        var document = ChartDocument.Create(ChartType.Line);
+        document.Series.Add(series);
+        var reread = ChartDocument.Read(document.ToArray()).Series.Single();
+        Assert.Equal(ChartReferenceKind.Formula, reread.CategoriesHeldAs);
+        Assert.Equal(ChartReferenceKind.Formula, reread.ValuesHeldAs);
+        Assert.Equal((14, 8), (reread.GetCategoryFormat(12), reread.GetValueFormat(12)));
+        Assert.Equal((5, 8), (reread.GetCategoryFormat(4), reread.GetValueFormat(4)));
+        reread.SeriesType = ChartSeriesType.Dates;
+        reread.DateFlags = 12;
+        Assert.Equal(12, reread.GetCategoryFormat(4));
+    }
+
+    [Fact]
     public void Create_Scatter_HasXScale()
     {
         var bytes = ChartDocument.Create(ChartType.Scatter).ToArray();
@@ -285,7 +322,7 @@ public class ChartDocumentTests
         var document = ChartDocument.Read(File.ReadAllBytes(SampleFile(sample)));
         foreach (var chart in document.Charts)
         {
-            var formats = chart.PointFormats.Append(chart.Record[366..378]);
+            var formats = chart.PointFormats.Append(chart.DefaultSeriesFormat).Select(f => f.ToArray());
             Assert.All(formats, format =>
             {
                 Assert.Equal(0, format[0]);
@@ -294,6 +331,53 @@ public class ChartDocumentTests
                 Assert.Equal(0, format[9]);
             });
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(Charts))]
+    public void FontDescriptors_CodeTheirStyleBits(string sample)
+    {
+        // Excel's writer adds 0x80 to the font byte for style bit 4 (bold) and 0x40 for bit 5 (italic), and leaves
+        // bits 3-0 of the style clear. It sets bits 7-6 together when it makes a descriptor (spec §16.4).
+        var document = ChartDocument.Read(File.ReadAllBytes(SampleFile(sample)));
+        foreach (var chart in document.Charts)
+        {
+            var descriptors = new List<ChartFontDescriptor> { chart.CategoryAxis.Font, chart.ValueAxis.Font, chart.LegendFont };
+            descriptors.AddRange(chart.Texts.Select(t => t.Font));
+            Assert.All(descriptors, font =>
+            {
+                Assert.Equal(font.IsBold, (font.FontCode & 0x80) != 0);
+                Assert.Equal(font.IsItalic, (font.FontCode & 0x40) != 0);
+                Assert.Equal(0, font.Style & 0x0F);
+                Assert.Contains(font.Style & 0xC0, new[] { 0, 0xC0 });
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 0, 3, 9, false)]
+    [InlineData(0x81, 2, 3, 18, true)]
+    [InlineData(16, 1, 2, 12, false)]
+    [InlineData(32, 2, 0, 24, false)]
+    [InlineData(0, 1, 3, 12, false)]
+    public void LabelFont_WithoutHiddenFonts_ConvertsTheCodesAsExcelDoes(int code, int index, int family, int size, bool bold)
+    {
+        // A chart version without bit 2 opens its fonts from the Microsoft Chart codes, which do not undo every size:
+        // 15-point Geneva (index 2) opens as 18 (spec §16.4).
+        var document = ChartDocument.Create(ChartType.Line);
+        document.Version = 8;
+        (document.MainChart.CategoryAxis.Font.FontCode, document.MainChart.CategoryAxis.Font.SizeIndex) = ((byte)code, (byte)index);
+        Assert.Equal(new ChartFont(family, size, bold, false), document.GetLabelFont(document.MainChart.CategoryAxis));
+    }
+
+    [Fact]
+    public void Clock_HourLabelsAreBold()
+    {
+        // CLOCK.CH's hour labels are bold: style bit 4 and font code 0x80, as Excel 1.00 draws them (spec §16.4).
+        var document = ChartDocument.Load(SamplePath("CLOCK.CH"));
+        var labels = document.MainChart.Texts.Where(t => t.Kind == ChartTextKind.FreeText && !t.IsArrow).ToList();
+        Assert.NotEmpty(labels);
+        Assert.All(labels, t => Assert.True(t.Font.IsBold && !t.Font.IsItalic));
     }
 
     [Fact]
@@ -317,5 +401,69 @@ public class ChartDocumentTests
         var output = new MemoryStream();
         await reread.WriteAsync(output);
         Assert.Equal(bytes, output.ToArray());
+    }
+
+    [Fact]
+    public void SetAutomaticValues_PicksTheMajorUnitFromTheTable()
+    {
+        // 10 intervals over 0 to 101: 10.1% of 100 each, so 20% of it, 20 (37.0a).
+        var scale = Chart.Create(ChartType.Line).ValueScale;
+        scale.SetAutomaticValues(0, 101, 10);
+        Assert.Equal((0.0, 120.0, 20.0, 4.0, 0.0), (scale.Minimum, scale.Maximum, scale.MajorUnit, scale.MinorUnit, scale.CrossesAt));
+
+        // Fewer label spaces, wider units: 2 intervals over 0 to 7 need 350% each, so 500%.
+        scale.SetAutomaticValues(0, 7, 2);
+        Assert.Equal((0.0, 10.0, 5.0), (scale.Minimum, scale.Maximum, scale.MajorUnit));
+    }
+
+    [Fact]
+    public void SetAutomaticValues_KeepsFixedFields()
+    {
+        var scale = Chart.Create(ChartType.Line).ValueScale;
+        scale.AutomaticMinimum = false;
+        scale.Minimum = 2;
+        scale.SetAutomaticValues(0, 10, 10);
+        Assert.Equal((2.0, 10.0, 1.0, 2.0), (scale.Minimum, scale.Maximum, scale.MajorUnit, scale.CrossesAt));
+    }
+
+    [Fact]
+    public void GetSeries_SplitsAtTheOverlaysFirstSeries()
+    {
+        var document = ChartDocument.Create(ChartType.ColumnOrBar);
+        var overlay = Chart.Create(ChartType.Line);
+        overlay.FirstOverlaySeries = 3;
+        document.Charts.Insert(0, overlay);
+        for (int i = 0; i < 4; i++)
+        {
+            document.Series.Add(ChartSeries.Create($"S{i}", [i, i + 1], "Data", $"R{i + 1}C1:R{i + 1}C2"));
+        }
+
+        Assert.Equal(["S0", "S1"], document.GetSeries(document.MainChart).Select(s => s.Name));
+        Assert.Equal(["S2", "S3"], document.GetSeries(overlay).Select(s => s.Name));
+        Assert.Equal((0.0, 2.0), document.GetDataRange(document.MainChart));
+        Assert.Equal((2.0, 4.0), document.GetDataRange(overlay));
+    }
+
+    [Fact]
+    public void AxisFont_ReadsTheHiddenNumberAndSize()
+    {
+        // Geneva 9 on the value axis of a library chart: the codes are 1 and 0, the real number and size hide in the
+        // axis line's and major gridlines' words (spec §16.4).
+        var document = ChartDocument.Load(TestData.SamplePath("Scale Window Geneva 9"));
+        var axis = document.MainChart.ValueAxis;
+        Assert.Equal(3, axis.SavedFontNumber);
+        Assert.Equal(9, axis.SavedFontSize);
+        Assert.Equal(new ChartFont(3, 9, false, false), document.GetLabelFont(axis));
+
+        // A Microsoft Chart file (version without bit 2) is read from the codes: Geneva, size index 0.
+        document.Version = 3;
+        Assert.Equal(new ChartFont(3, 9, false, false), document.GetLabelFont(axis));
+
+        // A library chart's labels are the System font at its size; the saved number and size can be set.
+        var library = ChartDocument.Create(ChartType.Line);
+        Assert.Equal(new ChartFont(0, 12, false, false), library.GetLabelFont(library.MainChart.ValueAxis));
+        library.MainChart.ValueAxis.SavedFontNumber = 4;
+        library.MainChart.ValueAxis.SavedFontSize = 10;
+        Assert.Equal(new ChartFont(4, 10, false, false), library.GetLabelFont(library.MainChart.ValueAxis));
     }
 }

@@ -32,6 +32,9 @@ internal static class TestData
     public static TheoryData<string> AllCharts()
         => new(AllSamples().Where(p => File.ReadAllBytes(Path.Combine(SamplesDirectory, p))[0] == 0x01));
 
+    /// <summary>Gets a new, empty cell: A1 of a new worksheet.</summary>
+    public static ExcelCell NewCell() => ExcelDocument.CreateWorksheet().Cells["A1"];
+
     /// <summary>Gets the full path of a sample given as "folder/name".</summary>
     public static string SampleFile(string relative) => Path.Combine(SamplesDirectory, relative);
 

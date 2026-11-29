@@ -1,0 +1,43 @@
+# Excel 1.5's Print Preview windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.5
+# --click "Page Preview" --capture-modal --memory`: capture, sample (Excel 1.5's save of the 1.00 sample of the same name),
+# page, the window title &f prints, the Mac's clock at the capture and, for a full-size view, the point clicked.
+# Print Geneva 14 is left out: System 3.2 has no Geneva 14, so the page's rows and widths follow its scaled font.
+Print Area Titles 1.5	Print Area Titles 1.5	1	Print Area Titles	2026-11-29T01:48:04
+Print Area 1.5	Print Area 1.5	1	Print Area	2026-11-29T01:46:03
+Print Areas 1 1.5	Print Areas 1.5	1	Print Areas	2026-11-29T01:46:18
+Print Areas 2 1.5	Print Areas 1.5	2	Print Areas	2026-11-29T01:46:24
+Print Basic 1.5	Print Basic 1.5	1	Print Basic	2026-11-29T01:43:19
+Print Breaks 1 1.5	Print Breaks 1.5	1	Print Breaks	2026-11-29T01:46:09
+Print Breaks 2 1.5	Print Breaks 1.5	2	Print Breaks	2026-11-29T01:46:15
+Print Breaks 3 1.5	Print Breaks 1.5	3	Print Breaks	2026-11-29T01:46:21
+Print Breaks 4 1.5	Print Breaks 1.5	4	Print Breaks	2026-11-29T01:46:27
+Print Extent 1.5	Print Extent 1.5	1	Print Extent	2026-11-29T01:46:06
+Print Extent2 1.5	Print Extent2 1.5	1	Print Extent2	2026-11-29T01:46:18
+Print Formulas 1.5	Print Formulas 1.5	1	Print Formulas	2026-11-29T01:45:54
+Print Formulas2 1.5	Print Formulas2 1.5	1	Print Formulas2	2026-11-29T01:46:45
+Print Geneva 12 1.5	Print Geneva 12 1.5	1	Print Geneva 12	2026-11-29T01:46:42
+Print Grid 1.5	Print Grid 1.5	1	Print Grid	2026-11-29T01:43:45
+Print Header 1.5	Print Header 1.5	1	Print Header	2026-11-29T01:43:32
+Print Heads 1.5	Print Heads 1.5	1	Print Heads	2026-11-29T01:43:58
+Print Margins 1.5	Print Margins 1.5	1	Print Margins	2026-11-29T01:45:57
+Print Monaco 9 1.5	Print Monaco 9 1.5	1	Print Monaco 9	2026-11-29T01:46:54
+Print Pages 1 1.5	Print Pages 1.5	1	Print Pages	2026-11-29T01:45:35
+Print Pages 2 1.5	Print Pages 1.5	2	Print Pages	2026-11-29T01:45:41
+Print Pages 3 1.5	Print Pages 1.5	3	Print Pages	2026-11-29T01:45:47
+Print Pages 4 1.5	Print Pages 1.5	4	Print Pages	2026-11-29T01:45:54
+Print Rows 1 1.5	Print Rows 1.5	1	Print Rows	2026-11-29T01:46:11
+Print Rows 2 1.5	Print Rows 1.5	2	Print Rows	2026-11-29T01:46:17
+Print Rows 3 1.5	Print Rows 1.5	3	Print Rows	2026-11-29T01:46:23
+Print Runs 1.5	Print Runs 1.5	1	Print Runs	2026-11-29T01:45:44
+Print Title Columns 1 1.5	Print Title Columns 1.5	1	Print Title Columns	2026-11-29T01:47:01
+Print Title Columns 2 1.5	Print Title Columns 1.5	2	Print Title Columns	2026-11-29T01:47:07
+Print Title Rows 1 1.5	Print Title Rows 1.5	1	Print Title Rows	2026-11-29T01:46:41
+Print Title Rows 2 1.5	Print Title Rows 1.5	2	Print Title Rows	2026-11-29T01:46:47
+Print Titles 1 1.5	Print Titles 1.5	1	Print Titles	2026-11-29T01:47:40
+Print Titles 2 1.5	Print Titles 1.5	2	Print Titles	2026-11-29T01:47:46
+Print Wide 1 1.5	Print Wide 1.5	1	Print Wide	2026-11-29T01:46:37
+Print Wide 2 1.5	Print Wide 1.5	2	Print Wide	2026-11-29T01:46:43
+Print Wide 3 1.5	Print Wide 1.5	3	Print Wide	2026-11-29T01:46:49
+Print Zoom Corner 1.5	Print Zoom Corner 1.5	1	Print Zoom Corner	2026-11-29T01:48:45	160,40
+Print Zoom 1.5	Print Zoom 1.5	1	Print Zoom	2026-11-29T01:48:22	250,150
+Print Borders 1.5	Print Borders 1.5	1	Print Borders	2026-11-29T01:48:23

@@ -368,7 +368,7 @@ public class DocumentWriterTests
     {
         // A file without an extra header names its functions numbered 208 and up at the start of section 7 (spec §14).
         var document = ExcelDocument.CreateWorksheet();
-        document.ExtraHeader = [];
+        document.SystemCode = null;
         document.FunctionCount = 210;
         document.ExtraFunctionNames.AddRange(["FIRST.EXTRA", "SECOND.EXTRA"]);
         document.RowPageBreaks.Add(5);
@@ -395,7 +395,7 @@ public class DocumentWriterTests
         // Open reads one name per function past 208 only when there is no extra header (spec §14), so any other
         // combination would be misread.
         var missing = ExcelDocument.CreateWorksheet();
-        missing.ExtraHeader = [];
+        missing.SystemCode = null;
         missing.FunctionCount = 209;
         Assert.Throws<InvalidOperationException>(() => missing.ToArray());
 
@@ -474,7 +474,7 @@ public class DocumentWriterTests
         document.Version = ExcelFormatVersion.Version17;
         for (int i = 0; i < formats.Count; i++)
         {
-            Assert.Equal(ExcelNumberFormat.Parse(formats[i].ToText(ExcelVersion.Excel150), ExcelVersion.Excel150, textSection: false), document.NumberFormats[i]);
+            Assert.Equal(ExcelNumberFormat.Parse(formats[i].ToText(ExcelVersion.Excel150), ExcelVersion.Excel100), document.NumberFormats[i]);
         }
 
         // Frozen panes or gridline colours in a window still need version 18, so save the formats on their own.

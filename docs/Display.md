@@ -2,8 +2,8 @@
 
 The [format specification](Spec.md) describes what a file holds. This describes how Excel shows it on screen: how a
 value is turned into text in its number format, how that text is fitted into its cell and row, and how the window
-round the cells is drawn. It uses the spec's conventions and cites code the same way (`segment.procedure`, spec
-Background), and `ExcelValueFormatter` and `ExcelRenderer` follow it.
+round the cells is drawn, how a sheet is split into printed pages and drawn in Print Preview, and how a chart's automatic axis scales are worked out. It uses the spec's conventions and cites code the same way (`segment.procedure`, spec
+Background), and `ExcelValueFormatter`, `ExcelRenderer`, `ExcelPrintPreview` and `ChartScale.SetAutomaticValues` follow it.
 
 Drawing also follows the Macintosh's own code: the Mac Plus ROM (checksum `4D1F8172`) that the screens
 were captured under, cited by ROM offset, with Apple's 1985 QuickDraw source (`DrawText.a`, `Stretch.a`), and
@@ -25,23 +25,44 @@ values, shows how a format shows a number (`TEXT Formats 1`, `TEXT Formats 2`, `
 * Strings and literals show without their quotes, and digits fill the placeholders around literals:
   1234.5 in `00-00-000` is `00-01-235`.
 
-Excel 1.00's display routine (`19.0d`, native code) works through the section's tokens one by one, which
-gives the rest:
+Excel 1.00's display routine (`19.0d`, native code) works through the section's tokens one by one, in the order
+they are stored, which gives the rest. It keeps the number as a string of decimal digits with a count of how
+many come before the decimal point (negative when zeros follow the point first), and a count of the integer
+placeholders still to come, which starts at the header's `a`.
 
+* A negative number shown by the positive section starts with `-`, before any token, so even an empty format
+  shows `-` (`TEXT(-1,"")`).
 * Number header `03`: the value goes through Excel's decimal conversion (at most 14 significant digits, a tie at
   the 14th rounding down), `c − b` is added to its decimal exponent (two per `%`, minus three per trailing
   comma), and those decimal digits are rounded half up to the positions there are: 1.005 in `0.00` is `1.01` and
   12345678901234.5 in `0.0` is `12345678901234.0`, since the conversion has already rounded it (`TEXT Digits`).
-* Integer digit runs: digits that do not fit go before the first placeholder; a position with no digit shows
-  `0` for `06` and nothing for `04`; with `07`, a comma follows every third position from the right that shows
-  something.
-* Decimal digit runs: leading zeros always show, even for `04`; after them the significant digits, then `0`s
-  for `06` only, so `04` drops trailing zeros.
-* Exponent `1D`/`1E`: `+` (for `1D`) or `-`, then the exponent's digits in the next run's positions.
+* Scientific header `1C`: the digits are rounded to `a + b` and their trailing zeros dropped; the exponent is the
+  decimal exponent minus `a`, and `a` digits come before the point. Percent signs do not move the point here:
+  29220.75 in `0E-0000.0%` is `3E00004.0%`.
+* Integer digit runs (`04`, `06`) before any `.`: while there are more placeholders to come than digits before
+  the point, each placeholder shows `0` for `06` and nothing for `04`. The run that reaches the digits shows all
+  of them that the placeholders after it cannot hold, so digits that do not fit go there, and a placeholder with
+  no digit left shows `0`. Once `07` has been met, a comma follows every digit or `0` that leaves a multiple of
+  three placeholders to come.
+* `05`: integer digits that no run has shown come out first (`.000` shows 10000000000 as `10000000000.000`),
+  then `.`. A second `05` only prints another `.`: the decimal places carry on across it.
+* Decimal digit runs (after a `05`): leading zeros first, even for `04`, then the digits that are left, then
+  `0`s for the rest of the run for `06` only. Each run pads on its own, so `#.##0.000,0` shows -0.5 as
+  `-.50.000,0` and `0.0.0` shows 0 as `0.0.0`.
+* Exponent `1D`/`1E`: `+` (for `1D`) or `-`, then the exponent's digits take the place of the number's, as an
+  integer with the token's width (the placeholders after the `E`) as its placeholders, and the comma flag off.
+  So they spread over the runs after the `E` like integer digits, and a `.` after them prints and starts decimal
+  runs that have no digits left: 1234.5678 in `0E+00 0` is `1E+00 3`, in `0E+00.0` `1E+003.0`, and 1.5E+123 in
+  `0E+00000` is `2E+00123`.
 * `22` writes `$`; `0A` repeats its character to fill what the column has left; `01` inside a section gets
   General with the width the rest of the section leaves.
 * Date and time tokens go to `09.1a`, through the date conversion of `09.1b`, which fails past 2^32 − 1 seconds.
-  `mmm` and `ddd` are the first three letters of the name, and 12-hour times show 0 as 12.
+  `mmm` and `ddd` are the first three letters of the name. The 12-hour hours `1F` and `20` show 0 as 12; `13`
+  and `14` are 24-hour even in a section with AM/PM, since the compiler makes only the hour just before an AM/PM
+  12-hour (spec §7): `h:mm h:mm A/P` shows 1 as `0:00 12:00 A`.
+
+Checked against TEXT in Excel 1.00 for 1,042 random formats: all agree except five whose exponent count Excel's
+compiler misplaced (spec §7), where the count byte holds a value left over from memory.
 
 A cell whose formatted text is wider than its column shows as many `#` as fit instead (`19.0e`). Drawing cells,
 below, gives the widths in pixels.
@@ -73,6 +94,9 @@ code, segment `19` (native 68000 code), and were checked against what Excel 1.00
 General numbers in 13 column widths in plain, bold and italic, and of text, fills, alignments and neighbours
 ([Testing](Testing.md)).
 
+A number whose format index is past the document's formats (spec §7) is drawn blank: the cell keeps its value,
+but Excel shows nothing for it (`Format Missing`, `Format Missing 63`).
+
 **Coordinates.** Columns sit side by side from the left edge of column A, each as wide as its width in the
 state block (spec §6, `0x042`); a hidden column (width 0) takes no room and nothing in it is drawn. A column of width
 *w* whose left edge is *L* covers pixels *L* to *L* + *w* − 1, the last being its right gridline. Text is
@@ -87,8 +111,10 @@ Data disk has bitmaps of Chicago 12, New York 10, 12, 20 and 24, Geneva 9, 10, 1
 Monaco 9.
 
 Excel also allows any other size. The Font Manager draws one the System has no bitmap for (`RealFont` false) from
-the next larger bitmap of the family, or from the largest if none is larger: Geneva 11 from Geneva 12, Geneva 16
-from Geneva 18, Monaco 12 from Monaco 9. It returns the scale as numer ÷ denom with denom 256 and numer
+another bitmap of the family, looking first for twice the size (below 64), then half of it (when it is even), then
+the sizes above it up to 127, then those below it (`FMSwapFont`, ROM `0xED24`–`0xEE7C`): Geneva 11 from Geneva 12,
+Geneva 7 from Geneva 14, Geneva 16 from Geneva 18, Geneva 28 from Geneva 14, Monaco 12 from Monaco 9. It returns
+the scale as numer ÷ denom with denom 256 and numer
 `FixRatio`(size, bitmap size) shifted right 8 bits, so not exactly size ÷ bitmap size: Geneva 11 is 234/256 of
 Geneva 12, not 11/12 (`FMSwapFont` in the Mac Plus ROM, at ROM offset `0xED7C`; `FixRatio`, at `0x1593A`, rounds
 down). The widths stay the bitmap's whole pixels, a pixel more each for bold, and `TextWidth` adds them up before
@@ -109,8 +135,10 @@ rather than on Excel: Excel 1.00 draws them with heavier letters under the Syste
 a later System, where it matches 1.03 and 1.5 pixel for pixel. The cells look the same under both. `FMSwapFont`
 takes the extra width a style adds from the family's `FOND` resource when there is one and the Font Manager's
 flags allow it, scaled to the size (ROM `0xE7A8`–`0xE7CE` and `0xEA36`–`0xEA82`), and otherwise adds a whole pixel
-for bold; the Data disk's System has no `FOND` resources, and a later one has, which accounts for the difference
-**(inferred)**: the later System was not examined.
+for bold. The Data disk's System has no `FOND` resources, while System 3.2 (on Excel 1.04's disk) has five, and
+its Geneva `FOND` gives bold an extra width of 0 (the style table at offset 28 is all zeros, flags 0), so under it a
+scaled bold Geneva gets no extra pixel. Times and Helvetica's `FOND`s do have extra widths (Times bold 341/4096
+of the size). `excel-test files` lists and copies out a disk's files to look at them.
 
 **Rows.** Every row has the same height, the font's ascent + descent + 1 (`09.1c`; 13 in Geneva 10, 15 in Geneva
 11), and its bottom pixel is its gridline. `09.1c` also sets a floor from the screen's size that no font reaches.
@@ -123,12 +151,27 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
 **Numbers** (`19.0d`, `19.0e`):
 
 * General gets *W* = (room − the width of `-` for a negative number) ÷ the width of `0` characters, rounded
-  down, and is written as spec §7 describes. A negative number that rounds to nothing there loses its sign: Excel
+  down, and is written as spec §7 describes. The width of `0` is a global that `09.1c` sets from the standard
+  font each time a sheet window is redrawn (`09.0e`); a bold cell is laid out with the bold one, which `19.0e`
+  puts back afterwards for a number but not for TRUE, FALSE or an error. So after a bold TRUE, FALSE or error,
+  whatever its alignment, every General number drawn later in the same redraw divides by the bold width (8 in
+  Geneva 10, not 7) and may show a digit fewer. Excel draws a window's cells a row at a time, left to right,
+  including the nearest cell beyond each edge only where its text runs into view; text is laid out without the
+  global, so bold text does not do this (`Render Random` samples; see Excel bugs). Excel 1.03 fixed this: its
+  counterpart, `17.0e`, ends that path by putting the plain width back too (`bra $15FC` where 1.00's `19.0e`
+  branches past the restore), and `Render Random 02` and `08` match 1.03's screen without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
   writes the `-`, finds the digits gone and writes `0` over it. So −123 shows as `0` in a 12- or 15-pixel column
-  (*W* = 0), where 123 shows as nothing (see Excel bugs).
+  (*W* = 0), where 123 shows as nothing (see Excel bugs), and a tiny negative number such as −0.0000478 shows as
+  `0` with room for no digits at all, never in scientific form.
 * Any other format fits the room as spec §7 describes, in pixels: General inside a section gets (room − the width of
   the rest of the text) ÷ the width of `0` characters, and a fill (`*`) repeats its character
-  (room − 1 − the width of the rest) ÷ its width times, rounded down, to at most 255 characters in all.
+  (room − 1 − the width of the rest) ÷ its width times, rounded down, to at most 255 characters in all. A value
+  with a fill fills the room whatever the cell's alignment (`19.08`): the text up to the end of the fill is drawn
+  from *L* + 2, left aligned, and the rest right aligned against the room's right, ending at *R* − 2 without the
+  italic allowance and not clipped to the cell, so an italic one slants over the gridline. When nothing comes
+  before the rest (the fill first, repeated no times), the text is drawn whole in the cell's alignment instead:
+  `60880` in `* 0` in a 59-pixel column gets 6 spaces, drawn from *L* + 2, and the digits end at *R* − 2
+  (`Render Random` 01, 08, 11, 14 and 15).
 * If the text is then wider than the room, the cell shows as many `#` as fit, room ÷ the width of `#` (9 in
   Geneva 10, 10 bold), centred whatever the cell's alignment. A 71-pixel room holds 7.
 
@@ -148,17 +191,19 @@ With *L* and *R* = *L* + *w* the cell's edges and *t* the text's width (with the
 its cell carries on over its neighbours, to the right for left-aligned and General text, to the left for
 right-aligned text and both ways for centred text, as long as each neighbour is blank. A cell with any value
 stops it, even empty text (`=""` or an empty constant) or a number; a blank cell that is only formatted, in any
-alignment including Fill, does not. Hidden columns let it through. The text is cut off at the first cell with a
+alignment including Fill, does not. Hidden columns let it through, even when they hold a value. The text is cut off at the first cell with a
 value, and at the left edge of column A. Numbers, TRUE, FALSE and errors never run on.
 
 **Fills** (`19.0b`). A Fill-aligned cell repeats its text, formatted as for display when it is a number, across
 a run: the cell itself and the blank Fill-aligned cells after it (hidden columns included). The text starts at
-*L* + 2 and is repeated (run width − 3 − the italic allowance) ÷ *t* times, rounded down: `ab` (11 pixels) 20
-times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one. Text longer than that is drawn once and
+*L* + 2 and is repeated (run width − 2 − the italic allowance) ÷ *t* times, rounded down: `ab` (11 pixels) 20
+times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one, `628` (21 pixels) twice in 44 pixels. Text longer than that is drawn once and
 cut off at the run's end. A fill never runs into a blank cell that is not Fill aligned.
 
-**Clearing under text.** Before drawing a cell's text Excel clears the stretch the text is clipped to, the row's
-height less its gridline, so text running into its neighbours covers the gridlines between them.
+**Clearing under text.** Before drawing a cell's text Excel clears the stretch of the row the text covers within
+its clip, the row's height less its gridline, so text running into its neighbours covers the gridlines between
+them. It clears no further: centred text from a cell off the window's right that runs left into a blank cell does
+not wipe out text another cell ran into the same blank cell (`Render Random 11`).
 
 **Italic and bold.** QuickDraw slants italic text by moving each row of a glyph right by half its distance from
 the bottom row of the font's rectangle (ascent + descent), rounded down: in Geneva 10 the row just above the
@@ -198,14 +243,23 @@ and matched pixel for pixel by `ExcelRenderer`; docs/Testing.md).
 a row of one row height across the top. Excel sets the strip's width from the standard font and the widest row
 number showing, and saves it: 29 pixels in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and
 45 in Geneva 10 when row 16384 shows. Each column letter and row number is in the standard font, bold, centred in
-its heading less the line at its right or bottom edge. The headings' lines are solid: one along the strip's right
+its heading less the line at its right or bottom edge, but never starting left of the heading: in a column
+narrower than its letter, the letter starts at the column's left edge. The headings' lines are solid: one along the strip's right
 edge, one under the heading row, and one at each column's right edge and each row's bottom edge.
 
 **Gridlines** (offset 27) are dotted in QuickDraw's `gray` pattern along each column's right edge and each row's
 bottom edge, from the headings to the scroll bars. The pattern lines up with the window's content area, rotated
-down by the pane's pattern phase (offset 19): in a window with phase 0 a dot is black where x + y is even. Excel
-saves phase 0 for Geneva 10 and 5 for Geneva 11 and 12, and 3 for New York 10 and Monaco 9, so their dots fall on
-odd x + y.
+down by the pane's pattern phase (offsets 19–22, one for each pane): in a pane with phase 0 a dot is black where
+x + y is even. Scrolling a pane subtracts the distance scrolled in pixels from its phase, modulo 8, with the
+distance limited to ±32,767 (`18.01`: rows × row height, or `0x7FFF` beyond 2,520 rows of 13 pixels), so a long
+jump of the thumb adds 7 whichever way it goes. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
+Monaco 9, so their dots fall on odd x + y.
+
+**Page breaks** (spec §14) are drawn over the gridline after the row or column each one stores, the bottom
+gridline of the row or the right gridline of the column, across the pane's cells, in a pattern that is black but
+for one pixel in eight: row *r* of the pattern is clear only in column *r* − 1 (`FE 7F BF DF EF F7 FB FD`),
+lined up and rotated by the pane's phase as the gridlines are. They show whether or not the gridlines do
+(`Render Page Break` samples, matched pixel for pixel).
 
 **Borders** are solid lines on a cell's edges: the left border on the gridline before the cell, the top border on
 the gridline above it, the right and bottom borders on its own gridlines.
@@ -215,16 +269,27 @@ formula's text or a constant (numbers in General), from *L* + 2, left aligned an
 
 **The selection.** Each selected area is inverted from the pixel left of the gridline before its first column to
 the pixel right of the gridline after its last column, and from the pixel above the gridline over its first row to
-the pixel below the gridline under its last row, clipped to the cell area. The active cell is then inverted back
+the pixel below the gridline under its last row, clipped to the cell area. In a split window each pane does this from
+its own first row and column, whether or not the area shows in it, so an area ending in the column just before a
+pane's first still inverts that pane's first pixel across (`Render Split Geneva 12`). The active cell is then inverted back
 inside a one-pixel frame, from *L* + 1 to *R* − 3 and from its top + 1 to its bottom − 3, so it shows as it is
 with an inverted outline.
 
 **The sheet's end.** Below row 16384 and right of column IV the window is grey (`gray`, the headings' strip
 included), and the last row's and column's gridlines are solid lines.
 
+**Split windows** (spec §13, offsets 37 and 39). Split across at *S*, the upper panes end at *S* and the lower ones
+start at *S* + 4, without headings of their own, below a bar of two black lines across the window at *S* and
+*S* + 3, white between them except in the scroll bar. Split down at *S* the same, the lines running from the top of
+the window to the bottom; where the bars cross, each bar's white is drawn over the other's lines. Each pane draws as
+an unsplit window does, from its own top row (offset 3 or 5), left column (11 or 12) and pattern phase, clipped to
+the pane, and the headings belong to the upper and left panes (`Render Split` samples, matched pixel for pixel).
+
 **Scroll bars.** The System's scroll bars sit on the content area's right and bottom edges, 16 pixels wide, with
 the grow box in the corner. Excel draws a black split box, 4 pixels long, before each bar's first arrow; dragging it
-splits the window (spec §13, offsets 37 and 39). The thumb is a 14 × 16 white square inside the track, which is filled
+splits the window. A split bar has no split box and is in two parts, each a scroll bar of its own with an arrow at
+both ends: the first from the window's edge to *S*, its last pixel on *S* − 1, and the second from *S* + 4, with
+black between them. Each part's thumb shows its own panes' top row or left column. The thumb is a 14 × 16 white square inside the track, which is filled
 with `ltGray`. The bars are controls with a minimum of 0: the horizontal bar's value is the left column and its
 maximum 255, the vertical bar's maximum is 17982 and its value comes from the top row (`18.0c` sets them,
 `18.01` and `18.11` set the value with `SetCtlValue`, and dragging the thumb maps the value back with `18.13`;
@@ -237,11 +302,575 @@ so that the thumb moves for each of the first rows, and the 16,343 rows between 
 | 20–16362 | ((*r* − 20) × 16344 + 8171) ÷ 16343 + 819 |
 | 16363–16383 | ((*r* − 16363) × 819 + 10) ÷ 20 + 17163 |
 
-Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF` 1) puts the thumb value × travel ÷
-maximum pixels along its travel, the track's length less the thumb's, rounding up only when the remainder is more
-than half the maximum: (column × travel + 127) ÷ 255 for the horizontal thumb.
+Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF` 1 in the Data disk's System, at
+`2AE`) puts the thumb (value − minimum) × travel ÷ (maximum − minimum) pixels along its travel, the bar's length less
+three times its width (both arrows and the thumb), rounding up only when the remainder is more than half the
+divisor (`46A`), and starts it one arrow in from the bar's end: (column × travel + 127) ÷ 255 for the horizontal
+thumb. The vertical thumb's 17 captured positions follow from this and the values above. Excel 1.03 sets the bars
+the same way, and its captured windows scrolled to rows 2 to 16383 match.
+
+Excel 1.5 runs the bars only over the part of the sheet in use. Each bar's value is its panes' top row or left
+column (`18.01` in 1.5 reads them from window record offsets 186 + 2 × pane and 194 + pane), and `18.0c` in 1.5
+sets the vertical bar's maximum to the larger of the last row in use (state word `0x014` − 1) and 19, and the
+horizontal bar's to the larger of the last column in use (`0x274` − 1) and 7, with the frozen row or column as the
+minimum when the panes are frozen. The Control Manager holds a value past the maximum at the maximum, so a window
+scrolled past the sheet's data shows its thumb at the end (`Render Row 200 1.5`, `Render Scrolled Data 1.5`).
+
+Under System 3.2, the windows of Excel 1.03 and 1.5 have the zoom box described under charts below; their sheet
+windows otherwise draw as above, and 18 captured from each release match (`tests/Data/Screens/sheets-1.03.txt`,
+`sheets-1.5.txt`).
+
+## Printing and Print Preview
+
+Excel prints a sheet a page at a time, drawing each page into the printer's port with the same pane-drawing code it
+draws windows with (`09.02`), on a window state built for the page (`51.21`). With Print's Preview box ticked it
+draws each page into an invisible window instead, recording it as a QuickDraw picture (`51.1f`, `OpenPicture`
+framed by the print record's page rectangle), and shows the picture shrunk in the "Preview: Page *n*" window
+(`51.22`, `51.25`). `ExcelPrintPreview` follows this section: `GetPages`, `GetPagePicture`, which gives the picture
+byte for byte as Excel 1.00 records it (checked against pictures cut out of the Mac's memory, docs/Testing.md), and
+`Render`, which draws the window.
+
+**Settings.** The print record (spec §14) gives the page and paper rectangles in the printer's dots, the margins,
+the header and footer and whether headings and gridlines print. A sheet with none prints with Page Setup's
+defaults: header `&f`, footer `Page &p`, margins 0.75, 0.75, 1 and 1 inch, headings and gridlines on, and the
+ImageWriter driver's own record: US Letter at 80 dots per inch across and 72 down, page (0, 0, 752, 640) on paper
+(−36, −20, 756, 660). The ImageWriter on Excel 1.00's Data disk offers, in its part of the Page Setup dialog:
+
+| Paper and options | Printer's dots per inch | Page | Paper | Paper's dots per inch | Preview scale |
+|---|---|---|---|---|---|
+| US Letter | 80 × 72 | (0, 0, 752, 640) | (−36, −20, 756, 660) | 80 × 72 | 3 |
+| US Legal | 80 × 72 | (0, 0, 968, 640) | (−36, −20, 972, 660) | 80 × 72 | 4 |
+| A4 Letter | 80 × 72 | (0, 0, 800, 640) | (−36, −10, 804, 650) | 80 × 72 | 3 |
+| International Fanfold | 80 × 72 | (0, 0, 824, 640) | (−36, −10, 828, 650) | 80 × 72 | 3 |
+| Computer Paper | 80 × 72 | (0, 0, 752, 1072) | (−36, −24, 756, 1096) | 80 × 72 | 3 |
+| US Letter, Tall Adjusted | 72 × 72 | (0, 0, 752, 576) | (−36, −18, 756, 594) | 72 × 72 | 3 |
+| US Letter, Wide | 72 × 72 | (0, 0, 576, 752) | (−18, −36, 594, 756) | 72 × 72 | 3 |
+| US Legal, Wide | 72 × 72 | (0, 0, 576, 968) | (−18, −36, 594, 972) | 72 × 72 | 3 |
+| US Letter, 50 percent | 80 × 72 | (0, 0, 1504, 1280) | (−72, −40, 1512, 1320) | 160 × 144 | 3 |
+| US Letter, No breaks between pages | 80 × 72 | (0, 0, 792, 640) | (0, −20, 792, 660) | 80 × 72 | 3 |
+
+Wide turns the page: its record's `wDev` has bit 1 clear, which swaps the paper's size in 1/120 inch (below). The 50
+percent reduction lays the page out at twice the dots, which the preview converts back (below), so its page shows at
+half the size on the same paper.
+
+**Where things go** (`51.3d`, `51.14`). The paper's resolution is its size over its size in 1/120 inch (the record's
+`iPageH` and `iPageV`): 80 × 72 for the ImageWriter. Each margin is inches × that resolution, rounded to the
+nearest dot (halves to even: 0.30625 inch is 24 dots across, 0.3125 is 22 down) and at least 0, and the
+**printable rectangle** is the paper less the margins, within the page: (36, 40, 684, 600) by default. The header
+and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page, (0, 40, 720, 600)
+whatever the margins.
+
+**Pages** (`51.18`–`51.1c`). With a print area (the `Print_Area` name), Excel prints each of its ranges in turn,
+just those cells. Otherwise it prints from row 1 and column A to the last row and column with a value, a border
+or Fill alignment (`51.19`), and on past that column as far as any text runs: unless it is right aligned, a text
+needs its width and 2 pixels (centred text half of that and its column's width) from its own column on, so a long
+text in column C prints columns A–G even when C is the last column with anything in it. The columns go into bands:
+a band ends at a manual column break, at its last column, or where the row headings' width, the band's columns and
+the next column would be wider than the printable rectangle less the title columns (a column wider than that gets
+a band of its own). Down each band the rows go into pages of (printable height ÷ row height) rows less one for the
+headings' row and one for each title row (48 rows of Geneva 10 by default), a manual row break ending a page early.
+Pages are numbered down each band, then across, and on from one print area's range to the next. A sheet with
+nothing in it prints nothing.
+
+**Print titles** (the `Print_Titles` name: whole rows, whole columns or both) print on every page, as the panes of
+a window split without its bars: the title rows above the page's rows and the title columns left of its columns,
+the panes drawn top left, top right, bottom left, bottom right, each as below, the upper ones with the column
+headings and the left ones with the row headings (`51.21`, `19.10`). A page's own rows and columns still start
+where its range starts, so the first page repeats the titles when they are the range's first rows.
+
+**A page** (`51.21`, `09.02`, `09.03`, `09.0c`), in the order Excel draws it, in the standard font:
+
+1. The header, in a band as tall as the font's ascent + descent + 1 at the top of the header area.
+2. The cells' rectangle sits one dot inside the printable rectangle's top left corner, as wide as the row headings
+   (the window's heading width), the title columns and the page's columns and as tall as the headings' row, the
+   title rows and the page's rows. When
+   gridlines or headings print, it is framed with a one-pixel line one dot outside its top and left edges.
+3. Each pane, in `patOr`: with row headings, in bold, a line down the headings' right edge, a line under the
+   column headings (if any) and under each row, and each row's number centred ((left + right of the strip −
+   width) ÷ 2, rounded down); then with column headings a line under them across the columns, and in bold each
+   column's letter centred in its column less its right gridline ((width − 1 − letter's width) ÷ 2 in), and a
+   line down that gridline, the row's height − 2 long; then 4 to 6 in that pane.
+4. With gridlines, in grey (`patOr`): a line along each row's bottom and down each column's right edge, from the
+   gridline before the cells. A hidden first column moves their start back to the visible column before it, and a
+   hidden last column moves their end on to the one after it.
+5. Each cell's borders in black, a column at a time down the page: left, right, top and bottom, each through the
+   gridline pixels as on screen.
+6. The cells, a row at a time, as on screen (this document's "Drawing cells"), with the nearest cell beyond the page
+   on each side drawn when its text runs onto the page. Instead of clearing the stretch under a text, Excel rubs out
+   with white lines the vertical gridlines it covers: each gridline from the text's start up to its end or the
+   stretch's last gridline, going on from where the row's last rubbing out stopped (`19.06`). A Fill, or a text at
+   least its column's width − 2 wide, is clipped to its row (`19.08`) from the nearest cell on the page with a value
+   on its left (from that cell's right edge) to the nearest on its right, on the page or past it (to the pixel before
+   it), or else to the cells' edges, whatever the alignment; hidden columns let it through, and on the right a Fill
+   passes only blank Fill cells. With formulas shown every cell prints its formula from 2 pixels into its doubled
+   column, clipped to that column.
+7. The frame again, and the footer in a band at the foot of the header area.
+
+**The header and footer** (`51.2b`–`51.2e`). The text is in sections, starting centred: `&L`, `&C` and `&R` end the
+section so far and start one aligned left, centred or right, plain again; `&B` and `&I` make the whole section bold
+or italic; `&P` is the page number, `&F` the window's title (with its volume, `Data:Sales`, for a file on another
+disk), `&D` the date (`IUDateString`, short: `11/28/26`), `&T` the time (`IUTimeString` without seconds: `9:29 PM`),
+and `&&` an `&`; any other letter after `&` is dropped, and an `&` at the end is printed. Each section is drawn in the
+band, clipped to it, 2 pixels in from its left or right edge or centred ((band's width − text's width) ÷ 2), on a
+baseline one ascent below the band's top.
+
+**What the picture records.** QuickDraw records each drawing call against what it last recorded: the clip region when
+it changed, then for text the font, face, mode and size, and for a line or frame the pen's mode and pattern, when
+they changed; a line in its short form when both distances fit a signed byte and in its "from" form when it starts
+where the last line ended; text with a horizontal, vertical or both step from where the last text started when each
+fits an unsigned byte; a frame of the last rectangle as "same". The System on Excel 1.00's Data disk patches
+`StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
+where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
+
+**The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
+per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
+only the 50 percent reduction's. The window fills the screen below the menu bar, its contents at
+(0, 38)–(512, 342). Its scale is the smallest whole number from 2 that fits the paper, shrunk, in 512 × 306 pixels,
+at most 7: 3 for US Letter. The paper's top left corner is put at the window's local (0, 0) and the window's origin
+moved to centre it ((paper's width ÷ scale − 512) ÷ 2 across, (paper's height ÷ scale − 306) ÷ 2 down, each
+rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
+bigger all round, and its shadow; frames the paper, draws a two-pixel shadow along its right edge from 2 pixels
+below its top and along its foot from 2 pixels in, and whitens it inside. Next, the default button, is 50 × 20
+pixels, 15 to the right of the paper and its top 80 above the paper's foot, with the System's bold outline (a
+rounded rectangle 4 pixels outside it with corners 16 across, drawn with a 3-pixel pen); Cancel is 30 pixels below
+it. The System's push button (`CDEF` 0) is a white rounded rectangle with corners 10 across, its title centred in
+Chicago 12. The screen's rounded corners stay black at its foot. Every pattern, the grey here and the gridlines'
+in the page, lines up with the window's local coordinates after `SetOrigin`, not with the screen: for US Letter
+the two kinds of alignment give the same grey, but with A4's origin (−146, −13) they are a pixel apart.
+
+**Full size** (`51.22`, `51.3c`, `51.3b`). A click on the paper shows the page full size: scale 1, the origin moved
+by the clicked point (in local coordinates) times the old scale − 1, so that the spot clicked stays under the
+pointer, and the window drawn as above without the buttons. The full-size paper runs past the window, and what
+Excel draws stays inside its contents. Another click goes back to the shrunk page, and a click with Option held
+down drags the page about (`51.23`), neither of which `ExcelPrintPreview` draws.
+
+**Excel 1.03 and 1.5.** Both lay out and record pages as 1.00 does, and draw them in the preview the same way, with
+two differences, both read from 1.5's code; 1.03's code and captures match 1.00's. Each release's &f prints the
+window's title, which from 1.03 on has no volume (`Print Basic`, not `Print:Print Basic`). Under System 3.2, which
+both run under, the fonts are that System's: it has no Geneva 14, so a sheet in Geneva 14 gets the rows and widths
+of Geneva 12 scaled, as in its windows.
+
+* Excel 1.5 draws a page's borders a different way (`09.05` in 1.5, the counterpart of 1.00's `09.03`). Going
+  down each column in turn as 1.00 does, it gathers each cell's left, right, top and bottom border into lines: a
+  list of vertical lines, at most 25, kept in order of x, and one of horizontal lines, at most 60, in order of y,
+  each line one stretch from a start to an end. A border on a line already in the list that touches or overlaps
+  its stretch extends it; one that does not makes Excel draw the stretch there and keep the new one; a border on a
+  new line goes into the list in its place, and when the list is full Excel first draws and drops its first line.
+  When the pane's cells have all been gone through, Excel draws the vertical lines left to right, then the
+  horizontal ones top to bottom, each with `MoveTo` and `LineTo`. So a border two cells share is drawn once, and the
+  bottoms of a row of bordered cells as one line.
+* Excel 1.5's Preview window has four buttons, each 75 pixels wide (its string `0x206A`, read when it starts) and
+  20 high, 15 pixels right of the paper (`58.26` in 1.5): Print, its top 50 pixels below the middle of the paper's
+  height ((bottom − top) ÷ 2 + 50 in the local coordinates, the paper's top at −1); Cancel 30 pixels above it;
+  Previous 60 above Cancel; and Next, the default button with the bold outline, 30 above Previous. Previous shows on
+  every page. When the preview is shown another way (`58.34` sets a flag that `58.18`, the Print command's,
+  clears), Excel instead moves Previous off the window and puts the outline round Cancel, which no capture shows.
+  The Page Setup dialog's check box is called "Page Preview".
+
+**Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
+rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
+edge times the destination's size over the frame's, rounded to the nearest (halves away from the edge), so lines
+stay a pixel wide; each clip with `MapRect`. Text goes to `StdText` with the destination's size as numer and the
+frame's as denom. The System's patch draws nothing for a size of 8 or less that the scale shrinks to half or less
+across, and splits long text as above. The Font Manager looks for the text size times numer.h ÷ denom.h, rounded
+(halves up), and finds a bitmap for it as for any size with no bitmap (above): for Geneva 10 at 214/640 it looks
+for 3 and draws from Geneva 9. The scale it returns, across and down separately, is `FixMul`(`FixRatio`(numer,
+denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
+as for any scaled size (above), with each direction's own scale.
+
+## Automatic axis scales
+
+When Excel 1.00 draws a chart it works out every scale field marked automatic (spec §16.5) and writes the result
+into the scale record, which Save then writes out: a chart Excel has drawn holds the values it drew with
+(`37.0a` in 1.00). A pie chart has no axes and its scale is left alone. Every step below uses Excel's own
+floating-point operations in this order; `ChartScale.SetAutomaticValues` follows them and gives the same doubles
+for every chart sample, Excel's own from 1.00, 1.03 and 1.5 among them.
+
+**The data** (`37.16`): the smallest and largest value on the axis, over the chart's series. With an overlay, the
+main chart plots the series before the overlay's first series and the overlay the rest.
+A chart with no series keeps its scale as it is.
+
+* A stacked chart (header bit 13, not scatter) runs from 0 to the largest total of a category's values, each
+  counted positive: two series of −1, −2, −3 and −4, 5, −6 give 0 to 9 (`Scale Stacked Negative`).
+* A 100% stacked chart runs from 0 to 100.
+* A scatter chart's X axis takes the series' category numbers, or 1, 2, … for a series that has none.
+* A logarithmic axis leaves out values that are not positive, and has 1 wherever a linear one has 0.
+* With no values both ends are 0 (1 on a logarithmic axis).
+
+**A single value.** When the data's ends are equal, the minimum moves a tenth of its size away from zero, and
+for a scatter chart the maximum moves a tenth the other way: 5 gives 4.5 to 5, or 4.5 to 5.5 in a scatter chart.
+All zeros give 0 to 1.
+
+**Fixed fields.** A fixed minimum or maximum replaces the data's. On a logarithmic axis a fixed maximum *m*
+becomes 10 to the power of ⌈log₁₀ *m*⌉, and a fixed minimum, which the record holds as an exponent *e*, becomes
+10 to the power of ⌊*e*⌋.
+
+**Starting at zero.** Unless the minimum is fixed or the chart is a scatter chart, a scale whose data does not
+straddle zero starts at zero when the range is at least 8% of the end furthest from zero (|100 × range ÷ end| −
+10 + 2 ≥ 0): 92 to 100 starts at 0, 93 to 100 and 92.5 to 100 do not. Negative data ends at zero instead. When
+the end it divides by is 0 (data starting at 0 under a fixed maximum below it), the scale never starts at zero.
+
+**The major unit.** With *p* the power of ten below the range (10 to the power of the exponent `Num2Str` gives
+the range, less 1) and *n* intervals, Excel takes the smallest of 10, 20, 50, 100, 200, 500 and 1000 (a table in
+1.00's initial data) at least ⌈100 × |range| ÷ *n* ÷ *p*⌉, and the unit is that × *p* ÷ 100. A fixed end beyond
+the data's other end makes the range negative; the unit is the same as for its size (fixed maximum −20 over data
+0 to 10 gives a unit of 2 and a minimum of −22). 0 to 101 over 10
+intervals needs 10.1, so the unit is 20 × 100 ÷ 100 = 20 and the axis runs to 120.
+
+*n* is the number of tick labels that fit along the axis, from 1 to 10. `37.08` works it out before the labels
+are laid out: it sets the plot area to the space left after the titles and legend (`37.10`), works out the scales,
+and only then measures the labels (`37.09`), takes their room off the plot area (`37.0e`) and sets it again. So
+the count is against that provisional plot area:
+
+* Along a vertical axis: its height, less twice the other axis's label height, divided by the axis's label height.
+* Along a horizontal axis (a bar chart's value axis, a scatter chart's X axis): its width divided by three widths
+  of the digit 0 in the axis's label font.
+
+Each division rounds down. A label height here is the font's ascent and descent and a width that of 0 (in bold
+for bold labels), from `37.0b`, in twips: 20 a pixel (`32.01` maps the window's pixels onto the drawing's twips).
+On screen Excel 1.00 draws a chart's labels at their own size in every window; `30.26`, which picks smaller sizes
+to fit a window's share of each font, belongs to printing: it is reached only through `30.23`, whose two callers both
+print, `30.21` from the print code (`51.34`) and `5a.0c`, which calls the print code itself (`51.28`).
+
+**Wrapping category labels** (`37.2b`, `33.1e`, `33.1f`). A category label's slot is the plot area's width divided
+among the labels (as many as the categories, one fewer when the value axis does not cross between them, divided by
+the categories between labels), but never narrower than a 0; in a bar chart it is a third of the chart area's width.
+Excel converts it to pixels and fills each line a word at a time (`33.21`), a word running to and including the
+next space or hyphen, while the words' widths, trailing spaces included, fit. A first word too wide for its line
+breaks between characters, and a line takes at least one character. A return or line feed ends a line. Excel's own
+column charts with labels from one to nine lines of Geneva 9 (the `Labels` samples) lose exactly 240 twips of plot
+height for each line more.
+
+**The room the labels take** (`37.0e`), on each side of the plot area in turn:
+
+* An axis's labels measure as the largest label's box: its lines of text (each the font's ascent, descent and
+  leading) and its widest line, with a pixel of margin all round (`37.09`, `33.1d`). Category labels are the first
+  series' categories, every so many as the category axis says, each wrapped to its slot. A hidden axis, or one
+  without labels, takes no room.
+* Number labels (`37.2a`, `37.2c`) are not all measured. Excel formats the scale's minimum and maximum, and when the
+  major unit is not whole the minimum plus a unit and the maximum less one, as General shows them in a cell as wide
+  as the label's slot in pixels (at least four 0s wide: `33.01` calls the cell routine `19.0d`), and lays out the one
+  with the most characters, wrapped to the slot. A horizontal axis shares the plot area's width among its intervals;
+  a vertical one has a quarter of the chart area's width. A logarithmic scale's labels are the powers of ten at its
+  ends; one too large for a number has none. Categories that are numbers are labelled 1 to the number of categories,
+  in slots of at least 210 twips.
+* Along the top and bottom of a column or line chart the category axis's labels lie (a bar chart's value axis);
+  along the left and right the value axis's, with 100 twips more.
+* On the side the labels are on (the low side, or the high side when the scale runs in reverse): labels next to
+  the axis take their size less how far the axis is from that side, never less than 0; "low" labels take their
+  size. On the other side only "high" labels do.
+* The other axis's labels overhang the ends: each side takes at least half the other axis's label size, except
+  the value axis's labels on a chart whose value axis crosses between categories (and is not a scatter chart).
+* Each side also takes twice the axis's tick length.
+
+`37.08` takes the room off the left and right first, measuring the labels in the provisional plot area's width;
+then it measures again the labels along the top and bottom (a bar chart's value labels, otherwise the category
+labels) in the narrower width, and takes the room off the bottom and top.
+
+The saved plot area is the provisional one less this room, so a chart Excel has drawn gives back the provisional
+plot area and with it *n* (`ChartDocument.GetLabelSpaces`; `GetTickLabelSize` gives the label box). Label counts worked out this way reproduce Excel's
+scales for all 728 chart saves of the experiments, among them 495 library charts in windows from 100 to 340
+points, with labels in the System font (Chicago 12), Geneva 9 and New York 9.
+
+**The other fields.** An automatic minor unit is a fifth of the major unit. Then each unit, fixed or not, is
+limited: one too small to change either end of the scale becomes the whole range, and one that would divide the
+range into more than 500 parts becomes the range ÷ 500. An automatic maximum moves up and an automatic minimum
+down to a whole number of major units, unless it is one already; the multiple is the unit times the quotient
+rounded towards zero. An automatic crossing point is 0, or the end of the scale nearer to zero when zero is
+outside it. Last, an automatic minimum not below the maximum becomes the maximum less a major unit, and an
+automatic maximum not above the minimum the minimum plus one.
+
+**Overlays.** Each time it draws a chart with an overlay, and both charts have series, Excel works out again
+whether the overlay shares each axis with the main chart (`37.34`), and saves the result in the overlay option
+flags (spec §16.5):
+
+* The value axis is shared when either chart's value axis is hidden (its line pattern is 0, as Excel makes an
+  overlay), neither chart is a pie, both are bar charts or neither, and both are 100% charts or neither. The chart
+  whose axis is hidden takes the other's logarithmic and reverse-order settings.
+* The X axis is shared when both are scatter charts. It is also shared when either chart's category axis is hidden,
+  neither is a pie or scatter chart, and both are bar charts or neither. The chart whose axis is hidden takes the
+  other's reverse order (of its X scale for a scatter chart) and, for scatter charts, its logarithmic setting; the
+  overlay takes the main chart's crossing between categories.
+
+On a shared axis both charts get the range of their data together (`37.2f`): the smaller minimum and the larger
+maximum of the two, each chart's own taken as above. A scatter overlay with 2 points on a scatter chart with 3 gets
+the main chart's X axis, 1 to 3. The scale counts as a scatter chart's only when both are scatter charts.
+
+**Logarithmic scales** (`37.2d`) hold exponents of ten. The maximum is ⌈log₁₀ max⌉, allowing 1E−10 for rounding
+in the logarithm, and the minimum ⌊log₁₀ |min|⌋: 0.5 to 30 gives −1 to 2. The minor unit is 1, and the major unit
+is (⌊range⌋ − 1) ÷ (*n* − 1) + 1 in whole numbers, where *n* is not limited to 10. An automatic maximum is then
+the minimum plus the range moved up to a whole number of major units.
+
+## Laying out a chart
+
+When Excel 1.00 draws a chart it lays it out from the outside in (`37.03`), in twips, with vertical coordinates
+running upwards from the chart area's foot (so a box's top field is its lower edge, spec §16.5):
+
+1. **The chart area** fills the drawing less its margins. A chart Excel has not drawn gets 15/16 of the drawing's
+   width and 23/25 of its height, centred: 9075 by 4784 twips in the 9680 by 5200 drawing of a new chart, with
+   margins of 302 and 208. After that Excel scales the saved chart area with the window, so a chart's layout
+   follows its history; the saved one is the one to start from.
+2. **The border and shadow** (`37.04`): a border takes its weight plus two pixels off each side, and a shadow a
+   fortieth of the chart area's smaller side more off the right and bottom (`Draw Chart Area Border`, `Draw Chart
+   Area Shadow`, `Draw Chart Area Border Shadow`). The automatic title stands below the border.
+3. **The title** (`37.07`), laid out in four-fifths of the chart area's width, takes its box and 5% of the chart
+   area's height off the top. A text object's box (`33.1d`) is its lines and widest line with a pixel of margin all
+   round, a pixel more each side for a border; a shadow adds a fortieth of the chart area's smaller side to the
+   room it takes (`38.02`). Its font is the Macintosh number and size at mem 20 and 21 (spec §16.7): Geneva 10 in
+   Excel's own charts, 0 and 0, the System font at 12, in the library's. A chart without a title of its own but with a single named series is titled with the
+   series' name, in Geneva 9: `37.07` sets its font from the chart's title object (`33.22`), which `0f.02` copies
+   from the template text object `0f.0d` makes, whose font `0f.10` sets to Geneva 9, plain. Library charts lose
+   280 + 5% at every window size. Excel's own charts
+   made from unnamed series have no title.
+4. **The legend** (`57.00`–`57.04`): its entries are the series' names, or a single series' categories (not in an
+   area chart, or with an overlay's series). Each entry is a key, as wide as the legend font's ascent and widest
+   character, and its text, wrapped beside it, with a pixel of margin all round; entries are 80 twips apart (the
+   spacing is (bits 12–10 of the legend word + 2) × 40). A legend on the right or in the corner stacks them, the text
+   wrapped in a third of the chart area's width; at the top or bottom they go in as many columns as fit the chart
+   area's width (the text in a fifth of it, or its share), rows as even as they can be, no more than half the
+   chart area high. A legend of fixed size keeps its saved box. The box and a pixel (20 twips) come off the bottom,
+   the top or the right, with the legend's shadow (a fortieth of the chart area's smaller side) on top of them
+   (`57.04`, `38.02`; `Draw Legend Thick Shadow`); a corner legend takes them off the right and the top, unless it is more than half the chart
+   area high, when it goes on the right.
+5. **The tick length** of both axes is the smaller side of what is left, divided by 70.
+6. **The axis titles** (`37.05`, `37.06`), the category axis's first: a title beside the plot area (the value
+   axis's, or a bar chart's category axis's) is laid out in a fifth of the chart area's width and takes its box's
+   width and 20 twips off the left; one below it, in half the width, takes its box's height and 20 twips off the
+   bottom. Vertical text swaps the widths, and stacks its characters, each a line high, in columns an M wide with an
+   n between them (`33.1e`); from Excel 1.01 on the columns are a W wide, for the layout and for drawing (`33.1e`
+   and `33.1b` in the French 1.01, `31.1e` and `31.1b` in 1.03, `33.20` and `33.1d` in 1.5), a pixel more in
+   Geneva 10 (`Draw Arrow 1.01`, `Draw Arrow 1.03`, `Area Drop Lines`). A centred vertical title in Geneva 12 or
+   24, whose W is 2 or 4 pixels wider than its M, shows it on screen in every release (`Draw Vertical Title
+   Geneva 12` and `24`, saved and captured in 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5): drawn with the other
+   letter, each window differs by 104 to 416 pixels.
+7. **The provisional plot area** is what is left: Excel counts the tick labels that fit against it (`37.0a`, below),
+   works out the scales, and takes the labels' room off it (`37.0e`) to leave the plot area.
+
+Each step takes its room off one side (`37.0f`), but never leaves less than a quarter of the chart area's width or
+height; below the plot area the top first moves up as far as the chart area allows. Laid out this way, every chart
+Excel 1.00 saved without an overlay comes out with the plot area and tick length it saved: 745 charts, with titles,
+legends in every position and axis titles among them, and library charts Excel had not drawn before
+(`ChartDocument.LayOut`). Charts Excel 1.03 and 1.5 saved differ by a pixel or so in places: 1.03's value labels of
+fractions and its scatter X labels, 1.5's automatic titles and automatic axis titles.
+
+## Drawing a chart
+
+Excel 1.00 draws a chart in twips and maps each point to the window's pixels as it goes (`32.04`): across, a twip
+coordinate becomes x × (window width − 16) / drawing width, and down, (drawing height − y) × (window height − 16) /
+drawing height, both truncated, where the window's size is words 3 and 2 of the chart's window block. A length
+mapped on its own (`32.02`) is truncated the same way, so where Excel draws a line by its length rather than to its
+end, the end can fall a pixel short of the mapped point. The chart's drawing coordinates are the chart area's plus
+the margins (spec §16.5), its foot standing the top margin up from the drawing's. Each margin is half what the chart
+area leaves, rounded down, so where that is odd the spare twip lies above the chart area, not below it: with it
+below, 39 of the windows captured from Excel 1.00, 1.03 and 1.5 differ, the `Draw Geneva 9 Window` charts, sized for
+it, among them.
+
+**Lines.** Every line is QuickDraw's: a one-pixel pen run from the top end down a scanline at a time, each row a
+slab whose edges start half a pixel in and half the slope along and step by the slope, 16.16 fixed point with the
+slope truncated (the Mac Plus ROM's DrawLine). Excel moves to a point and draws a line of a given length
+(`32.05`, `32.07`), with the start half a pen left of and below the point. The pen is the line's weight square,
+(weight + 1) × 20 twips mapped across and down (`38.00`, `38.01`): a pixel for a hairline, 2 for medium, 3 for
+thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines, drop and hi-lo lines and series lines take their own weight
+(`Draw Medium Lines`, `Draw Thick Lines And Axes`); a column's frame stays a pixel whatever its weight
+(`Draw Thick Column Borders`):
+
+* **Axes** (`3a.03`) run from the plot area's foot or left edge for the plot area's height or width. The value axis
+  stands at its saved position in a column or line chart; a bar chart swaps the two axes.
+* **Ticks** (`3a.04`–`3a.06`) are drawn a 70th of the plot area's smaller side long, and at least a pixel and a
+  half (`3a.00`; the saved tick length, a 70th of the chart area's, only lays the chart out). A tick outside or
+  across starts its length out from the axis and runs back to it. Minor ticks are a 100th of the plot area's
+  smaller side long, at least a pixel and a half, and follow the same rule (`3a.00`, `3a.04`): at every minor unit
+  of the value axis, the major places included, and every half category of the category axis (`Draw Minor Ticks`,
+  `Draw Minor Ticks Cross`).
+* **Gridlines** (`3a.08`, `3a.0f`) cross the plot area in their pattern and weight, before the axes are drawn: the
+  value axis's minor then major, then the category axis's. None is drawn where the other axis's line stands when
+  that axis shows, and each is clipped to the plot area widened across it by (pen − 1) / 2 + 1 pixels (`3a.0c`;
+  `Draw Thick Gridlines`). Minor gridlines on a logarithmic scale fall at 2 to 9 times
+  each power of ten.
+* **The order**: the chart and plot areas, gridlines, axes and ticks, then the series, then the tick labels, the
+  legend and the text objects. The main chart is drawn first and an overlay over it.
+* **Text** (`33.1b`): every label, legend entry and text object is drawn a line at a time (`33.09`), and each line
+  first erases its own rectangle, from a pixel left of the line to its end and from its ascent above the baseline to
+  a pixel below its descent (`33.0a`), unless the text's box is filled solid black or white. So a marker, column or
+  axis under a label is cut away only behind its lines (`Draw Log Point Below Axis`, `Draw Labels Column
+  Negative`, the wrapped labels of `Draw Overlay Axis`). The text is clipped to its box.
+* **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
+  run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
+  when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
+  (`37.23`), mapped without the pen's offset. A stacked line chart plots each point at the running total of the
+  values' sizes so far, as a stacked column stands (`Draw Stacked Line Labels`); its labels show the point's own
+  value.
+
+**Markers** (`53.08`) are 8-pixel bitmaps from Excel's resources, from 4 pixels left of and above the point to 3
+right of and below it: Excel clears a mask a pixel larger than the marker, then draws the marker (CopyBits, srcBic
+then srcOr), so lines stop a pixel short of it. The star has no mask. Automatic markers and patterns go through the
+markers and patterns in turn, series by series (`3c.03`), the overlay's series first: the main chart's count on
+from the overlay's.
+
+**Columns and bars** (`39.03`, `39.04`, `39.00`): each category's share of the plot area holds its series' columns.
+A column is 100 units wide, the next series' starts a column and the overlap further on, and half the gap between
+clusters lies either side, so a column is the share × 100 / (gap + (series − 1) × (100 + overlap) + 100). A column
+runs from where the category axis crosses to its value. Its corners are mapped to pixels; a column no pixel wide
+is drawn one pixel wide, and one no pixel high is not drawn. It is filled with its pattern and framed with a
+one-pixel pen. A bar chart's categories run up from the plot area's foot (`37.24`). A stacked column runs from the
+running total of the values' sizes below it to the total including its own, as a percentage of the category's
+total in a 100% chart; it still stands a column and the overlap on from the series before it (`39.04`).
+
+**Areas** (`55.00`, `55.01`): each series is a polygon along its tops and back along its base: the series below's
+tops when stacked, which adds the values' sizes; otherwise the category axis's line moved half a pen (10 twips)
+toward the series, so the area leaves the axis showing (`55.02`). QuickDraw fills it as
+the region its edges make: each edge that is not upright adds inversion points where its left edge, worked out as
+DrawLine works it out, steps to another pixel (PutLine). The border (`55.01`) runs along the tops, clipped short of
+the last point; down the right side a pen in, from the last point (a pen lower when the tops fall to it) to a pen
+above the base; and down the left side from the first point to a pen above the base. It does not run along the
+base, so an area whose values are all on the axis shows only its tops (`Draw Zero Stacked Area`).
+
+**Clipping** (`31.03`, `31.06`): the series are clipped to the plot area within the chart area, its foot taken 60
+twips (three pixels' worth at 72 dots an inch) lower for line, area and scatter charts, and a scatter chart's right
+side as much further. Hi-lo lines and markers are clipped instead to the plot area widened by 4 pixels on every
+side, within the chart area (`53.00`, `54.00`); drop lines to the plot area widened by 4 pixels left and right only
+(`3c.06`; `Draw Thick Drop Lines`, whose thick line would otherwise run a row past the axis). Labels are not
+clipped by the series.
+
+**Pies** (`56.00`–`56.05`): the pie is a circle as wide as the plot area's smaller side, in its middle (`56.01`).
+Each slice runs from the running total of the values' sizes so far, as a share of 360°, truncated to whole
+degrees (`Draw Pie Values`: 20.57° is drawn at 20°), turned by the first slice's angle (`56.02`). The pie shrinks to 100/(100 + the largest explosion) of that (`56.0e`, `56.0f`), and
+a slice pulled out moves along its middle angle by the diameter × its explosion / 200, in Excel's sines, mapped as a
+length (`56.0d`). A slice is filled with FillArc, which only a chart that varies by category does for
+automatic slices, and its edge drawn with FrameArc and its two radii. QuickDraw's oval takes, on each scanline,
+half-pixel steps out from the centre while (2x/w)² + (2y/h)² stays within 1, y measured to the row's middle; a
+frame takes away the oval a pixel inside; an arc keeps what lies between the rays at its start and stop angles,
+clockwise from 12 o'clock. A radius runs from the centre to the circle's edge, at half the sum of the rect's sides
+plus the side times Excel's sine of the angle (a table of round(32767 × sine) for each whole degree, `56.06`), and
+both ends are moved a pixel by the pen according to the radius's quadrant (`56.05`).
+
+**Drop lines and hi-lo lines**: a drop line (`3c.04`) runs from half a pen off a point to the category axis, its length truncated to pixels, and none is drawn
+on the category axis or where the value axis stands (`3c.05`). A line chart draws each series' drop lines as it
+draws its lines, an area chart once every area is drawn, from the top series' points. Hi-lo lines (`53.01`) run, at
+each category, from half a pen off the lowest point up to the highest, after the lines and before the markers. A
+column or area chart with drop lines starts its automatic patterns 2 on, or 4 on when the drop lines are 50% grey
+(`3c.03`).
+
+**The chart and plot areas** (`31.03`, `31.07`–`31.09`) are drawn first, the chart area only for the main chart.
+Each is its box mapped as a rectangle (`38.04`): its lower left corner mapped as a point, its width and height plus
+19 twips mapped as lengths. A shadow (spec §16.5) is the rectangle moved a fortieth of the chart area's smaller
+side down and right, in black; then the box is filled with its background, white under a shadow, and framed a
+pixel inside its right and bottom edges with its border's pattern, in bands as wide and high as the border's pen
+(FrameRect). The legend's area is drawn the same way (`Draw Legend Border Fill`, `Draw Legend Thick Shadow`). An area with no border, background or shadow
+draws nothing.
+
+**Text objects** (`33.1b`): a bordered object moves its text in by the border's pen and narrows its room by twice the pen. Each line is aligned a pixel inside: left,
+right, or centred at (room + 1 − width) / 2, a line's width being its words' widths added up as it was wrapped
+(`33.21`), not the line measured whole. In a font the System has no bitmap for, whose `TextWidth` rounds its total
+down, a hyphen makes that a pixel less: `-0.5` in Monaco 12, drawn from Monaco 9, is 7 + 23 pixels, not 31, so a
+negative tick label stands a pixel right of where its whole width would put it (`Draw Labels Font Monaco`,
+`Draw Labels Font Monaco 24`). Free text is aligned up and down in its room, the box's height less a
+pixel and twice the pen (`33.03`): at the top, at the foot, or centred at (room − text height + 1) / 2. Vertical
+text stacks its characters a line apart in a column an M wide (`33.09`), the first baseline two pixels and an
+ascent below the top; the column erases one rectangle, as wide as its widest character. Text takes its font, size and style from its font descriptor (`33.22`; spec §16.4): bold from bit 4 of the
+style byte and italic from bit 5. Italic text is half the font's ascent wider: a line wraps in that much less
+room and is that much wider when aligned (`33.1f`), and its erased rectangle runs that much further right
+(`33.0a`); vertical italic text is that much taller (`33.1e`). QuickDraw slants each row of the glyphs right by
+half its distance from the bottom of the font's rectangle, rounded down (`Font Codes H3`).
+
+**Arrows** (`52.00`–`52.04`) are text objects (spec §16.7) drawn from the tail, the point of the box nearest the
+tip, to the tip, both mapped as points. A head's barbs stand (length + 1) × 100 twips back along the arrow and
+(width + 1) × 50 twips either side, mapped as lengths and turned onto the arrow by its direction over its length
+in pixels, an integer square root found by Newton's method from the larger side (`52.02`). Under a filled head the
+shaft stops halfway between the barbs' middle and the tip, and otherwise runs to the tip (`52.00`); a filled head is
+the triangle of the tip and the barbs filled with the arrow's pattern, an open one two lines from the barbs to the
+tip. The lines are drawn with a pen the shaft's weight square ((weight + 1) × 20 twips, mapped as lengths across
+and down, `38.01`), each starting half of that left of and above its point (`38.06`). QuickDraw draws a line with
+a wider pen as the pen's rectangle down and right of each point of the one-pixel line.
+
+**The legend** (`57.00`) lays its entries out as the layout does (above): stacked a spacing apart down from the
+top of its box on the right or in the corner, or across in columns as wide as the widest entry and the spacing.
+An entry's box starts a spacing in from the legend's; its key fills the first half of the key's width (the
+legend font's ascent and widest character) a pixel in: a box of the series' pattern as high as the ascent, framed,
+for columns, bars, areas and pie slices; a line through the series' marker, half an ascent above the baseline, for
+lines; the marker alone for scatter charts. The text starts a pixel short of the key's width in, its first baseline
+a pixel and an ascent below the box's top.
+
+**Data labels** (`33.0d`, `33.10`) copy the chart's built-in text objects: −2 for a series' label (point format bit
+11), −1 for each point's (bit 10). Each is laid out in a fifth of the chart area's width and placed at a point by
+its chart type (`33.05`), then aligned on it (`33.08`): centred, starting there or ending there across, and with
+its foot there, centred or its top there up and down.
+
+* A pie's labels (`56.0b`, `56.0c`) stand 9/8 of the radius out along each slice's middle, centred on that point
+  up and down, and across centred when it is within an eighth of the diameter of the middle, otherwise starting
+  there on the right and ending there on the left. A series label shows each slice's category; a point label its
+  value, or with bit 9 its percentage of the total in 0.00% (`Draw Pie Percent Thirds`: 33.33%).
+* An area's series label (`55.03`) is centred halfway up the series between its two middle categories, the
+  middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
+* A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
+  runs down. Its middle is each edge halved, truncated, and the halves added (`39.04`), a twip short of the true
+  middle when both edges are odd, which can move the label a pixel (`Draw Labels Font Geneva 18`); in a stacked chart of more than one series it is centred both ways on the middle of the column's own
+  part (`Draw Stacked Column Labels`), and a bar's is centred across the middle of its part with its foot on the
+  bar's upper edge (`39.04`; `Draw Stacked Bar Labels`); a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
+  right of the point, centred on it up and down. They show the value in its series' values format (spec §16.9;
+`Draw Labels Format Percent`, `Draw Labels Format Scientific`), which for General is General in the room of a
+long line (`Draw Labels General`, `Draw Labels General Line`: 1234.5678, 1.2345E-05, 12345678901). A column too
+short to draw still has its label.
+
+**Labels and titles** sit as the layout put them (above). A label's box is as wide as its text, trailing spaces
+included, and the text is centred in it by its width without them, so a value label in a format whose positive
+section ends in a space, as `$#,##0 ` does, stands half a space right of the others (`Draw Labels Format
+Currency`). Value labels are in the first series' values format and a scatter chart's X labels in its categories'
+(X values') format (`37.3d`; `Draw Labels Format Axis`), General with the room of the label's slot when that is
+General. A user format (19 or more) is looked up in the sheet the series come from (`37.35` makes its format table
+current), and is General when that sheet is not open. Value labels right-aligned a pixel inside the widest
+label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
+centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
+axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
+powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
+centred over the plot area at the top of the chart area.
+
+Drawn this way, all 107 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
+frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
+exploded slices, legends in every position, data labels, titles, axis titles, Geneva 9 labels and windows of a
+dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick
+lines, borders, gridlines, drop and hi-lo lines, bordered and shadowed legends, stacked columns' and lines' labels, `CLOCK.CH`, and charts Excel
+made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
+
+**The French Excel 1.01** draws charts as 1.00 does, with its column of vertical text a W wide (above) and its own
+built-in formats (spec §7): its currency formats put the symbol, from the System's international settings, after
+the number and show negatives with a minus sign (`4 $`, `-2 $` under an English System), so labels in them are
+wider than 1.00's (`Draw Labels Format Currency 1.01`, and the category labels of `Draw Arrow 1.01`, which wrap
+`175,000 $` to `175,0` and `00 $`). Its saves of the 1.00 samples lay out as it saved them, and its windows match
+pixel for pixel (`tests/Data/Screens/charts-1.01.txt`). Excel 1.04 and 1.06 write every 1.00 sample's chart as 1.03
+does, but for bytes left over from memory, and lay them out and draw them the same (eight windows each,
+`tests/Data/Screens/charts-1.04.txt` and `charts-1.06.txt`).
+
+**Excel 1.03** draws charts the same way, with two differences. A new font descriptor gets the default font Excel
+reads from its resources at start-up (`02.00`, `0d.10` in 1.03), Geneva 10, where 1.00's `0f.10` sets Geneva 9, so
+a chart titled automatically from its one named series is titled in Geneva 10. And its windows, under System 3.2,
+have a zoom box at the right of the title bar: an 11-pixel square outline with a 7-pixel one in its top left
+corner, 19 pixels in from the frame's right line, with a white pixel either side. Excel 1.03 opened and saved
+each of the 1.00 `Draw` samples, and 103 of the 106 windows captured match `ChartRenderer` with
+`ExcelVersion.Excel103` and System 3.2's fonts pixel for pixel (`tests/Data/Screens/charts-1.03.txt`), and so do
+the other three once the System's missing fonts are substituted: System 3.2 has no New York (its families are
+Chicago, Geneva, Monaco, Times and Helvetica), so the Font Manager draws a New York label in the application font,
+Geneva, at the same size, scaled as usual (`Font Codes H1`, `H3`, `H4`; `MacFontSet.GetFont` substitutes the same
+way). With Geneva 18's taller labels `Font Codes H4` fits 4 to 7 value labels where 1.00 fitted 8 to 10.
+
+**Excel 1.5** has the same automatic title font and zoom box. It saves the category count as a word over header
+bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from the series, as Excel does when it
+draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
+has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). And
+it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
+(`33.0a`: a pixel for Geneva 9, two for Chicago 12), but like the rest of the text's drawing no further than its box,
+which `33.1d` clips to (`31.06`, as `33.1b` does in 1.00). A legend's or a title's box leaves room for the whole
+widening; a tick label's box is its text and a pixel of margin, so a pixel of it shows there whatever the
+font: Geneva 9 to 24, Chicago 12 and Monaco 12 and 24 alike, where the category labels lie over a column that
+runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw Labels Column Negative 1.5`). It lays a legend at the side out 120 twips wider (`5e.04` in
+1.5, `57.04` in 1.00), and takes a value format of 19 or more from the sheet the series come from, when it is open:
+`PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). With these, every chart
+sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
+captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
 
 ## Open questions
 
-* How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap, and what a later System's `FOND`
-  resources change in bold headings of that size.
+* How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
+  MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
+* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
+  width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.

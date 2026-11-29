@@ -106,36 +106,46 @@ internal sealed class MacFont
 
     /// <summary>
     /// Finds the font Excel 1.00 draws with, or null for a family its System lacks. A size with no bitmap is
-    /// scaled from the next larger size, or the largest there is (docs/Display.md).
+    /// scaled from the bitmap the Mac Plus ROM's Font Manager picks: twice the size (below 64), half of it (when even),
+    /// the next larger size, or the next smaller (docs/Display.md).
     /// </summary>
     public static MacFont? Find(int number, int size)
     {
-        MacFont? larger = null;
-        MacFont? largest = null;
+        if (size <= 0)
+        {
+            return null;
+        }
+
+        if (Bitmap(number, size) is { } exact)
+        {
+            return exact;
+        }
+
+        var bitmap = (size < 64 ? Bitmap(number, 2 * size) : null) ?? (size % 2 == 0 ? Bitmap(number, size / 2) : null);
+        for (int s = size + 1; bitmap is null && s < 128; s++)
+        {
+            bitmap = Bitmap(number, s);
+        }
+
+        for (int s = Math.Min(size, 128) - 1; bitmap is null && s > 0; s--)
+        {
+            bitmap = Bitmap(number, s);
+        }
+
+        return bitmap is null ? null : new MacFont(bitmap, size);
+    }
+
+    private static MacFont? Bitmap(int number, int size)
+    {
         foreach (var font in s_fonts)
         {
-            if (font.Number != number)
-            {
-                continue;
-            }
-
-            if (font.Size == size)
+            if (font.Number == number && font.Size == size)
             {
                 return font;
             }
-
-            if (font.Size > size && (larger is null || font.Size < larger.Size))
-            {
-                larger = font;
-            }
-
-            if (largest is null || font.Size > largest.Size)
-            {
-                largest = font;
-            }
         }
 
-        return size <= 0 || (larger ?? largest) is not { } bitmap ? null : new MacFont(bitmap, size);
+        return null;
     }
 
     /// <summary>Gets the advance width of a Mac Roman character, as <c>CharWidth</c> gives it.</summary>
@@ -173,13 +183,20 @@ internal readonly struct TextMeasure
 
     private readonly bool _fitPerCharacter;
 
-    private TextMeasure(MacFont? font, int unit, bool bold, bool fitPerCharacter = false)
+    // The width General divides by, when it is not the font's own (WithDigitWidth); 0 otherwise.
+    private readonly int _digitWidth;
+
+    private TextMeasure(MacFont? font, int unit, bool bold, bool fitPerCharacter = false, int digitWidth = 0)
     {
         _font = font;
         _unit = unit;
         _bold = bold;
         _fitPerCharacter = fitPerCharacter;
+        _digitWidth = digitWidth;
     }
+
+    /// <summary>The same measure, dividing by another digit width (docs/Display.md: the bold digit width left behind).</summary>
+    public TextMeasure WithDigitWidth(int width) => new(_font, _unit, _bold, _fitPerCharacter, width);
 
     /// <summary>Counts characters: every character is one unit wide.</summary>
     public static TextMeasure Characters => new(null, 1, false);
@@ -204,7 +221,7 @@ internal readonly struct TextMeasure
     private int Adjust => _font is { IsReal: false } ? 1 : 0;
 
     /// <summary>The width of a digit, as Excel divides by it to count the characters that fit.</summary>
-    public int DigitWidth => Width('0') + Adjust;
+    public int DigitWidth => _digitWidth > 0 ? _digitWidth : Width('0') + Adjust;
 
     /// <summary>The width of <c>#</c>, as Excel divides by it to fill a cell with them.</summary>
     public int HashWidth => Width('#') + Adjust;

@@ -91,6 +91,58 @@ public class FormattingTests
         Assert.Equal(expected, ExcelNumberFormat.Parse(format).Format(value));
     }
 
+    [Theory]
+    [InlineData(1234.5678, "0E+00.0", "1E+003.0")]
+    [InlineData(1234.5678, "0.00E+00", "1.23E+03")]
+    [InlineData(1234.5678, "0E+0", "1E+3")]
+    [InlineData(1234.5678, "0E-0", "1E3")]
+    [InlineData(0.00012345, "0E+0", "1E-4")]
+    [InlineData(0.00012345, "0.0E-00", "1.2E-04")]
+    [InlineData(1.5E+123, "0E+0", "2E+123")]
+    [InlineData(1.5E+123, "0E+00000", "2E+00123")]
+    [InlineData(1234.5678, "0E+00 0", "1E+00 3")]
+    [InlineData(1234.5678, "00E+00", "12E+02")]
+    public void Format_FillsTheExponentsRunsUpToADecimalPoint(double value, string format, string expected)
+    {
+        // TEXT in Excel 1.00 under the harness: the exponent, at least as many digits as there are placeholders after
+        // the E, fills the runs after it up to a '.' as an integer would; runs after the '.' show only their 0s
+        // (docs/Display.md).
+        Assert.Equal(expected, ExcelNumberFormat.Parse(format).Format(value));
+    }
+
+    [Theory]
+    [InlineData(0, "0.0.0", "0.0.0")]
+    [InlineData(0, "0.00.0", "0.00.0")]
+    [InlineData(999.995, "0.000.0:", "999.995.0:")]
+    [InlineData(999.995, "0.000.00E+00", "9.999.95E+02")]
+    [InlineData(-0.5, "#.##0.000,0$", "-.50.000,0$")]
+    [InlineData(10000000000, ".000$#.##", "10000000000.000$.")]
+    [InlineData(-1E-05, "0.0% #.##", "-0.0% 0.1")]
+    [InlineData(-1, "0.0\" kg\"#,##0.000", "-1.0 kg,0.000")]
+    [InlineData(0.001234, "#,##0.000#.##/0.00", "0.0012.34/0.00")]
+    [InlineData(29220.75, "0E-0000.0%", "3E00004.0%")]
+    [InlineData(12.345, "##0.0E+0#,##0/#.##", "123.5E-0,0/1.")]
+    [InlineData(-1, "", "-")]
+    [InlineData(1, "h:mmh:mm $A/P", "0:0012:00 $A")]
+    [InlineData(999.995, "AM/PMh:mm/h:mm:ss", "PM23:52/23:52:48")]
+    public void Format_FollowsExcelsDisplayRoutineTokenByToken(double value, string format, string excel)
+    {
+        // TEXT in Excel 1.00 for random formats the library showed differently before it followed 19.0d: a second
+        // '.' prints and the decimals go on, each decimal run pads on its own, integer digits no run took come out at
+        // the point, percent signs do not scale a scientific number, an empty section still shows the sign, and only
+        // the hour just before AM/PM is 12-hour (docs/Display.md).
+        Assert.Equal(excel, ExcelNumberFormat.Parse(format).Format(value));
+    }
+
+    [Fact]
+    public void Parse_PutsTheExponentCountWhereExcelsCompilerDoes()
+    {
+        // Padding a thousands format to four integer positions inserts a run before a 0 run; Excel then writes the
+        // exponent's count two bytes early, on the E (spec §7).
+        var format = ExcelNumberFormat.Parse("0,00E-00");
+        Assert.Equal("1C040000070401060302021E000602", Convert.ToHexString(format.Body).Substring(0, 30));
+    }
+
     [Fact]
     public void Format_PercentOfTheLargestNumberIsDigits()
     {
@@ -103,9 +155,9 @@ public class FormattingTests
     public void FormatCell_HandlesAllBasicKinds()
     {
         Assert.Throws<ArgumentNullException>(() => ExcelValueFormatter.FormatCell(null!));
-        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(new ExcelCell()));
+        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(TestData.NewCell()));
 
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetText("text");
         Assert.Equal("text", ExcelValueFormatter.FormatCell(cell));
 
@@ -143,7 +195,7 @@ public class FormattingTests
 
         var formula = new ExcelFormula([0x1D, 1]);
         formula.SetResult(true);
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetFormula(formula);
         Assert.Equal("TRUE", ExcelValueFormatter.FormatCell(cell));
         formula.SetResult(ExcelValue.FromError(ExcelError.DivideByZero));
@@ -205,7 +257,7 @@ public class FormattingTests
             Assert.Throws<ArgumentException>(() => new ExcelSheetState(new byte[ExcelSheetState.Size - 1]));
 
             Assert.True(ExcelFunctions.Get(53)?.IsMacroOnly ?? false);
-            Assert.Throws<ArgumentOutOfRangeException>(() => FormulaDecompiler.ColumnName(-1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => ExcelCellAddress.ColumnName(-1));
         }
     
     [Theory]
@@ -219,6 +271,23 @@ public class FormattingTests
     {
         // Excel 1.00's FRMT 256 bodies, turned back into text as the Format Number dialog does (spec §7).
         Assert.Equal(expected, ExcelNumberFormat.BuiltIn[index].ToText());
+    }
+
+    [Theory]
+    [InlineData(5, "#,##0 $;-#,##0 $", -1234.5, "-1,235 $")]
+    [InlineData(6, "#,##0.00 $;-#,##0.00 $", 3, "3.00 $")]
+    [InlineData(10, "d/m/yy", 32000, "12/8/91")]
+    [InlineData(18, "d/m/yy h:mm", 32000.5, "12/8/91 12:00")]
+    public void FrenchBuiltInFormats_AreTheFrench101s(int index, string text, double value, string expected)
+    {
+        // The French Excel 1.01's FRMT 256: the currency symbol after the number and a minus sign, the day first. The
+        // others are 1.00's (spec §7); the symbol is the System's ($ under an English one, `Draw Labels Format
+        // Currency 1.01`).
+        var format = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[index];
+        Assert.Equal(text, format.ToText());
+        Assert.Equal(expected, format.Format(value));
+        var french = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101);
+        Assert.Equal([5, 6, 10, 18], Enumerable.Range(0, ExcelNumberFormat.BuiltInCount).Where(i => !french[i].Equals(ExcelNumberFormat.BuiltIn[i])));
     }
 
     [Theory]
@@ -254,7 +323,8 @@ public class FormattingTests
             Assert.NotNull(ExcelValueFormatter.FormatCell(cell, document));
         }
 
-        Assert.All(document.NumberFormats, f => Assert.False(string.IsNullOrEmpty(f.ToText())));
+        // An empty format is one Excel stores (FORMAT.NUMBER("") in `TEXT Formats`), so only check there is text.
+        Assert.All(document.NumberFormats, f => Assert.NotNull(f.ToText()));
     }
 
     [Theory]

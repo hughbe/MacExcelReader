@@ -1,0 +1,9 @@
+# Excel 1.06's chart windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.06`: sample (1.06's save of the 1.00 sample of the same name, or of the library chart the 1.00 sample was saved from; a captured window is a second save of the same chart, which differs only in bytes left over from memory), window title, and the pixels the renderer draws differently with that System's fonts (docs/Display.md).
+Draw Vertical Title Geneva 24 1.06	VT24 saved	0
+Draw Vertical Title Geneva 12 1.06	VT12 saved	0
+Draw Arrow 1.06	Draw Arrow saved	0
+Draw Labels Format Currency 1.06	Draw Labels Format Curren saved	0
+Draw Geneva 9 Window 01 1.06	Draw Geneva 9 Window 01 saved	0
+Draw Legend 1.06	Draw Legend saved	0
+Font Codes H4 1.06	Font Codes H4 saved	0
+Draw Clock 1.06	Draw Clock saved	0

@@ -40,9 +40,9 @@ Seen in Excel 1.03. A macro that opens a file linked to other documents, such as
 references to non-resident sheets?" until someone answers. While the dialog is up, the macro's next commands
 can act on the wrong window. Pass 0 as OPEN's second argument (`=OPEN("Disk:File",0)`) to skip the question.
 
-## Macro FORMULA takes only R1C1 text (Excel 1.03)
+## Macro FORMULA takes only R1C1 text (Excel 1.00, 1.03)
 
-Seen in Excel 1.03. The macro command `FORMULA("=A1+1")` returns `#VALUE!` and enters nothing;
+Seen in Excel 1.00 and 1.03, whatever `A1.R1C1` has set. The macro command `FORMULA("=A1+1")` returns `#VALUE!` and enters nothing;
 `FORMULA("=R1C1+1")` works. In R1C1 mode `A1` is not a reference at all, so `=Other!A1` became a reference to
 an external *name* `A1`. Text from GET.FORMULA, which is R1C1, can be passed straight back.
 
@@ -85,6 +85,16 @@ the room the column has, Excel writes `0` over the sign: −123 shows as `0` in 
 10), where 123 shows as nothing and −7 as `#`, and −0.4 shows as `0` in a 19-pixel column. A positive number
 never shows as a 0 it is not ([Display](Display.md); `display-1.00.txt`).
 
+## A bold TRUE, FALSE or error makes later numbers show fewer digits (Excel 1.00)
+
+Excel lays a bold value out with the bold font's digit width, which General divides the room by, and puts the
+plain width back afterwards only for numbers. After a bold TRUE, FALSE or error, every General number drawn later
+in the same redraw of the window is fitted as if it were bold: in a 34-pixel Geneva 10 column 0.486 shows as
+`0.5` instead of `0.49`, and −1626.9319535358 in an 87-pixel one as `-1626.932` instead of `-1626.93195`. The
+next redraw starts with the plain width again, so the same cell can show differently depending on what was
+drawn before it ([Display](Display.md); `Render Random` samples). Excel 1.03 fixed it: it puts the plain width
+back after a boolean or error as well.
+
 ## A file cut short before its print section crashes Excel 1.03
 
 An empty worksheet missing only its last 3 bytes (section 7's page-break counts and print flag) stops Excel 1.03
@@ -103,10 +113,45 @@ Excel 1.00 titles a window with its volume when the document is not on the start
 `ACTIVATE("F 01 saved")` fails. The same title is written as the document name in workspace files (Appendix
 B).
 
-## GET.FORMULA's whole-row text does not compile back the same (Excel 1.03)
+## GET.FORMULA's whole-row text does not compile back the same (Excel 1.00, 1.03)
 
 Seen in Excel 1.03. `=A1:IV16384` comes back from GET.FORMULA as `=R[-20]:R[16363]`, and entering that text
 gives a different formula: a range of two whole-row areas wrapped in a memory area (`46 … 25 … 25 … 11`).
+Excel 1.00 does the same for any whole rows or columns with a relative end: `C[-5]:C[-4]` (A:B from F5),
+`C2:C[-4]` and `R[-9]:R[-7]` each compile to two areas joined by `:`, and only `C1:C2`, absolute at both ends,
+to one area. GET.FORMULA shows `$B:B`, whose ends are the same column, as one column (`C2`), which compiles
+back as `$B:$B`, and `E:$E` in B8 as `C[3]` (`Typed Columns`). Typed A1 text has none of this: `=D:E`, `=$D:E` and `=E:$E` are
+each one area (spec §15.4). So `excel-test --recompile`, which enters GET.FORMULA's text, does not show how Excel
+compiles typed A1 text for these; typing them does (`sheet --type`, docs/Testing.md).
+
+## Some refused ranges crash the compiler (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, entering formulas with the macro command FORMULA. Excel refuses a non-reference
+operand of `:` or intersection (spec §15.4) with a syntax error, but these crash it with a system error
+(ID = 02) instead:
+
+* a function call that cannot return a reference, then `:` or a space, then a union in parentheses whose last
+  reference has a relative row or column: `=SUM(R1C1):(R1C1,R[-2]C[-3])`, `=SUM(R1C1) (R1C1,R[-2]C[-3])`,
+  `=AND(R1C1,R1C2):(R1C1:R2C2,R[-2]C[-3])`. With that reference absolute (`=SUM(R1C1):(R1C1,R3C3)`), a
+  relative one earlier in the union (`(R1C1,R[-2]C[-3],R1C1)`), or no union (`=SUM(R1C1):(R[-2]C[-3])`),
+  Excel gives the syntax error;
+* a minus sign on the right of `:`: `=R1C1:-R2C2`.
+
+## A padded thousands format loses its exponent (Excel 1.00)
+
+Seen in Excel 1.00. The format compiler (`07.09`) pads a thousands format with fewer than four integer positions
+by inserting a `#` run before the first integer run when that run is `0`, and then writes the exponent's digit
+count where its byte was before the insertion: on the character of the `E` literal (spec §7). So `0,00E-00`
+shows a control character where the `E` should be, and the exponent takes a count left over from memory, which
+need not be the same when TEXT compiles the format again: 1E10 shows as `1,000` and the exponent's digits.
+
+## A format with two exponents crashes TEXT (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, with 280 random formats one to a sheet. FORMAT.NUMBER refuses a format with two
+exponents in a section, as the library does, and so does TEXT when they are in the first section: it gives
+`#VALUE!` (`TEXT Two Exponents`, `0E+00 0:0E+00 0`, and 13 others). With them in a later section, TEXT stops Excel
+with a system error (ID = 02), whichever section the value uses: `TEXT(100,";####0.0E+0"" kg""0.00E+00;…")`
+crashes, though 100 takes the empty first section. All seven such formats crashed, and no other format did.
 
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 
@@ -168,3 +213,16 @@ Seen in Excel 1.00 under Mini vMac, November 2026 (`NaN Cells`, `NaN Wide`).
 
 Excel never makes a NaN, but a file can hold one. Its decimal conversion reads the exponent as a number, so a
 NaN shows as `-2.6965397022935E+308` whatever its sign, and infinity as `1.7976931348623E+308` (§12.1).
+
+## Format indices past the document's formats can crash Excel (Excel 1.00)
+
+Seen in Excel 1.00 in MAME, November 2026 (`excel-test run`).
+
+Open does not check a cell's number-format index against the document's formats (spec §7), and nor does the cell
+formatter (`19.0e` in 1.00): it takes the compiled format 10 bytes per index past the start of the current format
+table and interprets whatever it finds there. A cell whose index is past the table is drawn blank (`Format Missing`,
+one cell at 21 with two user formats; `Format Missing 63`), but some sheets with two or more such cells crash Excel
+with system error 10 while it draws the window: two cells at 30 and 40 do, two at 21 and 22 do not, and nor does one
+at 63. Which indices crash depends on the bytes that lie past the table in memory, which the file does not decide. Excel's own files never have such indices; a file renumbered from another
+count of built-in formats can (spec §7).
+

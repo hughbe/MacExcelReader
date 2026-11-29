@@ -1,0 +1,53 @@
+# Excel 1.00's Print Preview windows, captured from MAME's Mac Plus by `dumper excel-test run --click Preview
+# --capture-modal`: capture, sample, page, the window title &f prints, and the Mac's clock (&d, &t) at the capture, then, for a full-size
+# view, the point clicked in the window's contents (--capture-modal "Preview: Page 1@X,Y=FILE.png").
+# tests/Data/Pictures holds the page's QuickDraw picture as Excel recorded it, cut out of the Mac's memory (--memory).
+Print Basic	Print Basic	1	Print:Print Basic	2026-11-29T00:12:57
+Print Breaks 1	Print Breaks	1	Print:Print Breaks	2026-11-29T00:14:12
+Print Breaks 2	Print Breaks	2	Print:Print Breaks	2026-11-29T00:14:17
+Print Breaks 3	Print Breaks	3	Print:Print Breaks	2026-11-29T00:14:22
+Print Breaks 4	Print Breaks	4	Print:Print Breaks	2026-11-29T00:14:27
+Print Extent	Print Extent	1	Print:Print Extent	2026-11-29T00:14:27
+Print Extent2	Print Extent2	1	Print:Print Extent2	2026-11-29T00:14:38
+Print Formulas	Print Formulas	1	Print:Print Formulas	2026-11-29T00:14:15
+Print Formulas2	Print Formulas2	1	Print:Print Formulas2	2026-11-29T00:15:01
+Print Geneva 12	Print Geneva 12	1	Print:Print Geneva 12	2026-11-29T00:14:41
+Print Geneva 14	Print Geneva 14	1	Print:Print Geneva 14	2026-11-29T00:14:48
+Print Grid	Print Grid	1	Print:Print Grid	2026-11-29T00:13:19
+Print Header	Print Header	1	Print:Print Header	2026-11-29T00:13:08
+Print Heads	Print Heads	1	Print:Print Heads	2026-11-29T00:13:32
+Print Margins	Print Margins	1	Print:Print Margins	2026-11-29T00:13:21
+Print Monaco 9	Print Monaco 9	1	Print:Print Monaco 9	2026-11-29T00:14:53
+Print Pages 1	Print Pages	1	Print:Print Pages	2026-11-29T00:13:44
+Print Pages 2	Print Pages	2	Print:Print Pages	2026-11-29T00:13:49
+Print Pages 3	Print Pages	3	Print:Print Pages	2026-11-29T00:13:54
+Print Pages 4	Print Pages	4	Print:Print Pages	2026-11-29T00:13:59
+Print Rows 1	Print Rows	1	Print:Print Rows	2026-11-29T00:13:33
+Print Rows 2	Print Rows	2	Print:Print Rows	2026-11-29T00:13:38
+Print Rows 3	Print Rows	3	Print:Print Rows	2026-11-29T00:13:43
+Print Runs	Print Runs	1	Print:Print Runs	2026-11-29T00:13:10
+Print Wide 1	Print Wide	1	Print:Print Wide	2026-11-29T00:13:54
+Print Wide 2	Print Wide	2	Print:Print Wide	2026-11-29T00:13:59
+Print Wide 3	Print Wide	3	Print:Print Wide	2026-11-29T00:14:04
+Print Area Titles	Print Area Titles	1	Print:Print Area Titles	2026-11-29T00:35:38
+Print Area	Print Area	1	Print:Print Area	2026-11-29T00:33:58
+Print Areas 1	Print Areas	1	Print:Print Areas	2026-11-29T00:34:12
+Print Areas 2	Print Areas	2	Print:Print Areas	2026-11-29T00:34:18
+Print Title Columns 1	Print Title Columns	1	Print:Print Title Columns	2026-11-29T00:34:53
+Print Title Columns 2	Print Title Columns	2	Print:Print Title Columns	2026-11-29T00:34:59
+Print Title Rows 1	Print Title Rows	1	Print:Print Title Rows	2026-11-29T00:34:31
+Print Title Rows 2	Print Title Rows	2	Print:Print Title Rows	2026-11-29T00:34:37
+Print Titles 1	Print Titles	1	Print:Print Titles	2026-11-29T00:35:15
+Print Titles 2	Print Titles	2	Print:Print Titles	2026-11-29T00:35:21
+Print Zoom Corner	Print Zoom Corner	1	Print:Print Zoom Corner	2026-11-29T00:36:15	160,40
+Print Zoom	Print Zoom	1	Print:Print Zoom	2026-11-29T00:35:56	250,150
+Print A4	Print A4	1	Print:Print A4	2026-11-29T01:13:50
+Print Computer Paper	Print Computer Paper	1	Print:Print Computer Paper	2026-11-29T01:14:02
+Print Fanfold	Print Fanfold	1	Print:Print Fanfold	2026-11-29T01:13:56
+Print Legal Landscape	Print Legal Landscape	1	Print:Print Legal Wide	2026-11-29T01:14:25
+Print Legal	Print Legal	1	Print:Print Legal	2026-11-29T01:13:46
+Print No Breaks	Print No Breaks	1	Print:Print No Breaks	2026-11-29T01:14:28
+Print Reduced	Print Reduced	1	Print:Print Reduced	2026-11-29T01:14:18
+Print Tall Adjusted	Print Tall Adjusted	1	Print:Print Tall Adjusted	2026-11-29T01:14:12
+Print Landscape	Print Landscape	1	Print:Print Wide	2026-11-29T01:14:07
+Print Borders	Print Borders	1	Print:Print Borders	2026-11-29T01:48:24

@@ -3,15 +3,19 @@
 --   volume       the test disk's volume name
 --   driver       Driver's file name
 --   timeout      seconds of emulated time before giving up
+--   auto_open    true when Excel runs Driver by itself as it opens it (Excel 1.5's Auto_Open)
 --   captures     window titles to bring to the front and capture, in order
--- It works through the Mac's own memory only: it posts key events into the Event Manager's queue (the keyboard's
--- microcontroller is not emulated), reads the window list and volume list from the low-memory globals, and copies
+--   typing       formulas to type once Driver has finished, in order: { window = title, cell = "B2", text = "=A:B" }
+-- It works through the Mac's own memory only: it posts key and mouse events into the Event Manager's queue (the
+-- keyboard's microcontroller is not emulated), reads the window list and volume list from the low-memory globals, and copies
 -- the screen buffer. Everything it does goes to result.txt in the working folder.
 
 local cpu = manager.machine.devices[":maincpu"]
 local mem = cpu.spaces["program"]
 
 local log = io.open("result.txt", "w")
+-- Whether Excel took each typed formula: "typed" or "refused", a tab, and the formula's number in CONFIG.typing.
+local typed = io.open("typed.txt", "w")
 local function say(text)
   log:write(text, "\n")
   log:flush()
@@ -23,7 +27,7 @@ local function now() return manager.machine.time:as_double() end
 local SysEvtMask, SysEvtBuf, EventQueue, SysEvtCnt = 0x144, 0x146, 0x14A, 0x154
 local Ticks, SFSaveDisk, VCBQHdr, ScrnBase, Mouse = 0x16A, 0x214, 0x356, 0x824, 0x830
 local CurApName, WindowList, DAStrings = 0x910, 0x9D6, 0xAA0
-local MTemp, RawMouse, CrsrNew = 0x828, 0x82C, 0x8CE
+local MTemp, RawMouse, CrsrNew, MBState = 0x828, 0x82C, 0x8CE, 0x172
 
 local function r8(a) return mem:read_u8(a) end
 local function r16(a) return mem:read_u16(a) end
@@ -40,19 +44,36 @@ local function handle_string(h)
   return pstring(r32(h) & 0xFFFFFF)
 end
 
--- The front visible window that is a dialog (kind 2) or has a title, skipping Excel's untitled formula-bar
--- window: its kind, title, and record address. Lists are walked at most 64 deep, in case memory is not yet set up.
+-- The front visible window that is a dialog (kind 2) or has a title: its kind, title, and record address. Excel's
+-- own windows of kind 8 are skipped: the formula bar, which 1.00 leaves untitled and 1.5 titles with its font's
+-- name ("Times"), and the Clipboard. Lists are walked at most 64 deep, in case memory is not yet set up.
 local function front()
   local w = r32(WindowList) & 0xFFFFFF
   for _ = 1, 64 do
     if w == 0 then return nil end
-    if r8(w + 110) ~= 0 then
+    if r8(w + 110) ~= 0 and s16(w + 108) ~= 8 then
       local kind, title = s16(w + 108), handle_string(r32(w + 134))
       if kind == 2 or title ~= "" then return { address = w, kind = kind, title = title } end
     end
     w = r32(w + 144) & 0xFFFFFF
   end
   return nil
+end
+
+-- A dialog item's text: a control's own title when it is a control (kind 4 to 7), as the printer driver sets the
+-- paper buttons' titles when its dialog opens, and otherwise the text in the item list.
+local function item_text(p)
+  local kind, length = r8(p + 12) & 0x7F, r8(p + 13)
+  if kind >= 4 and kind <= 7 then
+    local c = r32(p) & 0xFFFFFF
+    if c ~= 0 and r32(c) & 0xFFFFFF ~= 0 then
+      local title = pstring((r32(c) & 0xFFFFFF) + 40)
+      if title ~= "" then return title end
+    end
+  end
+  local t = {}
+  for i = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + i)) end
+  return table.concat(t)
 end
 
 -- A dialog's text: its static-text and button items, and the ParamText strings an alert's "^0" stands for.
@@ -66,9 +87,7 @@ local function dialog_text(w)
     for _ = 1, math.min(count, 64) do
       local kind, length = r8(p + 12) & 0x7F, r8(p + 13)
       if kind == 4 or kind == 5 or kind == 6 or kind == 8 then
-        local t = {}
-        for i = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + i)) end
-        parts[#parts + 1] = table.concat(t)
+        parts[#parts + 1] = item_text(p)
       end
       p = p + 14 + length + (length % 2)
     end
@@ -78,6 +97,32 @@ local function dialog_text(w)
     if s ~= "" then parts[#parts + 1] = "^" .. i .. "=" .. s end
   end
   return table.concat(parts, " | ")
+end
+
+-- Whether a dialog has an editable text item (kind 16), as the Personalize dialog does.
+local function has_edit_text(w)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return false end
+  local p = r32(items) & 0xFFFFFF
+  local count = s16(p) + 1
+  p = p + 2
+  for _ = 1, math.min(count, 64) do
+    local kind, length = r8(p + 12) & 0x7F, r8(p + 13)
+    if kind == 16 then return true end
+    p = p + 14 + length + (length % 2)
+  end
+  return false
+end
+
+-- The first visible window with this title, of any kind: Print Preview's is one of Excel's own (kind 8).
+local function window_titled(title)
+  local w = r32(WindowList) & 0xFFFFFF
+  for _ = 1, 64 do
+    if w == 0 then return nil end
+    if r8(w + 110) ~= 0 and handle_string(r32(w + 134)) == title then return { address = w, title = title } end
+    w = r32(w + 144) & 0xFFFFFF
+  end
+  return nil
 end
 
 local function windows()
@@ -109,7 +154,7 @@ end
 -- queue is never caught half changed.
 local pending = {}
 local function interrupts_enabled() return (cpu.state["SR"].value & 0x0700) == 0 end
-local function enqueue(what, message, modifiers)
+local function enqueue(what, message, modifiers, where)
   if (r16(SysEvtMask) >> what) & 1 == 0 then return true end
   local buffer = r32(SysEvtBuf) & 0xFFFFFF
   for i = 0, r16(SysEvtCnt) do
@@ -120,7 +165,7 @@ local function enqueue(what, message, modifiers)
       mem:write_u16(e + 6, what)
       mem:write_u32(e + 8, message)
       mem:write_u32(e + 12, r32(Ticks))
-      mem:write_u32(e + 16, r32(Mouse))
+      mem:write_u32(e + 16, where or r32(Mouse))
       mem:write_u16(e + 20, modifiers | 0x80)
       local tail = r32(EventQueue + 6)
       if tail == 0 then
@@ -161,8 +206,77 @@ local function key(ch, modifiers, char)
   local code = codes[base] or 0
   pending[#pending + 1] = { what = 3, message = (code << 8) | string.byte(char or ch), modifiers = modifiers }
 end
+-- Moves the pointer (its three copies in low memory, and CrsrNew to have the cursor redrawn).
+local function point(x, y)
+  for _, a in ipairs({ MTemp, RawMouse, Mouse }) do mem:write_u32(a, (y << 16) | x) end
+  mem:write_u8(CrsrNew, 1)
+end
+-- Queues a click: mouse down and up (MBState 0 while the button is down).
+local function click()
+  pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, button = 0 }
+  pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, button = 0x80 }
+end
 local function type_text(text)
   for i = 1, #text do key(text:sub(i, i)) end
+end
+
+-- Queues a click on a dialog's item: a mouse-down and a mouse-up at the middle of its rectangle, in global
+-- coordinates. With the mouse-up already queued, TrackControl sees the button released at once, inside the item.
+local function click_item(w, item)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return end
+  local p = (r32(items) & 0xFFFFFF) + 2
+  for _ = 2, item do
+    local length = r8(p + 13)
+    p = p + 14 + length + (length % 2)
+  end
+  local v = (s16(p + 4) + s16(p + 8)) // 2 - s16(w + 8)
+  local h = (s16(p + 6) + s16(p + 10)) // 2 - s16(w + 10)
+  local where = ((v & 0xFFFF) << 16) | (h & 0xFFFF)
+  pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
+  pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+end
+
+-- The number of a dialog's item with this text (a button, check box or static text), or nil.
+local function item_named(w, text)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return nil end
+  local p = r32(items) & 0xFFFFFF
+  local count = s16(p) + 1
+  p = p + 2
+  for i = 1, math.min(count, 64) do
+    local length = r8(p + 13)
+    if item_text(p) == text then return i end
+    p = p + 14 + length + (length % 2)
+  end
+  return nil
+end
+
+-- Whether a dialog's item is a check box (kind 5) that is already ticked: its control's value is 1.
+local function item_checked(w, item)
+  local items = r32(w + 156)
+  if items == 0 or r32(items) == 0 then return false end
+  local p = (r32(items) & 0xFFFFFF) + 2
+  for _ = 2, item do
+    local length = r8(p + 13)
+    p = p + 14 + length + (length % 2)
+  end
+  if r8(p + 12) & 0x7F ~= 5 then return false end
+  local c = r32(p) & 0xFFFFFF
+  return c ~= 0 and r32(c) & 0xFFFFFF ~= 0 and s16((r32(c) & 0xFFFFFF) + 18) == 1
+end
+
+-- Whether the formula bar is being edited: its cancel and enter boxes are drawn only then, the cancel box at about
+-- x 99–113 and the enter box at x 117–131, y 21–35 on the screen. The enter box is looked at, clear of the pointer
+-- after a click on the cancel box.
+local function editing()
+  local base, black = r32(ScrnBase) & 0xFFFFFF, 0
+  for y = 21, 35 do
+    for x = 117, 131 do
+      if r8(base + y * 64 + (x >> 3)) & (0x80 >> (x & 7)) ~= 0 then black = black + 1 end
+    end
+  end
+  return black > 20
 end
 
 local function save_screen(path)
@@ -189,6 +303,23 @@ local function wait_for(what, seconds, test)
   end
 end
 
+-- Waits until the screen has stopped changing for a second (at most 30), as a window being drawn slowly, such as
+-- Print Preview's shrunk page, needs.
+local function settle()
+  local function sum()
+    local base, total = r32(ScrnBase) & 0xFFFFFF, 0
+    for i = 0, 512 * 342 / 8 - 1, 4 do total = (total * 31 + r32(base + i)) & 0xFFFFFFFF end
+    return total
+  end
+  local stop, last = now() + 30, sum()
+  while now() < stop do
+    wait(1)
+    local current = sum()
+    if current == last then return end
+    last = current
+  end
+end
+
 local function describe(w)
   if not w then return "no window" end
   if w.kind == 2 then return "dialog: " .. dialog_text(w.address) end
@@ -197,15 +328,90 @@ end
 
 -- Waits for Excel to stop at a dialog. The alert Driver shows when it has finished ends the wait; any other is
 -- logged and answered with Return.
+-- Which captures have been made, and the function that makes one (below).
+local captured = {}
+local capture
+
+-- Clicks the control of window w whose title is this, such as a button Excel draws in a window of its own.
+local function click_control(w, title)
+  local c = r32(w + 140) & 0xFFFFFF
+  while c ~= 0 do
+    local p = r32(c) & 0xFFFFFF
+    if pstring(p + 40) == title then
+      local v = (s16(p + 8) + s16(p + 12)) // 2 - s16(w + 8)
+      local h = (s16(p + 10) + s16(p + 14)) // 2 - s16(w + 10)
+      local where = ((v & 0xFFFF) << 16) | (h & 0xFFFF)
+      pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
+      pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+      return true
+    end
+    c = r32(p) & 0xFFFFFF
+  end
+  return false
+end
+
 local function wait_for_alert(text, seconds)
   local stop = now() + seconds
   while true do
+    -- A window Driver's command left up that a --capture-modal names, such as Print Preview's: captured, then
+    -- closed with its Cancel button, or moved on with its Next button when the next --capture-modal is another
+    -- window (the preview's next page). The captures are made in order.
+    local next_modal = nil
+    for _, m in ipairs(CONFIG.modal) do
+      if not captured[m.index] then next_modal = m break end
+    end
+    local m = next_modal and window_titled(next_modal.title)
+    if m then
+      wait(3)
+      settle()
+      -- A click in the window first, such as on Print Preview's page to see it full size.
+      local click_where = nil
+      if next_modal.x then
+        local where = (((s16(m.address + 16) - s16(m.address + 8) + next_modal.y) & 0xFFFF) << 16)
+          | ((s16(m.address + 18) - s16(m.address + 10) + next_modal.x) & 0xFFFF)
+        pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
+        pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+        click_where = where
+        wait(3)
+        settle()
+        say("clicked at " .. next_modal.x .. "," .. next_modal.y .. " in \"" .. next_modal.title .. "\"")
+      end
+      capture(next_modal.index, next_modal.title, m.address)
+      captured[next_modal.index] = true
+      local after = nil
+      for _, n in ipairs(CONFIG.modal) do
+        if not captured[n.index] then after = n break end
+      end
+      -- Next when the next capture is this window's next page ("Preview: Page 2" after "Preview: Page 1").
+      local stem, number = next_modal.title:match("^(.-)(%d+)$")
+      local button = (after and stem and after.title == stem .. (tonumber(number) + 1)) and "Next" or "Cancel"
+      if next_modal.x then
+        -- Clicked into another view, whose buttons are gone, such as Print Preview's full-size page: a second click
+        -- goes back before the button.
+        pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = click_where, button = 0 }
+        pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = click_where, button = 0x80 }
+        wait(3)
+        settle()
+      end
+      if not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
+      wait(2)
+    end
     local w = front()
     if w and w.kind == 2 then
       wait(1)
       local t = dialog_text(w.address)
       if t:find(text, 1, true) then return end
       say("dialog: " .. t)
+      -- Each --click item the dialog has, before Return. A check box already ticked, as Print's Preview box stays
+      -- from one Print to the next, is left as it is.
+      for _, name in ipairs(CONFIG.clicks) do
+        local item = item_named(w.address, name)
+        if item and not item_checked(w.address, item) then
+          click_item(w.address, item)
+          wait(1)
+          say("clicked \"" .. name .. "\"")
+        end
+      end
       key("\r")
       wait(2)
     end
@@ -214,71 +420,211 @@ local function wait_for_alert(text, seconds)
   end
 end
 
+-- Brings the window with this title to the front with Driver!Next (Option-Command-W, ACTIVATE.NEXT), at most once
+-- round the windows: false when the first one comes back without it.
+local function bring(title)
+  -- Excel 1.00 puts the volume in the title of a file on another disk ("Render:R Basics saved"); 1.03 and 1.5 do
+  -- not, so a title with a volume also matches the title without it.
+  local bare = title:match("^[^:]+:(.+)$")
+  -- In a split window ACTIVATE.NEXT moves to the next pane first, keeping the title, so the search ends only when
+  -- the first title comes back after another.
+  local first, moved = nil, false
+  for step = 1, 64 do
+    local w = front()
+    if w and w.kind ~= 2 and (w.title == title or w.title == bare) then return true end
+    if step == 1 then first = w and w.title
+    elseif not w or (w.title == first and moved) then return false
+    elseif w.title ~= first then moved = true end
+    key("w", CMD | OPTION, "\183")
+    wait(2)
+  end
+  return false
+end
+
+-- Types a formula into a cell of the front window, as a person would: Formula > Goto (Command-G) selects the
+-- cell, then the text and Return. Any alert that follows ("Error in formula", or a circular reference) is logged
+-- and answered with Return. A refused formula leaves its text in the formula bar, which Command-period does not
+-- cancel in Excel 1.00, so the script clicks the formula bar's cancel box.
+local function type_formula(i, entry)
+  key("g", CMD)
+  wait_for("the Goto dialog", 30, function() local w = front() return w and w.kind == 2 end)
+  wait(1)
+  type_text(entry.cell)
+  key("\r")
+  wait_for("Goto to close", 30, function() local w = front() return w and w.kind ~= 2 end)
+  wait(1)
+  type_text(entry.text)
+  key("\r")
+  wait(2)
+  local w, alert = front(), ""
+  if w and w.kind == 2 then
+    alert = dialog_text(w.address)
+    key("\r")
+    wait(2)
+  end
+  if editing() then
+    say("refused " .. entry.cell .. " " .. entry.text .. ": " .. alert)
+    typed:write("refused\t", i, "\n")
+    point(106, 28)
+    wait(0.5)
+    click()
+    wait(2)
+    point(0, 0)
+    wait(1)
+    if editing() then error("the entry in " .. entry.cell .. " could not be cancelled", 0) end
+  else
+    say("typed " .. entry.cell .. " " .. entry.text .. (alert ~= "" and "; alert: " .. alert or ""))
+    typed:write("typed\t", i, "\n")
+  end
+end
+
+-- Copies the front window from the screen buffer as capture N: the window around its content, the 19-pixel title
+-- bar above, 1 pixel of frame left, and frame and shadow, 2 pixels, right and below. The content's place on the
+-- screen is its port rectangle less the port's bitmap bounds.
+capture = function(i, title, address)
+  local a = address or front().address
+  local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
+  local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
+  save_screen("capture" .. i .. ".bin")
+  if CONFIG.memory then
+    local t = {}
+    for m = 0, 0x3FFFFF, 4 do t[#t + 1] = string.pack(">I4", r32(m)) end
+    local f = io.open("capture" .. i .. ".bin.ram", "wb")
+    f:write(table.concat(t))
+    f:close()
+  end
+  local f = io.open("capture" .. i .. ".bin.rect", "w")
+  f:write(string.format("%d %d %d %d", left - 1, top - 19, right + 2, bottom + 2))
+  f:close()
+  say("captured \"" .. title .. "\"")
+end
+
 local function run()
   say("booting")
   wait_for(CONFIG.application .. " to start", 300, function()
     return pstring(CurApName) == CONFIG.application and front() ~= nil
   end)
   wait(3)
-  local test = wait_for("volume " .. CONFIG.volume, 60, function() return volume(CONFIG.volume) end)
+  -- Excel 1.04 and later ask for a name to personalize the copy with the first time they start: a dialog with a
+  -- text field in front before the test disk is mounted gets a name and a click on its first item, OK (Return does
+  -- not choose it). Other dialogs, such as 1.5's opening screen, close by themselves.
+  local test = wait_for("volume " .. CONFIG.volume, 60, function()
+    local w = front()
+    if w and w.kind == 2 and has_edit_text(w.address) then
+      say("dialog: " .. dialog_text(w.address))
+      type_text("Test")
+      wait(1)
+      click_item(w.address, 1)
+      wait(3)
+    end
+    return volume(CONFIG.volume)
+  end)
+  wait_for("a window in front", 60, function() local w = front() return w and w.kind ~= 2 end)
   say("started; " .. describe(front()))
 
-  -- The pointer to the top left corner, over the Apple menu, out of any window: the mouse position's three
-  -- copies, and CrsrNew to have the cursor redrawn.
-  for _, a in ipairs({ MTemp, RawMouse, Mouse }) do mem:write_u32(a, 0) end
-  mem:write_u8(CrsrNew, 1)
+  -- The pointer to the top left corner, over the Apple menu, out of any window.
+  point(0, 0)
 
   -- File > Open, on the test disk (Standard File opens the volume SFSaveDisk names), typing Driver's name to
   -- select it.
   mem:write_u16(SFSaveDisk, (-test.vrefnum) & 0xFFFF)
   key("o", CMD)
-  wait_for("the Open dialog", 30, function() local w = front() return w and w.kind == 2 end)
+  local open = wait_for("the Open dialog", 30, function() local w = front() return w and w.kind == 2 and w end)
   wait(2)
   type_text(CONFIG.driver)
   wait(1)
   key("\r")
-  wait_for("Driver to open", 60, function()
-    local w = front()
-    return w and w.kind ~= 2 and w.title:find(CONFIG.driver, 1, true)
-  end)
-  wait(2)
-  say("opened " .. describe(front()))
+  wait_for("the Open dialog to close", 60, function() local w = front() return not w or w.address ~= open.address end)
+  if CONFIG.auto_open then
+    -- Excel 1.5 runs Driver's Auto_Open as it opens it, before its window is drawn.
+    say("opening Driver, which runs itself")
+  else
+    wait_for("Driver to open", 60, function()
+      local w = front()
+      return w and w.kind ~= 2 and w.title:find(CONFIG.driver, 1, true)
+    end)
+    wait(2)
+    say("opened " .. describe(front()))
 
-  -- Driver!Run, by its shortcut, Option-Command-R.
-  key("r", CMD | OPTION, "\168")
+    -- Driver!Run, by its shortcut, Option-Command-R.
+    key("r", CMD | OPTION, "\168")
+  end
   wait_for_alert(CONFIG.finished, CONFIG.timeout)
   key("\r")
   wait(3)
   say("driver finished; windows " .. windows())
 
-  -- Each capture: Driver!Next (Option-Command-W) brings the next window to the front (ACTIVATE.NEXT), until the one
-  -- wanted is there.
-  for i, title in ipairs(CONFIG.captures) do
-    -- At most once round the windows: stop when the first one comes back.
-    local found, first = false, nil
-    for step = 1, 64 do
-      local w = front()
-      if w and w.kind ~= 2 and w.title == title then found = true break end
-      if step == 1 then first = w and w.title elseif not w or w.title == first then break end
-      key("w", CMD | OPTION, "\183")
-      wait(2)
+  -- Each formula to type, after bringing its window to the front; each window is saved in place (Command-S) after
+  -- its last formula. A file whose window is missing (Driver could not open it) is skipped.
+  local missing = nil
+  for i, entry in ipairs(CONFIG.typing) do
+    if i == 1 or CONFIG.typing[i - 1].window ~= entry.window then
+      missing = not bring(entry.window) and entry.window or nil
+      if missing then say("no window \"" .. missing .. "\" to type into; windows " .. windows()) end
+      wait(1)
     end
-    if found then
-      wait(3)
-      local w = front()
-      -- The window around its content: the 19-pixel title bar above, 1 pixel of frame left, and frame and shadow,
-      -- 2 pixels, right and below. The content's place on the screen is its port rectangle less
-      -- the port's bitmap bounds.
-      local a = w.address
+    if entry.window ~= missing then
+      type_formula(i, entry)
+      if i == #CONFIG.typing or CONFIG.typing[i + 1].window ~= entry.window then
+        key("s", CMD)
+        wait(3)
+        wait_for("the save of " .. entry.window, 60, function() local f = front() return f and f.kind ~= 2 end)
+        say("saved \"" .. entry.window .. "\"")
+      end
+    end
+  end
+
+  -- Each drag: its window to the front, the pointer at the first point, MAME's mouse button held (the ROM reads
+  -- the button each tick, so a queued mouse-down alone would be released at once), the pointer moved a few pixels
+  -- at a time to the second and the button released there, then the file saved in place (Command-S).
+  local button = manager.machine.ioport.ports[":MOUSE0"].fields["Mouse Button"]
+  for i, d in ipairs(CONFIG.drags) do
+    if bring(d.window) then
+      wait(2)
+      local a = front().address
       local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
-      local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
-      save_screen("capture" .. i .. ".bin")
-      local f = io.open("capture" .. i .. ".bin.rect", "w")
-      f:write(string.format("%d %d %d %d", left - 1, top - 19, right + 2, bottom + 2))
-      f:close()
-      say("captured \"" .. title .. "\"")
+      point(left + d.x1, top + d.y1)
+      wait(0.5)
+      button:set_value(1)
+      wait(0.5)
+      local steps = math.max(1, math.max(math.abs(d.x2 - d.x1), math.abs(d.y2 - d.y1)) // 4)
+      for step = 1, steps do
+        point(left + d.x1 + (d.x2 - d.x1) * step // steps, top + d.y1 + (d.y2 - d.y1) * step // steps)
+        wait(0.05)
+      end
+      wait(0.5)
+      button:set_value(0)
+      wait(2)
+      point(0, 0)
+      wait(1)
+      key("s", CMD)
+      wait(3)
+      wait_for("the save of " .. d.window, 60, function() local f = front() return f and f.kind ~= 2 end)
+      say(string.format("dragged in \"%s\" from %d,%d to %d,%d and saved", d.window, d.x1, d.y1, d.x2, d.y2))
+      -- A window dragged in is captured now, before bringing another to the front can change its active pane.
+      if i == #CONFIG.drags or CONFIG.drags[i + 1].window ~= d.window then
+        for c, title in ipairs(CONFIG.captures) do
+          if title == d.window and not captured[c] then
+            wait(1)
+            capture(c, title)
+            captured[c] = true
+          end
+        end
+      end
     else
-      say("no window \"" .. title .. "\"; windows " .. windows())
+      say("no window \"" .. d.window .. "\" to drag in; windows " .. windows())
+    end
+  end
+
+  -- Each other capture: its window to the front, then the screen buffer.
+  for i, title in ipairs(CONFIG.captures) do
+    if not captured[i] then
+      if bring(title) then
+        wait(3)
+        capture(i, title)
+      else
+        say("no window \"" .. title .. "\"; windows " .. windows())
+      end
     end
   end
 
@@ -301,7 +647,9 @@ local finished = false
 emu.register_periodic(function()
   if finished then return end
   if #pending > 0 and interrupts_enabled() then
-    if enqueue(pending[1].what, pending[1].message, pending[1].modifiers) then
+    -- A mouse event also sets the button's state, which Button and StillDown read.
+    if pending[1].button ~= nil then mem:write_u8(MBState, pending[1].button) end
+    if enqueue(pending[1].what, pending[1].message, pending[1].modifiers, pending[1].where) then
       table.remove(pending, 1)
     end
   end
@@ -312,6 +660,7 @@ emu.register_periodic(function()
     finished = true
     pcall(save_screen, "screen.bin")
     log:close()
+    typed:close()
     manager.machine:exit()
   end
 end)

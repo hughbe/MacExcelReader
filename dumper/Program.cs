@@ -47,6 +47,12 @@ public sealed class Program
                 branch.AddCommand<RunCommand>("run")
                     .WithDescription("Run Driver in Excel 1.00 under MAME, headless, optionally capturing windows, and write Excel's saves back to the disk.")
                     .WithExample("excel-test", "run", "Test.dsk", "--capture", "Test:Sheet saved");
+                branch.AddCommand<ExperimentCommand>("experiment")
+                    .WithDescription("Pack, run (Excel 1.00 in MAME) and check files in one go, over as many disks as they need, reporting what each command returned.")
+                    .WithExample("excel-test", "experiment", "out/Sheet1", "out/Sheet2", "-o", "results");
+                branch.AddCommand<DiskFilesCommand>("files")
+                    .WithDescription("List the files on a floppy image (MFS or HFS), or copy them out with -o")
+                    .WithExample("excel-test", "files", "Test.dsk", "-o", "out");
                 branch.AddCommand<CheckCommand>("check")
                     .WithDescription("After Driver has run in Excel, compare Excel's results and re-saved copies with the originals.")
                     .WithExample("excel-test", "check", "Test.dsk");
@@ -73,7 +79,7 @@ public sealed class Program
                 .WithDescription("Export the sheet as SYLK, byte for byte as Excel 1.00's Save As does.")
                 .WithExample("sylk", "Expenses", "-o", "Expenses.slk");
             config.AddCommand<RenderCommand>("render")
-                .WithDescription("Draw a sheet's window as Excel 1.00 shows it, as a PNG, with the fonts of a System file.")
+                .WithDescription("Draw a sheet's or chart's window as Excel 1.00 shows it, as a PNG, with the fonts of a System file.")
                 .WithExample("render", "Expenses", "--system", "Excel-Data.img", "-o", "Expenses.png");
         });
 
@@ -279,7 +285,7 @@ sealed class ParseCommand : Command<ParseSettings>
                 name.SetDefinition(settings.Formula, document, version);
                 expression = name.Definition.ToArray();
                 table.AddRow("Decompiled", Program.Escape("=" + name.GetDefinitionText(document)));
-                table.AddRow("Array data", Program.Escape(string.Join(" ", name.ArrayConstants.Select(a => Convert.ToHexString(a)))));
+                table.AddRow("Array data", Program.Escape(string.Join(" ", name.ArrayConstants.Select(a => Convert.ToHexString(a.Span)))));
             }
             else if (settings.Array)
             {
@@ -326,11 +332,11 @@ sealed class CellCommand : Command<CellSettings>
             return 0;
         }
 
-        Describe(document, address, cell);
+        Describe(document, address, cell, settings.Input);
         return 0;
     }
 
-    internal static void Describe(ExcelDocument document, ExcelCellAddress address, ExcelCell cell)
+    internal static void Describe(ExcelDocument document, ExcelCellAddress address, ExcelCell cell, string? path = null)
     {
         var table = new Table().Title($"[bold]{address}[/]").AddColumn("Field").AddColumn("Value");
         table.AddRow("Type", cell.Type.ToString());
@@ -349,7 +355,24 @@ sealed class CellCommand : Command<CellSettings>
         table.AddRow("Protection", $"locked {Program.YesNo(cell.IsLocked)}, hidden {Program.YesNo(cell.IsHidden)}");
         table.AddRow("Attribute word", $"0x{cell.RawAttributes:X4}");
 
-        if (cell.Formula is { } formula)
+        ExcelFormula? decoded = null;
+        try
+        {
+            decoded = cell.Formula;
+        }
+        catch (ExcelFormatException e)
+        {
+            // Show what the file holds, so a formula the library cannot read can still be looked at.
+            table.AddRow("Formula", $"[red]cannot be read: {Program.Escape(e.Message)}[/]");
+            if (path is not null && ExcelDocument.Load(path).Cells.TryGetRawData(address.Row, address.Column, out var record) && record.Length > 15)
+            {
+                int length = Math.Min(record.Length, 15 + record[14] + 32);
+                table.AddRow("Record", Program.Hex(record[..length]) + "  (value 8, reserved 3, column, row word, length, expression, then fix-ups)");
+                table.AddRow("Expression", Program.Hex(record.Slice(15, Math.Min(record[14], record.Length - 15))));
+            }
+        }
+
+        if (decoded is { } formula)
         {
             var result = formula.Result;
             table.AddRow("Formula", Program.Escape(formula.ToText(document)));
@@ -363,7 +386,7 @@ sealed class CellCommand : Command<CellSettings>
 
         AnsiConsole.Write(table);
 
-        if (cell.Formula is { } f)
+        if (decoded is { } f)
         {
             AnsiConsole.Write(TokenTable(f.Expression.ToArray()));
         }
@@ -605,6 +628,10 @@ sealed class DumpCommand : Command<FileSettings>
                 new ExcelCellAddress(s.FirstRow, s.FirstColumn) + (s.FirstRow == s.LastRow && s.FirstColumn == s.LastColumn ? string.Empty : ":" + new ExcelCellAddress(s.LastRow, s.LastColumn)))));
             table.AddRow("Display", $"formulas {Program.YesNo(window.DisplayFormulas)}, gridlines {Program.YesNo(window.DisplayGridlines)}, headings {Program.YesNo(window.DisplayHeadings)}");
             table.AddRow("Splits", $"horizontal {window.HorizontalSplit}, vertical {window.VerticalSplit}");
+            table.AddRow("Panes", $"rows {window.TopRow + 1}–{window.BottomRow + 1} and {window.TopRowLowerPanes + 1}–{window.BottomRowLowerPanes + 1}; " +
+                $"columns {ExcelCellAddress.ColumnName(window.LeftColumn)}–{ExcelCellAddress.ColumnName(window.RightColumn)} (whole to {ExcelCellAddress.ColumnName(Math.Min((int)window.LastWholeColumn, 255))}) " +
+                $"and {ExcelCellAddress.ColumnName(window.LeftColumnRightPanes)}–{ExcelCellAddress.ColumnName(window.RightColumnRightPanes)} (whole to {ExcelCellAddress.ColumnName(Math.Min((int)window.LastWholeColumnRightPanes, 255))}); " +
+                $"active {window.ActivePane}; pattern phases {string.Join(" ", Enumerable.Range(0, 4).Select(window.GetPatternPhase))}");
             if (window.HasVersion18State)
             {
                 table.AddRow("Frozen panes", window.PanesFrozen ? $"yes, at {new ExcelCellAddress(window.FrozenRow!.Value, window.FrozenColumn!.Value)}" : "no");
@@ -672,12 +699,23 @@ sealed class DumpCommand : Command<FileSettings>
     }
 }
 
-sealed class ChartCommand : Command<FileSettings>
+sealed class ChartSettings : FileSettings
 {
-    public override int Execute(CommandContext context, FileSettings settings, CancellationToken cancellationToken)
-        => Dump(ChartDocument.Load(settings.Input));
+    [CommandOption("-s|--system <FILE>")]
+    [Description("Excel 1.00's Data disk image or a System file's resource fork (default: $MACEXCEL_SYSTEM), to measure the tick labels in the System's fonts and show how many fit along each axis.")]
+    public string? System { get; init; }
+}
 
-    internal static int Dump(ChartDocument document)
+sealed class ChartCommand : Command<ChartSettings>
+{
+    public override int Execute(CommandContext context, ChartSettings settings, CancellationToken cancellationToken)
+    {
+        string? system = settings.System ?? Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
+        var fonts = string.IsNullOrEmpty(system) || !File.Exists(system) ? null : RenderCommand.LoadFonts(system);
+        return Dump(ChartDocument.Load(settings.Input), fonts);
+    }
+
+    internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
         AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {Program.YesNo(document.PageSetup is not null)}");
         foreach (var chart in document.Charts)
@@ -687,7 +725,13 @@ sealed class ChartCommand : Command<FileSettings>
             table.AddRow("Options", $"stacked {Program.YesNo(chart.IsStacked)}, 100% {Program.YesNo(chart.IsPercent)}, vary by category {Program.YesNo(chart.VaryByCategory)}");
             table.AddRow("Overlap / cluster spacing", $"{chart.Overlap}% / {chart.ClusterSpacing}%");
             table.AddRow("First pie slice angle", $"{chart.FirstSliceAngle}°");
-            table.AddRow("Legend", chart.HasLegend ? chart.LegendPosition.ToString() : $"none (position {chart.LegendPosition} if added)");
+            table.AddRow("Legend", (chart.HasLegend ? chart.LegendPosition.ToString() : $"none (position {chart.LegendPosition} if added)")
+                + $"; {Font(chart.GetLegendFont(document.OpenedVersion))}, spacing {chart.LegendSpacing} twips");
+            if (chart.OverlayFlags != 0)
+            {
+                table.AddRow("Overlay flags", $"0x{chart.OverlayFlags:X}");
+            }
+
             table.AddRow("Category axis", Axis(chart.CategoryAxis));
             table.AddRow("Value axis", Axis(chart.ValueAxis));
             table.AddRow("Value scale", Scale(chart.ValueScale));
@@ -703,14 +747,35 @@ sealed class ChartCommand : Command<FileSettings>
             if (chart != document.MainChart)
             {
                 table.AddRow("Shares main chart's scale", $"value axis {Program.YesNo(chart.SharesValueAxisScale)}, X axis {Program.YesNo(chart.SharesXAxisScale)}");
+                table.AddRow("First series", chart.FirstOverlaySeries.ToString(CultureInfo.InvariantCulture));
             }
 
             var (top, left) = chart.DrawingMargins;
-            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}; tick length {chart.ValueAxis.TickLength}");
+            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, narrowed by {chart.PlotNarrowing}; tick length {chart.ValueAxis.TickLength}");
+            if (fonts is not null && chart.Type != ChartType.Pie)
+            {
+                // The label boxes Excel lays out and how many labels it reckons fit (37.09, 37.0a; docs/Display.md).
+                string Labels(ChartAxisKind axis)
+                {
+                    var (height, width) = document.GetTickLabelSize(chart, fonts, axis);
+                    return $"{height} × {width}";
+                }
+
+                table.AddRow("Tick labels (twips)", $"value {Labels(ChartAxisKind.Value)}, category {Labels(ChartAxisKind.Category)}; "
+                    + $"{document.GetLabelSpaces(chart, fonts)} fit up the value axis"
+                    + (chart.XScale is null ? string.Empty : $", {document.GetLabelSpaces(chart, fonts, ChartAxisKind.Category)} along the X axis"));
+                if (document.GetSeries(chart).Count > 0)
+                {
+                    var layout = document.LayOut(chart, fonts);
+                    table.AddRow("Laid out (twips)", $"chart area {Box(layout.ChartArea)}; plot area {Box(layout.PlotArea)}; tick length {layout.TickLength}; "
+                        + $"{layout.ValueLabelSpaces} labels fit up the value axis");
+                }
+            }
+
             table.AddRow("Default series format", PointFormat(chart.DefaultSeriesFormat));
             for (int i = 0; i < chart.PointFormats.Count; i++)
             {
-                table.AddRow($"Point format {i + 1}", PointFormat(chart.GetPointFormat(i)));
+                table.AddRow($"Point format {i + 1}", PointFormat(chart.PointFormats[i]));
             }
             AnsiConsole.Write(table);
 
@@ -728,12 +793,12 @@ sealed class ChartCommand : Command<FileSettings>
                         ChartTextKind.FreeText => "Free text",
                         _ => text.Kind.ToString(),
                     };
-                    texts.AddRow(kind, Program.Escape(text.IsArrow ? string.Empty : text.Text ?? "(automatic)"),
+                    texts.AddRow(kind + $" at {text.HorizontalPosition}‰", Program.Escape(text.IsArrow ? string.Empty : text.Text ?? "(automatic)"),
                         text.Kind == ChartTextKind.DataLabel ? $"series {text.SeriesNumber}, point {(text.PointNumber == 255 ? "all" : text.PointNumber)}" : string.Empty,
                         text.IsArrow
-                            ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, "
+                            ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, tip ({text.ArrowTip.X}, {text.ArrowTip.Y}), "
                               + (text.HeadStyle == ArrowHeadStyle.None ? "no head" : $"{text.HeadStyle.ToString().ToLowerInvariant()} head, {text.HeadWidth.ToString().ToLowerInvariant()} width, {text.HeadLength.ToString().ToLowerInvariant()} length")
-                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}");
+                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}");
                 }
 
                 AnsiConsole.Write(texts);
@@ -745,14 +810,14 @@ sealed class ChartCommand : Command<FileSettings>
             var table = new Table().Title($"[bold]Series {Program.Escape(series.Name)}[/]").AddColumn("#").AddColumn("Category / X").AddColumn("Value");
             for (int i = 0; i < series.PointCount; i++)
             {
-                string first = series.SeriesType == 3
+                string first = series.SeriesType == ChartSeriesType.Text
                     ? i < series.CategoryTexts.Count ? series.CategoryTexts[i] : string.Empty
                     : i < series.CategoryValues.Count ? series.CategoryValues[i].ToString() : string.Empty;
                 table.AddRow((i + 1).ToString(CultureInfo.InvariantCulture), Program.Escape(first),
                     i < series.Values.Count ? series.Values[i].ToString() : string.Empty);
             }
 
-            table.Caption($"{series.SeriesType switch { 0 => "dates", 3 => "text categories", _ => "numbers" }}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
+            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
             AnsiConsole.Write(table);
         }
 
@@ -766,11 +831,17 @@ sealed class ChartCommand : Command<FileSettings>
             + (format.SeriesLabel ? "; series label" : string.Empty) + (format.PointLabels ? "; point labels" : string.Empty) + (format.PercentLabels ? " (percentages)" : string.Empty)
             + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty);
 
-    private static string Axis(ChartAxis axis)
-        => $"ticks major {axis.MajorTickMarks}, minor {axis.MinorTickMarks}; labels {axis.TickLabelPosition} (drawn at {axis.TickLabelsAt}); line {(axis.Line.Pattern == ChartPattern.None ? "hidden" : $"{axis.Line.Pattern} {axis.Line.Weight} at {axis.LineAt}")}; gridlines major {axis.MajorGridlines.Pattern}, minor {axis.MinorGridlines.Pattern}";
+    private static string Font(ChartFont font)
+        => $"font {font.Family} size {font.Size}{(font.Bold ? " bold" : string.Empty)}{(font.Italic ? " italic" : string.Empty)}";
 
+    private static string Axis(ChartAxis axis)
+        => $"font {axis.SavedFontNumber} size {axis.SavedFontSize}{(axis.Font.IsBold ? " bold" : string.Empty)}{(axis.Font.IsItalic ? " italic" : string.Empty)}; ticks major {axis.MajorTickMarks}, minor {axis.MinorTickMarks}; labels {axis.TickLabelPosition} (drawn at {axis.TickLabelsAt}); line {(axis.Line.Pattern == ChartPattern.None ? "hidden" : $"{axis.Line.Pattern} {axis.Line.Weight} at {axis.LineAt}")}; gridlines major {axis.MajorGridlines.Pattern}, minor {axis.MinorGridlines.Pattern}";
+
+    // Automatic values show what the record holds too: what Excel last worked out when it drew the chart.
     private static string Scale(ChartScale scale)
-        => $"min {(scale.AutomaticMinimum ? "auto" : scale.Minimum)}, max {(scale.AutomaticMaximum ? "auto" : scale.Maximum)}, major {(scale.AutomaticMajorUnit ? "auto" : scale.MajorUnit)}, minor {(scale.AutomaticMinorUnit ? "auto" : scale.MinorUnit)}, crosses {(scale.AutomaticCrossesAt ? "auto" : scale.CrossesAt)}{(scale.IsLogarithmic ? ", log" : string.Empty)}{(scale.ValuesInReverseOrder ? ", reversed" : string.Empty)}";
+        => $"min {Value(scale.AutomaticMinimum, scale.Minimum)}, max {Value(scale.AutomaticMaximum, scale.Maximum)}, major {Value(scale.AutomaticMajorUnit, scale.MajorUnit)}, minor {Value(scale.AutomaticMinorUnit, scale.MinorUnit)}, crosses {Value(scale.AutomaticCrossesAt, scale.CrossesAt)}{(scale.IsLogarithmic ? ", log" : string.Empty)}{(scale.ValuesInReverseOrder ? ", reversed" : string.Empty)}";
+
+    private static string Value(bool automatic, double value) => automatic ? $"auto ({value.ToString("R", CultureInfo.InvariantCulture)})" : value.ToString("R", CultureInfo.InvariantCulture);
 }
 
 static class RangeParser
@@ -1000,7 +1071,7 @@ sealed class JsonCommand : Command<JsonSettings>
             type = s.SeriesType,
             categoriesReference = s.CategoriesReference,
             valuesReference = s.ValuesReference,
-            categories = s.SeriesType == 3 ? s.CategoryTexts.Cast<object>() : s.CategoryValues.Select(v => (object)v.ToDouble()),
+            categories = s.SeriesType == ChartSeriesType.Text ? s.CategoryTexts.Cast<object>() : s.CategoryValues.Select(v => (object)v.ToDouble()),
             values = s.Values.Select(v => v.ToDouble()),
         }),
     };
@@ -1069,6 +1140,90 @@ sealed class NewChartSettings : CommandSettings
     [CommandOption("--bar")]
     [Description("Horizontal bars (with ColumnOrBar).")]
     public bool Bar { get; init; }
+
+    [CommandOption("--scale <FIELD=VALUE>")]
+    [Description("Fix a value-axis scale field instead of leaving it automatic: min, max, major, minor or crosses, as min=2. Repeatable.")]
+    public string[] Scale { get; init; } = [];
+
+    [CommandOption("--log")]
+    [Description("A logarithmic value axis.")]
+    public bool Log { get; init; }
+
+    [CommandOption("--overlay <TYPE>")]
+    [Description("Add an overlay chart of this type, plotting the series from --overlay-from on.")]
+    public ChartType? Overlay { get; init; }
+
+    [CommandOption("--overlay-from <N>")]
+    [Description("The overlay's first series, counted from 1 (default: the last series).")]
+    public int? OverlayFrom { get; init; }
+
+    [CommandOption("--share")]
+    [Description("Scale the overlay's value axis over the data of both charts.")]
+    public bool Share { get; init; }
+
+    [CommandOption("--share-x")]
+    [Description("Scale a scatter overlay's X axis over the data of both charts.")]
+    public bool ShareX { get; init; }
+
+    [CommandOption("--hide-overlay-axes")]
+    [Description("Hide the overlay's axes, as Excel does when it makes an overlay.")]
+    public bool HideOverlayAxes { get; init; }
+
+    [CommandOption("--legend <POSITION>")]
+    [Description("Add a legend, sized automatically: Bottom, Corner, Top or Vertical (right).")]
+    public LegendPosition? Legend { get; init; }
+
+    [CommandOption("--value-title <TEXT>")]
+    [Description("A value-axis title.")]
+    public string? ValueTitle { get; init; }
+
+    [CommandOption("--category-title <TEXT>")]
+    [Description("A category-axis title.")]
+    public string? CategoryTitle { get; init; }
+
+    [CommandOption("--axis-font <FONT_SIZE>")]
+    [Description("Both axes' tick-label font, as a Macintosh font number and size: 3:9 for Geneva 9.")]
+    public string? AxisFont { get; init; }
+
+    [CommandOption("--hide-value-axis")]
+    [Description("Hide the main chart's value axis.")]
+    public bool HideValueAxis { get; init; }
+
+    [CommandOption("--name <TEXT>")]
+    [Description("The next series' name, in order; repeatable. Default: Series 1, Series 2 and so on.")]
+    public string[] Names { get; init; } = [];
+
+    [CommandOption("--stacked")]
+    [Description("Stack the series (column, bar, line and area charts).")]
+    public bool Stacked { get; init; }
+
+    [CommandOption("--percent")]
+    [Description("Stack the series as percentages of each category's total.")]
+    public bool Percent { get; init; }
+
+    [CommandOption("--vary")]
+    [Description("Vary the patterns by category.")]
+    public bool Vary { get; init; }
+
+    [CommandOption("--explode <PERCENT>")]
+    [Description("Pull every pie slice out by this percentage of the radius.")]
+    public ushort? Explode { get; init; }
+
+    [CommandOption("--explode-point <POINT=PERCENT>")]
+    [Description("Pull one pie slice (counted from 0) out, as 1=25. Repeatable.")]
+    public string[] ExplodePoints { get; init; } = [];
+
+    [CommandOption("--drop-lines")]
+    [Description("Drop lines from each point to the category axis (line and area charts).")]
+    public bool DropLines { get; init; }
+
+    [CommandOption("--hilo-lines")]
+    [Description("Hi-lo lines joining each category's highest and lowest points (line charts).")]
+    public bool HiLoLines { get; init; }
+
+    [CommandOption("--labels <KIND>")]
+    [Description("Data labels on every point: values, or percent (pies).")]
+    public string? Labels { get; init; }
 }
 
 /// <summary>
@@ -1089,7 +1244,108 @@ sealed class NewChartCommand : Command<NewChartSettings>
         for (int i = 0; i < series.Length; i++)
         {
             var values = series[i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
-            document.Series.Add(ChartSeries.Create($"Series {i + 1}", values, "Data", $"R{i + 1}C1:R{i + 1}C{values.Count}"));
+            string name = i < settings.Names.Length ? settings.Names[i] : $"Series {i + 1}";
+            document.Series.Add(ChartSeries.Create(name, values, "Data", $"R{i + 1}C1:R{i + 1}C{values.Count}"));
+        }
+
+        var scale = document.MainChart.ValueScale;
+        scale.IsLogarithmic = settings.Log;
+        document.MainChart.IsStacked = settings.Stacked || settings.Percent;
+        document.MainChart.IsPercent = settings.Percent;
+        document.MainChart.VaryByCategory = settings.Vary;
+        if (settings.DropLines)
+        {
+            document.MainChart.DropLines.Pattern = ChartPattern.Solid;
+        }
+
+        if (settings.HiLoLines)
+        {
+            document.MainChart.HiLoLines.Pattern = ChartPattern.Solid;
+        }
+        var defaultFormat = document.MainChart.DefaultSeriesFormat;
+        if (settings.Explode is { } explode)
+        {
+            defaultFormat.Explosion = explode;
+        }
+
+        foreach (string point in settings.ExplodePoints)
+        {
+            var parts = point.Split('=', 2);
+            document.MainChart.AddPointFormat(byte.Parse(parts[0], CultureInfo.InvariantCulture)).Explosion = ushort.Parse(parts[1], CultureInfo.InvariantCulture);
+        }
+
+        switch (settings.Labels)
+        {
+            case null:
+                break;
+            case "values":
+                defaultFormat.PointLabels = true;
+                break;
+            case "percent":
+                defaultFormat.PointLabels = defaultFormat.PercentLabels = true;
+                break;
+            default:
+                throw new ArgumentException($"Unknown labels {settings.Labels}: use values or percent.");
+        }
+        if (settings.Legend is { } legend)
+        {
+            document.MainChart.HasLegend = true;
+            document.MainChart.LegendPosition = legend;
+            document.MainChart.LegendArea.AutomaticSize = true;
+        }
+
+        if (settings.ValueTitle is { } valueTitle)
+        {
+            document.MainChart.Texts.Add(ChartText.Create(ChartTextKind.ValueAxisTitle, valueTitle));
+        }
+
+        if (settings.CategoryTitle is { } categoryTitle)
+        {
+            document.MainChart.Texts.Add(ChartText.Create(ChartTextKind.CategoryAxisTitle, categoryTitle));
+        }
+
+        if (settings.AxisFont is { } axisFont)
+        {
+            // The disk's Microsoft Chart codes and the real number and size Excel restores (spec §16.4).
+            var parts = axisFont.Split(':');
+            int font = int.Parse(parts[0], CultureInfo.InvariantCulture), size = int.Parse(parts[1], CultureInfo.InvariantCulture);
+            foreach (var axis in new[] { document.MainChart.CategoryAxis, document.MainChart.ValueAxis })
+            {
+                axis.SetFont(new ChartFont(font, size, false, false));
+            }
+        }
+
+        if (settings.HideValueAxis)
+        {
+            document.MainChart.ValueAxis.Line.Pattern = ChartPattern.None;
+        }
+
+        foreach (string field in settings.Scale)
+        {
+            var parts = field.Split('=', 2);
+            double value = double.Parse(parts[1], CultureInfo.InvariantCulture);
+            switch (parts[0])
+            {
+                case "min": scale.Minimum = value; scale.AutomaticMinimum = false; break;
+                case "max": scale.Maximum = value; scale.AutomaticMaximum = false; break;
+                case "major": scale.MajorUnit = value; scale.AutomaticMajorUnit = false; break;
+                case "minor": scale.MinorUnit = value; scale.AutomaticMinorUnit = false; break;
+                case "crosses": scale.CrossesAt = value; scale.AutomaticCrossesAt = false; break;
+                default: throw new ArgumentException($"Unknown scale field {parts[0]}: use min, max, major, minor or crosses.");
+            }
+        }
+
+        if (settings.Overlay is { } overlayType)
+        {
+            var overlay = Chart.Create(overlayType);
+            overlay.FirstOverlaySeries = settings.OverlayFrom ?? series.Length;
+            overlay.SharesValueAxisScale = settings.Share;
+            overlay.SharesXAxisScale = settings.ShareX;
+            if (settings.HideOverlayAxes)
+            {
+                overlay.CategoryAxis.Line.Pattern = overlay.ValueAxis.Line.Pattern = ChartPattern.None;
+            }
+            document.Charts.Insert(0, overlay);
         }
 
         File.WriteAllBytes(settings.Output, document.ToArray());

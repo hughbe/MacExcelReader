@@ -136,7 +136,11 @@ returns null outside the grid instead.
 ## Displaying values
 
 `ExcelValueFormatter` formats values the way Excel shows them, through the tokens of their number format. Pass the
-document so it can use the sheet's own formats (index 19 and up):
+document so it can use the sheet's own formats (index 19 and up). `GetNumberFormat` finds a cell's format as Excel
+opens it, renumbering indices from a file that counts other than 19 built-in formats (`GetOpenedFormatIndex`), and
+gives null for an index past the document's formats, whose number Excel shows blank. The French Excel 1.01, the only
+1.01, has its own built-in currency and date formats; pass `ExcelVersion.Excel101` to `GetNumberFormat`,
+`ExcelValueFormatter.Format` or the renderers to show a file as it does:
 
 ```csharp
 string shown = ExcelValueFormatter.FormatCell(cell, document); // "1/1/84", "$1,000 ", "22-17-023"…
@@ -144,6 +148,8 @@ string drawn = ExcelValueFormatter.FormatCell(cell, document, column: 2); // fit
 ExcelNumberFormat format = document.GetNumberFormat(cell.NumberFormat)!;
 string text = format.ToText();                                 // "00-00-000", as the Format Number dialog shows it
 string fmt = ExcelNumberFormat.BuiltIn[10].ToText();         // "m/d/yy"
+string fr = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[5].ToText(); // "#,##0 $;-#,##0 $", the French 1.01's
+string euros = ExcelValueFormatter.Format(-2, 5, document, ExcelVersion.Excel101); // "-2 $"
 DateTime date = ExcelValueFormatter.ToDateTime(29220);        // 1984-01-01
 double serial = ExcelValueFormatter.ToSerial(DateTime.Today);
 ```
@@ -189,6 +195,40 @@ File.WriteAllBytes("Expenses.png", picture.ToPng());
 Only the rows and columns that show are laid out, so a window takes the same time whatever the sheet's size:
 about 0.2 ms for `Expenses`, allocating little beyond the bitmap. Text in a size the System has no bitmap for
 (Geneva 11, say) is stretched from another size, which comes close to Excel but not pixel for pixel.
+
+`ChartRenderer` draws a chart's window the same way, at the size it was saved, laid out as Excel saved it:
+
+```csharp
+var chart = ChartDocument.Load("Sales Chart");
+File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
+// As Excel 1.03 draws it under System 3.2: an automatic title in Geneva 10, and a zoom box.
+var as103 = ChartRenderer.Render(chart, fonts103, title: "Sales Chart", version: ExcelVersion.Excel103);
+// A series format of 19 or more is a user format of the sheet the series come from: give that sheet to format labels.
+chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");
+```
+
+`ExcelPrintPreview` splits a worksheet or macro sheet into printed pages and draws them as Excel 1.00's Print
+Preview does, with the sheet's print settings (or Page Setup's defaults and the ImageWriter's US Letter page when
+it has none):
+
+```csharp
+foreach (ExcelPrintPage page in ExcelPrintPreview.GetPages(document))
+{
+    // page.Number, page.FirstRow..LastRow, page.FirstColumn..LastColumn, from 0, in the order Excel prints them
+}
+
+var options = new ExcelPrintPreviewOptions { Title = "Data:Expenses", Time = new DateTime(1986, 5, 1, 9, 30, 0) };
+byte[] pict = ExcelPrintPreview.GetPagePicture(document, page: 1, options);     // a version 1 QuickDraw picture
+MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options); // the "Preview: Page 1" window
+```
+
+`Title` is what the header and footer's `&f` prints (Excel puts the volume in front of a file on another disk) and
+`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it, in the printer's dots, the same
+byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
+the page shrunk onto its sheet of paper and the Next and Cancel buttons, or with `FullSizeAt` set to a point on the
+paper, the page full size as clicking it there shows it. The sheet's print area and print titles (the `Print_Area`
+and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
+borders into lines); render those with the System 3.2 fonts they ran under.
 
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 
@@ -353,7 +393,8 @@ document.Protect("secret");     // as Protect Document does; the password is opt
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password
 ```
 
-`document.Windows` holds the saved windows (position, active cell, selection, display options and splits),
+`document.Windows` holds the saved windows (position, active cell, selection, display options, splits, each pane's
+first and last rows and columns and the last column shown whole, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
 `RowPageBreaks` and `ColumnPageBreaks` the manual page breaks, and `PrintSetup` the header, footer, margins
 and print options.
 
@@ -411,7 +452,7 @@ foreach (var series in chart.Series)
     Console.WriteLine($"{series.Name} ({series.CategoriesReference}): {string.Join(", ", series.Values)}");
 }
 
-var format = main.DefaultSeriesFormat;      // and main.GetPointFormat(i) for per-series or per-point overrides
+var format = main.DefaultSeriesFormat;      // and main.PointFormats for per-series or per-point overrides
 Console.WriteLine($"marker {format.Marker}, pie slices pulled out {format.Explosion}%, point labels {format.PointLabels}");
 if (chart.OverlayChart is { } overlay)
 {
@@ -426,6 +467,45 @@ var newChart = ChartDocument.Create(ChartType.ColumnOrBar);
 newChart.Series.Add(ChartSeries.Create("Sales", [1, 3, 2], "Data", "R2C1:R2C3", categoriesReference: "R1C1:R1C3"));
 newChart.Save("Sales Chart");
 ```
+
+A scale field marked automatic holds what Excel worked out when it last drew the chart. After changing the data,
+`UpdateAutomaticScales` works every automatic field out again as Excel 1.00 does, an overlay's shared scales
+included. How many tick labels fit along an axis decides the major unit: from a chart Excel has drawn, the library
+works it out from the saved layout and the System's fonts; otherwise give the number, 10 being what a chart at its
+usual window size has room for:
+
+```csharp
+chart.UpdateAutomaticScales(MacFontSet.Load("System.rsrc"));   // MacExcelReader.Rendering
+newChart.UpdateAutomaticScales(labelSpaces: 10);
+
+var (min, max) = chart.GetDataRange(chart.MainChart);                     // the data the value axis shows
+var (height, width) = chart.GetTickLabelSize(chart.MainChart, fonts, ChartAxisKind.Category);   // in twips
+```
+
+`LayOut` gives the layout Excel draws a chart with (chart area, margins, plot area, tick length and the label
+counts), including for a chart Excel has not drawn, with its title, legend and axis titles.
+
+`ChartAxisKind.Category` is a scatter chart's X axis where a method takes an axis. `GetLabelFont` gives an axis's
+font as Excel opens it, from the hidden font or, for charts whose version lacks bit 2, the Microsoft Chart codes
+(`OpenedVersion`). Axes, the legend and text objects each have a `ChartFontDescriptor` (`Font`, `LegendFont`)
+and `GetFont`/`SetFont`, which writes a font as Excel saves it:
+
+```csharp
+main.ValueAxis.SetFont(new ChartFont(Family: 2, Size: 12, Bold: true, Italic: false));   // New York 12 bold
+main.SetLegendFont(new ChartFont(3, 9, false, false));
+var title = main.Texts[0];
+Console.WriteLine($"{title.GetFont()}, at {title.HorizontalPosition}‰ of the drawing");
+foreach (var series in chart.Series)
+{
+    // Number formats as Excel opens them: stored, or derived from Microsoft Chart's classes for older charts.
+    Console.WriteLine($"{series.SeriesType}: {series.GetValueFormat(chart.OpenedVersion)}");
+}
+```
+
+Arrows are text objects with `ArrowTip`, `HeadStyle`, `HeadWidth`, `HeadLength` and `ArrowLine`; a scatter chart's
+X scale is `XScale`, which `AddXScale` and `RemoveXScale` add and remove. The window (`WindowTop`, `WindowLeft`,
+`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: margins, header,
+footer) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
 
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.

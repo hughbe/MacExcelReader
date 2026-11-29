@@ -94,13 +94,13 @@ internal static class FormulaDecompiler
     /// </summary>
     internal static void AppendDefinition(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, ExcelCellAddress relativeTo)
     {
-        var fixups = new FixupSource([], name.HasArrayConstants ? name.ArrayConstants : null, inPlace: true);
+        var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
         Write(ref text, name.Definition.Span, fixups, document, new References(relativeTo, r1c1: false));
     }
 
     internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document)
     {
-        var fixups = new FixupSource([], name.HasArrayConstants ? name.ArrayConstants : null, inPlace: true);
+        var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
         Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true));
     }
 
@@ -143,7 +143,11 @@ internal static class FormulaDecompiler
                     case 0x12:
                     case 0x13:
                         Require(ref text, starts, ref count, 1);
-                        text.Insert(starts[count - 1], token.Code == 0x12 ? "+" : "-");
+                        // A sign against digits would make a number of them, so a sign on whole rows written with a
+                        // relative first row keeps a space: =- 30:31 (=-30:31 is a syntax error, `Typed Signs`).
+                        // An empty operand (a missing argument) has no first character.
+                        bool digit = starts[count - 1] < text.Length && char.IsAsciiDigit(text.AsSpan()[starts[count - 1]]);
+                        text.Insert(starts[count - 1], digit ? (token.Code == 0x12 ? "+ " : "- ") : (token.Code == 0x12 ? "+" : "-"));
                         break;
                     case 0x14:
                         Require(ref text, starts, ref count, 1);

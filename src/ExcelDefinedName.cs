@@ -185,9 +185,13 @@ public sealed class ExcelDefinedName
     /// Gets the data of the array constants (<c>0x20</c> tokens) in the definition, one block per token in order
     /// (spec §12.5). They are stored after the list of names (spec §11).
     /// </summary>
-    public List<byte[]> ArrayConstants => _arrayConstants ??= [];
+    public IReadOnlyList<ReadOnlyMemory<byte>> ArrayConstants => _arrayConstants is { } arrays ? [.. arrays.Select(a => (ReadOnlyMemory<byte>)a)] : [];
+
+    internal void AddArrayConstants(IEnumerable<byte[]> blocks) => (_arrayConstants ??= []).AddRange(blocks);
 
     internal bool HasArrayConstants => _arrayConstants is { Count: > 0 };
+
+    internal List<byte[]>? ArrayConstantBlocks => _arrayConstants;
 
     // Created on first use: most names have no array constants.
     private List<byte[]>? _arrayConstants;
@@ -212,8 +216,7 @@ public sealed class ExcelDefinedName
         var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version);
         Rebase(definition, relativeTo);
         Definition = definition;
-        ArrayConstants.Clear();
-        ArrayConstants.AddRange(arrays);
+        _arrayConstants = arrays.Count > 0 ? [.. arrays] : null;
         Flags = IsReference(definition) ? Flags | ExcelNameFlags.Reference : Flags & ~ExcelNameFlags.Reference;
     }
 

@@ -34,7 +34,14 @@ public static class ExcelValueFormatter
     /// need the document that defines them; without it, or past its last format, the number is shown as General.
     /// </summary>
     public static string Format(double value, int formatIndex, ExcelDocument? document = null)
-        => FindFormat(formatIndex, document)?.Format(value) ?? FormatGeneral(value);
+        => Format(value, formatIndex, document, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Formats a number with a format index as a given release shows it: the French 1.01 (<see cref="ExcelVersion.Excel101"/>)
+    /// has its own built-in currency and date formats.
+    /// </summary>
+    public static string Format(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
+        => FindFormat(formatIndex, document, version)?.Format(value) ?? FormatGeneral(value);
 
     /// <summary>
     /// Formats a number as <see cref="Format(double, int, ExcelDocument?)"/> does into <paramref name="destination"/>
@@ -100,10 +107,10 @@ public static class ExcelValueFormatter
         }
     }
 
-    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document)
+    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document, ExcelVersion version = ExcelVersion.Excel100)
         => formatIndex < 0 ? null
-            : document is not null ? document.GetNumberFormat(formatIndex)
-            : formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.BuiltIn[formatIndex] : null;
+            : document is not null ? document.GetNumberFormat(formatIndex, version)
+            : formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.GetBuiltIn(version)[formatIndex] : null;
 
     /// <summary>
     /// Formats a number the way the General format does when Excel turns a number into text (as <c>""&amp;A1</c>
@@ -206,7 +213,9 @@ public static class ExcelValueFormatter
             if (keep < digits.Length)
             {
                 digits = buffer[..Round(buffer, digits.Length, ref exponent, keep)];
-                if (exponent > width && !narrow)
+                // Rounding up can carry past the width, but rounding to nothing never turns scientific: a negative
+                // number then shows as 0 (19.0d), even with room for no digits.
+                if (exponent > width && !narrow && digits.Length > 0)
                 {
                     scientific = true;
                 }
@@ -488,7 +497,7 @@ public static class ExcelValueFormatter
 
     // LayoutCell for a cell whose column starts `left` pixels from column A's left edge. The cell is read through its
     // table entry, so no ExcelCell is created.
-    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version)
+    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits = false)
     {
         var grid = document.Cells;
         var state = document.State;
@@ -507,7 +516,7 @@ public static class ExcelValueFormatter
 
         int right = left + width;
         var value = cell.Value;
-        var (text, measure, italicExtra, hashes) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version);
+        var (text, measure, italicExtra, hashes, tail) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, boldDigits);
         var alignment = hashes ? ExcelAlignment.Center : cell.Alignment;
         if (alignment == ExcelAlignment.General)
         {
@@ -539,7 +548,7 @@ public static class ExcelValueFormatter
             }
 
             int once = measure.Width(text);
-            int count = once == 0 ? 0 : Math.Max(1, (runRight - left - 3 - italicExtra) / once);
+            int count = once == 0 ? 0 : Math.Max(1, (runRight - left - 2 - italicExtra) / once);
             var repeated = new System.Text.StringBuilder(text.Length * count);
             for (int i = 0; i < count; i++)
             {
@@ -563,10 +572,11 @@ public static class ExcelValueFormatter
         if (value.Kind == ExcelValueKind.Text)
         {
             // Text runs into blank neighbours, on the side it is aligned away from, until a cell with a value
-            // (19.07, 19.04, 19.05). Formatting alone does not stop it, and hidden columns let it through.
+            // (19.07, 19.04, 19.05). Formatting alone does not stop it, and hidden columns let it through, even
+            // with a value in them.
             if (alignment != ExcelAlignment.Right)
             {
-                for (int c = column + 1; x + textWidth > clipRight && c < ExcelCellGrid.MaxColumns && document.Cells.GetCellType(row, c) == ExcelCellType.Empty; c++)
+                for (int c = column + 1; x + textWidth > clipRight && c < ExcelCellGrid.MaxColumns && Passes(document, row, c); c++)
                 {
                     clipRight += state.GetColumnWidth(c);
                 }
@@ -574,15 +584,27 @@ public static class ExcelValueFormatter
 
             if (alignment != ExcelAlignment.Left)
             {
-                for (int c = column - 1; x < clipLeft && c >= 0 && document.Cells.GetCellType(row, c) == ExcelCellType.Empty; c--)
+                for (int c = column - 1; x < clipLeft && c >= 0 && Passes(document, row, c); c--)
                 {
                     clipLeft -= state.GetColumnWidth(c);
                 }
             }
         }
 
+        // A value with a fill fills the room whatever its alignment: Excel draws it up to the end of the fill from the
+        // left of the room and the rest against the right of the room (19.08).
+        if (tail >= 0 && !hashes)
+        {
+            int tailWidth = measure.Width(text.AsSpan(tail));
+            return new ExcelCellDisplay(text, ExcelAlignment.Left, left + 2, textWidth, clipLeft, clipRight, tail, right - 2 - tailWidth);
+        }
+
         return new ExcelCellDisplay(text, alignment, x, textWidth, clipLeft, clipRight);
     }
+
+    // Whether text running on passes over a cell: a blank one, or any in a hidden column.
+    private static bool Passes(ExcelDocument document, int row, int column)
+        => document.State.GetColumnWidth(column) == 0 || document.Cells.GetCellType(row, column) == ExcelCellType.Empty;
 
     /// <summary>
     /// Gets the height of every row of a sheet, and how far below a row's top its text sits, in pixels
@@ -609,14 +631,21 @@ public static class ExcelValueFormatter
 
     // A value as Excel 1.00 fits it into its column (19.0a, 19.0e): the text, how it was measured, the room italic
     // takes, and whether it became a row of #s.
-    private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes) Fit(
-        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version)
+    private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes, int Tail) Fit(
+        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, bool boldDigits = false)
     {
         var state = document.State;
         var font = MacFont.Find(state.StandardFont, state.StandardFontSize);
         var measure = font is not null
             ? TextMeasure.Pixels(font, bold, version)
             : TextMeasure.Fixed(bold ? state.BoldDigitWidth : state.DigitWidth);
+
+        // After a bold text, boolean or error cell, Excel 1.00 divides by the bold digit width until the next redraw
+        // (docs/Display.md, Excel bugs).
+        if (boldDigits && !bold)
+        {
+            measure = measure.WithDigitWidth(font is not null ? TextMeasure.Pixels(font, true, version).DigitWidth : state.BoldDigitWidth);
+        }
         int italicExtra = !italic ? 0 : font?.ItalicExtra ?? state.HalfAscent;
 
         // The room is the column less 2 pixels each side and the italic allowance.
@@ -626,9 +655,15 @@ public static class ExcelValueFormatter
             case ExcelValueKind.Number:
             {
                 double number = value.Number;
-                var format = document.GetNumberFormat(numberFormat);
+                var format = document.GetNumberFormat(numberFormat, version);
                 string text;
-                if (format is null || numberFormat == 0)
+                int tail = -1;
+                if (format is null && numberFormat != 0)
+                {
+                    // A format index past the document's formats: Excel 1.00 draws nothing (docs/Display.md).
+                    text = string.Empty;
+                }
+                else if (format is null || numberFormat == 0)
                 {
                     // General: as many characters as there are digit widths, less a minus sign (19.0d).
                     int digits = (room - (number < 0 ? measure.Width('-') : 0)) / measure.DigitWidth;
@@ -636,29 +671,29 @@ public static class ExcelValueFormatter
                 }
                 else
                 {
-                    text = format.Format(number, room, measure);
+                    text = format.Format(number, room, measure, out tail);
                     if (text.Length > 0 && !text.AsSpan().ContainsAnyExcept('#'))
                     {
-                        return (text, measure, italicExtra, true);
+                        return (text, measure, italicExtra, true, -1);
                     }
                 }
 
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true)
-                    : (text, measure, italicExtra, false);
+                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
+                    : (text, measure, italicExtra, false, tail);
             }
 
             case ExcelValueKind.Text:
-                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, measure, italicExtra, false);
+                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, measure, italicExtra, false, -1);
             case ExcelValueKind.Empty:
-                return (string.Empty, measure, italicExtra, false);
+                return (string.Empty, measure, italicExtra, false, -1);
             default:
             {
                 // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e).
                 string text = value.ToString();
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true)
-                    : (text, measure, italicExtra, false);
+                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
+                    : (text, measure, italicExtra, false, -1);
             }
         }
     }

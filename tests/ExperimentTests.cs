@@ -156,7 +156,7 @@ public class ExperimentTests
         var chart = ChartDocument.Load(SamplePath("Pie Exploded")).MainChart;
         Assert.Equal(ChartType.Pie, chart.Type);
         Assert.Single(chart.PointFormats);
-        Assert.Equal(25, chart.GetPointFormat(0).Explosion);
+        Assert.Equal(25, chart.PointFormats[0].Explosion);
         Assert.Equal(0, chart.DefaultSeriesFormat.Explosion);
     }
 
@@ -172,7 +172,7 @@ public class ExperimentTests
         // and Excel 1.00 saved keeps the library's 0 (spec §16.5).
         var chart = ChartDocument.Load(SamplePath(sample)).MainChart;
         Assert.Equal(byte4, chart.CategoryCount);
-        Assert.Equal(byte5, chart.Record[5]);
+        Assert.Equal(byte5, chart.Excel15CategoryCount & 0xFF);
         Assert.Equal((byte4 << 8) | byte5, chart.Excel15CategoryCount);
     }
 
@@ -204,7 +204,7 @@ public class ExperimentTests
         // NEW(1) and SAVE.AS in the French Excel 1.01: a one-byte extra header holding 0, and a new sheet's five
         // built-in names from its strings (spec §5, §11).
         var document = Load("New Sheet French");
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         Assert.Equal(208, document.FunctionCount);
         Assert.Equal(
             ["Base_de_données", "Critères", "Enregistrement", "Impression_des_titres", "Zone_d_impression"],
@@ -260,7 +260,7 @@ public class ExperimentTests
         var document = ExcelDocument.Read(bytes);
         Assert.Equal(ExcelVersion.Excel104, SavedBy(bytes));
         Assert.Equal(209, document.FunctionCount);               // one more than CHANGE.LINK (208)
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         Assert.Equal([0x42, 0x02, 0xD0], document.Cells["B4"].Formula!.Expression[^3..].ToArray()); // CHANGE.LINK (208) with 2 arguments
         Assert.Equal([0x42, 0x03, 0x6A], document.Cells["B6"].Formula!.Expression[^3..].ToArray()); // OPEN with 3 arguments
     }
@@ -285,7 +285,7 @@ public class ExperimentTests
         var document = ExcelDocument.Read(bytes);
         Assert.Equal(ExcelVersion.Excel104, SavedBy(bytes));
         Assert.Equal(functionCount, document.FunctionCount);
-        Assert.Equal([0], document.ExtraHeader);
+        Assert.Equal((byte)0, document.SystemCode);
         var original = Load(sample.Replace("1.06", "1.04"));
         foreach (var entry in original.Cells.NonEmptyCells)
         {
@@ -340,10 +340,10 @@ public class ExperimentTests
         // four option flags (offset 22, bits 11–8) set; the main chart's are clear (spec §16.5).
         var document = ChartDocument.Load(SamplePath("Combination"));
         var overlay = document.OverlayChart!;
-        Assert.Equal([0x00, 0x01, 0x00, 0x00, 0x0F, 0x00], overlay.Record[18..24]);
+        Assert.Equal([0x00, 0x01, 0x00, 0x00, 0x0F, 0x00], overlay.Record[18..24].ToArray());
         Assert.Equal(ChartType.Line, overlay.Type);
         Assert.Equal(ChartType.ColumnOrBar, document.MainChart.Type);
-        Assert.Equal(0, document.MainChart.Record[22] & 0x0F);
+        Assert.Equal(0, document.MainChart.OverlayFlags);
     }
 
     [Fact]
@@ -398,7 +398,7 @@ public class ExperimentTests
         // GALLERY.AREA(3): drop lines, the line format at offset 254.
         var chart = ChartDocument.Load(SamplePath("Area Drop Lines")).MainChart;
         Assert.Equal(ChartType.Area, chart.Type);
-        Assert.Equal(1, chart.Record[255]);
+        Assert.Equal(ChartPattern.Solid, chart.DropLines.Pattern);
     }
 
     [Theory]
@@ -550,20 +550,34 @@ public class ExperimentTests
         var overlay = ChartDocument.Load(SamplePath("Overlay Axis")).OverlayChart!;
         Assert.Equal(ChartPattern.Solid, overlay.CategoryAxis.Line.Pattern);
         Assert.Equal(ChartPattern.None, overlay.ValueAxis.Line.Pattern);
-        Assert.Equal(0x0F, overlay.Record[22]);
+        Assert.Equal(0x0F, overlay.OverlayFlags);
     }
 
     [Theory]
-    [InlineData("PROFIT CHART")]
-    [InlineData("CLOCK.CH")]
-    public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string name)
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartSetHeader_EndsWithAByteFromMemoryAnd0x11(string path)
     {
-        // The margins either side of the chart area add up to the window's drawing size (spec §16.5, §16.6).
-        var document = ChartDocument.Load(SamplePath(name));
+        // The chart-set header's last word is 0xXX11: a byte left over from memory, never 0 in Excel's saves (the same
+        // chart saved by 1.00, 1.03 and 1.04 has 0x7D, 0x76 and 0x7C), then 0x11, and before it the number of charts
+        // (spec §16.6).
+        var document = ChartDocument.Load(SampleFile(path));
+        var header = document.RawChartSetHeader;
+        Assert.Equal(0x11, header[7]);
+        Assert.NotEqual(0, header[6]);
+        Assert.Equal(document.Charts.Count, (header[4] << 8) | header[5]);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string path)
+    {
+        // Each margin is half what the chart area leaves of the window's drawing size, rounded down, so an odd twip
+        // left over goes above and left of the chart area (spec §16.5, §16.6). Excel draws the chart area's foot the top
+        // margin up from the drawing's foot, which the Geneva 9 windows' screens show (docs/Display.md).
+        var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        var (top, left) = chart.DrawingMargins;
-        Assert.InRange(document.ChartHeight - (2 * top + chart.ChartArea.Box.Height), -1, 1);
-        Assert.InRange(document.ChartWidth - (2 * left + chart.ChartArea.Box.Width), -1, 1);
+        Assert.Equal(((document.ChartHeight - chart.ChartArea.Box.Height) / 2, (document.ChartWidth - chart.ChartArea.Box.Width) / 2),
+            ((int)chart.DrawingMargins.Top, (int)chart.DrawingMargins.Left));
     }
 
     [Fact]
@@ -579,7 +593,7 @@ public class ExperimentTests
     {
         // Pie format 3 pulls out the first slice: the override's series byte holds point 0 (spec §16.8).
         var chart = ChartDocument.Load(SamplePath("Pie Exploded")).MainChart;
-        Assert.Equal(0, chart.GetPointFormat(0).SeriesOrPoint);
+        Assert.Equal(0, chart.PointFormats[0].SeriesOrPoint);
     }
 
     [Fact]
@@ -658,8 +672,8 @@ public class ExperimentTests
         // record holds the point number and marker 7; the series keeps its hollow diamonds (spec §16.8).
         var chart = ChartDocument.Load(SamplePath("Point Markers")).MainChart;
         Assert.Equal(ChartMarker.Diamond, chart.DefaultSeriesFormat.Marker);
-        Assert.Equal([8, 10], Enumerable.Range(0, chart.PointFormats.Count).Select(i => (int)chart.GetPointFormat(i).SeriesOrPoint));
-        Assert.All(Enumerable.Range(0, chart.PointFormats.Count), i => Assert.Equal(ChartMarker.X, chart.GetPointFormat(i).Marker));
+        Assert.Equal([8, 10], Enumerable.Range(0, chart.PointFormats.Count).Select(i => (int)chart.PointFormats[i].SeriesOrPoint));
+        Assert.All(Enumerable.Range(0, chart.PointFormats.Count), i => Assert.Equal(ChartMarker.X, chart.PointFormats[i].Marker));
     }
 
     [Fact]
@@ -668,14 +682,15 @@ public class ExperimentTests
         // Excel 1.00: Format > Patterns on the first series of a column chart: vertical stripes, a grey thick border
         // (spec §16.8). Bytes 5, 9 and 10 stay 0.
         var chart = ChartDocument.Load(SamplePath("Column Fill")).MainChart;
-        var format = chart.GetPointFormat(0);
+        var format = chart.PointFormats[0];
         Assert.Equal(0, format.SeriesOrPoint);
         Assert.Equal(ChartPattern.VerticalStripes, format.AreaPattern);
         Assert.False(format.AutomaticArea);
         Assert.Equal(ChartPattern.Gray, format.Line.Pattern);
         Assert.Equal(ChartLineWeight.Thick, format.Line.Weight);
         Assert.False(format.AutomaticLine);
-        Assert.Equal(new byte[3], new[] { chart.PointFormats[0][5], chart.PointFormats[0][9], chart.PointFormats[0][10] });
+        var bytes = chart.PointFormats[0].ToArray();
+        Assert.Equal(new byte[3], new[] { bytes[5], bytes[9], bytes[10] });
     }
 
     [Fact]
@@ -880,7 +895,7 @@ public class ExperimentTests
         Assert.Equal(40000.0, d6);
         Assert.Equal(0, document.Cells["D7"].IntegerValue);
 
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetValue(-7);
         Assert.Equal(ExcelCellType.Number, cell.Type);
         cell.SetValue(40000);
@@ -1117,11 +1132,9 @@ public class ExperimentTests
         // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, right, top, bottom): the record stores the
         // margins top, bottom, left, right as decimal numbers, then the header and footer (spec §16.6).
         var chart = ChartDocument.Read(Sample("Chart Page Setup"));
-        byte[] setup = chart.PageSetup!;
-        double[] margins = [.. Enumerable.Range(0, 4).Select(i => MicrosoftDecimal.FromBytes(setup.AsSpan(120 + 8 * i, 8)).ToDouble())];
-        Assert.Equal([0.7, 0.8, 0.5, 0.6], margins);
-        Assert.Equal("Top", MacRoman.GetString(setup.AsSpan(153, setup[152])));
-        Assert.Equal("Bottom", MacRoman.GetString(setup.AsSpan(409, setup[408])));
+        var setup = chart.PageSetup!;
+        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.BottomMargin, setup.LeftMargin, setup.RightMargin));
+        Assert.Equal(("Top", "Bottom"), (setup.Header, setup.Footer));
     }
 
     [Fact]
@@ -1183,8 +1196,8 @@ public class ExperimentTests
         var document = Load("Three Windows 1.5");
         Assert.Equal(ExcelFormatVersion.Version18, document.Version);
         Assert.All(document.Windows, w => Assert.Equal(129, w.State.Length));
-        Assert.Equal([(0, 0, 2), (1, 1, 0), (0, 1, 0)], document.Windows.Select(w => ((int)w.State[121], (int)w.State[127], (int)w.State[128])));
-        Assert.Equal((1, 2), (document.Windows[1].State[123] << 8 | document.Windows[1].State[124], document.Windows[1].State[125] << 8 | document.Windows[1].State[126]));
+        Assert.Equal([(false, (ExcelColor?)ExcelColor.Red), (true, null), (false, null)], document.Windows.Select(w => (w.PanesFrozen, w.GridlineColor)));
+        Assert.Equal(((ushort?)1, (ushort?)2), (document.Windows[1].FrozenRow, document.Windows[1].FrozenColumn));
     }
 
     [Fact]
@@ -1365,6 +1378,104 @@ public class ExperimentTests
         Assert.Equal(0x46, document.Cells["A6"].Formula!.Expression[0]);   // ($A$1 $A$1):$C$3 is one area: a memory area
     }
 
+    // Formulas typed into Excel 1.00 as a person would, in A1 text (excel-test run with sheet --type): column A holds
+    // each text and column B Excel's compilation of it, or nothing where Excel refused it ("Error in formula").
+    public static TheoryData<string> TypedSamples() => new("Typed Columns", "Typed Rows", "Typed Ranges", "Typed Signs", "Typed Unions");
+
+    [Theory]
+    [MemberData(nameof(TypedSamples))]
+    public void Typed_CompilesAsExcelDoes(string name)
+    {
+        var document = Load(name);
+        int compiled = 0;
+        for (int row = 1; row < document.Cells.RowCount; row++)
+        {
+            if (document.Cells.GetCellType(row, 0) != ExcelCellType.Text)
+            {
+                continue;
+            }
+
+            string text = document.Cells[row, 0].TextValue;
+            if (document.Cells.Find(row, 1)?.Formula is { } excel)
+            {
+                var ours = ExcelFormula.Parse(text, document);
+                Assert.Equal(Convert.ToHexString(FormulaTokens.ClearStaleBytes(excel.Expression)), Convert.ToHexString(FormulaTokens.ClearStaleBytes(ours.Expression)));
+                Assert.Equal(excel.FixupWords.ToArray(), ours.FixupWords.ToArray());
+                compiled++;
+            }
+            else
+            {
+                Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text, document));
+            }
+        }
+
+        Assert.True(compiled >= 10);
+    }
+
+    [Fact]
+    public void Typed_WholeColumnsAndRowsAreOneArea()
+    {
+        // Typed A1 text: =D:E and =30:31 are one area (45), whatever the ends' $ signs, unlike the R1C1 text
+        // GET.FORMULA gives back, C[2]:C[3], which compiles to two areas and ':' (docs/ExcelBugs.md).
+        foreach (var (name, text) in new[] { ("Typed Columns", "=D:E"), ("Typed Columns", "=$D:E"), ("Typed Rows", "=30:31"), ("Typed Rows", "=31:$31") })
+        {
+            var formula = Typed(name, text)!;
+            Assert.Equal(0x45, formula.Expression[0]);
+            Assert.Equal(7, formula.Expression.Length);
+        }
+    }
+
+    [Fact]
+    public void Typed_UnionBindsTighterThanOperators()
+    {
+        // Outside a function's arguments a comma is the union operator, binding more tightly than every operator but
+        // range and intersection: =1+D30,E31 is 1+(D30,E31), a value-class memory error (#VALUE!) after 1E 00 01.
+        var sum = Typed("Typed Unions", "=1+D30,E31")!;
+        Assert.Equal("1E000147000F000924C01D0324C01E041003", Convert.ToHexString(FormulaTokens.ClearStaleBytes(sum.Expression)));
+        Assert.Equal("47000F000924C01D0324C01E04101E00010B", Convert.ToHexString(FormulaTokens.ClearStaleBytes(Typed("Typed Unions", "=D30,E31=1")!.Expression)));
+        Assert.Equal(0x10, Typed("Typed Ranges", "=D30:E31,F32")!.Expression[^1]);
+
+        // A union with a side that stands for no area stands for none: #NULL!.
+        var empty = Typed("Typed Unions", "=D30 E30,F32")!;
+        Assert.Equal(0x47, empty.Expression[0]);
+        Assert.Equal(0x00, empty.Expression[2]);
+
+        // Its operands must still be references.
+        Assert.Null(Typed("Typed Unions", "=D30,1"));
+        Assert.Null(Typed("Typed Unions", "=SUM(D30),F32"));
+    }
+
+    [Fact]
+    public void Typed_SignAgainstDigitsMakesANumber()
+    {
+        // A sign written against the digits makes a signed constant before ':' is read, so Excel refuses =-30:31;
+        // with a space, or with $ rows, it is the negated area.
+        Assert.Null(Typed("Typed Signs", "=-30:31"));
+        Assert.Null(Typed("Typed Signs", "=+30:31"));
+        Assert.Null(Typed("Typed Signs", "=SUM(-30:31)"));
+        Assert.Equal(0x13, Typed("Typed Signs", "=- 30:31")!.Expression[^1]);
+        Assert.Equal(0x13, Typed("Typed Signs", "=-$30:$31")!.Expression[^1]);
+
+        // Whole rows on the right of an intersection.
+        Assert.Equal(0x0F, Typed("Typed Signs", "=$30:$32 $31:$33")!.Expression[^1]);
+        Assert.Equal(0x46, Typed("Typed Rows", "=30:32 31:33")!.Expression[0]);
+    }
+
+    // Excel's compilation of a typed text in a Typed sample, or null where Excel refused it.
+    private static ExcelFormula? Typed(string sample, string text)
+    {
+        var document = Load(sample);
+        for (int row = 0; row < document.Cells.RowCount; row++)
+        {
+            if (document.Cells.GetCellType(row, 0) == ExcelCellType.Text && document.Cells[row, 0].TextValue == text)
+            {
+                return document.Cells.Find(row, 1)?.Formula;
+            }
+        }
+
+        throw new ArgumentException($"{text} is not in {sample}");
+    }
+
     // Excel 1.00's windows captured from the screen (tests/Data/Screens, docs/Testing.md), each with the sample Excel
     // saved it as. The renderer draws every pixel as Excel did.
     public static TheoryData<string> Screens() => new(File.ReadLines(ScreenIndex).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
@@ -1399,6 +1510,488 @@ public class ExperimentTests
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
     }
 
+    // Excel 1.00's Print Preview windows (tests/Data/Screens/preview.txt): each capture with the sample Excel saved, the
+    // page, the window title &f printed and the Mac's clock at the time; tests/Data/Pictures holds the page as Excel
+    // recorded it, cut out of the Mac's memory (docs/Display.md, "Printing").
+    public static TheoryData<string> PreviewScreens() => new(File.ReadLines(PreviewIndex).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string PreviewIndex => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview.txt");
+
+    private static (ExcelDocument Document, int Page, Rendering.ExcelPrintPreviewOptions Options) PreviewSample(string name, string? release = null)
+    {
+        string index = release is null ? PreviewIndex : Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"preview-{release}.txt");
+        var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
+        var options = new Rendering.ExcelPrintPreviewOptions
+        {
+            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
+            Title = fields[3],
+            Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
+            FullSizeAt = fields.Length > 5 && fields[5].Split(',') is [var x, var y]
+                ? (int.Parse(x, System.Globalization.CultureInfo.InvariantCulture), int.Parse(y, System.Globalization.CultureInfo.InvariantCulture))
+                : null,
+        };
+        return (Load(fields[1]), int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), options);
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreens))]
+    public void PagePicture_IsExcels(string name)
+    {
+        // The library records the page byte for byte as Excel 1.00 did: the same drawing calls in the same order,
+        // and QuickDraw's choice of opcodes for them.
+        var (document, page, options) = PreviewSample(name);
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", name + ".pict"));
+        Assert.Equal(expected, Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreens))]
+    public void PrintPreview_MatchesExcelsScreen(string name)
+    {
+        // Needs Excel's fonts: MACEXCEL_SYSTEM names Excel 1.00's Data disk image or a System file's resource fork.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var (document, page, options) = PreviewSample(name);
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
+    }
+
+    // Excel 1.03's and 1.5's Print Preview windows captured under System 3.2 (tests/Data/Screens/preview-1.03.txt and
+    // preview-1.5.txt): the same pages, recorded the same but for 1.5's borders, gathered into lines, and 1.5's
+    // window with four buttons.
+    public static TheoryData<string, string> PreviewScreensLater()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.03", "1.5" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"preview-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensLater))]
+    public void PagePicture_IsLaterReleasesExcels(string release, string name)
+    {
+        var (document, page, options) = PreviewSample(name, release);
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", name + ".pict"));
+        Assert.Equal(expected, Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensLater))]
+    public void PrintPreview_MatchesLaterReleasesScreens(string release, string name)
+    {
+        if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
+        {
+            return;
+        }
+
+        var (document, page, options) = PreviewSample(name, release);
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
+    }
+
+    [Theory]
+    [InlineData("Print Basic", "0-11 A-F")]
+    [InlineData("Print Pages", "0-47 A-G, 48-69 A-G, 0-47 H-J, 48-69 H-J")]
+    [InlineData("Print Breaks", "0-6 A-B, 7-19 A-B, 0-6 C-F, 7-19 C-F")]
+    [InlineData("Print Rows", "0-47 A-D, 48-95 A-D, 96-109 A-D")]
+    [InlineData("Print Wide", "0-0 A-A, 0-0 B-B, 0-0 C-C")]
+    [InlineData("Print Extent", "0-3 A-G")]
+    [InlineData("Print Extent2", "0-4 A-F")]
+    [InlineData("Print Geneva 14", "0-2 A-C")]
+    [InlineData("Print Area", "2-11 B-E")]
+    [InlineData("Print Areas", "1-4 A-B, 9-13 C-D")]
+    [InlineData("Print Title Rows", "0-45 A-D, 46-69 A-D")]
+    [InlineData("Print Title Columns", "0-9 A-E, 0-9 F-J, 0-9 K-N")]
+    [InlineData("Print Titles", "0-46 A-F, 47-59 A-F, 0-46 G-L, 47-59 G-L")]
+    [InlineData("Print Area Titles", "9-19 C-F")]
+    [InlineData("Print Landscape", "0-29 A-H, 0-29 I-L")]
+    [InlineData("Print Reduced", "0-29 A-L")]
+    [InlineData("Print Tall Adjusted", "0-29 A-F, 0-29 G-L")]
+    [InlineData("Print Legal Landscape", "0-29 A-K, 0-29 L-L")]
+    public void Pages_AreExcels(string name, string expected)
+    {
+        // Down each band of columns, then across (51.18-51.1b), for each range of a print area in turn; a manual break
+        // ends a band or a page; the rows per page are the printable height in rows less the headings' row and the
+        // title rows, and the title columns take room from each band; text running on widens the columns printed
+        // (51.19).
+        static string Column(int c) => ((char)('A' + c)).ToString();
+        var pages = Rendering.ExcelPrintPreview.GetPages(Load(name));
+        Assert.Equal(expected, string.Join(", ", pages.Select(p => $"{p.FirstRow}-{p.LastRow} {Column(p.FirstColumn)}-{Column(p.LastColumn)}")));
+        Assert.Equal(Enumerable.Range(1, pages.Count), pages.Select(p => p.Number));
+    }
+
+    [Fact]
+    public void Pages_EmptySheetHasNone()
+    {
+        Assert.Empty(Rendering.ExcelPrintPreview.GetPages(ExcelDocument.CreateWorksheet()));
+    }
+
+    [Theory]
+    [InlineData("Draw Excel Pie Labels")]
+    [InlineData("Draw Excel Area Labels")]
+    [InlineData("Draw Excel Column")]
+    public void NewChart_HasExcelsLabelTemplates(string name)
+    {
+        // A chart Excel 1.00 made itself (NEW(2) from a sheet) has data-label templates in Geneva 9 with automatic
+        // text; the library writes the same, without which Excel labels a series or point with the series' name.
+        var excel = ChartDocument.Load(SamplePath(name)).MainChart;
+        var library = Chart.Create(ChartType.ColumnOrBar);
+        Assert.Equal(excel.SeriesLabelTemplate.Record, library.SeriesLabelTemplate.Record);
+        Assert.Equal(excel.PointLabelTemplate.Record, library.PointLabelTemplate.Record);
+        Assert.Equal(ChartTextKind.DataLabel, library.PointLabelTemplate.Kind);
+        Assert.True(library.PointLabelTemplate.IsAutomaticText);
+    }
+
+    // Excel 1.00's chart windows captured from the screen (tests/Data/Screens/charts.txt), each with the chart Excel
+    // saved after drawing it; the renderer draws every pixel as Excel did (docs/Display.md "Drawing a chart").
+    public static TheoryData<string> ChartScreens() => new(File.ReadLines(ChartScreenIndex).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens))]
+    public void ChartRendering_MatchesExcelsScreen(string name)
+    {
+        // Needs Excel's fonts: MACEXCEL_SYSTEM names Excel 1.00's Data disk image or a System file's resource fork.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1]);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    [Fact]
+    public void ChartRendering_PutsAnOddSpareTwipAboveTheChartArea()
+    {
+        // Where the window's drawing leaves the chart area an odd number of twips up and down, the spare twip is above
+        // it: the chart area's foot stands the top margin (the halved leftover, rounded down) up from the drawing's
+        // (docs/Display.md). The Geneva 9 windows were sized for it; drawn with the twip below, 39 windows differ.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var odd = new List<string>();
+        foreach (string line in File.ReadLines(ChartScreenIndex).Where(l => !l.StartsWith('#')))
+        {
+            var fields = line.Split('\t');
+            var document = ChartDocument.Load(TestData.SamplePath(fields[0]));
+            var chart = document.MainChart;
+            int leftover = document.ChartHeight - chart.ChartArea.Box.Height;
+            if (leftover % 2 == 0)
+            {
+                continue;
+            }
+
+            odd.Add(fields[0]);
+            Assert.Equal(leftover / 2, (int)chart.DrawingMargins.Top);
+            var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", fields[0] + ".png")));
+            var actual = Rendering.ChartRenderer.Render(document, fonts, title: fields[1]);
+            int differ = 0;
+            for (int y = 0; y < expected.Height; y++)
+            {
+                for (int x = 0; x < expected.Width; x++)
+                {
+                    differ += expected[x, y] != actual[x, y] ? 1 : 0;
+                }
+            }
+
+            Assert.True(differ == int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), $"{fields[0]}: {differ} pixels differ");
+        }
+
+        Assert.Contains("Draw Geneva 9 Window 01", odd);
+        Assert.True(odd.Count >= 12, $"{odd.Count} windows leave an odd twip");
+    }
+
+    // The French Excel 1.01's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.01.txt), drawn as 1.01
+    // draws them, with its own currency format (#,##0 $) and vertical text a W wide.
+    public static TheoryData<string> ChartScreens101() => new(File.ReadLines(ChartScreenIndex101).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex101 => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-1.01.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens101))]
+    public void ChartRendering_MatchesExcel101sScreen(string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex101).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel101);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    // Excel 1.04's and 1.06's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.04.txt and
+    // charts-1.06.txt), drawn as 1.03 draws them: both write and draw what 1.03 does.
+    public static TheoryData<string, string> ChartScreens104And106()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.04", "1.06" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"charts-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ChartScreens104And106))]
+    public void ChartRendering_MatchesExcel104sAnd106sScreen(string release, string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"charts-{release}.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel104);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected[x, y] != actual[x, y] ? 1 : 0;
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    // Excel 1.03's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.03.txt), drawn as 1.03 draws
+    // them with that System's fonts, which MACEXCEL_PROGRAM_1_03 (the 1.03 Program disk) holds.
+    public static TheoryData<string> ChartScreens103() => new(File.ReadLines(ChartScreenIndex103).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex103 => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-1.03.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens103))]
+    public void ChartRendering_MatchesExcel103sScreen(string name)
+    {
+        if (System103Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex103).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel103);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    // Excel 1.03's and 1.5's sheet windows captured under System 3.2 (tests/Data/Screens/sheets-1.03.txt and
+    // sheets-1.5.txt), drawn as each release draws them with that System's fonts: a zoom box, no bold digit width
+    // carried over in 1.03 and later, and 1.5's scroll bars running to the sheet's last row and column in use.
+    public static TheoryData<string, string> SheetScreensLater()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.03", "1.5" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SheetScreensLater))]
+    public void Rendering_MatchesLaterReleasesScreens(string release, string name)
+    {
+        if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
+        {
+            return;
+        }
+
+        string index = Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt");
+        var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var version = release == "1.03" ? ExcelVersion.Excel103 : ExcelVersion.Excel150;
+        var actual = Rendering.ExcelRenderer.Render(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1], Version = version });
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
+    }
+
+    private static readonly Lazy<Rendering.MacFontSet?> System103Fonts = new(() => HfsSystemFonts("MACEXCEL_PROGRAM_1_03"));
+
+    // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
+    private static readonly Lazy<Rendering.MacFontSet?> System15Fonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5"));
+
+    // Where a sample came from: the 1.00 sample it is a later release's save of ("Draw Clock 1.04", or itself), the
+    // release that saved it, as the library lays it out, and whether it was drawn under System 3.2 (every later
+    // release's save of a 1.00 sample, the French 1.01's included, which ran under Excel 1.04's System).
+    private static (string Original, ExcelVersion Version, bool UnderSystem32) SampleOrigin(string path)
+    {
+        string release = SampleRelease(path);
+        var version = release switch
+        {
+            "1.01" => ExcelVersion.Excel101,
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" or "1.06" => ExcelVersion.Excel104,
+            "1.5" => ExcelVersion.Excel150,
+            _ => ExcelVersion.Excel100,
+        };
+        string file = Path.GetFileName(path), suffix = " " + release;
+        bool copy = release != "1.00" && (release == "1.03" ? file.EndsWith(suffix, StringComparison.Ordinal) : IsCopyOf100Sample(path, suffix));
+        return copy ? (file[..^suffix.Length], version, true) : (file, version, release is "1.03" or "1.5");
+    }
+
+    // The release whose folder holds a sample ("Excel 1.04/Draw Clock 1.04", with either separator, gives "1.04").
+    private static string SampleRelease(string path) => path[..path.IndexOfAny(['/', '\\'])]["Excel ".Length..];
+
+    // Whether a sample is a later release's save of the Excel 1.00 sample of the same name less the suffix.
+    private static bool IsCopyOf100Sample(string path, string suffix)
+    {
+        string file = Path.GetFileName(path);
+        return file.EndsWith(suffix, StringComparison.Ordinal)
+            && File.Exists(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel 1.00", file[..^suffix.Length]));
+    }
+
+    private static Rendering.MacFontSet? HfsSystemFonts(string variable)
+    {
+        string? path = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        {
+            return null;
+        }
+
+        var system = HfsImage.Read(File.ReadAllBytes(path)).FirstOrDefault(f => f.File.Type == "ZSYS" && f.File.Name == "System");
+        return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource);
+    }
+
+    // Excel 1.5's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.5.txt), with the pixels the
+    // renderer still draws differently: 1.5 draws some area, pie and label details its own way (docs/Display.md).
+    public static TheoryData<string> ChartScreens15() => new(File.ReadLines(ChartScreenIndex15).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex15 => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-1.5.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens15))]
+    public void ChartRendering_MatchesExcel15sScreen(string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex15).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel150);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
     private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() =>
     {
         string? path = Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
@@ -1426,6 +2019,764 @@ public class ExperimentTests
         // pane's pattern phase, which the gridlines' dots follow (spec §13, docs/Display.md).
         var window = Load(name).Windows[0];
         Assert.Equal(headingWidth, window.RowHeadingWidth);
-        Assert.Equal(phase, window.State[19]);
+        Assert.Equal(phase, window.GetPatternPhase(0));
+    }
+
+    [Theory]
+    [InlineData("Render Split H", 118, 0, 8, 8, 5)]
+    [InlineData("Render Split V", 0, 198, 0, 0, 2)]
+    [InlineData("Render Split Both", 118, 198, 8, 8, 2)]
+    [InlineData("Render Split Geneva 12", 118, 198, 6, 6, 1)]
+    public void SplitWindows_StartTheirSecondPanesWhereTheSplitCuts(string name, int across, int down, int bottomRow, int lowerTopRow, int rightLeftColumn)
+    {
+        // Excel 1.00's windows split by dragging the split boxes to y = 120 and x = 200: the split is saved two pixels
+        // before where the button was let go, and the second panes start at the row or column the split cuts through,
+        // the first panes' last (spec §13). Geneva 10 rows are 13 pixels and columns 75; Geneva 12 rows 16, columns 85.
+        var window = Load(name).Windows[0];
+        Assert.Equal(across, window.HorizontalSplit);
+        Assert.Equal(down, window.VerticalSplit);
+        if (across > 0)
+        {
+            Assert.Equal(bottomRow, window.BottomRow);
+            Assert.Equal(lowerTopRow, window.TopRowLowerPanes);
+        }
+
+        if (down > 0)
+        {
+            // The left panes show that column in part, and the one before it whole.
+            Assert.Equal(rightLeftColumn, window.LeftColumnRightPanes);
+            Assert.Equal(rightLeftColumn, window.RightColumn);
+            Assert.Equal(rightLeftColumn - 1, window.LastWholeColumn);
+        }
+    }
+
+    [Fact]
+    public void SplitWindows_KeepAPatternPhaseForEachPane()
+    {
+        // The window split both ways, then the lower panes scrolled 6,396 rows (to row 6405) and the right panes 84
+        // columns (to CI), each by dragging a thumb: the phases
+        // are upper left, upper right, lower left and lower right, the last the sum of the two between (spec §13).
+        var window = Load("Render Split Scroll").Windows[0];
+        Assert.Equal(6404, window.TopRowLowerPanes);
+        Assert.Equal(86, window.LeftColumnRightPanes);
+        Assert.Equal([0, 4, 7, 3], Enumerable.Range(0, 4).Select(window.GetPatternPhase));
+        Assert.Equal((window.GetPatternPhase(1) + window.GetPatternPhase(2)) % 8, window.GetPatternPhase(3));
+    }
+
+    [Fact]
+    public void Mod_QuotientMustBeBelow2To27()
+    {
+        // MOD in Excel 1.00 gives #NUM! once the quotient reaches 2^27 (MOD Limit: rows 17 and 18, then 1E8 and 1E9 as
+        // quotients of 100 by 1E-6 and 1E-7; docs/Calculation.md).
+        var document = Load("MOD Limit");
+        Assert.Equal(0, document.Cells["B17"].Value.Number);                    // MOD(134217727,1)
+        Assert.Equal(ExcelError.Number, document.Cells["B18"].Value.Error);     // MOD(134217728,1)
+        Assert.Equal(ExcelValueKind.Number, document.Cells["B31"].Value.Kind);   // MOD(100,0.000001)
+        Assert.Equal(ExcelError.Number, document.Cells["B32"].Value.Error);     // MOD(100,0.0000001)
+    }
+
+    [Fact]
+    public void PageBreaks_SaveTheLastRowAndColumnBeforeEachBreak()
+    {
+        // SET.PAGE.BREAK with B5 selected and then E14: column breaks after A and D, row breaks after rows 4 and 13
+        // (spec §14), each drawn over that row's or column's gridline (Render Page Breaks Two's capture).
+        var document = Load("Render Page Breaks Two");
+        Assert.Equal([0, 3], document.ColumnPageBreaks);
+        Assert.Equal([3, 12], document.RowPageBreaks);
+    }
+
+    [Fact]
+    public void NameEquivalents_ExcelMatchesNamesIgnoringCaseAccentsAndLigatures()
+    {
+        // DEFINE.NAME in Excel 1.00: twelve names, then twelve more each equal to one of them but for case, accents or
+        // a ligature. Each later name replaced the earlier one's spelling in place, and Excel keeps them in the order of
+        // their keys, Æ as AE coming before Ä as A (spec §11).
+        var document = Load("Name Equivalents");
+        Assert.Equal(
+            ["aæx", "AÄX", "aÇx", "aéx", "aîx", "aÑx", "aŒx", "aøx", "aüx", "aÿx", "AZX", "Bx", "Criteria", "Database", "Print_Area", "Print_Titles", "Recorder"],
+            document.Names.Select(n => n.Name));
+        Assert.True(document.NamesAreSorted);
+    }
+
+    // The formulas of Referenced Cells, one to a row of column A. Each would size the table differently if Excel's rule
+    // (spec §6.1) were not as found: D20 (21 x 5), rows 50:51 (52 rows), columns F:G (8 columns), B2:B16384 and B2:IV2
+    // (an area reaching the last row or column, which does not count), a name for $Z$90 (91 x 27) and another
+    // document's cell (which does not count).
+    private static readonly string[] ReferencedFormulas = ["=D20", "=SUM(50:51)", "=SUM(F:G)", "=SUM(B2:B16384)", "=SUM(B2:IV2)", "=Far", "=Other!K99"];
+
+    private static ExcelDocument BuildReferencedCells(bool macro)
+    {
+        var document = macro ? ExcelDocument.CreateMacroSheet() : ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Other"));
+        var far = new ExcelDefinedName("Far");
+        far.SetDefinition("=$Z$90", document);
+        document.Names.Add(far);
+        for (int i = 0; i < ReferencedFormulas.Length; i++)
+        {
+            var formula = ExcelFormula.Parse(ReferencedFormulas[i], document);
+            formula.SetResult(0);
+            document.Cells[i, 0].SetFormula(formula);
+        }
+
+        return document;
+    }
+
+    [Theory]
+    [InlineData("Referenced Cells", false, 91, 27)]
+    [InlineData("Referenced Cells Macro", true, 8, 2)]
+    public void ReferencedCells_ExcelGrowsAWorksheetsTableToCoverTheCellsItsFormulasReferTo(string name, bool macro, int rows, int columns)
+    {
+        // Excel opened the library's sheet (a 7 x 1 table with its margin, 8 x 2) and grew the worksheet's table to
+        // cover $Z$90 through the name Far, plus the margin; the macro sheet's stayed as it was. The library sizes a
+        // sheet it writes the same way.
+        var excel = Load(name);
+        Assert.Equal((rows, columns), (excel.Cells.RowCount, excel.Cells.ColumnCount));
+        var library = ExcelDocument.Read(BuildReferencedCells(macro).ToArray());
+        Assert.Equal((rows, columns), (library.Cells.RowCount, library.Cells.ColumnCount));
+    }
+
+    [Theory]
+    [InlineData("Name Relative Down", "Down", "C5", "2CC01403", 25, 6)]
+    [InlineData("Name Relative Wrap Row", "Up", "A1", "2CBFFF00", 16384, 1)]
+    [InlineData("Name Relative Wrap Column", "Left", "A1", "2C4000FF", 1, 256)]
+    public void NameRelative_ExcelGrowsTheTableToTheCellsTheNameRefersToFromWhereItIsUsed(string sample, string name, string usedAt, string definition, int rows, int columns)
+    {
+        // Each sheet started empty; a macro defined the name with R1C1 offsets from one cell and typed =name into
+        // another. Down is R[20]C[3] from C5, F25: the table is 25 x 6, still in the count form, with no margin. Up is
+        // R[-1]C1 and Left R1C[-1], defined from A2 and B1 and used in A1: they wrap round to A16384 and IV1.
+        var document = Load(sample);
+        Assert.Equal(definition, Convert.ToHexString(document.Names.Single(n => n.Name == name).Definition.Span));
+        Assert.Equal("=" + name, document.Cells[usedAt].Formula!.ToText(document));
+        Assert.Equal((rows, columns), (document.Cells.RowCount, document.Cells.ColumnCount));
+    }
+
+    [Fact]
+    public void NameRelativeOff_ExcelRefusesAFormulaWhoseTableWouldNotFitInMemory()
+    {
+        // Up3 is R[-3]C[-2], defined from E10. Typed in A1 it would refer to IU16382, a 16382 x 255 table of about
+        // 25 MB: FORMULA gave #VALUE! and the sheet stayed empty.
+        var document = Load("Name Relative Off");
+        Assert.Equal("2CFFFDFE", Convert.ToHexString(document.Names.Single(n => n.Name == "Up3").Definition.Span));
+        Assert.Empty(document.Cells.NonEmptyCells);
+    }
+
+    [Theory]
+    [InlineData("F6", "=B$2:$C3:B2:C3")]
+    [InlineData("F7", "=(A1:B2,C3):B2:C3")]
+    [InlineData("F8", "=A1:B2:C3")]
+    [InlineData("F9", "=A1:B2:C3:D4")]
+    [InlineData("F10", "=IF(TRUE,A1):B2")]
+    [InlineData("F11", "=INDEX(A1:C3,1,1):B2:C3")]
+    [InlineData("F12", "=-A1:B2")]
+    [InlineData("F13", "=A1 IF(TRUE,B2)")]
+    public void RangePairs_ExcelPairsCellsIntoAnAreaBeforeOtherRanges(string address, string text)
+    {
+        // Excel 1.00 entered each formula again from GET.FORMULA's text (--recompile), so these are its own tokens:
+        // B2:C3 after another range is one area, and functions that can return a reference are range operands
+        // (spec §15.4). The library compiles the same text to the same tokens.
+        var document = Load("Range Pairs");
+        var excel = document.Cells[address].Formula!;
+        Assert.Equal(text, excel.ToText(document));
+        var library = ExcelFormula.Parse(text, document);
+        Assert.Equal(Convert.ToHexString(FormulaTokens.ClearStaleBytes(excel.Expression)), Convert.ToHexString(FormulaTokens.ClearStaleBytes(library.Expression)));
+    }
+
+    [Theory]
+    [InlineData("F7", "=A:A:B:B")]
+    [InlineData("F8", "=$B:$B:B:B")]
+    [InlineData("F9", "=$A:$B")]
+    [InlineData("F10", "=1:1:3:3")]
+    [InlineData("F11", "=B:B:$B:$B")]
+    [InlineData("F12", "=A$1:B$2")]
+    public void R1C1WholeColumns_FormulaCompilesRelativeWholeColumnsAsTwoAreas(string address, string text)
+    {
+        // FORMULA, which reads R1C1 whatever A1.R1C1 says, in F5:F12: =A:B and =$B:B in A1 were refused, and
+        // C[-5]:C[-4], C2:C[-4], C1:C2, R[-9]:R[-7], C[-4]:C2 and R1C[-5]:R2C[-4] gave these. Only whole columns
+        // absolute at both ends are one area (docs/ExcelBugs.md).
+        var document = Load("R1C1 Whole Columns");
+        Assert.Null(document.Cells.Find(4, 5)?.Formula);
+        Assert.Null(document.Cells.Find(5, 5)?.Formula);
+        Assert.Equal(text, document.Cells[address].Formula!.ToText(document));
+    }
+
+    [Theory]
+    [InlineData("Calc 1")]
+    [InlineData("Calc 2")]
+    [InlineData("Calc 3")]
+    public void Calc_SamplesHoldTheResultsTheReferenceRecords(string sample)
+    {
+        // tests/Data/calc-1.00.txt records, section by section, each formula of the Calc samples with the result
+        // Excel 1.00 stored for it (docs/Calculation.md): the double in hex and as General shows it, text in quotes,
+        // or a logical value or error.
+        var expected = new List<string>();
+        bool inSection = false;
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "calc-1.00.txt")))
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+            {
+                inSection = line == "## " + sample;
+            }
+            else if (inSection && line.StartsWith('='))
+            {
+                // The reference writes Calc 1's negative-zero constant as -0, which Excel and the library show as 0.
+                expected.Add(line.Replace("(-0)", "(0)", StringComparison.Ordinal));
+            }
+        }
+
+        var document = Load(sample);
+        var actual = new List<string>();
+        for (int row = 0; row < document.Cells.RowCount; row++)
+        {
+            for (int column = 0; column < document.Cells.ColumnCount; column++)
+            {
+                if (document.Cells.Find(row, column)?.Formula is not { } formula)
+                {
+                    continue;
+                }
+
+                var value = formula.Result;
+                string shown = value.Kind switch
+                {
+                    ExcelValueKind.Number => $"{BitConverter.DoubleToInt64Bits(value.Number):X16}  {ExcelValueFormatter.FormatGeneral(value.Number, 20)}",
+                    ExcelValueKind.Text => $"\"{value.Text}\"",
+                    _ => value.ToString(),
+                };
+                actual.Add($"{formula.ToText(document)}\t{shown}");
+            }
+        }
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void TextTwoExponents_ExcelRefusesTwoExponentsInTheFirstSection()
+    {
+        // TEXT(1234.5678,"0E+00 0:0E+00 0") gave #VALUE!; with the two exponents in a later section TEXT crashes Excel
+        // 1.00 instead (docs/ExcelBugs.md). The library refuses the format, as FORMAT.NUMBER does.
+        var document = Load("TEXT Two Exponents");
+        Assert.Equal("0E+00 0:0E+00 0", document.Cells[0, 0].TextValue);
+        Assert.Equal(ExcelError.Value, document.Cells[0, 2].Value.Error);
+        Assert.Throws<FormatException>(() => ExcelNumberFormat.Parse("0E+00 0:0E+00 0"));
+    }
+
+    public static TheoryData<string> TextFormatSheets()
+    {
+        var data = new TheoryData<string>();
+        for (int i = 1; i <= 23; i++)
+        {
+            data.Add($"TEXT Formats {i:00}");
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(TextFormatSheets))]
+    public void TextFormats_LibraryShowsEachValueAsExcelsTextDid(string sample)
+    {
+        // Random formats in column A, a value in B and =TEXT(B,A) in C, recalculated by Excel 1.00; the formats were
+        // not the ones the display engine was written from. The library agrees on every one except formats whose
+        // exponent count Excel's compiler misplaced (spec §7), where Excel shows a count left over from memory.
+        string[] misplacedCount = ["-0,0+0E+0#.##", "0,0\"N\"0E-000", "0,00.00E+00+", "0,0:.##0.00.00E+00", "0E+0#.#;)0,00E+0#.#0%;)#.##0.000,00%"];
+        var document = Load(sample);
+        int compared = 0;
+        for (int row = 0; row < 40 && document.Cells.Find(row, 0) is { Type: ExcelCellType.Text } formatCell; row++)
+        {
+            string text = formatCell.TextValue;
+            if (document.Cells[row, 2].Value is not { Kind: ExcelValueKind.Text } excel || misplacedCount.Contains(text))
+            {
+                continue;
+            }
+
+            ExcelNumberFormat format;
+            try
+            {
+                format = ExcelNumberFormat.Parse(text);
+            }
+            catch (FormatException)
+            {
+                continue;
+            }
+
+            Assert.Equal(excel.Text, format.Format(document.Cells[row, 1].NumberValue));
+            compared++;
+        }
+
+        Assert.True(compared > 20);
+    }
+
+    public static TheoryData<string, string, string> NameCharacters()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "name-characters-1.00.txt")).Where(l => !l.StartsWith('#')))
+        {
+            var fields = line.Split('\t');
+            data.Add(fields[0], fields[1], fields[2]);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(NameCharacters))]
+    public void NameCharacters_MatchExcelsComparison(string code, string character, string excel)
+    {
+        // Excel 1.00 took each Mac OS Roman character in a name as the letters it equals, or refused it
+        // (tests/Data/name-characters-1.00.txt, spec §11). The library's comparison treats the accepted ones alike.
+        Assert.Equal(code, MacRoman.GetBytes(character)[0].ToString("X2"));
+        if (excel != "refused")
+        {
+            var document = ExcelDocument.CreateWorksheet();
+            document.Names.Add(new ExcelDefinedName("a" + excel + "x"));
+            Assert.Same(document.Names[^1], document.FindName("a" + character + "x"));
+        }
+    }
+
+    // The label spaces of the samples saved from windows too small for 10 intervals (Display.md).
+    private static readonly Dictionary<string, int> s_scaleLabelSpaces = new()
+    {
+        // Under System 3.2, which has no New York, Excel 1.03 and 1.5 draw the New York 18 labels in Geneva 18 and fit
+        // 4 to 7 of them where 1.00 fits 8 to 10.
+        ["Font Codes H4 1.03"] = 7, ["Font Codes H4 1.5"] = 7,
+        // Tick labels in Geneva 24, Monaco 24 and Geneva 18 (Geneva 18 fits one fewer under System 3.2).
+        ["Draw Labels Font Geneva 24"] = 5, ["Draw Labels Font Monaco 24"] = 5, ["Draw Labels Font Geneva 18"] = 7,
+        ["Draw Labels Font Geneva 18 1.5"] = 6,
+        // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
+        ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
+        ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,
+        ["Scale Window 70"] = 1,
+        ["Scale Window 130"] = 2,
+        ["Scale Window 160"] = 4,
+        ["Scale Window 200"] = 6,
+        ["Scale Window 250"] = 9,
+        ["Scale Bar Window 120"] = 4,
+        ["Scale Bar Window 200"] = 7,
+        ["Scale Bar Window 180"] = 6,
+        ["Scale Window Geneva 9"] = 6,
+        ["Scale Window New York 9"] = 5,
+        ["Labels Small Window"] = 7,
+        ["Layout Legend Corner Categories"] = 6,
+        ["Draw Zero Stacked Area"] = 8,
+        ["Font Codes H3"] = 7,
+    };
+
+    public static TheoryData<string> AxisCharts() => new(AllSamples()
+        .Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01 && ChartDocument.Load(SampleFile(path)).MainChart.Type != ChartType.Pie));
+
+    [Theory]
+    [MemberData(nameof(AxisCharts))]
+    public void Scale_AutomaticValuesAreExcels(string path)
+    {
+        // Every chart Excel saved holds in its scale records the automatic values Excel worked out when it last drew
+        // it (37.0a), and the library works out the same doubles from the series: Excel's own samples from 1.00,
+        // 1.03 and 1.5, and the "Scale" samples, library charts with chosen data, fixed fields and window sizes that
+        // Excel 1.00 drew and saved. Most had room for 10 intervals; s_scaleLabelSpaces lists the others.
+        // With an overlay, Excel first works out whether it shares each axis (37.34) and both charts then plot on the
+        // range of their data together (37.2f).
+        var document = ChartDocument.Load(SampleFile(path));
+        // A later release's save of a 1.00 sample has the same room as the 1.00 chart it was, or under System 3.2 as
+        // 1.03's save of it.
+        string file = Path.GetFileName(path);
+        var origin = SampleOrigin(path);
+        int labelSpaces = s_scaleLabelSpaces.TryGetValue(file, out int spaces) ? spaces
+            : origin.UnderSystem32 && s_scaleLabelSpaces.TryGetValue(origin.Original + " 1.03", out spaces) ? spaces
+            : s_scaleLabelSpaces.GetValueOrDefault(origin.Original, 10);
+        var saved = Scales(document);
+        document.UpdateAutomaticScales(labelSpaces);
+        Assert.Equal(saved, Scales(document));
+
+        static List<object> Scales(ChartDocument document)
+        {
+            var fields = new List<object>();
+            foreach (var chart in document.Charts)
+            {
+                foreach (var scale in chart.XScale is null ? [chart.ValueScale] : new[] { chart.ValueScale, chart.XScale })
+                {
+                    fields.AddRange([scale.Minimum, scale.Maximum, scale.MajorUnit, scale.MinorUnit, scale.CrossesAt, scale.IsLogarithmic, scale.ValuesInReverseOrder]);
+                }
+
+                fields.AddRange([chart.SharesValueAxisScale, chart.SharesXAxisScale, chart.CategoriesInReverseOrder, chart.ValueAxisCrossesBetweenCategories]);
+            }
+
+            return fields;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AxisCharts))]
+    public void Scale_LabelSpacesAreExcels(string path)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). The number of tick labels that fit, worked back from the layout Excel
+        // saved and the axes' fonts (37.0a, 37.09, 37.0e), gives Excel's scales for every chart sample, the windows
+        // too small for 10 intervals and the Geneva 9 and New York 9 labels among them.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        // The later releases' saves of the 1.00 samples ("… 1.01" to "… 1.5") were drawn under System 3.2, with its
+        // fonts: 1.03's from its own disk, the others' from Excel 1.04's.
+        var origin = SampleOrigin(path);
+        var version = origin.Version;
+        if (origin.UnderSystem32)
+        {
+            if ((SampleRelease(path) == "1.03" ? System103Fonts : System15Fonts).Value is not { } system32)
+            {
+                return;
+            }
+
+            fonts = system32;
+        }
+
+        var document = ChartDocument.Load(SampleFile(path));
+        var saved = document.Charts.SelectMany(c => c.XScale is null ? [c.ValueScale] : new[] { c.ValueScale, c.XScale })
+            .Select(s => (s.Minimum, s.Maximum, s.MajorUnit, s.MinorUnit, s.CrossesAt)).ToList();
+        document.UpdateAutomaticScales(fonts, version);
+        Assert.Equal(saved, document.Charts.SelectMany(c => c.XScale is null ? [c.ValueScale] : new[] { c.ValueScale, c.XScale })
+            .Select(s => (s.Minimum, s.Maximum, s.MajorUnit, s.MinorUnit, s.CrossesAt)));
+    }
+
+    [Theory]
+    [InlineData("Scale Window 130", 2)]
+    [InlineData("Scale Window 200", 6)]
+    [InlineData("Scale Window Geneva 9", 6)]
+    [InlineData("Scale Window New York 9", 5)]
+    [InlineData("Scale Bar Window 120", 4)]
+    [InlineData("Scale Bar Window 180", 6)]
+    [InlineData("Library Line", 11)]
+    [InlineData("Draw Zero Stacked Area", 8)]
+    [InlineData("Font Codes H3", 7)]
+    public void Scale_LabelSpaces(string name, int expected)
+    {
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath(name));
+        Assert.Equal(expected, document.GetLabelSpaces(document.MainChart, fonts));
+    }
+
+    public static TheoryData<string> PlainCharts() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
+    {
+        var document = ChartDocument.Load(SampleFile(path));
+        var chart = document.MainChart;
+        return chart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
+            && path.StartsWith("Excel 1.00", StringComparison.Ordinal);
+    }));
+
+    // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
+    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
+
+    public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
+    {
+        var document = ChartDocument.Load(SampleFile(path));
+        return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
+            && SampleRelease(path) != "1.00"
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
+    }));
+
+    [Theory]
+    [MemberData(nameof(PlainCharts103And15))]
+    public void LayOut_IsExcel103sAnd15s(string path)
+    {
+        // Laid out as Excel 1.03 or 1.5 does with System 3.2's fonts (an automatic title in Geneva 10, New York drawn in
+        // Geneva, vertical text in columns as wide as a W, and in 1.5 a legend at the side 120 twips wider), every
+        // sample those releases saved comes out as they saved it.
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile(path));
+        var chart = document.MainChart;
+        var layout = document.LayOut(chart, fonts, SampleOrigin(path).Version);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
+        Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+    }
+
+    [Fact]
+    public void LayOut_UsesTheSourceSheetsUserFormat()
+    {
+        // PROFIT CHART's values take format 21, BREAKEVEN's 0.0%: Excel 1.5 saved the chart with the sheet open, its
+        // value labels "-40.0%" and so on, and lays it out so only with the sheet's formats.
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath("PROFIT CHART"));
+        var chart = document.MainChart;
+        Assert.Equal(996, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea.Left);
+        document.NumberFormatSource = Load("BREAKEVEN");
+        Assert.Equal(chart.PlotArea.Box, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea);
+    }
+
+    [Theory]
+    [MemberData(nameof(PlainCharts))]
+    public void LayOut_IsExcels(string path)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). Laid out from its chart area as Excel 1.00 draws it (37.03-37.10):
+        // the border, the title, the legend, the tick length, the axis titles, and the plot area left when the labels
+        // have taken their room come out as Excel 1.00 saved them, for every chart it saved without an overlay. The
+        // "Layout" samples are library charts with legends in every position and axis titles.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile(path));
+        var chart = document.MainChart;
+        var layout = document.LayOut(chart, fonts);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
+        Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+    }
+
+    [Theory]
+    [InlineData("Library Line")]
+    [InlineData("Library Scatter")]
+    [InlineData("Library Column")]
+    [InlineData("Layout Legend Corner Five")]
+    [InlineData("Layout Legend Categories")]
+    [InlineData("Layout Bar Titles")]
+    [InlineData("Layout Title Legend And Value Title")]
+    public void LayOut_OfANewChart_IsExcels(string name)
+    {
+        // A chart the library builds has no layout until Excel draws it. Laid out from the default chart area, 15/16
+        // of the drawing's width by 23/25 of its height, it comes out as Excel drew and saved the same chart, and so
+        // do its automatic scales.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var saved = ChartDocument.Load(SamplePath(name));
+        var built = ChartDocument.Create(saved.MainChart.Type);
+        built.MainChart.IsBar = saved.MainChart.IsBar;
+        built.MainChart.HasLegend = saved.MainChart.HasLegend;
+        built.MainChart.LegendPosition = saved.MainChart.LegendPosition;
+        built.MainChart.LegendArea.AutomaticSize = saved.MainChart.HasLegend;
+        foreach (var series in saved.Series)
+        {
+            built.Series.Add(ChartSeries.Create(series.Name, series.Values.Select(v => v.ToDouble()), series.SourceDocument, series.ValuesReference));
+        }
+
+        foreach (var text in saved.MainChart.Texts)
+        {
+            built.MainChart.Texts.Add(ChartText.Create(text.Kind, text.Text!));
+        }
+
+        built.UpdateAutomaticScales(fonts);
+        var layout = built.LayOut(built.MainChart, fonts);
+        Assert.Equal(saved.MainChart.ChartArea.Box, layout.ChartArea);
+        Assert.Equal(saved.MainChart.DrawingMargins, ((short)layout.TopMargin, (short)layout.LeftMargin));
+        Assert.Equal(saved.MainChart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(saved.MainChart.ValueAxis.TickLength, layout.TickLength);
+        Assert.Equal(saved.MainChart.ValueScale.MajorUnit, built.MainChart.ValueScale.MajorUnit);
+        Assert.Equal(saved.MainChart.ValueScale.Maximum, built.MainChart.ValueScale.Maximum);
+    }
+
+    [Theory]
+    [InlineData("Labels Short", 1, 280)]
+    [InlineData("Labels Long Word", 2, 520)]
+    [InlineData("Labels Hyphens", 2, 520)]
+    [InlineData("Labels Wrapped 4 Lines", 4, 1000)]
+    [InlineData("Labels Wrapped 5 Lines", 5, 1240)]
+    [InlineData("Labels Narrow Slots", 9, 2200)]
+    public void TickLabels_WrapAsExcelLaysThemOut(string name, int lines, int height)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). Column charts Excel 1.00 made with NEW from text categories, in the same
+        // window: each category label wraps to its slot a word at a time (a word runs to the next space or hyphen),
+        // and a word too wide for a line breaks between characters (33.1d). Each line of Geneva 9 is 12 pixels, so the
+        // label box is lines × 240 + 40 twips, and the saved plot area is that much shorter: the plot height and the
+        // label height add up to the same in every chart. "Labels Narrow Slots" has ten categories 24 pixels wide.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath(name));
+        var (labelHeight, _) = document.GetTickLabelSize(document.MainChart, fonts, ChartAxisKind.Category);
+        Assert.Equal(height, labelHeight);
+        Assert.Equal((lines * 12 + 2) * 20, labelHeight);
+        Assert.Equal(3053, document.MainChart.PlotArea.Box.Height + labelHeight);
+    }
+
+    [Theory]
+    [InlineData("Labels Bar Short", 140)]
+    [InlineData("Labels Bar Wrapped", 1680)]
+    public void TickLabels_WrapInABarChart(string name, int width)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). A bar chart's category labels lie along the left and wrap to a third
+        // of the chart area's width, so the saved plot area is narrower by the label box (37.0e): the plot width and
+        // the label width add up to the same in both charts.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath(name));
+        var (_, labelWidth) = document.GetTickLabelSize(document.MainChart, fonts, ChartAxisKind.Category);
+        Assert.Equal(width, labelWidth);
+        Assert.Equal(5051, document.MainChart.PlotArea.Box.Width + labelWidth);
+    }
+
+    [Theory]
+    [InlineData("Scale Fixed Maximum Below Data", -5.5, 0.5)]
+    [InlineData("Scale Fixed Maximum Far Below Data", -22, 2)]
+    [InlineData("Scale Fixed Minimum Above Negative Data", 5, 0.5)]
+    public void Scale_FixedEndBeyondTheData(string name, double minimum, double majorUnit)
+    {
+        // A fixed end beyond the data's other end makes the range negative: the major unit is worked out from its
+        // size, and with data starting at 0 the test for starting at zero, which divides by 0, never does (37.0a).
+        var scale = ChartDocument.Load(SamplePath(name)).MainChart.ValueScale;
+        Assert.Equal(minimum, scale.Minimum);
+        Assert.Equal(majorUnit, scale.MajorUnit);
+    }
+
+    [Theory]
+    [InlineData("Scale Stacked Area", 0, 9)]
+    [InlineData("Scale Stacked Negative", 0, 9)]
+    [InlineData("Scale Stacked 100", 0, 100)]
+    [InlineData("Scale Three Series", -8, 40)]
+    [InlineData("Scale Log Negative", 3000, 3000)]
+    public void Scale_DataRange(string name, double min, double max)
+    {
+        // Stacked charts total each category's values counted positive, from 0; 100% charts run 0 to 100; a
+        // logarithmic axis leaves out values that are not positive (37.16).
+        var document = ChartDocument.Load(SamplePath(name));
+        Assert.Equal((min, max), document.GetDataRange(document.MainChart));
+    }
+
+    [Theory]
+    [InlineData("Font Codes H1", 1, 2, 0x10, 1)]
+    [InlineData("Font Codes H2", 0, 1, 0x81, 0)]
+    [InlineData("Font Codes H3", 32, 2, 0x50, 2)]
+    [InlineData("Font Codes H4", 0x0F, 0, 0x1F, 2)]
+    public void FontCodes_OpenAsExcelConvertsThem(string name, int categoryCode, int categoryIndex, int valueCode, int valueIndex)
+    {
+        // Library charts of version 8, without the hidden fonts, with these codes in the axes' font descriptors,
+        // opened and saved by Excel 1.00: Excel converted the codes back as the library does, any code below 16 to
+        // Geneva and index 2 to 18 points (24 for the System font), with 0x80 bold and 0x40 italic, and saved the
+        // result hidden and in the style bits (spec §16.4).
+        var library = ChartDocument.Create(ChartType.ColumnOrBar);
+        library.Version = 8;
+        (library.MainChart.CategoryAxis.Font.FontCode, library.MainChart.CategoryAxis.Font.SizeIndex) = ((byte)categoryCode, (byte)categoryIndex);
+        (library.MainChart.ValueAxis.Font.FontCode, library.MainChart.ValueAxis.Font.SizeIndex) = ((byte)valueCode, (byte)valueIndex);
+        var excel = ChartDocument.Load(SamplePath(name));
+        Assert.Equal(library.GetLabelFont(library.MainChart.CategoryAxis), excel.GetLabelFont(excel.MainChart.CategoryAxis));
+        Assert.Equal(library.GetLabelFont(library.MainChart.ValueAxis), excel.GetLabelFont(excel.MainChart.ValueAxis));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(16)]
+    [InlineData(28)]
+    public void ChartVersion_DecidesWhereFontsComeFrom(int version)
+    {
+        // Library charts of each version with Geneva 9 hidden in the axes and New York, index 1, in their codes,
+        // opened and saved by Excel 1.00 (`Chart Version` samples): a version with bit 2 set, or 2 or 3, which Open
+        // takes as 12, keeps the hidden fonts; the others convert the codes to New York 12. Excel refused version 1
+        // (spec §16.2, §16.4).
+        var library = ChartDocument.Create(ChartType.ColumnOrBar);
+        library.Version = (ushort)version;
+        foreach (var axis in new[] { library.MainChart.CategoryAxis, library.MainChart.ValueAxis })
+        {
+            axis.SavedFontNumber = 3;
+            axis.SavedFontSize = 9;
+            (axis.Font.FontCode, axis.Font.SizeIndex) = (16, 1);
+        }
+        var excel = ChartDocument.Load(SamplePath($"Chart Version {version:00}"));
+        Assert.Equal(12, excel.Version);
+        Assert.Equal(excel.GetLabelFont(excel.MainChart.CategoryAxis), library.GetLabelFont(library.MainChart.CategoryAxis));
+        Assert.Equal(excel.GetLabelFont(excel.MainChart.ValueAxis), library.GetLabelFont(library.MainChart.ValueAxis));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void FormatClass_GivesTheFormatExcelOpensWith(int formatClass)
+    {
+        // Line charts of version 4 (bit 3 clear) whose 16 series give the values format class `formatClass` and
+        // sub-codes 0 to 15, opened and saved by Excel 1.00 (`Format Class` samples): Excel saved, in word 16, the
+        // format the library derives (spec §16.9).
+        var excel = ChartDocument.Load(SamplePath($"Format Class {formatClass}"));
+        Assert.Equal(16, excel.Series.Count);
+        for (int subCode = 0; subCode < 16; subCode++)
+        {
+            var series = ChartSeries.Create("S", [1, 2, 3], "Data", "R1C1:R1C3");
+            (series.ValueFormatClass, series.ValueFormatSubCode) = (formatClass, subCode);
+            Assert.Equal(excel.Series[subCode].GetValueFormat(excel.Version), series.GetValueFormat(4));
+        }
+    }
+
+    [Theory]
+    [InlineData("Format Count 17", 17, new[] { 0, 2, 9, 15, 16, 17, 18 })]
+    [InlineData("Format Count 21", 21, new[] { 0, 2, 9, 16, 17, 18, 19, 20, 21, 22 })]
+    public void BuiltInFormatCount_RenumbersAsExcelOpens(string name, int count, int[] stored)
+    {
+        // Library sheets whose header claims `count` built-in formats, with two user formats and a cell in each of
+        // these indices, opened and saved by Excel 1.00: Excel kept the built-in indices it has, made those it lacks
+        // General, and moved the user formats' indices to follow its own 19 (spec §7).
+        var excel = Load(name);
+        Assert.Equal(19, excel.BuiltInFormatCount);
+        var library = ExcelDocument.CreateWorksheet();
+        library.BuiltInFormatCount = (byte)count;
+        for (int row = 0; row < stored.Length; row++)
+        {
+            Assert.Equal(excel.Cells[row, 0].NumberFormat, library.GetOpenedFormatIndex(stored[row]));
+        }
+    }
+
+    [Fact]
+    public void FormatPastTheList_IsKeptAndDrawnBlank()
+    {
+        // A cell whose format index is past the document's formats (21 with two user formats, 19 and 20): Excel 1.00
+        // keeps the index and draws the number blank (Format Missing in tests/Data/Screens; docs/Display.md).
+        var document = Load("Format Missing");
+        Assert.Equal(21, document.Cells[2, 0].NumberFormat);
+        Assert.Null(document.GetNumberFormat(21));
+        Assert.Equal(string.Empty, ExcelValueFormatter.FormatCell(document.Cells[2, 0], document, 0));
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/System Code 1", null)]
+    [InlineData("Excel 1.01/System Code 1", (byte)0)]
+    [InlineData("Excel 1.03/System Code 1", (byte)0)]
+    public void SystemCode_IsTheReadersOwnWhenSaved(string sample, byte? code)
+    {
+        // A sheet with system code 1, opened with alerts on: Excel 1.01 and 1.03 warned (alert 0x106, "All predefined
+        // output formats for this foreign file will be converted"), Excel 1.00 did not; each saved its own extra header,
+        // none from 1.00 and code 0 from the later releases (spec §5).
+        Assert.Equal(code, ExcelDocument.Load(SampleFile(sample)).SystemCode);
+    }
+
+    [Fact]
+    public void ExtraHeader_FurtherBytesAreSkipped()
+    {
+        // A sheet with a 3-byte extra header (0, AA, BB) and a section table left two bytes short: Excel 1.00, 1.01
+        // and 1.03 opened it and saved it as they saved the same sheet with a 1-byte header (spec §5), and so does
+        // the library.
+        var document = ExcelDocument.Load(Path.Combine(AppContext.BaseDirectory, "Data", "Extra Header Long"));
+        Assert.Equal([0x00, 0xAA, 0xBB], document.ExtraHeader.ToArray());
+        Assert.Equal(42, document.Cells["A1"].Value.Number);
+        Assert.Equal("=A1*2", document.Cells["A2"].Formula!.ToText(document));
+        Assert.Single(document.Windows);
     }
 }

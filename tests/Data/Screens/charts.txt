@@ -1,0 +1,115 @@
+# Excel 1.00's chart windows, captured from MAME's Mac Plus by `dumper excel-test run`: sample (Excel's save of the chart it drew), window title, and the pixels the renderer draws differently (docs/Display.md "Drawing a chart").
+Draw Library Line	C:C01 saved	0
+Draw Library Column	C:C02 saved	0
+Draw Library Scatter	C:C03 saved	0
+Draw Legend	C:C04 saved	0
+Draw Layout Both Titles	C:C05 saved	0
+Draw Scale Window 200	C:C06 saved	0
+Draw Labels Short	C:C07 saved	0
+Draw Layout Legend Right	C:C08 saved	0
+Draw Layout Bar Titles	C:C09 saved	0
+Draw Scale Stacked Area	C:C10 saved	0
+Draw Scale Log	C:C11 saved	0
+Draw Library Pie	C:C12 saved	0
+Draw Legend Column Names	L:L01 saved	0
+Draw Legend Column Three	L:L02 saved	0
+Draw Legend Line Names	L:L03 saved	0
+Draw Legend Line Corner	L:L04 saved	0
+Draw Legend Area Top	L:L05 saved	0
+Draw Legend Scatter	L:L06 saved	0
+Draw Legend Pie	L:L07 saved	0
+Draw Legend Column Categories	L:L08 saved	0
+Draw Legend Line Categories	L:L09 saved	0
+Draw Legend Column Rows	L:L10 saved	0
+Draw Legend Bar	L:L11 saved	0
+Draw Legend Line Top	L:L12 saved	0
+Draw Log Point Below Axis	M:M01 saved	0
+Draw Log	M:M02 saved	0
+Draw Stacked Column	M:M03 saved	0
+Draw Stacked Column 100	M:M04 saved	0
+Draw Stacked Bar Negative	M:M05 saved	0
+Draw Overlay Line	M:M06 saved	0
+Draw Overlay Hidden Axes	M:M07 saved	0
+Draw Pie Exploded All	M:M08 saved	0
+Draw Pie Exploded Point	M:M09 saved	0
+Draw Gallery Pie 3	P:P3 saved	0
+Draw Gallery Column 3	P:P8 saved	0
+Draw Excel Pie Labels	Q:Q1 saved	0
+Draw Excel Pie Percentages	Q:Q2 saved	0
+Draw Excel Pie Percentages 4	Q:Q3 saved	0
+Draw Excel Area Labels	Q:Q4 saved	0
+Draw Excel Column	Q:Q5 saved	0
+Draw Excel Pie Labels 4	Q:Q6 saved	0
+Draw Excel Area Labels 3	T:T7 saved	0
+Draw Excel Line	T:T8 saved	0
+Draw Labels Column Negative	R:R1 saved	0
+Draw Labels Line	R:R2 saved	0
+Draw Labels Bar	R:R3 saved	0
+Draw Labels Pie Percent	R:R4 saved	0
+Draw Labels Pie Categories	R:R5 saved	0
+Draw Labels Area	R:R6 saved	0
+Draw Labels Column Two Series	R:R7 saved	0
+Draw Labels Scatter	R:R8 saved	0
+Draw Labels Pie Values	R:R9 saved	0
+Draw Geneva 9 Window 01	G:G01 saved	0
+Draw Geneva 9 Window 02	G:G02 saved	0
+Draw Geneva 9 Window 03	G:G03 saved	0
+Draw Geneva 9 Window 04	G:G04 saved	0
+Draw Geneva 9 Window 05	G:G05 saved	0
+Draw Geneva 9 Window 06	G:G06 saved	0
+Draw Geneva 9 Window 07	G:G07 saved	0
+Draw Geneva 9 Window 08	G:G08 saved	0
+Draw Geneva 9 Window 09	G:G09 saved	0
+Draw Geneva 9 Window 10	G:G10 saved	0
+Draw Geneva 9 Window 11	G:G11 saved	0
+Draw Geneva 9 Window 12	G:G12 saved	0
+Draw Arrow	V:A1 saved	0
+Draw Arrow Heads	V:A2 saved	0
+Draw Arrow Patterns	V:A3 saved	0
+Draw Clock	V:A4 saved	0
+Draw Overlay Axis	V:A5 saved	0
+Draw Point Markers Arrow	V:A6 saved	0
+Draw Drop Lines	V:D1 saved	0
+Draw Drop Lines Area	V:D2 saved	0
+Draw Hi-Lo Lines	V:D3 saved	0
+Draw Drop And Hi-Lo Lines	V:D4 saved	0
+Draw Drop Lines Stacked Area	V:D5 saved	0
+Draw Zero Stacked Area	V:E1 saved	0
+Draw Labels General	G:G1 saved	0
+Draw Labels General Line	G:G2 saved	0
+Draw Pie Percent Thirds	G:G3 saved	0
+Draw Pie Percent Small	G:G4 saved	0
+Draw Pie Values	G:G5 saved	0
+Font Codes H1	H:H1 saved	0
+Font Codes H2	H:H2 saved	0
+Font Codes H3	H:H3 saved	0
+Font Codes H4	H:H4 saved	0
+Draw Labels Format Percent	N:N1 saved	0
+Draw Labels Format Currency	N:N2 saved	0
+Draw Labels Format Axis	N:N3 saved	0
+Draw Labels Format Scientific	N:N4 saved	0
+Draw Minor Ticks	C:M1 saved	0
+Draw Minor Ticks Cross	C:M2 saved	0
+Draw Medium Lines	C:T1 saved	0
+Draw Thick Lines And Axes	C:T2 saved	0
+Draw Thick Column Borders	C:T3 saved	0
+Draw Legend Border Fill	C:L1 saved	0
+Draw Legend Thick Shadow	C:L2 saved	0
+Draw Stacked Column Labels	C:S1 saved	0
+Draw Stacked Line Labels	C:S2 saved	0
+Draw Thick Gridlines	C:G1 saved	0
+Draw Thick Drop Lines	C:D1 saved	0
+Draw Medium Hi-Lo Lines	C:D2 saved	0
+Draw Medium Drop Lines Area	C:D3 saved	0
+Draw Stacked Bar Labels	C:B1 saved	0
+Draw Stacked Column One Series	C:B2 saved	0
+Draw Chart Area Border	C:A1 saved	0
+Draw Chart Area Shadow	C:A2 saved	0
+Draw Chart Area Border Shadow	C:A3 saved	0
+Draw Labels Font Chicago 12	Test:F0_12 saved	0
+Draw Labels Font Geneva 24	Test:F3_24 saved	0
+Draw Labels Font Monaco	Test:F4_0 saved	0
+Draw Labels Font Monaco 24	Test:F4_24 saved	0
+Draw Labels Font Geneva 18	Test:F3_18 saved	0
+Draw Vertical Title Geneva 24	Test:VT24 saved	0
+Draw Vertical Title Geneva 12	Test:VT12 saved	0

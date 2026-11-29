@@ -11,6 +11,12 @@ public sealed class ExcelPrintSetup
     /// <summary>The size of the Page Setup record.</summary>
     public const int RecordSize = 122;
 
+    /// <summary>Creates an empty print setup: no print record, zero margins and settings, and no strings.</summary>
+    public ExcelPrintSetup()
+        : this(new byte[RecordSize])
+    {
+    }
+
     /// <summary>
     /// Creates a print setup from a raw 122-byte record.
     /// </summary>
@@ -22,11 +28,46 @@ public sealed class ExcelPrintSetup
             throw new ArgumentException($"The Page Setup record must be {RecordSize} bytes.", nameof(record));
         }
 
-        Record = record;
+        _record = record;
     }
 
-    /// <summary>Gets the raw record. Bytes 0–61 are the start of the Toolbox print record.</summary>
-    public byte[] Record { get; }
+    private readonly byte[] _record;
+
+    /// <summary>Gets the record's bytes, read-only; its fields are the properties below (spec §14).</summary>
+    public ReadOnlySpan<byte> Record => _record;
+
+    /// <summary>
+    /// Gets the first 62 bytes of the Toolbox print record (<c>TPrint</c>), which Excel copies in and out around the
+    /// system print dialogs.
+    /// </summary>
+    public ReadOnlySpan<byte> PrintRecord => _record.AsSpan(0, 62);
+
+    /// <summary>Sets the start of the Toolbox print record.</summary>
+    public void SetPrintRecord(ReadOnlySpan<byte> record)
+    {
+        if (record.Length != 62)
+        {
+            throw new ArgumentException("The print record's start is 62 bytes.", nameof(record));
+        }
+
+        record.CopyTo(_record);
+    }
+
+    /// <summary>
+    /// Gets or sets the printable area's rectangle (offset 102), from which Excel works out the print width and the
+    /// rows on a page.
+    /// </summary>
+    public (short Top, short Left, short Bottom, short Right) PrintableArea
+    {
+        get => ((short)GetWord(102), (short)GetWord(104), (short)GetWord(106), (short)GetWord(108));
+        set
+        {
+            SetWord(102, (ushort)value.Top);
+            SetWord(104, (ushort)value.Left);
+            SetWord(106, (ushort)value.Bottom);
+            SetWord(108, (ushort)value.Right);
+        }
+    }
 
     /// <summary>Gets or sets the page header, or null if there is none.</summary>
     public string? Header
@@ -67,19 +108,19 @@ public sealed class ExcelPrintSetup
     /// <summary>Gets or sets the bottom margin in inches (offset 86).</summary>
     public double BottomMargin { get => GetDouble(86); set => SetDouble(86, value); }
 
-    private double GetDouble(int offset) => BinaryPrimitives.ReadDoubleBigEndian(Record.AsSpan(offset));
+    private double GetDouble(int offset) => BinaryPrimitives.ReadDoubleBigEndian(_record.AsSpan(offset));
 
-    private void SetDouble(int offset, double value) => BinaryPrimitives.WriteDoubleBigEndian(Record.AsSpan(offset), value);
+    private void SetDouble(int offset, double value) => BinaryPrimitives.WriteDoubleBigEndian(_record.AsSpan(offset), value);
 
     /// <summary>Gets or sets whether row and column headings are printed.</summary>
-    public bool PrintHeadings { get => Record[97] != 0; set => Record[97] = (byte)(value ? 1 : 0); }
+    public bool PrintHeadings { get => _record[97] != 0; set => _record[97] = (byte)(value ? 1 : 0); }
 
     /// <summary>Gets or sets whether gridlines are printed.</summary>
-    public bool PrintGridlines { get => Record[101] != 0; set => Record[101] = (byte)(value ? 1 : 0); }
+    public bool PrintGridlines { get => _record[101] != 0; set => _record[101] = (byte)(value ? 1 : 0); }
 
-    private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(Record.AsSpan(offset));
+    private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_record.AsSpan(offset));
 
-    private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(Record.AsSpan(offset), value);
+    private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_record.AsSpan(offset), value);
 
     /// <summary>Gets or sets the serial-printer left margin in characters.</summary>
     public ushort TtyLeftMargin { get => GetWord(110); set => SetWord(110, value); }

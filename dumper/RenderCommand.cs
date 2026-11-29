@@ -35,6 +35,19 @@ sealed class RenderSettings : FileSettings
     [Description("The window's content size in pixels, instead of the size it was saved with.")]
     public string? Size { get; init; }
 
+    [CommandOption("--preview <PAGE>")]
+    [Description("Draw Excel 1.00's Print Preview window for this page (from 1) instead of the sheet's window, " +
+        "with --title as the title the header's &f prints. --pages lists the pages.")]
+    public int? Preview { get; init; }
+
+    [CommandOption("--pages")]
+    [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
+    public bool Pages { get; init; }
+
+    [CommandOption("--excel <VERSION>")]
+    [Description("Draw a sheet or chart as this release does: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
+    public string Excel { get; init; } = "1.0";
+
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
     public int Scale { get; init; } = 1;
@@ -44,6 +57,17 @@ sealed class RenderCommand : Command<RenderSettings>
 {
     public override int Execute(CommandContext context, RenderSettings settings, CancellationToken cancellationToken)
     {
+        if (settings.Pages)
+        {
+            var sheet = ExcelDocument.Load(settings.Input);
+            foreach (var page in ExcelPrintPreview.GetPages(sheet, settings.Window))
+            {
+                AnsiConsole.WriteLine($"Page {page.Number}: rows {page.FirstRow + 1}–{page.LastRow + 1}, columns {page.FirstColumn + 1}–{page.LastColumn + 1}");
+            }
+
+            return 0;
+        }
+
         string? system = settings.System ?? Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
         if (system is null)
         {
@@ -52,7 +76,27 @@ sealed class RenderCommand : Command<RenderSettings>
         }
 
         var fonts = LoadFonts(system);
+        MonoBitmap bitmap;
+        if (Program.IsChart(settings.Input))
+        {
+            // A chart's window, at the size it was saved.
+            var release = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, "1.03" => ExcelVersion.Excel103, "1.01" => ExcelVersion.Excel101, _ => ExcelVersion.Excel100 };
+            bitmap = MacExcelReader.Rendering.ChartRenderer.Render(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
+                !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input), release);
+            return Write(bitmap, settings);
+        }
+
         var document = ExcelDocument.Load(settings.Input);
+        if (settings.Preview is { } preview)
+        {
+            bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
+            {
+                Window = settings.Window,
+                Title = settings.Title ?? Path.GetFileName(settings.Input),
+            });
+            return Write(bitmap, settings);
+        }
+
         var options = new ExcelRenderOptions
         {
             Window = settings.Window,
@@ -68,7 +112,12 @@ sealed class RenderCommand : Command<RenderSettings>
             options.Height = int.Parse(parts[1]);
         }
 
-        var bitmap = ExcelRenderer.Render(document, fonts, options);
+        bitmap = ExcelRenderer.Render(document, fonts, options);
+        return Write(bitmap, settings);
+    }
+
+    private static int Write(MonoBitmap bitmap, RenderSettings settings)
+    {
         if (settings.Scale > 1)
         {
             bitmap = Enlarge(bitmap, settings.Scale);

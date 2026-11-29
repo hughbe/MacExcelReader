@@ -16,7 +16,14 @@ public class FuzzTests
     public void CorruptedSamples_OnlyThrowFormatExceptions(string name)
     {
         var original = File.ReadAllBytes(SampleFile(name));
-        var random = new Random(name.GetHashCode(StringComparison.Ordinal) & 0x7FFF);
+        // A seed from the name that stays the same from run to run (string.GetHashCode changes with each process).
+        int seed = 17;
+        foreach (char c in name)
+        {
+            seed = unchecked(seed * 31 + c);
+        }
+
+        var random = new Random(seed & 0x7FFF);
         for (int iteration = 0; iteration < 150; iteration++)
         {
             var bytes = (byte[])original.Clone();

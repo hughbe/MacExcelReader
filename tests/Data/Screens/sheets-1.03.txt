@@ -1,0 +1,19 @@
+# Excel 1.03's sheet windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.03`: sample (Excel 1.03's save of the 1.00 sample of the same name), then window title. The renderer draws every pixel as Excel did.
+Render Basics 1.03	S01 saved
+Render Expenses 1.03	S02 saved
+Render Widths 1.03	S03 saved
+Render Split Both 1.03	S04 saved
+Render Page Break 1.03	S05 saved
+Render Random 02 1.03	S06 saved
+Render Random 08 1.03	S07 saved
+Render General 3 1.03	S08 saved
+Render Geneva 12 1.03	S09 saved
+Render Row 2 1.03	T01 saved
+Render Row 8 1.03	T02 saved
+Render Row 32 1.03	T03 saved
+Render Row 200 1.03	T04 saved
+Render Row 16383 1.03	T05 saved
+Render Scrolled 100 10 1.03	T06 saved
+Render Scrolled 1000 100 1.03	T07 saved
+Render Scrolled 16000 240 1.03	T08 saved
+Render Scrolled Data 1.03	T09 saved

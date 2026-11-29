@@ -5,7 +5,7 @@ public class CellTests
     [Fact]
     public void NewCell_IsEmptyAndLocked()
     {
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         Assert.Equal(ExcelCellType.Empty, cell.Type);
         Assert.False(cell.HasValue);
         Assert.True(cell.Value.IsEmpty);
@@ -26,7 +26,7 @@ public class CellTests
     [InlineData(-0.0, ExcelCellType.Number)]
     public void SetValue_ChoosesCompactForm(double value, ExcelCellType expected)
     {
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetValue(value);
         Assert.Equal(expected, cell.Type);
         Assert.True(cell.TryGetNumber(out double read));
@@ -36,7 +36,7 @@ public class CellTests
     [Fact]
     public void TypedAccessors_ThrowForOtherTypes()
     {
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetText("x");
         Assert.Throws<InvalidOperationException>(() => cell.IntegerValue);
         Assert.Throws<InvalidOperationException>(() => cell.NumberValue);
@@ -48,14 +48,15 @@ public class CellTests
     [Fact]
     public void SetText_RejectsLongText()
     {
-        Assert.Throws<ArgumentException>(() => new ExcelCell().SetText(new string('x', 256)));
-        new ExcelCell().SetText(new string('x', 255));
+        Assert.Throws<ArgumentException>(() => TestData.NewCell().SetText(new string('x', 256)));
+        TestData.NewCell().SetText(new string('x', 255));
     }
 
     [Fact]
     public void Attributes_MapToTheDocumentedBits()
     {
-        var cell = new ExcelCell { IsLocked = false };
+        var cell = TestData.NewCell();
+        cell.IsLocked = false;
         cell.Bold = true;
         Assert.Equal(0x0001, cell.RawAttributes);
         cell.Italic = true;
@@ -73,7 +74,8 @@ public class CellTests
     [Fact]
     public void FormatAndAlignment_SurviveValueChanges()
     {
-        var cell = new ExcelCell { NumberFormat = 10, Alignment = ExcelAlignment.Right, Bold = true };
+        var cell = TestData.NewCell();
+        (cell.NumberFormat, cell.Alignment, cell.Bold) = (10, ExcelAlignment.Right, true);
         cell.SetValue(29220);
         cell.SetText("now text");
         cell.Clear();
@@ -86,15 +88,15 @@ public class CellTests
     [Fact]
     public void NumberFormat_IsRangeChecked()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ExcelCell { NumberFormat = 64 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ExcelCell { NumberFormat = -1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => TestData.NewCell().NumberFormat = 64);
+        Assert.Throws<ArgumentOutOfRangeException>(() => TestData.NewCell().NumberFormat = -1);
     }
 
     [Fact]
     public void FormulaResultKinds()
     {
         var formula = new ExcelFormula([0x1E, 0, 1]);
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetFormula(formula);
         Assert.Equal(ExcelCellType.NumericFormula, cell.Type);
         Assert.Equal(0.0, cell.Value);
@@ -232,7 +234,7 @@ public class CellTests
     [Fact]
     public void Cells_ExposeLazyAndStringRepresentations()
     {
-        var lazy = new ExcelCell();
+        var lazy = TestData.NewCell();
         lazy.SetNumber(0);
         Assert.Equal(0, lazy.NumberValue);
         Assert.Equal("0", lazy.ToString());
@@ -243,10 +245,10 @@ public class CellTests
         Assert.Equal(string.Empty, lazy.ToString());
         Assert.Throws<FormatException>(() => ExcelCellAddress.Parse("invalid"));
 
-        var integer = new ExcelCell();
+        var integer = TestData.NewCell();
         integer.SetInteger(3);
         Assert.Equal("3", integer.ToString());
-        var formula = new ExcelCell();
+        var formula = TestData.NewCell();
         var expression = new ExcelFormula([0x1D, 0]);
         expression.SetResult("result");
         formula.SetFormula(expression);
@@ -334,7 +336,7 @@ public class CellTests
     [Fact]
     public void SetNumber_ReadsBack()
     {
-        var cell = new ExcelCell();
+        var cell = TestData.NewCell();
         cell.SetNumber(2.5);
         Assert.Equal(2.5, cell.NumberValue);
         cell.SetText("t");

@@ -269,7 +269,7 @@ public class ReaderTests
     {
         var document = Load("COMMANDS.xlm");
         Assert.Equal(ExcelDocumentKind.MacroSheet, document.Kind);
-        Assert.Empty(document.ExtraHeader);
+        Assert.Null(document.SystemCode);
         Assert.All(document.Names, n => Assert.False(string.IsNullOrEmpty(n.Name)));
         Assert.True(document.Windows[0].DisplayFormulas);
     }
@@ -326,7 +326,7 @@ public class ReaderTests
         var document = ExcelDocument.Read(File.ReadAllBytes(SampleFile(sample)));
         foreach (var window in document.Windows.Where(w => w.HasVersion18State))
         {
-            Assert.All(window.State[41..121], b => Assert.Equal(0, b));
+            Assert.All(Enumerable.Range(0, 80), row => Assert.False(window.IsRowMarkedForRedraw(row)));
         }
     }
 }

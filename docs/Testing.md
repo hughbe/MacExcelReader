@@ -4,10 +4,10 @@ The unit tests check the library against Excel's own files. This page covers the
 files the library wrote, or any others, into a real Excel 1.x and checking what Excel made of them. It works
 for worksheets, macro sheets and charts.
 
-For Excel 1.00 it runs headless, from the command line or the tests, in [MAME](https://www.mamedev.org/)'s Mac
-Plus (`brew install mame`), with no window and nobody at the keyboard. You need the Mac Plus ROM and Excel 1.00's
-Data and Program disk images; none are included. Other releases run in
-[Mini vMac](https://www.gryphel.com/c/minivmac/) by hand, which also remains a backup for 1.00.
+It runs headless, from the command line or the tests, in [MAME](https://www.mamedev.org/)'s Mac Plus
+(`brew install mame`), with no window and nobody at the keyboard, for Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5.
+You need the Mac Plus ROM and each release's disks; none are included.
+[Mini vMac](https://www.gryphel.com/c/minivmac/), by hand, remains the backup.
 
 ## How it works
 
@@ -26,10 +26,12 @@ For each file, Driver:
 
 Finally Driver saves itself, so its cells keep Excel's answers, and shows the alert "Driver finished".
 
-| Excel | Running Driver |
+`excel-test run Test.dsk --excel VERSION` runs Driver in MAME ([below](#running-it-in-mame)); pack with the same
+`--excel`. By hand:
+
+| Excel | Running Driver by hand |
 |---|---|
-| 1.00 | `excel-test run Test.dsk` ([below](#running-it-in-mame)), or as for 1.01 |
-| 1.01, 1.03, 1.04, 1.06 | Open Driver, then choose Macro > Run > `Driver!Run` (Option-Command-R; Macro > Exécuter in the French 1.01). `check` cannot turn the French 1.01's GET.FORMULA text into A1, so read it from Driver. |
+| 1.00, 1.01, 1.03, 1.04, 1.06 | Open Driver, then choose Macro > Run > `Driver!Run` (Option-Command-R; Macro > Exécuter in the French 1.01). `check` cannot turn the French 1.01's GET.FORMULA text into A1, so read it from Driver; it also adds French built-in names (`Base_de_données` and so on) to every sheet it saves. |
 | 1.5 | Open Driver. It runs by itself (Auto_Open). Pack with `--excel 1.5`. |
 
 By hand, start Excel from its own disk, not by opening a document from the Finder, which may pick a newer Excel.
@@ -50,7 +52,7 @@ For each file, `check` reports:
 - the byte counts, and how many bytes differ.
 
 By default it skips the changes Excel is expected to make:
-- automatic chart scale limits, which Excel works out when it draws;
+- automatic chart scale values, which Excel works out when it draws ([Display](Display.md));
 - recalculated formula results;
 - windows;
 - the code signature and chart version, which say which Excel saved the file;
@@ -59,12 +61,15 @@ By default it skips the changes Excel is expected to make:
 
 `--all` shows them too. The exit code is 0 when nothing unexpected differs.
 
-To test charts, `dumper newchart TYPE OUT [--series 1,2,3]... [--title T] [--bar]` builds one with the library.
+To test charts, `dumper newchart TYPE OUT [--series 1,2,3]... [--title T] [--bar] [--log] [--scale min=2]... [--overlay TYPE [--overlay-from N] [--share] [--share-x] [--hide-overlay-axes]] [--hide-value-axis] [--axis-font 3:9] [--legend Bottom] [--value-title T] [--category-title T] [--name N]... [--stacked] [--percent] [--vary] [--explode 20] [--explode-point 1=25]... [--labels values|percent] [--drop-lines] [--hilo-lines]` builds one with the library.
 
 Options for `pack`:
 - `--volume NAME`: the disk's name. Driver opens files as `Volume:Name`, so each mounted test disk needs its
   own.
 - `--keep-open`: leave every file open, to look at charts and sheets on screen.
+- `--alerts`: leave Excel's alerts on. Driver normally starts with `ERROR(FALSE)`, which carries on past errors but
+  also stops Excel showing alerts, such as the one Open gives for a foreign system code; with this option the run
+  answers and logs each alert (`dialog: …`), and a failing command stops Driver.
 - `--no-probe`: open and re-save only.
 - `--recompile`: after probing, re-enter each formula from Excel's own text, so the re-saved file holds Excel's
   compilation of it. `check` then shows every formula whose tokens differ from the library's. Formulas that
@@ -137,55 +142,188 @@ recalc 1                        state word 0x018 (1 marks the sheet as needing r
 
 The same format works for any new experiment: write a list and build it.
 
+## Running an experiment in one go
+
+```bash
+dotnet run --project dumper -- excel-test experiment out/Sheet1 out/Sheet2 ... -o results/ [--no-probe] [--recompile] [--each FORMULA]... [--batch N] [--disk-size 400|800]
+```
+
+`experiment` does `pack`, `run` and `check` for a whole experiment in Excel 1.00 under MAME (below), however many
+files it has, and is the quickest way to ask Excel something:
+
+- **Disks.** It puts at most `--batch` files (30) on a disk and halves a batch whose disk overflows, so any number
+  of files can go in one command: 128 one-name sheets ran on nine disks in about 40 seconds.
+- **Commands.** Give each file a `FILE.commands`, one macro command per line, in UTF-8 (`pack` refuses anything
+  else rather than mangle accented letters). A command that gives an error does not stop the others.
+  `results/commands.tsv` lists every command with what it returned, by disk, file and Driver row, and the summary
+  shows the ones that gave an error. Wrap a command in `ISERROR(…)` to turn its failure into TRUE.
+- **Saves.** Excel's saves are collected in `results/saved/`, each disk's files as Excel left them in
+  `results/DISK/`, with `check`'s report in `results/DISK/check.txt` (`--verbose` shows it as it runs). Under
+  MAME a save sometimes reaches the disk without its data, or with one 512-byte sector of it as zeros (a formula
+  then cannot be read): 2 of 76 disks of about 20 KB saves, on 400K and 800K disks alike, at unrelated places
+  (track 3 sector 11, track 20 sector 5). The test disk is ejected, which flushes it, before MAME stops, so the
+  cause is **(unknown)**; MAME's conversion of a sector it cannot decode back to the raw image is one candidate,
+  and checking it needs MAME's `floptool`, which Homebrew's MAME does not include. `check` treats a sheet as
+  readable only if every formula and name in it decodes, and a chart only if no sector of its series lists is all
+  zeros (a chart that lost one still reads, its last series cut short; 1 of the 123 scale charts did). It names
+  any zeroed sectors, and `experiment` runs those files again on a disk of their own. A check
+  that fails on one disk is reported with the rest instead of ending the experiment.
+- **Crashes.** A disk that does not finish is split in halves until the file that stops Excel is found; its
+  last screen is in `results/DISK/screen.png`. Excel 1.00 crashes on some formulas it should refuse and on some
+  number formats ([Excel bugs](ExcelBugs.md)), so give a suspect formula or format a sheet of its own.
+- **Recompiling.** With `--recompile`, Driver enters each formula again with FORMULA, from the text GET.FORMULA
+  gave. `check` lists the ones Excel refused (FORMULA gave an error, so the cell kept the library's tokens and
+  would otherwise pass as a match) under "not recompiled", and `commands.tsv` has a row for each.
+- **Typing.** Give a file a `FILE.type` to have Excel 1.00 compile formulas from A1 text, as a person types them:
+  one formula per line, the cell, then spaces and the text (`B2 =D:E`), in UTF-8; `#` lines are comments. Driver
+  saves and leaves that file open, and once Driver has finished `run` types each formula: it brings the window to
+  the front, chooses Formula > Goto (Command-G) and types the cell, then types the text and Return. An alert that
+  follows is answered with Return. A formula Excel refuses ("Error in formula") stays in the formula bar, which
+  Command-period does not cancel in Excel 1.00, so `run` clicks the formula bar's cancel box; it tells a refusal
+  from an entry by whether the formula bar's enter box is still drawn. After the last formula it saves the file
+  with Command-S. `pack` puts the list on the disk as a text file, `Typing`, and `run` writes back `Typed`,
+  saying for each formula whether Excel took it, which `check` reads: a typed formula Excel refused in a cell our
+  copy has a formula for is reported "refused when typed", and in a cell our copy leaves empty `check` compiles
+  the text itself and compares the tokens with Excel's. `sheet LIST OUT --type` builds such a sheet from a formula
+  list: column A holds each text, column B is left empty and `OUT.type` types each formula into it, so Excel's
+  save holds its own compilation of every formula, or nothing where it refused one (the `Typed` samples).
+  Typing takes about two seconds of emulated time a formula. Array formulas are not typed.
+
+Things to keep in mind when designing an experiment. `pack` warns about the ones marked *(warned)*, from each
+`.commands` line and `--each` and `--end`:
+
+- FORMULA and the other macro commands that take formula text read it as R1C1, whatever `A1.R1C1` says:
+  `=FORMULA("=A1+1")` gives `#VALUE!`. Write `=FORMULA("=R1C1+1")`, or `R[-1]C` for relative references
+  *(warned)*.
+- Some formulas and formats crash Excel 1.00 where it should refuse them ([Excel bugs](ExcelBugs.md)): a number
+  format with two exponents in a section after the first, given to TEXT (two in the first section give `#VALUE!`);
+  `:` followed by a minus sign; and a function joined by `:` or a space to a union ending in a relative reference
+  *(warned)*. A crash costs a bisection of its disk, so give anything suspect a sheet of its own.
+- `--recompile` goes through R1C1 text, which cannot say everything A1 text can: whole rows or columns with a
+  relative end compile to two areas joined by `:` ([Excel bugs](ExcelBugs.md#getformulas-whole-row-text-does-not-compile-back-the-same-excel-100-103)),
+  so token differences there are not differences in how Excel compiles typed A1 text. `check` shows those in grey
+  and does not count them; type such formulas instead (`FILE.type` above).
+- A typed formula that refers to its own cell makes Excel show "Can't resolve circular references"; the formula is
+  still entered. Keep typed formulas' references clear of the cells they are typed into.
+- Open grows a worksheet's table to every cell its formulas refer to (spec §6.1). A sheet referring to both
+  row 16384 and column IV (`IV16384`, or `IV2` and `B16384` in different formulas) needs about 25 MB, so Excel
+  will not open it, and a far reference can make the save too big for the disk. `pack` warns about a sheet whose
+  table would pass 1 MB; generated formulas should refer to cells near the top left.
+- Excel keeps one name for names that compare equal (spec §11), so a later `DEFINE.NAME` of an equal name
+  renames the earlier one rather than adding a second.
+- `dumper cell FILE ADDRESS` shows a formula's raw record when the library cannot decode it, to tell a lost
+  sector from a token the library does not know. `excel-test files DISK [-o DIR]` lists the files on a floppy
+  image, MFS or HFS, and copies them out with their resource forks (`NAME.rsrc`), since macOS no longer mounts
+  these disks.
+
 ## Running it in MAME
 
 ```bash
 export MACEXCEL_SYSTEM=~/Excel/Data.img MACEXCEL_PROGRAM=~/Excel/Program.img MACEXCEL_ROM=~/Mac/MacPlus.ROM
-dotnet run --project dumper -- excel-test run Test.dsk [--capture "Volume:Name saved"]... [-o screens/]
+dotnet run --project dumper -- excel-test run Test.dsk [--excel 1.03] [--capture "Volume:Name saved"]... [-o screens/]
 ```
 
-`run` boots Excel 1.00 in MAME's Mac Plus, in the background (no window, no Dock icon, no focus taken: it starts
-MAME with SDL's dummy video and audio drivers and no input providers), runs Driver, writes the disk back with Excel's saves for `check`, and
-exits 0 if Driver finished. MAME runs the Mac about 30 times faster than real time: a disk of three 100-formula
-sheets takes about five seconds. It needs:
+`run` boots Excel in MAME's Mac Plus, in the background (no window, no Dock icon, no focus taken: it starts MAME
+with SDL's dummy video and audio drivers and no input providers), runs Driver, writes the disk back with Excel's
+saves for `check`, and exits 0 if Driver finished. MAME runs the Mac about 30 times faster than real time: a disk
+of three 100-formula sheets takes about five seconds, in any release. It needs:
 
 - `mame` on the `PATH` (or `--mame`);
 - the Mac Plus ROM (128K, checksum `4D1F8172`; Mini vMac's `vMac.ROM` is one, with bytes after it that `run`
   ignores), `--rom` or `MACEXCEL_ROM`. `run` splits it into the even and odd halves MAME's `macplus` set wants.
   MAME also wants the keyboard's microcontroller ROM, which `run` does not need: it writes an empty stand-in, so
   MAME warns that `341-0332-a.bin` has the wrong checksum;
-- Excel 1.00's Data disk, for its System and Finder (`--system` or `MACEXCEL_SYSTEM`, which the renderer also
-  uses for fonts), and its Program disk (`--program` or `MACEXCEL_PROGRAM`). The Program disk must be one whose
-  copy protection passes in an emulator: the archive.org copy.
+- the release's disks, `--program` and `--system` or the variables in the table: the disk (or folder) with Excel
+  on it, and a startup disk for its System and Finder where that disk has none.
+
+| `--excel` | Program (`--program`) | System (`--system`) |
+|---|---|---|
+| `1.0` (default) | `MACEXCEL_PROGRAM`: Excel 1.00's Program disk, the archive.org copy, whose copy protection passes in an emulator | `MACEXCEL_SYSTEM`: Excel 1.00's Data disk (which the renderer also uses for fonts) |
+| `1.01` | `MACEXCEL_PROGRAM_1_01`: the French 800K disk (WinWorld) | `MACEXCEL_SYSTEM_1_01`: any startup disk, such as Excel 1.04's |
+| `1.03` | `MACEXCEL_PROGRAM_1_03`: the 800K Excel Program disk, which has its own System Folder | not needed |
+| `1.04` | `MACEXCEL_PROGRAM_1_04`: the 800K disk (WinWorld), with its own System Folder | not needed |
+| `1.06` | `MACEXCEL_PROGRAM_1_06`: the 800K disk (WinWorld) | `MACEXCEL_SYSTEM_1_06`: as for 1.01 |
+| `1.5` | `MACEXCEL_PROGRAM_1_5`: a folder holding `Microsoft Excel` with its resource fork and Finder info (macOS only), or a disk with it | `MACEXCEL_SYSTEM_1_5`: as for 1.01 |
+
+The 1.03 and 1.04 disks both have System 3.2 and Finder 5.3, so every release after 1.00 runs under that System.
+The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
 
 How it works:
 
-- **Boot disk.** Excel's copy protection checks the disk Excel runs from, so `run` keeps the Program disk as it
-  is, grows it to 800K and adds the System and Finder, then copies in the Data disk's boot blocks with Excel as
-  the startup application. The Mac boots straight into Excel, with the test disk in the second drive.
+- **Boot disk.** Excel 1.00's copy protection checks the disk Excel runs from, so for 1.00 `run` keeps the
+  Program disk as it is, grows it to 800K and adds the System and Finder, then copies in the Data disk's boot
+  blocks with Excel as the startup application (`bbHelloName`). The later releases came on HFS disks, whose
+  System looks for the startup application only in the System Folder, so `run` lifts Excel, its help file, the
+  System and the Finder onto a new 800K MFS disk, which has no folders, with the boot blocks of the disk the
+  System came from. None of them checks for its master disk. The Mac boots straight into Excel, with the test
+  disk in the second drive. Excel 1.01's application, `Microsoft Excel 1.01F`, is renamed `Microsoft Excel` there,
+  since the boot blocks hold 15 characters.
+- **Starting.** Excel 1.04, 1.06 and 1.5 ask for a name to personalize the copy every time, since the boot disk
+  is new each run: the script types one and clicks OK, which Return does not choose. Other dialogs at startup,
+  such as 1.5's opening screen, close by themselves.
 - **Keys.** MAME's Mac Plus keyboard cannot run without its microcontroller's ROM, so `dumper/excel-test.lua`,
-  MAME's autoboot script, posts key events into the Event Manager's queue itself, as PostEvent does. It opens
-  Driver with Command-O, typing its name to select it in the Open dialog; runs it with Option-Command-R; waits
-  for the "Driver finished" alert, answering and logging any other dialog with Return; and finally ejects the
-  test disk with Command-Shift-2, which flushes it.
+  MAME's autoboot script, posts key and mouse events into the Event Manager's queue itself, as PostEvent does. It
+  opens Driver with Command-O, typing its name to select it in the Open dialog; runs it with Option-Command-R
+  (Excel 1.5 runs it by itself, Auto_Open); waits for the "Driver finished" alert, answering and logging any
+  other dialog with Return; types any `FILE.type` formulas ([above](#running-an-experiment-in-one-go)); and
+  finally ejects the test disk with Command-Shift-2, which flushes it. A click is a mouse-down and a mouse-up event
+  posted the same way, at the pointer (its three low-memory copies moved to the spot) or at a dialog item's middle,
+  with the button state (`MBState`, `$172`) set to down and back to up.
+- **Windows.** The script skips Excel's own windows (kind 8): the formula bar, which 1.00 leaves untitled and
+  1.5 titles with its font's name (`Times`), and the Clipboard.
 - **Captures.** For each `--capture` title, the script brings windows to the front with Driver's second macro,
   `Next` (Option-Command-W, `ACTIVATE.NEXT`), until that one is in front, then copies the screen buffer and
   crops it to the window, title bar, frame and shadow, as `tests/Data/Screens` holds them. The pointer stays in
-  the top left corner, over the Apple menu. `TITLE=FILE.png` names the PNG. Pack with `--keep-open`. Driver
-  cannot bring a window to the front with `ACTIVATE`, which gave an error for every saved file's title
-  (`Render:R Basics saved`, `R Basics saved`, `Render:R Basics`, `R Basics`) when run from a second macro.
+  the top left corner, over the Apple menu. `TITLE=FILE.png` names the PNG. Pack with `--keep-open`. Excel 1.00
+  titles the window of a file on another disk with its volume (`Render:R Basics saved`); 1.03 and 1.5 do not
+  (`R Basics saved`), so a title with a volume also matches the window without it. Driver cannot bring a window
+  to the front with `ACTIVATE`, which gave an error for every saved file's title (`Render:R Basics saved`,
+  `R Basics saved`, `Render:R Basics`, `R Basics`) when run from a second macro in 1.00.
+- **Drags.** For each `--drag "TITLE=X1,Y1>X2,Y2"`, in order and before any capture, the script brings that window
+  to the front, puts the pointer at the first point (pixels from the top left of the window's content), holds
+  down MAME's mouse button, moves the pointer to the second a few pixels at a time, lets go and saves the file in
+  place with Command-S. The button is MAME's own input rather than a queued event because the ROM reads the button
+  every tick and would let go of a queued mouse-down at once. A window dragged in is captured straight after its
+  last drag. Dragging a split box splits a window (`--drag "Render:R Split saved=485,2>485,120"` in a 493-pixel-wide
+  window), which Excel 1.00 offers no macro command for. In a split window `ACTIVATE.NEXT` moves to the next pane
+  before the next window, so the script looks for a window until the first title comes back after another one.
+- **Printing.** The boot disk gets the printer drivers beside the System (type `PRES`, `PRER` or `PRDR`, such as
+  the Data disk's `Imagewriter`); without one, PRINT and PAGE.SETUP give #VALUE!. With it Excel prints for real,
+  and with no printer attached waits at "Now printing page" until the run times out, so print with the Preview
+  check box: `PRINT?()` in a `.commands` file shows the Print dialog, `--click Preview` ticks the box before the
+  script answers it with Return, and `--capture-modal "Preview: Page 1=Preview.png"` captures Excel's preview
+  window when it comes up and closes it with its Cancel button, after which Driver carries on. PRINT's own
+  arguments do not reach the box: `PRINT(1,,,1,TRUE)` prints. The box stays ticked from one Print to the next, so
+  `--click` leaves a check box that is already ticked alone. The `--capture-modal` captures are made in the order
+  given, each when its window comes up; one followed by the same title with the next number (`Preview: Page 2`
+  after `Preview: Page 1`) moves on with the window's Next button instead of closing it, so one Print can be
+  captured page by page, and several files' Prints one after another. Each waits until the screen has stopped
+  changing for a second, as the preview's shrunk page takes a while to draw. `TITLE@X,Y=FILE.png` first clicks at
+  (X, Y) in the window's contents, such as on the preview's page to see it full size, and clicks there again after
+  the capture (back to the shrunk page) before the window's button: in 1.5 Return does not leave the full-size view.
+  Excel 1.5's Print dialog calls the box "Page Preview" (`--click "Page Preview"`).
+- **Dialog items.** The script reads a control's own title, so `--click` finds the ImageWriter's paper buttons,
+  whose titles the driver sets as its dialog opens (`--click "A4 Letter"`, `--click Wide`). Each `--click` applies
+  to every dialog in a run, so print with different Page Setup choices in runs of their own.
+- **Memory.** `--memory` saves the Mac's 4MB of memory with each capture, beside its PNG as `FILE.png.ram`, to read
+  what Excel holds at that moment. Print Preview's page is a QuickDraw picture in memory (version 1, framed by the
+  print record's page rectangle, such as `0000 0000 02F0 0280` followed by `11 01`), so the picture of each page can
+  be cut out of the memory and read opcode by opcode.
 - **Failures.** If Driver does not finish within `--timeout` seconds of emulated time (default 3600), `run`
   leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png`. `--work DIR`
   keeps it anyway, `--screen FILE` saves the last screen, and `--show` opens MAME's window at real speed to
   watch.
 
-`ExcelRunTests` runs Render Basics through `pack`, `run` and `check` and compares the capture with its golden
-when the three variables are set and MAME is installed.
+`excel-test experiment` takes the same `--excel`, `--program` and `--system`. `ExcelRunTests` runs Render Basics
+through `pack`, `run` and `check` and compares the capture with its golden for 1.00, and runs it in each later
+release whose variables are set (only that the run finishes for the French 1.01). Each test passes without
+checking anything when its variables are not set or MAME is not installed.
 
 ## Running it in Mini vMac
 
-For the other releases, `tools/minivmac/start.sh SYSTEM.dsk EXCEL.dsk Test.dsk` restarts the emulator and mounts
-the disks in order. Things to know:
+Mini vMac is the backup, for watching a run by hand or anything the MAME script cannot do.
+`tools/minivmac/start.sh SYSTEM.dsk EXCEL.dsk Test.dsk` restarts the emulator and mounts the disks in order. Things
+to know:
 
 - **Focus:** Mini vMac pauses whenever its window is not in front.
 - **Disk limit:** Mini vMac mounts at most six disk images.
@@ -211,6 +349,21 @@ dotnet run --project dumper -- excel-test pack Render.dsk "out/R Basics" --volum
 dotnet run --project dumper -- excel-test run Render.dsk --capture "Render:R Basics saved=Render Basics.png" -o tests/Data/Screens
 MACEXCEL_SYSTEM=~/Excel/Data.img dotnet test --filter Rendering_MatchesExcelsScreen
 ```
+
+Print Preview works the same way: `preview.txt` names each preview page captured (`--click Preview --capture-modal
+"Preview: Page 1=Print Basic.png" --memory`), with the sample Excel saved, the page, the title `&f` printed and the
+Mac's clock at the time, and `tests/Data/Pictures` holds Excel's picture of each page, cut out of the memory dump.
+`ExperimentTests.PagePicture_IsExcels` compares the pictures byte for byte (no fonts needed) and
+`PrintPreview_MatchesExcelsScreen` the windows pixel for pixel. A dump can hold an earlier page's picture too, left
+in freed memory, so check which one is the page's.
+
+Charts work the same way: `charts.txt` names each chart Excel saved after drawing it (the `Draw` samples), its
+window's title and how many pixels the renderer still draws differently, and
+`ExperimentTests.ChartRendering_MatchesExcelsScreen` checks that count. Charts open as `Volume:Name saved`; the
+window shows the volume in its title. A window that runs off the foot of the screen is captured shorter and with the
+screen's corner in it, so size such windows to fit (`=SIZE(300,170)`). To capture a chart Excel makes itself, pack a sheet whose `.commands` select its data and
+run `=NEW(2)` (and a gallery format, such as `=GALLERY.PIE(5)`): Driver then saves the new chart under the sheet's
+name.
 
 Without MAME, capture them in Mini vMac: pack with `--keep-open`, run Driver, bring each window to the front from
 the Window menu and capture Mini vMac's window at its exact pixels with macOS's `screencapture -o -l<window id>`
@@ -287,6 +440,58 @@ window, so they differ from the renderer where it lies.
 | Nov 2026 | 1.00 | Sheets built to show text, bold, italic, alignments, fills, borders, a selection, scrolling, no gridlines, no headings, formulas shown, odd and hidden column widths, `Expenses`, Geneva 11 and 12, New York 10 and Monaco 9 as the standard font, and 17 scroll positions to row 16383, opened with `--keep-open` and each window captured from the screen | `ExcelRenderer` draws all but Geneva 11 pixel for pixel, apart from the mouse pointer: headings, gridlines and their pattern phase, clearing under spilled text, QuickDraw's italic, the selection and active cell, Excel's split boxes, the thumbs, and the grey past row 16384. The vertical thumb fits the 17 positions but its rule is inferred; Geneva 11, stretched from 12, differs in about 1,000 pixels (spec §13, [Display](Display.md); the `Render` samples, `tests/Data/Screens`) |
 | Nov 2026 | 1.00 | The same captures, with the vertical scroll bar's code decompiled (`18.0c`, `18.12`) and the Mac Plus ROM's text drawing read (`FMSwapFont`, `DrText`, `StretchBits`) | `ExcelRenderer` draws every capture pixel for pixel, Geneva 11 included, apart from the mouse pointer. The vertical scroll bar runs to 17982, with the first and last 20 rows taking 819 each; a scaled size is 234/256 of Geneva 12, not 11/12, which fixes the text widths, and StretchBits ORs together the rows and columns it shrinks ([Display](Display.md)) |
 | Nov 2026 | 1.00 | The headless harness (`excel-test run`, MAME's Mac Plus): the 27 `Render` windows captured again, `TEXT Digits 1`–`3` run again from their sheets and checked with `check` | Every window equals Excel 1.00's screen under Mini vMac outside the pointer, which the old captures held, and `ExcelRenderer` draws every pixel of each, frame and shadow included; the screens are now these captures. The TEXT sheets' saves have the same cells as the Mini vMac run and the samples, and `check` gives the same result. Excel 1.00's copy protection checks the disk Excel runs from |
+| Nov 2026 | 1.00 | `DEFINE.NAME` with every Mac OS Roman character from `0x80` to `0xFF` in a name, one sheet each after 31 plain names, run with `excel-test experiment` (128 sheets on nine disks in about 40 seconds); then twelve names and their equivalents (`Name Equivalents`) | Names compare ignoring case and accents, with `Æ`/`æ` as AE, `Œ`/`œ` as OE and `Ø`/`ø` as O; equal names are one name, which a later definition renames; `ß`, symbols and the capitals `0xE5`–`0xF4` are refused. The library's name order and formula name lookup now follow this (spec §11; `tests/Data/name-characters-1.00.txt`). About one save in twenty under MAME reached the directory without its data; `experiment` runs those again |
+| Nov 2026 | 1.00 | `Referenced Cells` (seven formulas referring to cells, whole rows and columns, areas to the last row and column, a name and another document) and its macro-sheet twin, opened and saved; then names defined with R1C1 offsets and used from other cells, typed by FORMULA in new sheets (`Name Relative Down`, `Off`, `Wrap Row`, `Wrap Column`) | Open grows a worksheet's table to every cell its formulas refer to, names' definitions included, plus the margin; areas reaching the last row or column don't count in that direction, other documents and macro sheets don't count at all. A relative name counts from the cell that uses it and wraps round the sheet; a formula whose table would not fit in memory gives `#VALUE!`. Typing a formula grows a new sheet's table in the count form, without a margin. The library sizes the tables it writes the same way (spec §6.1, §11) |
+| Nov 2026 | 1.00 | TEXT of three values in ten scientific formats, among them a run after the exponent with and without a `.` before it (`0E+00 0`, `0E+00.0`) | The exponent fills the digit runs after the `E` up to a `.`, padded to the placeholders after the `E`; runs after the `.` show only their 0s. The library showed `0E+00.0` as `1E+03.0` and `0E+00 0` as `1E+003 0` before; all ten now match ([Display](Display.md)) |
+| Nov 2026 | 1.00 | 960 random formulas on 12 sheets, recompiled by Excel (`--recompile`); then the refused and crashing ones narrowed down with FORMULA in R1C1, one per sheet | Excel's compiler takes only references (or IF, CHOOSE, INDEX and other functions that can return one) as operands of `:`, intersection and union, and as arguments typed R alone; 62 formulas the library compiled were refused, and the library now refuses them too. Excel pairs `cell:cell` into an area before other ranges (`=B$2:$C3:B2:C3`), which the library now does. FORMULA reads R1C1 only, and R1C1 text turns relative whole rows and columns into two areas, so those differences were not real. Two refused shapes crash Excel instead (spec §15.4, [Excel bugs](ExcelBugs.md)) |
+| Nov 2026 | 1.00 | The 1,042 TEXT results of the earlier random formats again, with Excel's display routine (`19.0d`) and format compiler (`07.09`) read from their code; then 1,200 new random formats (`TEXT Formats 01`–`23`; seven sheets crashed Excel) | The library's display now follows `19.0d` token by token: a second `.` prints and the decimals go on, each decimal run pads on its own, integer digits no run took come out at the point, the exponent's digits spread over the runs after the `E`, percent signs do not scale a scientific number, an empty section still shows `-`, and only the hour just before AM/PM is 12-hour. 237 differences became 5, and on the new formats 810 of 815 agree; every remaining one is a format whose exponent count Excel's compiler writes onto the `E` when it pads a thousands format, which the library now does too, leaving a count byte Excel fills from memory (spec §7, [Display](Display.md)) |
+| Nov 2026 | 1.01, 1.03, 1.04, 1.06, 1.5 | `excel-test run` and `experiment` in MAME: Render Basics in each release, captured; eight 1.03 samples (`Column Widths`, `Errors`, `Intersections`, `Macro Names`, `Table`, `Combination`, `Pie Exploded`, `Recalculated`) and seven 1.5 samples (`Colour Formats`, `Frozen Panes`, `Format Text Section`, `Functions 256 And Up`, `BEARINGS`, `LOAN1`, `PROFIT CHART`) on two disks each | Every release runs headless from its own disks under System 3.2, about four seconds a disk. Excel's saves match, apart from `Macro Names`' calculation mode (Excel's own setting) and the French built-in names 1.01 adds. 1.03 and 1.5 leave the volume out of a window's title; 1.5 titles its formula bar with its font's name |
+| Nov 2026 | 1.00 | 116 formulas typed in A1 text with `sheet --type`: whole columns and rows with every placing of `$`, ranges, intersections and unions of them, §15.4's range and reference-operand cases, signs before whole rows, and unions without parentheses mixed with other operators | Typed `=D:E`, `=$D:E` and `=30:31` are one area, unlike their R1C1 text. Three parser fixes: a comma outside a function's arguments is a union binding more tightly than every operator but range and intersection (`=1+D30,E31` is `1+(D30,E31)`), whole rows can follow an intersection's space, and a sign against digits makes a number (`=-30:31` is refused); a union with an empty side is a #NULL! memory error. The library now compiles every typed text to Excel's tokens and refuses the 20 Excel refuses (spec §15.4; `Typed Columns`, `Typed Rows`, `Typed Ranges`, `Typed Signs`, `Typed Unions`) |
+| Nov 2026 | 1.00 | The seven random-format sheets that crashed Excel, split into 280 formats with TEXT and FORMAT.NUMBER on sheets of their own | Only TEXT crashes, and only for a format with two exponents in a section after the first, whichever section the value uses; with them in the first section TEXT gives `#VALUE!` (`TEXT Two Exponents`), and FORMAT.NUMBER refuses both. `pack` now warns about these and the other crashing shapes ([Excel bugs](ExcelBugs.md)) |
+| Nov 2026 | 1.00 | `Calc 3`: 166 function results, among them square roots, exponentials, logarithms and trigonometry up to 1E9, MOD and ROUND at their limits, financial functions, statistics, dates and text, compared with correctly rounded values | `LN` and `LOG10` were exact, `EXP` and `SQRT` at most a unit out, the trigonometric functions within 2 units up to 3 and up to 189 at 1E8, then #NUM! at 1E9; `MOD` fails for large quotients, `ROUND` works on the 14-digit conversion, times round to the second, and `RATE` without a guess fails over 360 periods ([Calculation](Calculation.md); `tests/Data/calc-1.00.txt`, now checked against all three Calc samples) |
+| Nov 2026 | 1.00, 1.04 | The System files of Excel 1.00's Data disk and of Excel 1.04's disk (System 3.2), read with `excel-test files` | The Data disk's System has no `FOND` resources; System 3.2 has five, and Geneva's gives bold an extra width of 0, which is why a scaled size's bold headings are lighter under it ([Display](Display.md)) |
+| Nov 2026 | 1.00 | 123 library charts with chosen data, fixed scale fields, stacked, 100%, logarithmic and scatter formats, and windows from 70 to 330 points (`newchart --scale`, `--log`, `SIZE`), with the scale code (`37.0a`, `37.16`, `37.2d`) decompiled | Excel saves the automatic scale it drew with; the library now works it out to the bit for every chart sample, Excel's own from 1.03 and 1.5 included: the 8% rule for starting at zero, the major units 10, 20, 50 × a power of ten, stacked totals counted positive, logarithmic scales as exponents, and the label count that fits the plot area (`Scale` samples; [Display](Display.md)) |
+| Nov 2026 | 1.00 | 30 more library charts: fixed ends beyond the data, and overlays with their axes shown and hidden, shared and not (`newchart --overlay`, `--share`, `--hide-overlay-axes`); four chart windows captured at heights from 130 to 250 points | A fixed end beyond the data gives a negative range, whose major unit Excel takes from its size, and the zero test that divides by 0 never starts at zero. Excel works out the overlay's shared-scale flags again at each drawing (`37.34`) and plots both charts on their combined data (`37.2f`); the library now does both, matching all 139 chart saves. On screen the labels keep their size in every window, and the value axes' interval counts fit the plot height ÷ the label height ([Display](Display.md)) |
+| Nov 2026 | 1.00 | 495 library charts in threshold sweeps: line charts at 17 window heights in the System font and 9 each in Geneva 9 and New York 9, line charts at 7 widths, and bar charts at 13 widths, each with 9 data ranges that change the major unit at one interval count (`newchart --axis-font`); `37.08`, `37.10` and `37.0e` decompiled | `37.0a` counts labels against the plot area before the labels are laid out. Each window size gives one interval count, the same for every data range; width makes no difference to a vertical axis. The counts first seemed to fit labels a pixel shorter than their fonts, until the label layout (next row) explained them ([Display](Display.md)) |
+| Nov 2026 | 1.00 | The label layout decompiled (`37.09`, `37.0e`, `37.0f`, `37.2a`, `37.2b`) and checked against the 495 sweep charts | The room the labels take is their extent (text plus a pixel of margin round it; 100 twips more beside the value labels across), half the other axis's labels overhanging, and two tick lengths, on each side; the count divides by the font's ascent and descent. Worked back from the saved layout, it reproduces the scales of all 728 chart saves (`ChartDocument.GetLabelSpaces`; [Display](Display.md)) |
+| Nov 2026 | 1.00 | 21 column and bar charts Excel made with NEW from text categories in a worksheet (`sheet --worksheet` with `cell` lines), long labels, single long words, hyphens, ten narrow categories and small windows; the label layout's line breaker decompiled (`33.1d`, `33.1e`, `33.1f`, `33.21`) | Category labels wrap to their slot a word at a time, a word running to the next space or hyphen, and a word too wide breaks between characters; each line takes 240 twips of Geneva 9 off the plot area, exactly as the library now works out (`Labels` samples, `ChartDocument.GetTickLabelSize`). Charts Excel makes label in font 1, the application font, which is Geneva ([Display](Display.md)) |
+| Nov 2026 | 1.00 | The chart layout decompiled (`37.03`, `37.04`, `37.07`, `37.0f`, `37.2c`, `38.02`) and run forward from each save's chart area | The chart area, border, title (its box plus 5% of the chart's height), tick length (the smaller side ÷ 70) and the labels' room give the plot area Excel saved for all 716 charts without a legend, axis titles or overlay; number labels are formatted as General in their slot's width, only the ends (and ends ± a unit) measured. A library chart never drawn gets Excel's layout and scales ([Display](Display.md), `ChartDocument.LayOut`) |
+| Nov 2026 | 1.00 | 23 library charts with legends in every position (two and five series, categories, bars) and axis titles, a long title and a scatter chart with all three (`newchart --legend`, `--value-title`, `--category-title`); the legend and axis-title layout decompiled (`57.00`–`57.04`, `37.05`, `37.06`, `33.1e` vertical text) | The legend's entries (key, text, margins, 80-twip spacing), columns and rows, the axis titles' widths and vertical text, and text objects' fonts at mem 20 and 21 give the plot area of every chart Excel 1.00 saved without an overlay, 745 in all; library charts with legends and titles laid out before Excel drew them come out the same (`Layout` samples) |
+| Nov 2026 | 1.00 | Twelve charts (line, column, bar, stacked area, scatter, logarithmic, pie, with titles, axis titles, legends and a smaller window) opened with `--keep-open` and each window captured from the screen; the drawing code decompiled (`32.04`–`32.07`, `3a.00`–`3a.0f`, `39.00`–`39.04`, `53.03`, `53.08`, `55.00`, `56.00`–`56.06`) and the Mac Plus ROM's DrawLine disassembled | `ChartRenderer` draws ten of them pixel for pixel, title bar included: lines are QuickDraw's slab lines drawn by length from half a pen off their point, ticks are a 70th of the plot area's smaller side, markers are Excel's 8 × 8 bitmaps with a larger mask, columns follow the overlap and gap, areas are QuickDraw polygons clipped to the plot area, and pies are QuickDraw arcs with radii from Excel's sine table. The two legends differ (592 and 358 pixels) and the logarithmic chart's first point (31) ([Display](Display.md) "Drawing a chart"; the `Draw` samples, `tests/Data/Screens/charts.txt`) |
+| Nov 2026 | 1.00 | 41 more charts opened and captured: legends in every position with entries of different widths, a category legend, scatter and pie legends; logarithmic scales; stacked, 100% and stacked bar columns; overlays; exploded pies; data labels on columns, bars, lines, scatter charts, pies and areas, from library charts and from charts Excel made itself with `NEW(2)` and the gallery; the legend, data label and pie code decompiled (`57.00`, `33.05`, `33.08`, `33.0d`, `33.10`, `39.01`, `53.04`, `55.03`, `56.0b`–`56.0f`) | `ChartRenderer` draws 47 of the 53 captured chart windows pixel for pixel; the rest differ by a pixel in a label's place. Tick labels erase their text's rectangle, area borders run up the left side and down the right a pixel in, clipped to the area, and an overlay's series take the first automatic patterns. Library charts had blank data-label templates, so Excel labelled them with the series' name: `Chart.Create` now writes Excel's ([Display](Display.md) "Drawing a chart", spec §16.5; the `Draw` samples) |
+| Nov 2026 | 1.00 | 12 line charts with Geneva 9 labels at window heights from 161 to 282 points (`=SIZE`), and two Excel-made charts again at a size that fits the screen; `55.02` decoded further | Every one of the 64 captured chart windows now matches pixel for pixel. The chart area's foot stands the top margin up from the drawing's even when the drawing leaves an odd twip; an area's base is the category axis's line moved half a pen toward it; tick labels erase their box as data labels do. Captures of windows running off the screen held its corner ([Display](Display.md) "Drawing a chart"; the `Draw` samples) |
+| Nov 2026 | 1.00 | Library charts with drop lines and hi-lo lines (`newchart --drop-lines`, `--hilo-lines`), a stacked area chart Excel made from a sheet of zeros, six arrow charts and `CLOCK.CH`, captured; the chart driver's clipping (`31.03`, `31.06`), the area border (`55.01`), the text erase (`33.09`, `33.0a`) and the arrow (`52.00`–`52.04`, `38.01`, `38.06`) decompiled | All 12 windows match pixel for pixel (`Draw Arrow`, `Draw Drop Lines` and the others in `tests/Data/Screens/charts.txt`), and the 64 earlier ones still do. Three inferred rules gave way to the code: a label erases behind each of its lines rather than its box, an area's border is clipped short of its last point rather than to its region, and series are clipped to the plot area with its foot three pixels lower, markers and hi-lo lines to the plot area widened by 4 pixels. An arrow's shaft stops halfway between its barbs and its tip, drawn with a pen its weight square. `CLOCK.CH`'s labels draw bold with the style bits the spec's codes give as italic (spec §16.4, §18; [Display](Display.md#drawing-a-chart)) |
+| Nov 2026 | 1.00 | SELECT.CHART then STYLE(TRUE,FALSE), STYLE(FALSE,TRUE) and STYLE(TRUE,TRUE) on library charts with titles; the chart text font code (`33.22`) and the font code writer and reader (`5d.06`, `5e.13`) decompiled | STYLE leaves a chart unchanged. The code settles the style bits: bit 4 of a font descriptor's byte 3 is bold and bit 5 italic, written as font codes `0x80` and `0x40`, the reverse of what the spec said; every sample agrees, `CLOCK.CH`'s bold hour labels included. Converting codes back maps any font byte below 16 to Geneva and opens index 2 as 18 points, so 15-point text does not survive (spec §16.4) |
+| Nov 2026 | 1.00 | Library column and line charts with point labels on 1234.5678, 1.2345E-05, −3.5, 98765432, 1/3, 2.5E-7 and 12345678901, and pies with percentage labels on thirds and on 1, 2, 3, 1000 and value labels on 0.5, 1.25, 7 (`newchart --labels`), captured | All five match pixel for pixel once two rules changed: Excel truncates a slice's boundary to whole degrees (20.57° is drawn at 20°, where the renderer rounded), and labels a column too short to draw. Point labels of General series show values in General, and pie percentages are in 0.00%, as the renderer assumed (a later run found that labels take their series' format) (`Draw Labels General`, `Draw Pie Values` and the others; [Display](Display.md#drawing-a-chart)) |
+| Nov 2026 | 1.00 | Four library column charts of chart version 8 (no hidden fonts) whose axis font descriptors hold codes 1, 0, 15, 16, 31, 32, `0x50` and `0x81` with size indexes 0–2, opened, drawn and saved; the text layout (`33.1d`–`33.1f`) decompiled | Excel saved the fonts the code-derived conversion gives: Geneva below 16, New York to 31, the System font above, sizes 9, 12, 18 (12, 18, 24 for the System font), `0x80` bold and `0x40` italic (`Font Codes H1`–`H4`, spec §16.4). All four windows match pixel for pixel once italic labels are half the ascent wider, as `33.1f` makes them. The library also took versions 2 and 3 at face value; Excel opens them as 12 (spec §16.2) |
+| Nov 2026 | 1.00 | Library charts of versions 0, 1, 2, 3, 4, 5, 8, 12, 13, 16 and 28, each with Geneva 9 hidden and New York index 1 in its font codes | Excel refused version 1 and opened the rest; versions 2 and 3 and those with bit 2 set kept the hidden fonts, the others converted the codes (`Chart Version` samples, spec §16.2) |
+| Nov 2026 | 1.00 | Eight library line charts of version 4 (bit 3 clear), each with 16 series giving one format class every sub-code; then charts with formats `0`, `$#,##0`, `0.00%` and `0.00E+00` captured with point labels; the reader's mapping decompiled | Excel derives the format from the class, and from the sub-code only to choose 0 or 2 decimals (spec §16.9 table; `Format Class` samples). The value axis's labels take the first series' values format and point labels their series', where the renderer had used General; once they do, three of the four windows match, and the currency labels stand 2 pixels right (`Draw Labels Format` samples, [Display](Display.md#open-questions)) |
+| Nov 2026 | 1.00 | Library sheets claiming 0, 17, 19 and 21 built-in number formats, with two user formats and cells in every index around them, then single cells and pairs at indices past the list (21, 22, 23, 30, 40, 63), each opened, drawn and saved | Open renumbers as spec §7 now says: built-in indices it has stay, those it lacks become General, user formats move to follow its 19 (`Format Count 17`, `Format Count 21`). An index past the list is kept and its number drawn blank (`Format Missing`, `Format Missing 63`), which the renderer now does; some sheets with two such cells, and the 0- and 17-count sheets whose cells renumbered past the list, crash Excel with system error 10 ([Excel bugs](ExcelBugs.md)). The library resolves formats through `GetOpenedFormatIndex` |
+| Nov 2026 | 1.00, 1.01, 1.03 | A sheet with system code 1, one with code 0, and one with a 3-byte extra header and a section table left two bytes short, with alerts on (`pack --alerts`) | 1.01 and 1.03 warn about code 1 (alert 0x106, "All predefined output formats for this foreign file will be converted"); Excel 1.00 does not, and saves no extra header, while the later releases save code 0 (`System Code 1` samples). Driver's `ERROR(FALSE)` had hidden the alert from every earlier run. All three open the 3-byte header and save it as the 1-byte one, ignoring the out-of-step table; the library, which read the windows from the table, now falls back to the end of the cell data (spec §5, `Extra Header Long`) |
+| Nov 2026 | 1.00 | Nine library charts with the drawing no capture had shown: minor ticks inside, outside and across, medium and thick series lines, axes and column borders, legends with a border, background, thick border and shadow, and data labels on stacked columns and lines; the tick, pen, legend and column-label code (`3a.00`–`3a.06`, `38.00`–`38.06`, `57.04`, `39.01`) decompiled | All nine match pixel for pixel once the renderer draws minor ticks (a 100th of the plot area's smaller side, at every minor unit), lines and frames with the weight's pen, stacked lines at their running totals, and stacked columns' labels centred on their part; the layout adds a legend's shadow to the room it takes (Draw Minor Ticks and the others; [Display](Display.md#drawing-a-chart)) |
+| Nov 2026 | 1.00 | Six more library charts: thick and medium gridlines, drop lines and hi-lo lines, and labels on stacked bars and on a one-series stacked column; the gridline clip (`3a.08`, `3a.0c`, `3a.0f`) decompiled | Gridlines, drop and hi-lo lines take their weight's pen; gridlines are clipped to the plot area widened by half the pen and skip the one on the other axis's line. All six match pixel for pixel once drop lines are clipped as `3c.06` clips them, 4 pixels wider left and right only, and stacked bars' labels stand over the middle of their part on the bar's upper edge (`39.01`, `39.04`) ([Display](Display.md#drawing-a-chart)) |
+| Nov 2026 | 1.00 | The currency value labels of `Draw Labels Format Currency` again, the last chart window that differed | They match once a label's box takes its whole text, trailing spaces included, and the text is centred in it by its width without them: `$4 ` stands half a space right of `($3)`. All 104 chart windows now match ([Display](Display.md#drawing-a-chart)) |
+| Nov 2026 | 1.00 | Library charts whose chart area has a medium border, a shadow, and a thick border with a shadow | Excel's layout takes the border's weight and two pixels off each side and the shadow off the right and bottom, as the library had inferred; on screen the automatic title stands below the border, which the renderer now does. All three match (`Draw Chart Area Border` and the others; [Display](Display.md#laying-out-a-chart)) |
+| Nov 2026 | 1.00 | Seven sheets split by dragging their split boxes (`run --drag`): across, down, both ways, with a selection, with the panes scrolled apart, in Geneva 12 and without headings, each saved and captured | Excel saves the split two pixels before where the button was let go and starts the second panes at the row or column the split cuts through. Offsets 13 and 15 differ when a column is cut off: the byte is the last column shown and the word the last shown whole. The pattern phases are per pane, upper left to lower right, the lower right the sum of the two between; why scrolling 6,396 rows down adds 7 is unknown. `ExcelRenderer` now draws the panes, the split bars and split scroll bars, and all seven match pixel for pixel (spec §13, [Display](Display.md); the `Render Split` samples) |
+| Nov 2026 | 1.00 | General numbers in columns 6 to 136 pixels wide (eight sheets), and 24 sheets of random values, number formats, alignments, styles and column widths from fixed seeds, each window captured; each differing cell matched against candidate texts drawn by `ExcelRenderer` | General's width is right, but a bold TRUE, FALSE or error leaves the bold digit width behind for the rest of the redraw (Excel bugs). Also: fills repeat (run − 2) ÷ the text's width, not − 3; text runs over hidden columns even when they hold a value; a heading letter wider than its column starts at its left edge; and a tiny negative number with room for no digits shows `0`. All eight width sheets and 19 of the random ones now match pixel for pixel; the other five differ only in `*` fills, an open question ([Display](Display.md); the `Render General` and `Render Random` samples) |
+| Nov 2026 | 1.00 | Sheets with manual page breaks (SET.PAGE.BREAK), one and two each way, without gridlines and in Geneva 12; then the same kind of sheet printed with the Print dialog's Preview box ticked (`--click Preview`, `--capture-modal`) | Excel draws each break over its gridline in a pattern black but for one pixel in eight, with or without gridlines, and `ExcelRenderer` now matches all four windows ([Display](Display.md); the `Render Page Break` samples). Print Preview works under MAME once the boot disk has the `Imagewriter` driver: a "Preview: Page 1" window with the page drawn small, its header and footer, and Next and Cancel buttons. Nothing draws it yet |
+| Nov 2026 | 1.00 | The System's scroll bar control (`CDEF` 1 on Excel 1.00's Data disk) disassembled | The thumb's position is (value − minimum) × travel ÷ (maximum − minimum), rounded up only past half, with the travel the bar's length less three times its width: the rule `ExcelRenderer` already followed, so the vertical thumb is no longer inferred ([Display](Display.md)) |
+| Nov 2026 | 1.00 | The five random sheets with `*` fills, against `19.08`'s drawing code | A value with a fill is drawn in two parts, up to the end of the fill from the left of the room and the rest against its right, whatever the alignment; Excel clears only under a cell's text, not its whole clip. All 24 random sheets now match pixel for pixel ([Display](Display.md)) |
+| Nov 2026 | 1.03 | Every 1.00 `Draw` chart opened, saved and captured in Excel 1.03 under System 3.2 (`run --excel 1.03`); 1.03's code read for its font descriptors | 1.03 titles a chart automatically in Geneva 10, the default font it reads from its resources, where 1.00 uses Geneva 9, and its windows have a zoom box. With both, 103 of 106 windows match `ChartRenderer` pixel for pixel; the `Font Codes` charts' New York 12 labels sit a pixel off ([Display](Display.md); the `… 1.03` samples, `charts-1.03.txt`) |
+| Nov 2026 | 1.5 | The same charts in Excel 1.5 (`pack --excel 1.5`, `run --excel 1.5`), under System 3.2 from Excel 1.04's disk, the ones that differed captured again nine to a disk | 1.5's saves left byte 4 of the header 0 (the count is a word there), so the renderer drew every category chart with one category; it now counts the series' points when byte 4 is 0. 1.5 also starts automatic patterns at black with drop lines. With 27 windows to a disk a few captures caught the wrong window or one cut short; nine to a disk they did not. 88 of 105 windows match; the rest are a pixel or so off, listed in [Display](Display.md)'s open questions (the `… 1.5` samples, `charts-1.5.txt`) |
+| Nov 2026 | 1.03, 1.5 | The `Font Codes` charts' labels against System 3.2's fonts | System 3.2 has no New York, so its New York labels are drawn in Geneva, which the Font Manager substitutes; `MacFontSet` now does too, and all 106 1.03 windows and 91 of 105 1.5 windows match ([Display](Display.md)) |
+| Nov 2026 | 1.5 | 1.5's `33.0a` against 1.00's, on the 1.5 chart windows still differing | 1.5 erases behind text an eighth of the font's line height further right; 100 of 105 windows now match. Five with labels in the System font at size 0 erase a pixel less than that ([Display](Display.md) open questions) |
+| Nov 2026 | 1.00, 1.5 | A column chart of 1, −2, 3 with data labels (Geneva 9) and its axes' font Chicago 12 or size 0, Geneva 9, 12, 18 and 24 or size 0, Monaco 24 or size 0, in Excel 1.00 and 1.5 (`newchart --labels values --axis-font`) | 1.5 erases a pixel past every tick label's text whatever the font (the category labels lie over the column that runs down), where `33.0a`'s eighth of the line height would give 1 to 4: `33.1d` clips the text's drawing to its box (`31.06`), a pixel wider than the text, which settles the five 1.5 windows left. Monaco labels showed that Excel aligns a line by its words' widths (`33.21`): a negative label in scaled Monaco stands a pixel right. All 105 1.5 `Draw` windows now match, and all 10 new windows (`Draw Labels Font …`) once `39.04` showed Excel halving each column edge before adding them for a label's middle, which moved the Geneva 18 chart's tallest column's label a pixel |
+| Nov 2026 | 1.00, 1.03, 1.5 | Every captured chart window drawn again with the chart area's foot at the bottom margin (what is left less the top margin) instead of the top margin | 39 windows differ, the 12 `Draw Geneva 9 Window` charts among them, so a drawing's odd spare twip lies above the chart area; every chart sample's margins are half what the chart area leaves, rounded down ([Display](Display.md)) |
+| Nov 2026 | 1.01, 1.04, 1.06 | The 151 originals of the `… 1.03` samples re-saved in the French 1.01, 1.04 and 1.06 (`pack --excel … --no-probe`, six 800K disks each), compared with 1.03's and 1.00's saves; three 1.01 charts captured | 1.04 saves what 1.03 does but for its embedded code and bytes left over from memory, and 1.06 what 1.04 does; the French 1.01 saves what 1.00 did, plus its five names. The chart-set header's last word is a byte from memory and `0x11`, not `0x0011` (spec §16.6). 1.01 lays out vertical text a W wide (`33.1e`, `33.1b`), not from 1.03 as thought, and shows its own currency format, `#,##0 $` (its `FRMT` 256, spec §7), which the library now has (`ExcelVersion.Excel101`); all 444 saves lay out as saved and the three windows match. Two 1.04 saves lost a sector (`Print Titles`, `Print Zoom`) and were run again. Saves sharing their first 25 characters (`Draw Excel Pie Percentages` and `… 4`) overwrite each other and were left out |
+| Nov 2026 | 1.00, 1.01, 1.03, 1.04, 1.06, 1.5 | A column chart with a centred vertical value-axis title in Geneva 24 and one in Geneva 12 (library charts, `Draw Vertical Title Geneva 24` and `12`) in every release, and six 1.00 samples in 1.04 and 1.06, all captured | All 26 windows match. Drawn with an M column where Excel used a W, or the reverse, the title windows differ by 104 to 416 pixels, so the W from 1.01 on (`33.1e`, `33.1b`) now has screens behind it as well as the saved layouts. 1.04 and 1.06 draw as 1.03 (`charts-1.04.txt`, `charts-1.06.txt`) |
+| Nov 2026 | 1.03, 1.5 | Every plain chart sample 1.03 and 1.5 saved, laid out with their release and System 3.2's fonts; 1.5's legend layout (`5e.04`) against 1.00's `57.04` | All lay out as saved but those with fractional value labels in font 1 at size 10, a pixel short. 1.5 gives a legend at the side 120 twips more, and `PROFIT CHART` takes `BREAKEVEN`'s user format `0.0%` for its labels (`NumberFormatSource`) ([Display](Display.md)) |
+| Nov 2026 | 1.03, 1.5 | Nine `Render` sheets and nine scrolled ones opened, saved and captured in each release (Expenses captured again alone in 1.5 after two saves came back with a zeroed sector); 1.03's `17.0e` and 1.5's `18.0c` and `18.01` read | Both releases' windows have a zoom box; 1.03 no longer carries the bold digit width over (`17.0e` restores it on every path); 1.5's scroll bars run to the last row and column in use, at least row 19 and column 7, with the top row and left column as the values. All 36 windows match ([Display](Display.md); the `… 1.03` and `… 1.5` `Render` samples, `sheets-1.03.txt`, `sheets-1.5.txt`) |
+| Nov 2026 | 1.00, 1.03 | The charts that laid out a pixel off in 1.03, narrowed down: 18 library charts in fonts 1, 3 and 4 at sizes 9 to 12, six value formats, four tick types, `Draw Arrow` without its texts, its series name, its category labels, and rebuilt fresh, each in 1.00 and 1.03; then 1.00's chart and text procedures diffed against 1.03's | The pixel is vertical text: 1.03 measures and draws its columns a W wide where 1.00 used an M (`31.1e`, `31.1b`), and `Draw Arrow` has a vertical value-axis title. A scatter chart's X labels take the categories' format, not the values' (`37.3d`), and a user format without its source sheet is General. Every 1.03 and 1.5 chart sample now lays out as saved ([Display](Display.md)) |
+| Nov 2026 | 1.00 | 17 sheets printed with Preview (`--click Preview`, `--capture-modal` page by page, `--memory`): values, styles, alignments and borders, header and footer codes, margins that are not whole dots, gridlines or headings alone, several pages, manual breaks with hidden and wide columns, three-digit rows, text running on, formulas shown, Geneva 12 and 14 and Monaco 9; 27 pages captured, each page's picture cut out of the Mac's memory | Excel records each page as a QuickDraw picture in the printer's dots and draws it shrunk to a third; `ExcelPrintPreview` records the same pictures byte for byte and draws all 27 windows pixel for pixel. Along the way: the Font Manager draws a size with no bitmap from twice it, half it, the next larger or the next smaller size, in that order; margins round to the nearest dot, halves to even; text running on widens the printed columns; long text is recorded in pieces of 48 characters by the System's StdText patch ([Display](Display.md); the `Print` samples) |
+| Nov 2026 | 1.00 | Print areas of one and two ranges (SET.PRINT.AREA), title rows, title columns and both (SET.PRINT.TITLES), a print area with titles, and the preview's page clicked to see it full size; 12 pages captured, each with its picture | A print area prints each range in turn; titles print as the panes of a split window without bars, taking rows and width from each page, and the page's own rows still start at row 1; a click on the paper shows it full size with the clicked spot under the pointer and no buttons. `ExcelPrintPreview` now does both, matching all 12 pictures byte for byte and windows pixel for pixel. A first capture of a long page caught Excel still drawing, so the script now waits for the screen to settle ([Display](Display.md); the `Print Area`, `Print Title` and `Print Zoom` samples) |
+| Nov 2026 | 1.00 | One sheet printed with each of the ImageWriter's papers and options picked in Page Setup (`--click "US Legal"` and so on): US Legal, A4 Letter, International Fanfold, Computer Paper, Wide, Tall Adjusted, 50 percent, US Legal Wide and No breaks between pages; page 1 of each captured with its picture | Each gives a print record of its own (table in [Display](Display.md)); every picture matched the library's byte for byte at once, and the windows once the preview's patterns were lined up with the window's local coordinates rather than the screen, which US Letter had hidden. US Legal previews at a third of the scale, the rest at 3. No disk has a TTY driver, so a TTY printer's pages stay open (`Print Legal`, `Print A4`, `Print Landscape` and the other paper samples) |
+| Nov 2026 | 1.03, 1.5 | The 25 Print samples, and a new one of borders shared and in runs (`Print Borders`, also in 1.00), printed with Preview in Excel 1.03 and 1.5 under System 3.2; 41 pages captured in each with their pictures | 1.03 records and draws every page as 1.00 does. 1.5 does too, but for its borders, which it gathers into lines and draws a line at a time, verticals first (read from `09.05` in 1.5), and its window's four buttons, Next, Previous, Cancel and Print (`58.26` in 1.5). Geneva 14 comes out differently in both because System 3.2 has no Geneva 14. `ExcelPrintPreviewOptions.Version` now draws each release's; all pages but Geneva 14 match byte for byte and pixel for pixel ([Display](Display.md); the `Print … 1.03` and `Print … 1.5` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

@@ -1,0 +1,113 @@
+# Excel 1.5's chart windows, captured from MAME's Mac Plus under System 3.2 (Excel 1.04's disk) by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the 1.00 sample of the same name), window title, and the pixels the renderer draws differently with that System's fonts (docs/Display.md).
+Draw Library Line 1.5	K001 saved	0
+Draw Library Column 1.5	K002 saved	0
+Draw Library Scatter 1.5	K003 saved	0
+Draw Legend 1.5	K004 saved	0
+Draw Layout Both Titles 1.5	K005 saved	0
+Draw Scale Window 200 1.5	K006 saved	0
+Draw Labels Short 1.5	K007 saved	0
+Draw Layout Legend Right 1.5	K008 saved	0
+Draw Layout Bar Titles 1.5	K009 saved	0
+Draw Scale Stacked Area 1.5	K010 saved	0
+Draw Scale Log 1.5	K011 saved	0
+Draw Library Pie 1.5	K012 saved	0
+Draw Legend Column Names 1.5	K013 saved	0
+Draw Legend Column Three 1.5	K014 saved	0
+Draw Legend Line Names 1.5	K015 saved	0
+Draw Legend Line Corner 1.5	K016 saved	0
+Draw Legend Area Top 1.5	K017 saved	0
+Draw Legend Scatter 1.5	K018 saved	0
+Draw Legend Pie 1.5	K019 saved	0
+Draw Legend Column Categories 1.5	K020 saved	0
+Draw Legend Line Categories 1.5	K021 saved	0
+Draw Legend Column Rows 1.5	K022 saved	0
+Draw Legend Bar 1.5	K023 saved	0
+Draw Legend Line Top 1.5	K024 saved	0
+Draw Log Point Below Axis 1.5	K025 saved	0
+Draw Log 1.5	K026 saved	0
+Draw Stacked Column 1.5	K027 saved	0
+Draw Stacked Column 100 1.5	K028 saved	0
+Draw Stacked Bar Negative 1.5	K029 saved	0
+Draw Overlay Line 1.5	K030 saved	0
+Draw Overlay Hidden Axes 1.5	K031 saved	0
+Draw Pie Exploded All 1.5	K032 saved	0
+Draw Gallery Pie 3 1.5	K034 saved	0
+Draw Excel Pie Labels 1.5	K036 saved	0
+Draw Excel Pie Percentages 1.5	K037 saved	0
+Draw Excel Pie Percentages 4 1.5	K038 saved	0
+Draw Excel Area Labels 1.5	K039 saved	0
+Draw Excel Column 1.5	K040 saved	0
+Draw Excel Pie Labels 4 1.5	K041 saved	0
+Draw Excel Area Labels 3 1.5	K042 saved	0
+Draw Excel Line 1.5	K043 saved	0
+Draw Labels Column Negative 1.5	K044 saved	0
+Draw Labels Line 1.5	K045 saved	0
+Draw Labels Bar 1.5	K046 saved	0
+Draw Labels Pie Percent 1.5	K047 saved	0
+Draw Labels Pie Categories 1.5	K048 saved	0
+Draw Labels Area 1.5	K049 saved	0
+Draw Labels Column Two Series 1.5	K050 saved	0
+Draw Labels Scatter 1.5	K051 saved	0
+Draw Labels Pie Values 1.5	K052 saved	0
+Draw Geneva 9 Window 01 1.5	K053 saved	0
+Draw Geneva 9 Window 02 1.5	K054 saved	0
+Draw Geneva 9 Window 03 1.5	K055 saved	0
+Draw Geneva 9 Window 04 1.5	K056 saved	0
+Draw Geneva 9 Window 05 1.5	K057 saved	0
+Draw Geneva 9 Window 06 1.5	K058 saved	0
+Draw Geneva 9 Window 07 1.5	K059 saved	0
+Draw Geneva 9 Window 08 1.5	K060 saved	0
+Draw Geneva 9 Window 09 1.5	K061 saved	0
+Draw Geneva 9 Window 10 1.5	K062 saved	0
+Draw Geneva 9 Window 11 1.5	K063 saved	0
+Draw Geneva 9 Window 12 1.5	K064 saved	0
+Draw Arrow 1.5	K065 saved	0
+Draw Arrow Heads 1.5	K066 saved	0
+Draw Arrow Patterns 1.5	K067 saved	0
+Draw Clock 1.5	K068 saved	0
+Draw Overlay Axis 1.5	K069 saved	0
+Draw Point Markers Arrow 1.5	K070 saved	0
+Draw Drop Lines 1.5	K071 saved	0
+Draw Drop Lines Area 1.5	K072 saved	0
+Draw Hi-Lo Lines 1.5	K073 saved	0
+Draw Drop And Hi-Lo Lines 1.5	K074 saved	0
+Draw Drop Lines Stacked Area 1.5	K075 saved	0
+Draw Zero Stacked Area 1.5	K076 saved	0
+Draw Labels General 1.5	K077 saved	0
+Draw Labels General Line 1.5	K078 saved	0
+Draw Pie Percent Thirds 1.5	K079 saved	0
+Draw Pie Percent Small 1.5	K080 saved	0
+Draw Pie Values 1.5	K081 saved	0
+Font Codes H1 1.5	K082 saved	0
+Font Codes H2 1.5	K083 saved	0
+Font Codes H3 1.5	K084 saved	0
+Font Codes H4 1.5	K085 saved	0
+Draw Labels Format Percent 1.5	K086 saved	0
+Draw Labels Format Currency 1.5	K087 saved	0
+Draw Labels Format Axis 1.5	K088 saved	0
+Draw Labels Format Scientific 1.5	K089 saved	0
+Draw Minor Ticks 1.5	K090 saved	0
+Draw Minor Ticks Cross 1.5	K091 saved	0
+Draw Medium Lines 1.5	K092 saved	0
+Draw Thick Lines And Axes 1.5	K093 saved	0
+Draw Thick Column Borders 1.5	K094 saved	0
+Draw Legend Border Fill 1.5	K095 saved	0
+Draw Legend Thick Shadow 1.5	K096 saved	0
+Draw Stacked Column Labels 1.5	K097 saved	0
+Draw Stacked Line Labels 1.5	K098 saved	0
+Draw Thick Gridlines 1.5	K099 saved	0
+Draw Thick Drop Lines 1.5	K100 saved	0
+Draw Medium Hi-Lo Lines 1.5	K101 saved	0
+Draw Medium Drop Lines Area 1.5	K102 saved	0
+Draw Stacked Bar Labels 1.5	K103 saved	0
+Draw Stacked Column One Series 1.5	K104 saved	0
+Draw Chart Area Border 1.5	K105 saved	0
+Draw Chart Area Shadow 1.5	K106 saved	0
+Draw Chart Area Border Shadow 1.5	K107 saved	0
+Draw Labels Font Chicago 12 1.5	F0_12 saved	0
+Draw Labels Font Geneva 24 1.5	F3_24 saved	0
+Draw Labels Font Monaco 1.5	F4_0 saved	0
+Draw Labels Font Monaco 24 1.5	F4_24 saved	0
+Draw Labels Font Geneva 18 1.5	F3_18 saved	0
+Draw Vertical Title Geneva 24 1.5	VT24 saved	0
+Draw Vertical Title Geneva 12 1.5	VT12 saved	0

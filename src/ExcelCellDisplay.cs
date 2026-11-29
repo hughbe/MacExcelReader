@@ -14,4 +14,8 @@ namespace MacExcelReader;
 /// cell it runs into.</param>
 /// <param name="ClipRight">The pixel the text stops before: the right gridline of the cell, or of the rightmost cell
 /// it runs into.</param>
-public readonly record struct ExcelCellDisplay(string Text, ExcelAlignment Alignment, int X, int Width, int ClipLeft, int ClipRight);
+/// <param name="TailStart">For a number format with a fill (<c>*</c>), where the text after the fill starts; -1
+/// otherwise. Excel draws the text before it from <paramref name="X"/> and the rest from <paramref name="TailX"/>,
+/// against the right of the cell.</param>
+/// <param name="TailX">Where the text after the fill starts, when <paramref name="TailStart"/> is not -1.</param>
+public readonly record struct ExcelCellDisplay(string Text, ExcelAlignment Alignment, int X, int Width, int ClipLeft, int ClipRight, int TailStart = -1, int TailX = 0);

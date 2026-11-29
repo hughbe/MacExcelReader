@@ -82,6 +82,57 @@ public class DisplayTests
         Assert.Equal(expected, Enumerable.Range(0, widths.Length).Select(c => ExcelValueFormatter.FormatCell(document.Cells[0, c], document, c)));
     }
 
+    [Theory]
+    [InlineData(-4.78461028998e-5, 11)]
+    [InlineData(-2.4261978815432E-12, 13)]
+    public void General_TinyNegativeWithRoomForNoDigits_ShowsZero(double value, ushort width)
+    {
+        // A tiny negative number in a column with room for its sign and no digits rounds to nothing and shows as 0,
+        // not in scientific form (Render Random 06 and 22, captured from Excel 1.00).
+        var document = ExcelDocument.CreateWorksheet();
+        document.State.SetColumnWidth(0, width);
+        document.Cells[0, 0].SetNumber(value);
+        Assert.Equal("0", ExcelValueFormatter.FormatCell(document.Cells[0, 0], document, 0));
+    }
+
+    [Theory]
+    [InlineData(60880, ExcelAlignment.Center, 59, 6)]
+    [InlineData(53472, ExcelAlignment.Left, 84, 14)]
+    public void Fill_DrawsTheRestAgainstTheRightOfTheRoom(double value, ExcelAlignment alignment, ushort width, int spaces)
+    {
+        // `* 0`: the fill's spaces are drawn from the left of the room and the digits after them against its right,
+        // whatever the alignment (19.08; Render Random 14 and 08, captured from Excel 1.00).
+        var document = ExcelDocument.CreateWorksheet();
+        document.State.SetColumnWidth(0, width);
+        var cell = document.Cells[0, 0];
+        cell.SetNumber(value);
+        cell.NumberFormat = document.AddNumberFormat("* 0");
+        cell.Alignment = alignment;
+        var display = ExcelValueFormatter.LayoutCell(document, 0, 0)!.Value;
+        Assert.Equal(new string(' ', spaces) + value, display.Text);
+        Assert.Equal(spaces, display.TailStart);
+        Assert.Equal(2, display.X);
+        Assert.Equal(width - 2 - 35, display.TailX);
+    }
+
+    [Fact]
+    public void Text_RunsOverHiddenColumnsWithValues()
+    {
+        // Right-aligned text in F runs left over B to E, hidden, though D holds FALSE (Render Random 19).
+        var document = ExcelDocument.CreateWorksheet();
+        for (int c = 1; c <= 4; c++)
+        {
+            document.State.SetColumnWidth(c, 0);
+        }
+
+        document.State.SetColumnWidth(5, 19);
+        document.Cells["D1"].SetBoolean(false);
+        document.Cells["F1"].SetText("MMMMMMMM");
+        document.Cells["F1"].Alignment = ExcelAlignment.Right;
+        var display = ExcelValueFormatter.LayoutCell(document, 0, 5)!.Value;
+        Assert.Equal(0, display.ClipLeft);
+    }
+
     // The Spill sheet: default 75-pixel columns, so column B spans pixels 75-149.
     private static ExcelDocument Spill()
     {
@@ -358,8 +409,7 @@ public class DisplayTests
         // A damaged file can hold a value in the table's margin column, one past IV (spec §6.1). Excel draws nothing
         // there, so it formats and lays out as a hidden column does rather than throwing.
         var document = ExcelDocument.CreateWorksheet();
-        document.Cells.Grow(1, ExcelCellGrid.MaxColumns + 1);
-        var margin = document.Cells.Find(0, ExcelCellGrid.MaxColumns)!;
+        var margin = document.Cells[0, 0];
         margin.SetNumber(12345);
         document.Cells[0, 255].SetNumber(12345);
         document.State.SetColumnWidth(255, 0);

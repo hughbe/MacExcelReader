@@ -47,7 +47,7 @@ public sealed class ChartText
             throw new ArgumentException($"A text record is {RecordSize} bytes.", nameof(record));
         }
 
-        Record = record;
+        Data = record;
         Text = text;
     }
 
@@ -61,7 +61,10 @@ public sealed class ChartText
     }
 
     /// <summary>Gets the raw record.</summary>
-    public byte[] Record { get; }
+    internal byte[] Data { get; }
+
+    /// <summary>Gets the text object record's bytes, read-only; its fields are the properties below.</summary>
+    public ReadOnlySpan<byte> Record => Data;
 
     /// <summary>Gets or sets the text; null when <see cref="IsAutomaticText"/> is set.</summary>
     public string? Text
@@ -74,8 +77,8 @@ public sealed class ChartText
 
     private ushort Flags
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(Record.AsSpan(8));
-        set => BinaryPrimitives.WriteUInt16BigEndian(Record.AsSpan(8), value);
+        get => BinaryPrimitives.ReadUInt16BigEndian(Data.AsSpan(8));
+        set => BinaryPrimitives.WriteUInt16BigEndian(Data.AsSpan(8), value);
     }
 
     private void SetFlag(int bit, bool value) => Flags = (ushort)(value ? Flags | (1 << bit) : Flags & ~(1 << bit));
@@ -83,15 +86,15 @@ public sealed class ChartText
     /// <summary>Gets or sets what the text is attached to.</summary>
     public ChartTextKind Kind
     {
-        get => (ChartTextKind)(Record[3] & 0xF);
-        set => Record[3] = (byte)((Record[3] & 0xF0) | ((int)value & 0xF));
+        get => (ChartTextKind)(Data[3] & 0xF);
+        set => Data[3] = (byte)((Data[3] & 0xF0) | ((int)value & 0xF));
     }
 
     /// <summary>Gets or sets the series number of a data label.</summary>
-    public byte SeriesNumber { get => Record[4]; set => Record[4] = value; }
+    public byte SeriesNumber { get => Data[4]; set => Data[4] = value; }
 
     /// <summary>Gets or sets the point number of a data label (255 = the whole series).</summary>
-    public byte PointNumber { get => Record[5]; set => Record[5] = value; }
+    public byte PointNumber { get => Data[5]; set => Data[5] = value; }
 
     /// <summary>
     /// Gets or sets whether the object is an arrow rather than text (memory offset 17). An arrow is a free object
@@ -103,16 +106,61 @@ public sealed class ChartText
     /// Gets an arrow's line: its pattern (memory offset 17), which is <see cref="ChartPattern.None"/> for text, and
     /// its shaft weight.
     /// </summary>
-    public ChartLineFormat ArrowLine => _arrowLine ??= new(Record, 14);
+    public ChartLineFormat ArrowLine => _arrowLine ??= new(Data, 14);
 
 
     private ChartLineFormat? _arrowLine;
 
     /// <summary>Gets the text box's area format: border, background and the box Excel last drew it in.</summary>
-    public ChartAreaFormat Area => _area ??= new(Record, 20);
+    public ChartAreaFormat Area => _area ??= new(Data, 20);
 
 
     private ChartAreaFormat? _area;
+
+    /// <summary>Gets the text's font descriptor (spec §16.4).</summary>
+    public ChartFontDescriptor Font => _font ??= new(Data, 10);
+
+    private ChartFontDescriptor? _font;
+
+    /// <summary>Gets or sets the text's Macintosh font number, which Excel saves at mem 20 (spec §16.7).</summary>
+    public byte SavedFontNumber { get => Data[18]; set => Data[18] = value; }
+
+    /// <summary>Gets or sets the text's point size, which Excel saves at mem 21; 0 is the System font's 12.</summary>
+    public byte SavedFontSize { get => Data[19]; set => Data[19] = value; }
+
+    /// <summary>Gets the text's font as Excel draws it: the saved number and size, with the style's bold and italic.</summary>
+    public ChartFont GetFont() => new(SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize, Font.IsBold, Font.IsItalic);
+
+    /// <summary>Sets the text's font as Excel saves it: the codes, the number and size, and the style.</summary>
+    public void SetFont(ChartFont font)
+    {
+        Font.SetCodes(font);
+        SavedFontNumber = (byte)font.Family;
+        SavedFontSize = (byte)font.Size;
+    }
+
+    /// <summary>
+    /// Gets or sets the text's horizontal position in thousandths of the chart's drawing rectangle (mem 0), which
+    /// Excel keeps in step with its box (spec §16.7).
+    /// </summary>
+    public short HorizontalPosition { get => (short)Word(0); set => SetWord(0, (ushort)value); }
+
+    /// <summary>Gets or sets an arrow tip's horizontal position in thousandths of the drawing rectangle (mem 38).</summary>
+    public short ArrowTipHorizontalPosition { get => (short)Word(36); set => SetWord(36, (ushort)value); }
+
+    /// <summary>
+    /// Gets or sets an arrow's tip, where its head is drawn, in twips (mem 46 and 48, spec §16.7). Its tail is the
+    /// point of its box nearest the tip.
+    /// </summary>
+    public ChartPoint ArrowTip
+    {
+        get => new((short)Word(44), (short)Word(42));
+        set
+        {
+            SetWord(44, (ushort)value.X);
+            SetWord(42, (ushort)value.Y);
+        }
+    }
 
     /// <summary>Gets or sets an arrow's head width.</summary>
     public ArrowHeadWidth HeadWidth { get => (ArrowHeadWidth)((Word(18) >> 12) & 3); set => SetWord(18, (ushort)((Word(18) & ~0x3000) | (((int)value & 3) << 12))); }
@@ -144,9 +192,9 @@ public sealed class ChartText
         }
     }
 
-    private ushort Word(int offset) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(Record.AsSpan(offset));
+    private ushort Word(int offset) => System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(Data.AsSpan(offset));
 
-    private void SetWord(int offset, ushort value) => System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(Record.AsSpan(offset), value);
+    private void SetWord(int offset, ushort value) => System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(Data.AsSpan(offset), value);
 
     /// <summary>Gets or sets whether the text is generated automatically (no string is stored).</summary>
     public bool IsAutomaticText { get => (Flags & 0x2000) != 0; set => SetFlag(13, value); }
