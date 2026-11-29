@@ -28,6 +28,13 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   to right).
 * No result is outside the normal double range: overflow (`2^1023*2`, `1E308*10`, `EXP(710)`) is #NUM!, and
   underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!.
+* Excel never makes an infinity or a NaN, but it calculates with one a file holds (spec §12.1) by reading the
+  exponent field `0x7FF` as a number, so +∞ is 2¹⁰²⁴ and a NaN (1 + its fraction)·2¹⁰²⁴. Each operation checks the
+  range only as it packs its result (CODE 1 `0x2096` in 1.00): a result with that exponent or more is #NUM!, so
+  `∞*1` and `NaN*1` are #NUM!, but `∞*0.5` is 2¹⁰²³, `∞-∞` 0 and `∞/∞` 1. A zero operand makes a product 0 and a
+  zero dividend a quotient 0 before anything else (`∞*0` is 0, `0x20dc`, `0x2200`). An addition returns the larger
+  operand unpacked when the other is zero or 55 or more binary places smaller (`0x1f5a`; a subtraction flips the
+  second operand first), so `∞+1` is ∞ and a NaN plus 1 the same NaN, while `∞+1E300` is #NUM! (`NaN Cells`).
 * The built-in functions are Excel's own code and are not correctly rounded: `SQRT(2)` is one unit in the last place
   low (`3FF6A09E667F3BCC`), `EXP(1)` one high, `ATAN(1)*4` and `ATAN2(1,1)` two high. Against correctly rounded
   results (`Calc 3`), `LN` and `LOG10` were exact in all 14 cases, `EXP` in 8 of 9, `SQRT` in 3 of 7 (the others
@@ -453,4 +460,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   #N/A, where the runner leaves the value NEXT gave it.
 * How INPUT reads what was typed, and INPUT of formulas, references and arrays.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
-* Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

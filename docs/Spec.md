@@ -948,8 +948,9 @@ although they had run. A reader goes by each cell's offset; a writer may leave t
 8 bytes, IEEE double.
 
 Excel never stores an infinity or a NaN: a formula that overflows gives `#NUM!` (`=1E300*1E300`, `Huge
-Constants`). It keeps one it finds in a file and calculates with it as an IEEE double (`=A1+1` of +infinity is
-+infinity; a NaN equals itself), and its decimal conversion reads the exponent field `0x7FF` as a number: General
+Constants`). It keeps one it finds in a file and calculates with it, reading the exponent field `0x7FF` as a number
+([Calculation](Calculation.md): `=A1+1` of +infinity is +infinity, `=A1*1` #NUM!; a NaN equals itself), and its
+decimal conversion reads the exponent field the same way: General
 shows ±infinity as `±1.7976931348623E+308` and a NaN of either sign as `-2.6965397022935E+308`; any other format
 shows a row of `#` (`NaN Cells`, `NaN Wide`).
 

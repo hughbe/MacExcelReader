@@ -16,7 +16,7 @@ internal struct ExcelArithmetic
     // The error the flags stand for: #DIV/0! when a division by zero was flagged, otherwise #NUM! (4a.00's ending).
     public readonly ExcelError Error => DivideByZero ? ExcelError.DivideByZero : ExcelError.Number;
 
-    public double Add(double a, double b) => Round(a + b);
+    public double Add(double a, double b) => double.IsFinite(a) && double.IsFinite(b) ? Round(a + b) : AddUnpacked(a, b);
 
     /// <summary>
     /// The interpreter's negation (CODE 1 <c>0x22fe</c> in 1.00): it flips the sign bit unless the top 16 bits are 0,
@@ -29,9 +29,20 @@ internal struct ExcelArithmetic
     /// </summary>
     public static int Sign(double x) => Math.Sign((short)(BitConverter.DoubleToInt64Bits(x) >> 48));
 
-    public double Subtract(double a, double b) => Round(a - b);
+    public double Subtract(double a, double b) => double.IsFinite(a) && double.IsFinite(b) ? Round(a - b) : AddUnpacked(a, -b);
 
-    public double Multiply(double a, double b) => Round(a * b);
+    public double Multiply(double a, double b)
+    {
+        if (double.IsFinite(a) && double.IsFinite(b))
+        {
+            return Round(a * b);
+        }
+
+        // fmul (CODE 1 0x20dc in 1.00): a zero operand gives 0; otherwise the exponents add.
+        var (aNegative, aExponent, aSignificand) = Unpack(a);
+        var (bNegative, bExponent, bSignificand) = Unpack(b);
+        return aExponent == 0 || bExponent == 0 ? 0 : Pack(aNegative ^ bNegative, aExponent + bExponent - 1023, aSignificand * bSignificand);
+    }
 
     public double Divide(double a, double b)
     {
@@ -41,7 +52,71 @@ internal struct ExcelArithmetic
             return 0;
         }
 
-        return Round(a / b);
+        if (double.IsFinite(a) && double.IsFinite(b))
+        {
+            return Round(a / b);
+        }
+
+        // fdiv (CODE 1 0x2200): a zero dividend gives 0; otherwise the exponents subtract.
+        var (aNegative, aExponent, aSignificand) = Unpack(a);
+        var (bNegative, bExponent, bSignificand) = Unpack(b);
+        return aExponent == 0 ? 0 : Pack(aNegative ^ bNegative, aExponent - bExponent + 1023, aSignificand / bSignificand);
+    }
+
+    // Excel's floating point reads a double's exponent field as a number, 0x7FF included, so an infinity or a NaN a file
+    // holds is (1 + fraction) × 2^1024, and only the packing at the end of an operation checks the range (CODE 1 0x2096
+    // in 1.00): an exponent field of 0x7FF or more overflows, below 1 is 0. Operations on finite numbers give the IEEE
+    // result; these are the ones with an infinity or a NaN in them (docs/Calculation.md).
+    private static (bool Negative, int Exponent, double Significand) Unpack(double x)
+    {
+        long bits = BitConverter.DoubleToInt64Bits(x);
+        return (bits < 0, (int)((bits >> 52) & 0x7FF), BitConverter.Int64BitsToDouble((bits & 0x000F_FFFF_FFFF_FFFFL) | (1023L << 52)));
+    }
+
+    // sign × significand × 2^(exponent − 1023), the significand already rounded to 53 bits.
+    private double Pack(bool negative, int exponent, double significand)
+    {
+        if (significand == 0)
+        {
+            return 0;
+        }
+
+        int shift = Math.ILogB(significand);
+        exponent += shift;
+        if (exponent >= 0x7FF)
+        {
+            Overflow = true;
+            return 0;
+        }
+
+        if (exponent <= 0)
+        {
+            return 0;
+        }
+
+        long fraction = BitConverter.DoubleToInt64Bits(Math.ScaleB(significand, -shift)) & 0x000F_FFFF_FFFF_FFFFL;
+        return BitConverter.Int64BitsToDouble(fraction | ((long)exponent << 52) | (negative ? long.MinValue : 0));
+    }
+
+    // fadd (CODE 1 0x1f5a; fsub flips the second operand's sign first): the larger in magnitude is the result as it is
+    // when the other is 0 or 55 or more binary places smaller, so an infinity or NaN plus a number it dwarfs comes back
+    // unchanged; otherwise the two are added and packed.
+    private double AddUnpacked(double a, double b)
+    {
+        if ((BitConverter.DoubleToInt64Bits(b) & long.MaxValue) > (BitConverter.DoubleToInt64Bits(a) & long.MaxValue))
+        {
+            (a, b) = (b, a);
+        }
+
+        var (aNegative, aExponent, aSignificand) = Unpack(a);
+        var (bNegative, bExponent, bSignificand) = Unpack(b);
+        if (bExponent == 0 || aExponent - bExponent >= 55)
+        {
+            return a;
+        }
+
+        double sum = (aNegative ? -aSignificand : aSignificand) + Math.ScaleB(bNegative ? -bSignificand : bSignificand, bExponent - aExponent);
+        return Pack(sum < 0, aExponent, Math.Abs(sum));
     }
 
     // A result outside the normal range: an overflow is flagged, and anything smaller than the smallest normal double

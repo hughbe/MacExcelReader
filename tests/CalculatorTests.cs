@@ -604,6 +604,28 @@ public class CalculatorTests
     }
 
     [Theory]
+    [InlineData("=A2+1", "7FF0000000000000")]          // +inf + 1 is +inf: the addition returns it unpacked
+    [InlineData("=A1+1", "FFF8000000000000")]          // a NaN + 1 is the same NaN
+    [InlineData("=A3-1", "FFF0000000000000")]
+    [InlineData("=A2-A2", "0000000000000000")]         // inf - inf is 0
+    [InlineData("=A2*0.5", "7FE0000000000000")]        // inf * 0.5 is 2^1023
+    [InlineData("=A2*0", "0000000000000000")]          // a zero operand gives 0
+    [InlineData("=A2*1", "#NUM!")]                     // the product's exponent field is 0x7FF
+    [InlineData("=A1*1", "#NUM!")]
+    [InlineData("=A2+1E300", "#NUM!")]                 // not dwarfed: added and packed
+    [InlineData("=1/A2", "0000000000000000")]          // 2^-1024 is below the range: 0
+    [InlineData("=A2/A2", "3FF0000000000000")]
+    [InlineData("=A2/0", "#DIV/0!")]
+    public void Arithmetic_OnInfinitiesAndNaNs_ReadsTheExponentAsANumber(string formula, string expected)
+    {
+        // Excel's floating point (CODE 1 in 1.00) reads an exponent field of 0x7FF as a number and checks the range only
+        // when it packs a result. NaN Cells holds a NaN in A1 and A4 and +inf and -inf in A2 and A3.
+        var document = TestData.Load("Excel 1.00/NaN Cells");
+        Assert.True(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse(formula, document), ExcelCellAddress.Parse("H1"), out var value));
+        Assert.Equal(expected, value.Kind == ExcelValueKind.Error ? value.ToString() : BitConverter.DoubleToInt64Bits(value.Number).ToString("X16"));
+    }
+
+    [Theory]
     [InlineData("0", "0000000000000000")]
     [InlineData("-0", "0000000000000000")]                         // as text: xUnit takes 0.0 and -0.0 as the same
     [InlineData("1.5", "BFF8000000000000")]
