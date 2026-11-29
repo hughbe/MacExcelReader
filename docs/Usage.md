@@ -255,7 +255,8 @@ Array formulas decompile from the cell that holds the shared formula, as `{=TREN
 `IsSharedAnchor`, `SharedAnchor` and `SharedRange` describe the range.
 
 Functions are identified by number (spec Appendix A). `ExcelFunctions.Get(n)` gives the name, argument
-counts and types, flags and the release that introduced it; `ExcelFunctions.Get(n, ExcelVersion.Excel150)`
+counts and types, flags (`IsMacroOnly`, `IsChartOnly` for SERIES, `HasDialogForm`, `IsVolatile`) and the release
+that introduced it; `ExcelFunctions.Get(n, ExcelVersion.Excel150)`
 gives a particular release's rules, and `ExcelFunctions.TryFindNumber("SUM", out int number)` goes the other way.
 
 ### Writing a formula
