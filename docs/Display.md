@@ -614,7 +614,9 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    axis's, or a bar chart's category axis's) is laid out in a fifth of the chart area's width and takes its box's
    width and 20 twips off the left; one below it, in half the width, takes its box's height and 20 twips off the
    bottom. Vertical text swaps the widths, and stacks its characters, each a line high, in columns an M wide with an
-   n between them.
+   n between them (`33.1e`); from Excel 1.03 on the columns are a W wide, for the layout and for drawing (`31.1e`
+   and `31.1b` in 1.03, `33.20` and `33.1d` in 1.5), a pixel more in Geneva 10 (`Draw Arrow 1.03`, `Area Drop
+   Lines`).
 7. **The provisional plot area** is what is left: Excel counts the tick labels that fit against it (`37.0a`, below),
    works out the scales, and takes the labels' room off it (`37.0e`) to leave the plot area.
 
@@ -780,9 +782,10 @@ short to draw still has its label.
 **Labels and titles** sit as the layout put them (above). A label's box is as wide as its text, trailing spaces
 included, and the text is centred in it by its width without them, so a value label in a format whose positive
 section ends in a space, as `$#,##0 ` does, stands half a space right of the others (`Draw Labels Format
-Currency`). Value labels, and a scatter chart's X labels, are in the
-first series' values format (`37.35`; `Draw Labels Format Axis`), General with the room of the label's slot when
-that is General. Value labels right-aligned a pixel inside the widest
+Currency`). Value labels are in the first series' values format and a scatter chart's X labels in its categories'
+(X values') format (`37.3d`; `Draw Labels Format Axis`), General with the room of the label's slot when that is
+General. A user format (19 or more) is looked up in the sheet the series come from (`37.35` makes its format table
+current), and is General when that sheet is not open. Value labels right-aligned a pixel inside the widest
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
 centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
 axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
@@ -815,7 +818,8 @@ has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Dr
 it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
 (`33.0a`: a pixel for Geneva 9, two for Chicago 12). It lays a legend at the side out 120 twips wider (`5e.04` in
 1.5, `57.04` in 1.00), and takes a value format of 19 or more from the sheet the series come from, when it is open:
-`PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). Of 105
+`PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). With these, every chart
+sample Excel 1.03 and 1.5 saved lays out as they saved it. Of 105
 of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 100 match
 pixel for pixel.
 
@@ -823,12 +827,6 @@ pixel for pixel.
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Why Excel 1.03 and 1.5 give vertical value labels that are fractions in the application font at size 10 (font 1,
-  Geneva 10 under System 3.2) a pixel more room than 1.00's rules (`Area Drop Lines`, `Area Labels`, `Line Log
-  Scale`, `Scatter`, the `Draw Arrow` charts, `PROFIT CHART`). Font 1 at size 9, whole labels and a bar chart's
-  horizontal value labels lay out as saved; every other sample those releases saved lays out as saved too, with an
-  automatic title in Geneva 10, New York drawn in Geneva and 1.5's wider legend (`BREAK CHART`, `Chart 102
-  Categories` included).
 * Why Excel 1.5 erases behind data and tick labels in the System font at its default size (font 0, size 0) a pixel
   less than the rule above gives for Chicago 12, though it erases two pixels for a legend in Chicago 12: the five
   charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and `Scientific`,

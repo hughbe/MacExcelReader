@@ -713,7 +713,8 @@ public static class ChartRenderer
             };
             if (vertical)
             {
-                int column = font.MeasureText("M", bold);
+                // As wide as an M, or a W from 1.03 on (33.1b in 1.00, 31.1b in 1.03, 33.1d in 1.5).
+                int column = font.MeasureText(_engine.VerticalColumnCharacter, bold);
                 int x = alignment switch
                 {
                     ChartHorizontalAlignment.Left => left + 1,
@@ -883,7 +884,7 @@ public static class ChartRenderer
             var style = _engine.ValueFont;
             int room = _engine.ValueLabelRoom(chart.ChartArea.Box, plot.Width);
             Span<char> text = stackalloc char[256];
-            int format = _engine.NumberLabelFormat;
+            int format = _engine.NumberLabelFormatFor(xAxis: false);
             int count = TickCount(value: true);
             for (int i = 0; i <= count; i++)
             {
@@ -921,7 +922,7 @@ public static class ChartRenderer
                 var plot = chart.PlotArea.Box;
                 int ticks = TickCount(value: false);
                 Span<char> number = stackalloc char[256];
-                int format = _engine.NumberLabelFormat;
+                int format = _engine.NumberLabelFormatFor(xAxis: true);
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
                     int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number, document.NumberFormatSource);

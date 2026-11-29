@@ -2258,22 +2258,15 @@ public class ExperimentTests
             && path.StartsWith("Excel 1.00", StringComparison.Ordinal);
     }));
 
-    // Charts whose vertical value labels are fractions in the application font at size 10 (font 1, Geneva 10 under
-    // System 3.2), which Excel 1.03 and 1.5 give a pixel more room than the layout does (docs/Display.md, open
-    // questions). Font 1 at size 9, whole labels and a bar chart's horizontal value labels lay out as Excel saved them.
-    private static readonly HashSet<string> s_layoutLabelPixel =
-    [
-        "Area Drop Lines", "Area Labels", "Line Log Scale", "Scatter", "Draw Arrow 1.03", "Draw Arrow Heads 1.03",
-        "Draw Arrow Patterns 1.03", "Draw Point Markers Arrow 1.03", "Draw Arrow 1.5", "Draw Arrow Heads 1.5",
-        "Draw Arrow Patterns 1.5", "Draw Point Markers Arrow 1.5", "PROFIT CHART",
-    ];
+    // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
+    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
 
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
             && (path.StartsWith("Excel 1.03", StringComparison.Ordinal) || path.StartsWith("Excel 1.5", StringComparison.Ordinal))
-            && !s_layoutLabelPixel.Contains(Path.GetFileName(path));
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
     }));
 
     [Theory]
@@ -2281,8 +2274,8 @@ public class ExperimentTests
     public void LayOut_IsExcel103sAnd15s(string path)
     {
         // Laid out as Excel 1.03 or 1.5 does with System 3.2's fonts (an automatic title in Geneva 10, New York drawn in
-        // Geneva, and in 1.5 a legend at the side 120 twips wider), the samples those releases saved come out as they
-        // saved them.
+        // Geneva, vertical text in columns as wide as a W, and in 1.5 a legend at the side 120 twips wider), every
+        // sample those releases saved comes out as they saved it.
         if (System15Fonts.Value is not { } fonts)
         {
             return;
@@ -2308,12 +2301,9 @@ public class ExperimentTests
 
         var document = ChartDocument.Load(SamplePath("PROFIT CHART"));
         var chart = document.MainChart;
-        Assert.Equal(976, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea.Left);
+        Assert.Equal(996, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea.Left);
         document.NumberFormatSource = Load("BREAKEVEN");
-        var layout = document.LayOut(chart, fonts, ExcelVersion.Excel150);
-
-        // The pixel left is the one the fractions in font 1 at size 10 take (s_layoutLabelPixel).
-        Assert.Equal(chart.PlotArea.Box with { Left = (short)(chart.PlotArea.Box.Left - 20), Width = (short)(chart.PlotArea.Box.Width + 20) }, layout.PlotArea);
+        Assert.Equal(chart.PlotArea.Box, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea);
     }
 
     [Theory]

@@ -665,7 +665,7 @@ internal sealed class ChartLayoutEngine
             max = ChartAutomaticScale.Pow10(Floor(max));
         }
 
-        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit, NumberLabelFormat, _document.NumberFormatSource);
+        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit, NumberLabelFormatFor(axis == _chart.CategoryAxis), _document.NumberFormatSource);
 
         static int Floor(double value) => (int)Math.Floor(value);
     }
@@ -701,10 +701,20 @@ internal sealed class ChartLayoutEngine
     }
 
     /// <summary>
-    /// The number format the value axis's labels (and a scatter chart's X labels) take: the first series' values
-    /// format (37.35), General when there is no series.
+    /// The number format an axis's number labels take (37.3d): the first series' values format for the value axis, or
+    /// its categories' (X values') format for a scatter chart's X axis; General when there is no series. A user format
+    /// (19 or more) is the source sheet's while it is open (37.35), and General without it.
     /// </summary>
-    internal int NumberLabelFormat => _document.SeriesOf(_chart) is { Length: > 0 } series ? series[0].GetValueFormat(_document.OpenedVersion) : 0;
+    internal int NumberLabelFormatFor(bool xAxis)
+    {
+        if (_document.SeriesOf(_chart) is not { Length: > 0 } series)
+        {
+            return 0;
+        }
+
+        int format = xAxis ? series[0].GetCategoryFormat(_document.OpenedVersion) : series[0].GetValueFormat(_document.OpenedVersion);
+        return format > 18 && _document.NumberFormatSource is null ? 0 : format;
+    }
 
     /// <summary>A number label (33.01): General in the room, or the value in another format.</summary>
     internal static int FormatNumberLabel(double value, int room, LabelFont font, int format, Span<char> destination, ExcelDocument? formats = null)
@@ -949,23 +959,26 @@ internal sealed class ChartLayoutEngine
     /// <summary>A text object's font, or the automatic title's (Geneva 9, from Excel's template text object).</summary>
     internal LabelFont TextFont(ChartText? text) => text is null ? AutomaticTitleFont : GetTextFont(text);
 
+    // The character whose width a column of vertical text takes: M in 1.00, W from 1.03 on.
+    internal string VerticalColumnCharacter => _version >= ExcelVersion.Excel103 ? "W" : "M";
+
     // A new font descriptor's font, which the automatic title keeps: Geneva 9 in 1.00, Geneva 10 from 1.03 on.
     private LabelFont AutomaticTitleFont => GetFont(3, _version >= ExcelVersion.Excel103 ? 10 : 9, bold: false);
 
     // 33.1d: a text object's box: its lines and widest line, or for vertical text its stacked columns, with a pixel of
     // margin all round and a pixel more each side for a border.
-    private static Extent TextBox(ChartText text, ReadOnlySpan<char> content, int widthTwips, LabelFont font)
+    private Extent TextBox(ChartText text, ReadOnlySpan<char> content, int widthTwips, LabelFont font)
     {
         int border = text.Area.Border.Pattern == ChartPattern.None ? 0 : 2;
         if (text.IsVertical)
         {
-            // 33.1e, 33.20: each character takes a line's height down a column; columns are as wide as an M, with an n
-            // between them.
+            // 33.1e, 33.20: each character takes a line's height down a column; columns are as wide as an M (a W from
+            // 1.03 on: 31.1e in 1.03, 33.20 in 1.5), with an n between them.
             int perChar = font.LineHeight;
             int column = Math.Max(1, widthTwips / TwipsPerPixel / Math.Max(1, perChar));
             int columns = Math.Max(1, (content.Length + column - 1) / column);
             int tallest = Math.Min(content.Length, column) * perChar;
-            int width = columns * (font.Measure("M") + font.Measure("n")) - font.Measure("n");
+            int width = columns * (font.Measure(VerticalColumnCharacter) + font.Measure("n")) - font.Measure("n");
             return new((tallest + 2 + border) * TwipsPerPixel, (width + 2 + border) * TwipsPerPixel);
         }
 
