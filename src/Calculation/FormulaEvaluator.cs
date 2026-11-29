@@ -822,7 +822,8 @@ internal sealed class FormulaEvaluator
     // The functions that steer a macro's run and read or set its state, rather than work out a value.
     private static bool IsMacroControl(FunctionNumber number)
         => number is FunctionNumber.Goto or FunctionNumber.Halt or FunctionNumber.Return or FunctionNumber.Argument
-            or FunctionNumber.Caller or FunctionNumber.Result or FunctionNumber.SetValue;
+            or FunctionNumber.Caller or FunctionNumber.Result or FunctionNumber.SetValue or FunctionNumber.SetName
+            or FunctionNumber.Step;
 
     private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> a)
     {
@@ -890,6 +891,11 @@ internal sealed class FormulaEvaluator
                 return Operand.Of(true);
             case FunctionNumber.Caller:
                 return Operand.Of(run.Caller);
+            case FunctionNumber.Step:
+                // STEP shows Excel's single-step dialog; it changes nothing.
+                return Operand.Of(true);
+            case FunctionNumber.SetName:
+                return SetName(run, a);
             case var command when !IsMacroControl(command):
                 return run.Session!.Command(this, number, a);
             case FunctionNumber.SetValue:
@@ -926,6 +932,84 @@ internal sealed class FormulaEvaluator
                 run.Jump = new ExcelCellAddress(a[0].GetArea(0).FirstRow, a[0].GetArea(0).FirstColumn);
                 return Operand.Of(true);
         }
+    }
+
+    /// <summary>
+    /// SET.NAME(name, value): defines a name on the macro sheet as a reference, written absolute (one on another
+    /// document as an external reference to it), or as a value, worked out now; with no value the name is deleted, so
+    /// formulas that use it are #NAME?. It replaces what ARGUMENT bound to the name.
+    /// </summary>
+    private Operand SetName(MacroRun run, ReadOnlySpan<Operand> a)
+    {
+        if (a.Length == 0 || !TryText(ToValue(a[0]), out string text, out _))
+        {
+            return Operand.Missing;
+        }
+
+        bool given = a.Length > 1 && a[1].Kind != OperandKind.Missing;
+        string? reference = null;
+        if (given && (a[1].Kind == OperandKind.Reference ? (reference = ReferenceDefinition(run, a[1])) is null : a[1].IsArrayLike))
+        {
+            return Operand.Missing;
+        }
+
+        var document = _calculator.Document;
+        _calculator.MacroNames.Remove(text);
+        var name = document.FindName(text);
+        if (!given)
+        {
+            if (name is not null)
+            {
+                name.Definition = ReadOnlyMemory<byte>.Empty;
+            }
+
+            return Operand.Of(true);
+        }
+
+        if (name is null)
+        {
+            name = new ExcelDefinedName(text);
+            document.Names.Add(name);
+        }
+
+        if (reference is null)
+        {
+            return CommandSession.DefineAsValue(name, ToValue(a[1]), document) ? Operand.Of(true) : Operand.Missing;
+        }
+
+        name.SetDefinition(reference, default, document);
+        return Operand.Of(true);
+    }
+
+    // A reference as a name's definition: absolute, and on another document named by the window it is in. Null for one
+    // the runner cannot name.
+    private string? ReferenceDefinition(MacroRun run, in Operand reference)
+    {
+        if (reference.AreaCount != 1)
+        {
+            return null;
+        }
+
+        var area = reference.GetArea(0);
+        if ((area.Source ?? _calculator) == _calculator)
+        {
+            return "=" + CommandSession.Absolute(area);
+        }
+
+        if (run.Session is { } session && area.Source == session.Active && session.Runner.Windows.Count > 0)
+        {
+            // The macro sheet links to the document, as the definition's external reference needs.
+            string document = session.Runner.Windows[0];
+            var links = _calculator.Document.ExternalDocuments;
+            if (!links.Exists(link => ExcelText.Equal(link.Name, document)))
+            {
+                links.Add(new ExcelExternalDocument(document));
+            }
+
+            return "='" + document.Replace("'", "''") + "'!" + CommandSession.Absolute(area);
+        }
+
+        return null;
     }
 
     private static ExcelValue ConvertMacroValue(in MacroArgument argument, int type)

@@ -155,6 +155,86 @@ public class MacroRunnerTests
         Assert.Equal("10", sheet.Cells["A1"].Value.ToString());
     }
 
+    [Theory]
+    [InlineData(1, true, "TRUE")]
+    [InlineData(1, false, "FALSE")]                                 // Cancel
+    [InlineData(2, false, "TRUE")]                                  // a note has only OK
+    public void Alert_AsksTheHost(int type, bool answer, string value)
+    {
+        var (runner, sheet) = Build("=SELECT(!$B$1)", $"=FORMULA(ALERT(\"Go on?\",{type}))", "=RETURN()");
+        (string, int)? asked = null;
+        runner.Alert = (message, kind) => { asked = (message, kind); return answer; };
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(("Go on?", type), asked);
+        Assert.Equal(value, sheet.Cells["B1"].Value.ToString());
+    }
+
+    [Theory]
+    [InlineData(1, "12.5", "12.5")]
+    [InlineData(2, "12", "12")]                                     // a number, as text
+    [InlineData(1, "abc", "#VALUE!")]
+    [InlineData(4, "true", "TRUE")]
+    [InlineData(1, null, "FALSE")]                                  // Cancel
+    public void Input_ReadsTheAnswerAsItsType(int type, string? answer, string value)
+    {
+        var (runner, sheet) = Build("=SET.VALUE(Z1,INPUT(\"How many?\"," + type + ",\"Count\"))", "=SELECT(!$B$1)", "=FORMULA(IF(ISERROR(Z1),\"#VALUE!\",Z1&\"\"))", "=RETURN()");
+        runner.Input = (prompt, kind, title) => prompt == "How many?" && kind == type && title == "Count" ? answer : "wrong";
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(value, sheet.Cells["B1"].Value.ToString());
+    }
+
+    [Fact]
+    public void DocumentsWindowsAndLinks_ComeFromTheWindows()
+    {
+        var (runner, sheet) = Build(
+            "=SELECT(!$B$1)", "=FORMULA(INDEX(DOCUMENTS(),1))",
+            "=SELECT(!$B$2)", "=FORMULA(INDEX(WINDOWS(),1))",
+            "=SELECT(!$B$3)", "=FORMULA(COLUMNS(LINKS()))",
+            "=SELECT(!$B$4)", "=FORMULA(INDEX(LINKS(),1))",
+            "=SET.NAME(\"There\",!$A$1)", "=SELECT(!$B$5)", "=FORMULA(\"N\"&GET.NAME(\"There\"))",
+            "=RETURN()");
+        sheet.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        sheet.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
+        runner.Windows.AddRange(["Sheet", "Budget", "Assets"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("Assets", sheet.Cells["B1"].Value.ToString());   // in name order
+        Assert.Equal("Sheet", sheet.Cells["B2"].Value.ToString());    // the front window
+        Assert.Equal("1", sheet.Cells["B3"].Value.ToString());        // the active-sheet entry is not a link
+        Assert.Equal("Budget", sheet.Cells["B4"].Value.ToString());
+        Assert.Equal("N=Sheet!R1C1", sheet.Cells["B5"].Value.ToString()); // SET.NAME's reference to the active sheet
+    }
+
+    [Theory]
+    [InlineData("=FORMULA(INDEX(DOCUMENTS(),1))")]                  // what is open is not known
+    [InlineData("=FORMULA(ALERT(\"Go on?\",1))")]                   // nobody to answer
+    [InlineData("=FORMULA(INPUT(\"How many?\",1))")]
+    [InlineData("=FORMULA(INPUT(\"Where?\",8))")]                   // a reference
+    public void Run_IsFalseForWhatTheHostCannotAnswer(string step)
+    {
+        var (runner, _) = Build("=SELECT(!$B$1)", step, "=RETURN()");
+        if (step.Contains("Where?", StringComparison.Ordinal))
+        {
+            runner.Input = (_, _, _) => "$A$1";
+        }
+
+        Assert.False(runner.Run("Go"));
+    }
+
+    [Fact]
+    public void SetName_DefinesAndDeletesNamesOnTheMacroSheet()
+    {
+        var (runner, _) = Build(
+            "=SET.NAME(\"Rate\",1/3)", "=SET.NAME(\"Cells\",Z1:Z2)", "=SET.NAME(\"Word\",\"say \"\"hi\"\"\")",
+            "=SET.NAME(\"Gone\",1)", "=SET.NAME(\"Gone\")", "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        var macros = runner.MacroSheet;
+        Assert.True(new ExcelCalculator(macros).TryEvaluate(ExcelFormula.Parse("=Rate*3-1", macros), default, out var rate));
+        Assert.Equal(0, rate.Number);                                  // 1/3 to its last digit
+        Assert.Equal("$Z$1:$Z$2", macros.FindName("Cells")!.GetDefinitionText(macros));
+        Assert.Equal("\"say \"\"hi\"\"\"", macros.FindName("Word")!.GetDefinitionText(macros));
+        Assert.True(macros.FindName("Gone")!.Definition.IsEmpty);
+    }
+
     [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {

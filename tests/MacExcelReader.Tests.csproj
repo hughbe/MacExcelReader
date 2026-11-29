@@ -44,6 +44,9 @@
     <Content Include="Data\Editing Insert Input">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="Data\Macro Info Input">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Data\Function Names 1.00 Patched">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

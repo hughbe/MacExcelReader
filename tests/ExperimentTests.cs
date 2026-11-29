@@ -2420,6 +2420,38 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void MacroInformation_IsWhatExcelGave()
+    {
+        // Excel 1.00 ran Info (tests/Data/macro-info.txt) on IW with Driver, IM, Zed, Alpha and Worksheet1 open:
+        // DOCUMENTS in name order, WINDOWS front to back, LINKS of IW and of documents with none, and SET.NAME with a
+        // value, a range, text, a reference to IW, a deleted name and one set inside a function macro, each written
+        // into IW's G and H columns. The runner, told the windows, writes the same.
+        const string folder = "Excel 1.00/Macro Info/";
+        var macros = Load(folder + "IM saved");
+        var documents = new Dictionary<string, ExcelDocument>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Test:IM saved"] = macros,
+            ["Test:Zed saved"] = Load(folder + "Zed saved"),
+            ["Test:Alpha saved"] = Load(folder + "Alpha saved"),
+        };
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Info Input")));
+        var excel = Load(folder + "IW saved");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents.GetValueOrDefault };
+        runner.Windows.AddRange(["Test:IW", "Test:Alpha saved", "Test:Zed saved", "Test:IM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Info"));
+
+        for (int row = 0; row < 40; row++)
+        {
+            for (int column = 4; column <= 8; column++)
+            {
+                var theirs = excel.Cells.Find(row, column);
+                var ours = sheet.Cells.Find(row, column);
+                Assert.Equal(theirs is { HasValue: true } ? theirs.Value.ToString() : null, ours is { HasValue: true } ? ours.Value.ToString() : null);
+            }
+        }
+    }
+
+    [Fact]
     public void Tables_AreWorkedOutAsExcelDid()
     {
         // Four tables the TABLE command made in Excel 1.00 (tests/Data/tables-1.00.txt): a column input, a row input,

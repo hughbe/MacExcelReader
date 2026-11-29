@@ -175,7 +175,7 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// GET.NAME(name): a name's definition as R1C1 text (<c>=R1C11</c>); one ARGUMENT has bound gives its value
-    /// (<c>=7</c>); an unknown name is #NAME?.
+    /// (<c>=7</c>); an unknown name, or one with no definition (deleted), is #NAME?.
     /// </summary>
     private static Operand GetName(FormulaEvaluator e, in Operand operand)
     {
@@ -201,7 +201,7 @@ internal static partial class WorksheetFunctions
             }
         }
 
-        if (found is not null)
+        if (found is { Definition.IsEmpty: false })
         {
             var buffer = new TextBuffer(stackalloc char[256]);
             try

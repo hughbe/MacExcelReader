@@ -181,9 +181,16 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
   column.
 * `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6), a
   constant as its text and an empty cell as empty text. `GET.NAME(name)` gives a definition the same way
-  (`=R1C11`), or the value `ARGUMENT` bound (`=7`).
+  (`=R1C11`), or the value `ARGUMENT` bound (`=7`); a name with no definition is an error.
+* `SET.NAME(name, value)` defines a name on the macro sheet and gives TRUE: a reference as an absolute one
+  (`=R1C25:R2C25` for `Y1:Y2`), one on another document as an external reference to it (`='Test:IW'!R1C5` for
+  `!$E$1`), and any other value as that value, worked out at the time (`Y1+Y2` is `=7`), numbers to their last
+  digit. With no value the name is deleted, so formulas using it are #NAME?. A function macro that sets a name sees
+  it at once (`SET.NAME("sn7",v*2)` then `RETURN(sn7+1)` gives 11 for 5). `STEP()` shows Excel's single-step dialog
+  and changes nothing.
 
-Checked in Excel 1.00 (`Macro Functions` and `Macro References`, each folder with its macro sheet `FM saved`).
+Checked in Excel 1.00 (`Macro Functions` and `Macro References`, each folder with its macro sheet `FM saved`;
+`SET.NAME` in `Macro Info`, below).
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
@@ -208,6 +215,8 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
   `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
+* A command given an error where the function table's argument type takes none (spec §15.3) gives that error and is
+  not carried out: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was.
 
 The editing commands were checked the same way (`Editing Commands`: the macro sheet `EM saved`, its `Edit1` run on
 `tests/Data/Editing Fill Input` to give `Editing Fill` and its `Edit2` on `Editing Insert Input` to give
@@ -234,6 +243,22 @@ The editing commands were checked the same way (`Editing Commands`: the macro sh
 * `FORMAT.NUMBER(text)` gives the selection that format: one of the built-in formats when it is one (`0.00`), one
   the document has, or else a new one added to the document (`0.0%`). `STYLE(bold, italic)` sets or clears the two
   styles, and `ALIGNMENT(n)` aligns as General, left, center, right or fill for 1 to 5.
+
+What Excel has open was checked the same way (`Macro Info`: the macro sheet `IM saved`, its `Info` run on IW, which
+links to `Zed saved`, `Alpha saved` and `IM saved`, with Driver and Excel's `Worksheet1` open too; the runner
+learns what is open from `ExcelMacroRunner.Windows`):
+
+* `WINDOWS()` gives the windows' titles front to back as one row, the active document's first and `Worksheet1`, the
+  first opened, last; `DOCUMENTS()` gives the open documents in name order (`Driver`, `Test:Alpha saved`, …,
+  `Worksheet1`). Excel 1.00 names a document with its volume.
+* `LINKS(document)` gives the names of the documents a document links to, in the order its external-document table
+  lists them (spec §8), leaving out its entries for itself and the active sheet; with no argument, the active
+  document's. A document with no links, or one that is not open, gives #N/A.
+* `ALERT(message, type)` and `INPUT(prompt, type, title)` wait for someone at the keyboard, so the runner asks the
+  `Alert` and `Input` the host sets. ALERT gives TRUE for OK and FALSE for Cancel, which only type 1 offers. INPUT
+  gives FALSE for Cancel; what was typed is read as `FORMULA` reads typed text and then given the type as `ARGUMENT`
+  gives its value one (1 number, 2 text, 4 logical) **(assumed)**: the harness cannot type into Excel's dialog.
+  INPUT of formulas, references and arrays (types 0, 8 and 64) is not carried out.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move.
@@ -368,8 +393,10 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Macro functions and commands beyond those above (GET.CELL, GET.DOCUMENT, SORT, the file and window commands and
-  the rest): a function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
-  Nor does the runner yet edit a document holding array formulas or tables.
+* Excel 1.5's macro functions (GET.CELL, GET.DOCUMENT, GET.DEF, REFTEXT, TEXTREF, INDIRECT, FOR and NEXT and the
+  rest) and the commands not above (SORT, the file and window commands and the rest): a function macro that uses one
+  keeps its saved result, and `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document
+  holding array formulas or tables.
+* How INPUT reads what was typed, and INPUT of formulas, references and arrays.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

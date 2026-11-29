@@ -385,8 +385,13 @@ them in name order, as Excel looks them up by it.
 the macro are to `ActiveDocument`, `FORMULA` reads R1C1 text, FILL, COPY, CUT, PASTE, INSERT and EDIT.DELETE move
 references as Excel does, and each change recalculates the document.
 
+Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, and answer ALERT and INPUT yourself:
+
 ```csharp
 var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };
+runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
+runner.Alert = (message, type) => true;                          // OK
+runner.Input = (prompt, type, title) => "12";                    // or null for Cancel
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
 Console.WriteLine(runner.ActiveCell);
 ```

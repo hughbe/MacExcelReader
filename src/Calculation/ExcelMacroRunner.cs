@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -57,6 +58,25 @@ public sealed class ExcelMacroRunner
 
     /// <summary>Gets the selected areas of the active document.</summary>
     public IReadOnlyList<ExcelRange> Selection { get; internal set; } = [new ExcelRange(0, 0, 0, 0)];
+
+    /// <summary>
+    /// Gets the titles of Excel's windows, front to back, the active document's first, as Excel names documents
+    /// (<c>Test:Budget</c> in Excel 1.00, with the volume): what WINDOWS gives, and DOCUMENTS in name order. Left empty,
+    /// those functions are not carried out, and SET.NAME cannot name a reference on the active document.
+    /// </summary>
+    public List<string> Windows { get; } = [];
+
+    /// <summary>
+    /// Gets or sets what answers ALERT(message, type): given the message and type (1 OK and Cancel, 2 a note, 3 a
+    /// caution), true for OK. Without it ALERT is not carried out.
+    /// </summary>
+    public Func<string, int, bool>? Alert { get; set; }
+
+    /// <summary>
+    /// Gets or sets what answers INPUT(prompt, type, title): given the prompt, type and title, the text typed, or null
+    /// for Cancel. Without it INPUT is not carried out.
+    /// </summary>
+    public Func<string, int, string, string?>? Input { get; set; }
 
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
@@ -120,19 +140,41 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Copy or FunctionNumber.Paste or FunctionNumber.FillRight or FunctionNumber.FillDown or
             FunctionNumber.Error or FunctionNumber.Select or FunctionNumber.DefineName or FunctionNumber.Echo or
             FunctionNumber.DeleteName or FunctionNumber.CalculateNow or FunctionNumber.Run or FunctionNumber.Message or
-            FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep;
+            FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep or FunctionNumber.Documents or
+            FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
     /// </summary>
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> a)
     {
+        // An error where the function table's argument type takes none is the command's result; it is not carried out
+        // (FORMULA of an error leaves the cell as it was).
+        if (ExcelFunctions.Get((int)number, Runner.Version) is { } function)
+        {
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i].IsError && (function.GetArgumentType(i) & ExcelValueTypes.Error) == 0)
+                {
+                    return a[i];
+                }
+            }
+        }
+
         var active = Active;
         switch (number)
         {
             case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Message or FunctionNumber.Beep:
                 // ERROR, ECHO, MESSAGE and BEEP change nothing in the documents.
                 return Operand.Of(true);
+            case FunctionNumber.Windows or FunctionNumber.Documents:
+                return WindowList(sorted: number == FunctionNumber.Documents);
+            case FunctionNumber.Links:
+                return Links(e, a, active);
+            case FunctionNumber.Alert:
+                return Alert(e, a);
+            case FunctionNumber.Input:
+                return Input(e, a);
             case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
             case FunctionNumber.Selection:
@@ -262,33 +304,122 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         }
 
         var cell = document.Cells[Runner.ActiveCell];
-        if (value.Kind == ExcelValueKind.Text)
+        bool date = false;
+        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, out date) : value);
+        if (date)
         {
-            string text = value.Text!;
-            if (BooleanText.TryParse(text, out bool logical))
-            {
-                cell.SetBoolean(logical);
-            }
-            else if (ExcelNumberText.TryParse(text, out double number, out bool date))
-            {
-                cell.SetNumber(number);
-                if (date)
-                {
-                    cell.NumberFormat = 10;
-                }
-            }
-            else
-            {
-                cell.SetText(text);
-            }
-        }
-        else
-        {
-            cell.SetValue(value);
+            cell.NumberFormat = 10;
         }
 
         Recalculate(active);
         return Operand.Of(true);
+    }
+
+    // Text typed into a cell or a dialog: TRUE or FALSE, a number or date (shown m/d/yy), or else the text.
+    private static ExcelValue TypedValue(string text, out bool date)
+    {
+        date = false;
+        if (BooleanText.TryParse(text, out bool logical))
+        {
+            return logical;
+        }
+
+        return ExcelNumberText.TryParse(text, out double number, out date) ? number : text;
+    }
+
+    // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the same in name order.
+    private Operand WindowList(bool sorted)
+    {
+        var titles = Runner.Windows;
+        if (titles.Count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        var names = titles.ToArray();
+        if (sorted)
+        {
+            Array.Sort(names, ExcelText.Compare);
+        }
+
+        return Operand.Of(Row(names));
+    }
+
+    // LINKS(document): the documents a document links to, in its external-document table's order, its entries for
+    // itself and the active sheet left out; the active document's with none given. #N/A for none, or a document that
+    // is not open.
+    private Operand Links(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    {
+        ExcelDocument? document;
+        if (a.Length == 0 || a[0].Kind == OperandKind.Missing)
+        {
+            document = active?.Document;
+        }
+        else if (FormulaEvaluator.TryText(e.ToValue(a[0]), out string text, out _))
+        {
+            document = Runner.Windows.Count > 0 && ExcelText.Equal(text, Runner.Windows[0]) ? Runner.ActiveDocument : Runner.Resolve(text);
+        }
+        else
+        {
+            return Operand.Missing;
+        }
+
+        var names = new List<string>();
+        foreach (var link in document?.ExternalDocuments ?? [])
+        {
+            if (link.Name is not ("" or "\0"))
+            {
+                names.Add(link.Name);
+            }
+        }
+
+        return names.Count == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(Row(names.ToArray()));
+    }
+
+    private static ExcelValue[,] Row(string[] names)
+    {
+        var row = new ExcelValue[1, names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            row[0, i] = names[i];
+        }
+
+        return row;
+    }
+
+    // ALERT(message, type): TRUE for OK, FALSE for Cancel, which only type 1 offers.
+    private Operand Alert(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (Runner.Alert is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string message, out _)
+            || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double type, out _))
+        {
+            return Operand.Missing;
+        }
+
+        bool ok = Runner.Alert(message, (int)type);
+        return Operand.Of((int)type != 1 || ok);
+    }
+
+    // INPUT(prompt, type, title): what was typed, read as a typed entry and given the type as ARGUMENT gives its
+    // value one (1 number, 2 text, 4 logical, added together); FALSE for Cancel. Formulas, references and arrays (0, 8,
+    // 64) are not carried out.
+    private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (Runner.Input is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string prompt, out _)
+            || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double typeNumber, out _))
+        {
+            return Operand.Missing;
+        }
+
+        int type = (int)typeNumber;
+        string title = "Input";
+        if (type is <= 0 or > 7 || (a.Length > 2 && a[2].Kind != OperandKind.Missing && !FormulaEvaluator.TryText(e.ToValue(a[2]), out title, out _)))
+        {
+            return Operand.Missing;
+        }
+
+        string? answer = Runner.Input(prompt, type, title);
+        return answer is null ? Operand.Of(false) : Operand.Of(FormulaEvaluator.ConvertToType(TypedValue(answer, out _), type));
     }
 
     /// <summary>
@@ -303,7 +434,8 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         }
 
         var document = active.Document;
-        string definition;
+        string? definition = null;
+        var value = default(ExcelValue);
         if (a[1].Kind == OperandKind.Reference)
         {
             var area = a[1].GetArea(0);
@@ -316,17 +448,13 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         }
         else
         {
-            var value = e.ToValue(a[1]);
+            value = e.ToValue(a[1]);
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 if (!R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
                 {
                     return Operand.Of(false);
                 }
-            }
-            else
-            {
-                definition = "=" + (value.Kind == ExcelValueKind.Text ? "\"" + value.Text!.Replace("\"", "\"\"") + "\"" : value.ToString());
             }
         }
 
@@ -337,13 +465,23 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             document.Names.Add(name);
         }
 
-        try
+        if (definition is null)
         {
-            name.SetDefinition(definition, default, document);
+            if (!DefineAsValue(name, value, document))
+            {
+                return Operand.Of(false);
+            }
         }
-        catch (ExcelFormulaSyntaxException)
+        else
         {
-            return Operand.Of(false);
+            try
+            {
+                name.SetDefinition(definition, default, document);
+            }
+            catch (ExcelFormulaSyntaxException)
+            {
+                return Operand.Of(false);
+            }
         }
 
         Recalculate(active);
@@ -544,7 +682,42 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return null;
     }
 
-    private static string Absolute(CellArea area)
+    // Defines a name as a value: a number token holding it to its last digit (a whole number to 65535 as an integer),
+    // or text, TRUE, FALSE or an error as their constants. False for text too long for a definition.
+    internal static bool DefineAsValue(ExcelDefinedName name, ExcelValue value, ExcelDocument document)
+    {
+        if (value.Kind is ExcelValueKind.Number or ExcelValueKind.Empty)
+        {
+            double number = value.IsEmpty ? 0 : value.Number;
+            byte[] tokens;
+            if (number is >= 0 and <= ushort.MaxValue && number == Math.Floor(number) && !double.IsNegative(number))
+            {
+                tokens = [0x1E, 0, 0];
+                BinaryPrimitives.WriteUInt16BigEndian(tokens.AsSpan(1), (ushort)number);
+            }
+            else
+            {
+                tokens = new byte[9];
+                tokens[0] = 0x1F;
+                BinaryPrimitives.WriteDoubleBigEndian(tokens.AsSpan(1), number);
+            }
+
+            name.Definition = tokens;
+            return true;
+        }
+
+        try
+        {
+            name.SetDefinition("=" + (value.Kind == ExcelValueKind.Text ? "\"" + value.Text!.Replace("\"", "\"\"") + "\"" : value.ToString()), default, document);
+            return true;
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return false;
+        }
+    }
+
+    internal static string Absolute(CellArea area)
     {
         static string Cell(int row, int column)
         {
