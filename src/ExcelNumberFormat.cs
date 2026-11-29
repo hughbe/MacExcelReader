@@ -289,7 +289,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         var text = new TextBuffer(stackalloc char[128]);
         try
         {
-            Format(value, null, TextMeasure.Characters, ref text);
+            Format(value, null, TextMeasure.Characters, ref text, out _);
             return text.TryCopyTo(destination, out charsWritten);
         }
         finally
@@ -299,12 +299,16 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     }
 
     // Formats into a room of `width` units of `measure`: characters, or pixels of the sheet's font (19.0d, 19.0e).
-    internal string Format(double value, int? width, TextMeasure measure)
+    internal string Format(double value, int? width, TextMeasure measure) => Format(value, width, measure, out _);
+
+    // The same, with where the text after a fill starts (-1 without one): Excel draws that part on its own, against
+    // the right of the room (19.08; docs/Display.md).
+    internal string Format(double value, int? width, TextMeasure measure, out int tail)
     {
         var text = new TextBuffer(stackalloc char[128]);
         try
         {
-            Format(value, width, measure, ref text);
+            Format(value, width, measure, ref text, out tail);
             return text.ToString();
         }
         finally
@@ -313,8 +317,9 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
     }
 
-    internal void Format(double value, int? width, TextMeasure measure, ref TextBuffer text)
+    internal void Format(double value, int? width, TextMeasure measure, ref TextBuffer text, out int tail)
     {
+        tail = -1;
         if (width <= 0)
         {
             return;
@@ -329,7 +334,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             if (GetSection(ExcelNumberFormatSection.Positive) is [0x01])
             {
                 text.Append(GeneralMark);
-                Resolve(ref text, start, value, width, measure);
+                Resolve(ref text, start, value, width, measure, out tail);
             }
             else if (width is { } room)
             {
@@ -380,7 +385,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             text.Insert(start, "-");
         }
 
-        Resolve(ref text, start, magnitude, width, measure);
+        Resolve(ref text, start, magnitude, width, measure, out tail);
     }
 
     // Stand-ins for a General token and a fill, resolved once the rest of the text is known.
@@ -388,8 +393,9 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     private const char FillMark = '\uE001';
 
     // Puts General's digits and the fill into the text from `start`, and turns it into #s if it does not fit.
-    private static void Resolve(ref TextBuffer text, int start, double magnitude, int? width, TextMeasure measure)
+    private static void Resolve(ref TextBuffer text, int start, double magnitude, int? width, TextMeasure measure, out int tail)
     {
+        tail = -1;
         var shown = text.AsSpan()[start..];
         int fill = shown.IndexOf(FillMark);
         char fillChar = fill >= 0 && fill + 1 < shown.Length ? shown[fill + 1] : ' ';
@@ -412,19 +418,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
             text.Remove(start + general, 1);
             int at = start + general;
-            var tail = new TextBuffer(stackalloc char[64]);
+            var digits = new TextBuffer(stackalloc char[64]);
             try
             {
-                AppendGeneral(ref tail, magnitude, left);
-                text.Insert(at, tail.AsSpan());
+                AppendGeneral(ref digits, magnitude, left);
+                text.Insert(at, digits.AsSpan());
                 if (fill > general)
                 {
-                    fill += tail.Length - 1;
+                    fill += digits.Length - 1;
                 }
             }
             finally
             {
-                tail.Dispose();
+                digits.Dispose();
             }
         }
 
@@ -443,6 +449,12 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             repeated = repeated[..count];
             repeated.Fill(fillChar);
             text.Insert(start + Math.Min(fill, shown.Length), repeated);
+            // Excel splits the text there only when something comes before it (19.08 tests for 0).
+            tail = Math.Min(fill, shown.Length) + count;
+            if (tail == 0)
+            {
+                tail = -1;
+            }
         }
 
         // Text wider than the room shows as #s (19.0e).
@@ -450,6 +462,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         {
             text.Remove(start, text.Length - start);
             AppendHashes(ref text, room, measure);
+            tail = -1;
         }
     }
 

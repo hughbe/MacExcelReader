@@ -509,7 +509,7 @@ public static class ExcelValueFormatter
 
         int right = left + width;
         var value = cell.Value;
-        var (text, measure, italicExtra, hashes) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, boldDigits);
+        var (text, measure, italicExtra, hashes, tail) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, boldDigits);
         var alignment = hashes ? ExcelAlignment.Center : cell.Alignment;
         if (alignment == ExcelAlignment.General)
         {
@@ -584,6 +584,14 @@ public static class ExcelValueFormatter
             }
         }
 
+        // A value with a fill fills the room whatever its alignment: Excel draws it up to the end of the fill from the
+        // left of the room and the rest against the right of the room (19.08).
+        if (tail >= 0 && !hashes)
+        {
+            int tailWidth = measure.Width(text.AsSpan(tail));
+            return new ExcelCellDisplay(text, ExcelAlignment.Left, left + 2, textWidth, clipLeft, clipRight, tail, right - 2 - tailWidth);
+        }
+
         return new ExcelCellDisplay(text, alignment, x, textWidth, clipLeft, clipRight);
     }
 
@@ -616,7 +624,7 @@ public static class ExcelValueFormatter
 
     // A value as Excel 1.00 fits it into its column (19.0a, 19.0e): the text, how it was measured, the room italic
     // takes, and whether it became a row of #s.
-    private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes) Fit(
+    private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes, int Tail) Fit(
         ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, bool boldDigits = false)
     {
         var state = document.State;
@@ -642,6 +650,7 @@ public static class ExcelValueFormatter
                 double number = value.Number;
                 var format = document.GetNumberFormat(numberFormat);
                 string text;
+                int tail = -1;
                 if (format is null && numberFormat != 0)
                 {
                     // A format index past the document's formats: Excel 1.00 draws nothing (docs/Display.md).
@@ -655,29 +664,29 @@ public static class ExcelValueFormatter
                 }
                 else
                 {
-                    text = format.Format(number, room, measure);
+                    text = format.Format(number, room, measure, out tail);
                     if (text.Length > 0 && !text.AsSpan().ContainsAnyExcept('#'))
                     {
-                        return (text, measure, italicExtra, true);
+                        return (text, measure, italicExtra, true, -1);
                     }
                 }
 
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true)
-                    : (text, measure, italicExtra, false);
+                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
+                    : (text, measure, italicExtra, false, tail);
             }
 
             case ExcelValueKind.Text:
-                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, measure, italicExtra, false);
+                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, measure, italicExtra, false, -1);
             case ExcelValueKind.Empty:
-                return (string.Empty, measure, italicExtra, false);
+                return (string.Empty, measure, italicExtra, false, -1);
             default:
             {
                 // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e).
                 string text = value.ToString();
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true)
-                    : (text, measure, italicExtra, false);
+                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
+                    : (text, measure, italicExtra, false, -1);
             }
         }
     }

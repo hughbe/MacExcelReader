@@ -163,7 +163,13 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
   `0` with room for no digits at all, never in scientific form.
 * Any other format fits the room as spec §7 describes, in pixels: General inside a section gets (room − the width of
   the rest of the text) ÷ the width of `0` characters, and a fill (`*`) repeats its character
-  (room − 1 − the width of the rest) ÷ its width times, rounded down, to at most 255 characters in all.
+  (room − 1 − the width of the rest) ÷ its width times, rounded down, to at most 255 characters in all. A value
+  with a fill fills the room whatever the cell's alignment (`19.08`): the text up to the end of the fill is drawn
+  from *L* + 2, left aligned, and the rest right aligned against the room's right, ending at *R* − 2 without the
+  italic allowance and not clipped to the cell, so an italic one slants over the gridline. When nothing comes
+  before the rest (the fill first, repeated no times), the text is drawn whole in the cell's alignment instead:
+  `60880` in `* 0` in a 59-pixel column gets 6 spaces, drawn from *L* + 2, and the digits end at *R* − 2
+  (`Render Random` 01, 08, 11, 14 and 15).
 * If the text is then wider than the room, the cell shows as many `#` as fit, room ÷ the width of `#` (9 in
   Geneva 10, 10 bold), centred whatever the cell's alignment. A 71-pixel room holds 7.
 
@@ -192,8 +198,10 @@ a run: the cell itself and the blank Fill-aligned cells after it (hidden columns
 times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one, `628` (21 pixels) twice in 44 pixels. Text longer than that is drawn once and
 cut off at the run's end. A fill never runs into a blank cell that is not Fill aligned.
 
-**Clearing under text.** Before drawing a cell's text Excel clears the stretch the text is clipped to, the row's
-height less its gridline, so text running into its neighbours covers the gridlines between them.
+**Clearing under text.** Before drawing a cell's text Excel clears the stretch of the row the text covers within
+its clip, the row's height less its gridline, so text running into its neighbours covers the gridlines between
+them. It clears no further: centred text from a cell off the window's right that runs left into a blank cell does
+not wipe out text another cell ran into the same blank cell (`Render Random 11`).
 
 **Italic and bold.** QuickDraw slants italic text by moving each row of a glyph right by half its distance from
 the bottom row of the font's rectangle (ascent + descent), rounded down: in Geneva 10 the row just above the
@@ -734,12 +742,6 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 
 ## Open questions
 
-* How many times a format's fill (`*`) repeats on screen. `19.0d` divides (room − 1 − the text's width) by the
-  fill character's width, as for TEXT, but on screen Excel draws one more space than that gives in `* 0`
-  (`60880` in a 59-pixel column gets 7 spaces, not 6) and still does not turn it into `#`s, so it must measure
-  the text a pixel or two narrower than the System's widths say. A negative number's fill also comes out a
-  pixel wider. The five `Render Random` sheets with such fills (01, 08, 11, 14, 15) are left out of the screen
-  tests until this is settled.
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions,

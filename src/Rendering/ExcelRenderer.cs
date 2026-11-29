@@ -611,10 +611,27 @@ public static class ExcelRenderer
 
             bool italic = CellWords.Has(attributes, CellWords.ItalicBit);
 
-            // Excel clears the stretch the text is clipped to first, so text running on into its neighbours covers the
-            // gridlines between them.
-            _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
-            _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+            // Excel clears the stretch the text covers within its clip first, so text running on into its neighbours
+            // covers the gridlines between them, but not text another cell ran into the same blank cells.
+            // A value with a fill fills its cell.
+            if (shown.TailStart < 0)
+            {
+                _view.Fill(Math.Max(clipLeft, shown.X + offset), top, Math.Min(clipRight, shown.X + shown.Width + offset), top + _rowHeight - 1, false);
+            }
+            else
+            {
+                _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
+            }
+            if (shown.TailStart >= 0)
+            {
+                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text.AsSpan(0, shown.TailStart), bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+                // The part after the fill is not clipped to the cell: an italic one slants over its right gridline.
+                _view.Text(_font, shown.TailX + offset, top + _ascent, shown.Text.AsSpan(shown.TailStart), bold, italic, clipLeft, top, _right, top + _rowHeight - 1);
+            }
+            else
+            {
+                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+            }
         }
 
         // With formulas shown, every cell shows what was typed into it, from the left of its own cell.

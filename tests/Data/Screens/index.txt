@@ -68,3 +68,8 @@ Render Page Break	Pb:P Break saved
 Render Page Breaks Two	Pb:P Break Two saved
 Render Page Break No Gridlines	Pb:P Break No Grid saved
 Render Page Breaks Geneva 12	Pb:P Break Geneva 12 saved
+Render Random 01	Vals:V01 saved
+Render Random 08	Vals:V08 saved
+Render Random 11	Vals:V11 saved
+Render Random 14	Vals:V14 saved
+Render Random 15	Vals:V15 saved

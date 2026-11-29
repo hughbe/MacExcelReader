@@ -95,6 +95,26 @@ public class DisplayTests
         Assert.Equal("0", ExcelValueFormatter.FormatCell(document.Cells[0, 0], document, 0));
     }
 
+    [Theory]
+    [InlineData(60880, ExcelAlignment.Center, 59, 6)]
+    [InlineData(53472, ExcelAlignment.Left, 84, 14)]
+    public void Fill_DrawsTheRestAgainstTheRightOfTheRoom(double value, ExcelAlignment alignment, ushort width, int spaces)
+    {
+        // `* 0`: the fill's spaces are drawn from the left of the room and the digits after them against its right,
+        // whatever the alignment (19.08; Render Random 14 and 08, captured from Excel 1.00).
+        var document = ExcelDocument.CreateWorksheet();
+        document.State.SetColumnWidth(0, width);
+        var cell = document.Cells[0, 0];
+        cell.SetNumber(value);
+        cell.NumberFormat = document.AddNumberFormat("* 0");
+        cell.Alignment = alignment;
+        var display = ExcelValueFormatter.LayoutCell(document, 0, 0)!.Value;
+        Assert.Equal(new string(' ', spaces) + value, display.Text);
+        Assert.Equal(spaces, display.TailStart);
+        Assert.Equal(2, display.X);
+        Assert.Equal(width - 2 - 35, display.TailX);
+    }
+
     [Fact]
     public void Text_RunsOverHiddenColumnsWithValues()
     {
