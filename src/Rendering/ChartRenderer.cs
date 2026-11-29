@@ -1032,10 +1032,10 @@ public static class ChartRenderer
         private int AutomaticIndex(Chart owner, int series)
             => owner == document.MainChart && document.OverlayChart is { } overlay ? series + document.GetSeries(overlay).Count : series;
 
-        // A column or area chart with drop lines starts its automatic patterns 2 on, or 4 with 50% grey drop lines
-        // (3c.03).
-        private static int PatternStart(Chart owner)
-            => owner.Type is ChartType.ColumnOrBar or ChartType.Area && owner.DropLines.Pattern != ChartPattern.None
+        // In Excel 1.00 and 1.03 a column or area chart with drop lines starts its automatic patterns 2 on, or 4 with
+        // 50% grey drop lines (3c.03); Excel 1.5 starts them at black whatever the drop lines.
+        private int PatternStart(Chart owner)
+            => version < ExcelVersion.Excel150 && owner.Type is ChartType.ColumnOrBar or ChartType.Area && owner.DropLines.Pattern != ChartPattern.None
                 ? (owner.DropLines.Pattern == (ChartPattern)3 ? 4 : 2) : 0;
 
         // An automatic area takes the patterns in turn, series by series (3c.03).

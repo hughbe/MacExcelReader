@@ -26,16 +26,20 @@ Draw Legend Line Top 1.5	K024 saved	0
 Draw Log Point Below Axis 1.5	K025 saved	1
 Draw Log 1.5	K026 saved	0
 Draw Stacked Column 1.5	K027 saved	0
-Draw Overlay Line 1.5	K030 saved	28960
+Draw Stacked Column 100 1.5	K028 saved	0
+Draw Stacked Bar Negative 1.5	K029 saved	0
+Draw Overlay Line 1.5	K030 saved	0
 Draw Overlay Hidden Axes 1.5	K031 saved	0
-Draw Pie Exploded All 1.5	K032 saved	5082
-Draw Gallery Pie 3 1.5	K034 saved	13835
-Draw Excel Pie Percentages 4 1.5	K038 saved	8842
-Draw Excel Area Labels 1.5	K039 saved	19505
-Draw Excel Column 1.5	K040 saved	12071
-Draw Excel Pie Labels 4 1.5	K041 saved	8597
+Draw Pie Exploded All 1.5	K032 saved	0
+Draw Gallery Pie 3 1.5	K034 saved	0
+Draw Excel Pie Labels 1.5	K036 saved	0
+Draw Excel Pie Percentages 1.5	K037 saved	0
+Draw Excel Pie Percentages 4 1.5	K038 saved	0
+Draw Excel Area Labels 1.5	K039 saved	20
+Draw Excel Column 1.5	K040 saved	0
+Draw Excel Pie Labels 4 1.5	K041 saved	0
 Draw Excel Area Labels 3 1.5	K042 saved	32
-Draw Excel Line 1.5	K043 saved	1202
+Draw Excel Line 1.5	K043 saved	0
 Draw Labels Column Negative 1.5	K044 saved	16
 Draw Labels Line 1.5	K045 saved	1
 Draw Labels Bar 1.5	K046 saved	0
@@ -48,6 +52,12 @@ Draw Labels Pie Values 1.5	K052 saved	0
 Draw Geneva 9 Window 01 1.5	K053 saved	0
 Draw Geneva 9 Window 02 1.5	K054 saved	0
 Draw Geneva 9 Window 03 1.5	K055 saved	0
+Draw Geneva 9 Window 04 1.5	K056 saved	0
+Draw Geneva 9 Window 05 1.5	K057 saved	0
+Draw Geneva 9 Window 06 1.5	K058 saved	0
+Draw Geneva 9 Window 07 1.5	K059 saved	0
+Draw Geneva 9 Window 08 1.5	K060 saved	0
+Draw Geneva 9 Window 09 1.5	K061 saved	0
 Draw Geneva 9 Window 10 1.5	K062 saved	0
 Draw Geneva 9 Window 11 1.5	K063 saved	0
 Draw Geneva 9 Window 12 1.5	K064 saved	0
@@ -58,11 +68,11 @@ Draw Clock 1.5	K068 saved	0
 Draw Overlay Axis 1.5	K069 saved	0
 Draw Point Markers Arrow 1.5	K070 saved	0
 Draw Drop Lines 1.5	K071 saved	0
-Draw Drop Lines Area 1.5	K072 saved	16391
+Draw Drop Lines Area 1.5	K072 saved	0
 Draw Hi-Lo Lines 1.5	K073 saved	0
 Draw Drop And Hi-Lo Lines 1.5	K074 saved	0
-Draw Drop Lines Stacked Area 1.5	K075 saved	19979
-Draw Zero Stacked Area 1.5	K076 saved	96
+Draw Drop Lines Stacked Area 1.5	K075 saved	0
+Draw Zero Stacked Area 1.5	K076 saved	0
 Draw Labels General 1.5	K077 saved	0
 Draw Labels General Line 1.5	K078 saved	6
 Draw Pie Percent Thirds 1.5	K079 saved	0
@@ -88,7 +98,7 @@ Draw Stacked Line Labels 1.5	K098 saved	3
 Draw Thick Gridlines 1.5	K099 saved	0
 Draw Thick Drop Lines 1.5	K100 saved	0
 Draw Medium Hi-Lo Lines 1.5	K101 saved	0
-Draw Medium Drop Lines Area 1.5	K102 saved	16285
+Draw Medium Drop Lines Area 1.5	K102 saved	0
 Draw Stacked Bar Labels 1.5	K103 saved	0
 Draw Stacked Column One Series 1.5	K104 saved	0
 Draw Chart Area Border 1.5	K105 saved	0

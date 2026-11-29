@@ -772,9 +772,10 @@ other three are below.
 
 **Excel 1.5** has the same automatic title font and zoom box. It saves the category count as a word over header
 bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from the series, as Excel does when it
-draws. Of 105 of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5, 95 are in
-`tests/Data/Screens/charts-1.5.txt` with how many pixels the renderer still draws differently, and 67 match
-(the other ten captures caught a window cut short by the screen or the wrong one).
+draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
+has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). Of 105
+of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 88 match
+pixel for pixel.
 
 ## Open questions
 
@@ -785,10 +786,10 @@ draws. Of 105 of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5,
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions
   and its scatter X labels (`Area Drop Lines`, `Scatter`, perhaps the same System 3.2 font metrics), and 1.5's
   automatic titles and axis titles (`BREAK CHART`, `Chart 102 Categories`).
-* What Excel 1.5 draws differently in area charts (`Draw Drop Lines Area`, `Draw Drop Lines Stacked Area`, `Draw
-  Excel Area Labels`: 16,000 to 20,000 pixels), pies (`Draw Pie Exploded All`, `Draw Gallery Pie 3`, the `Draw
-  Excel Pie` charts: 5,000 to 14,000), overlays (`Draw Overlay Line`) and, a few pixels at a time, labels on log
-  scales, stacked labels and formatted labels (`charts-1.5.txt`).
+* What Excel 1.5 draws a pixel or so differently in the other 17 charts (`charts-1.5.txt`): it clears a data
+  label's or legend entry's box a pixel wider (`Draw Labels Column Negative`, `Draw Legend Border Fill`, 16 pixels
+  each), and moves single pixels of labels on log scales, stacked labels and formatted labels; the `Font Codes`
+  charts are as in 1.03.
 * Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
   paper, and a TTY printer's text pages (`6d.07`).
 * How Excel 1.03 and 1.5 lay out and preview a page.
