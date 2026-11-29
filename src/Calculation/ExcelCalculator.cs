@@ -5,8 +5,8 @@ namespace MacExcelReader;
 /// double result, a result outside the normal double range is #NUM! or 0, and each function follows Excel's own rules.
 /// </summary>
 /// <remarks>
-/// A formula the calculator cannot work out (one that refers to another document, an array formula or table, or a
-/// function it does not implement yet) keeps the result Excel saved, and <see cref="TryEvaluate(ExcelCellAddress, out ExcelValue)"/> says so.
+/// A formula the calculator cannot work out (one that refers to another document, a table, or a function it does not
+/// implement yet) keeps the result Excel saved, and <see cref="TryEvaluate(ExcelCellAddress, out ExcelValue)"/> says so.
 /// </remarks>
 public sealed class ExcelCalculator
 {

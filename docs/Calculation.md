@@ -131,6 +131,34 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   calculated in the samples. The other five are padded thousands formats with an exponent, whose digit count Excel
   takes from a byte an earlier `TEXT` call left on the stack (Excel bugs); the library takes it as 0.
 
+## Arrays
+
+Each cell of an array formula shows its own element of the result, by its place in the range: a result one row or
+one column wide repeats across the other way, and a cell past the end of a longer one is #N/A (`{=A1:A3*2}` over four
+rows ends in #N/A; over two columns both are the same). The token classes the compiler stores (spec §15.2) say how
+each operand is taken:
+
+* A value-class range, array or array function gives one value. In an array formula that is the cell's element,
+  with the same repeating and #N/A, so `{=A1:A3+B1:B2}` gives #N/A in its third row and `{=SQRT(A1:A3)}` the root
+  of each. In a normal formula a range gives the cell in the formula's row or column (or #VALUE!), and an array or
+  an array function its first element: `=LINEST(…)` is m, `=TRANSPOSE(A1:A3)` beside neither is #VALUE!.
+* An array-class range or function result is taken whole, and the operators work on it element by element over the
+  larger of each dimension: `{=SUM(A1:A3*B1:B3)}` adds the products, `=INDEX(LINEST(…),2)` is b.
+* `IF` with a range or array of conditions picks element by element; `ROW` and `COLUMN` of a longer range give
+  arrays of its rows and columns (`{=ROW(A1:A3)}` is 1, 2, 3); `ROW()` and `COLUMN()` give each cell's own.
+* `TRANSPOSE` turns an array-class range (a union's first area) or an array on its side; anything else is the one
+  value it gives.
+* `LINEST`, `TREND`, `LOGEST` and `GROWTH` (`41.00`) fit y = mx + b by least squares on one x, the x values 1, 2, 3
+  … when left out. Σx, Σx², Σy and Σxy are added up row by row, y taken as ln y for `LOGEST` and `GROWTH`, then
+  with D = nΣx² − (Σx)², m = (nΣxy − ΣxΣy)/D and b = (ΣyΣx² − ΣxΣxy)/D, each through `EXP` for `LOGEST` and
+  `GROWTH`. An overflow or a division by zero anywhere is #NUM! (`LINEST({5})`, `LOGEST({1,-2,3})`). `LINEST` and
+  `LOGEST` give {m, b}; `TREND` gives x·m + b and `GROWTH` b·mˣ for each new x (the last argument, or the x values),
+  each element #NUM! on its own overflow. A y or x that is not a number, empty cells among them, is #VALUE!, as is
+  a plain value where a range or array belongs (`LINEST(5)`) or a left-out x before a new x; a union or x values of
+  another shape are #REF!. A new x that is not a number makes the whole result #VALUE! in an array formula or an
+  array-class call, but a normal formula works out only the first element, so `=TREND(…,{8,"a"})` gives the
+  value at 8 (`Array Formulas`, `Array Formulas 2`).
+
 ## Database functions
 
 `DCOUNT`, `DSUM`, `DAVERAGE`, `DMIN`, `DMAX`, `DSTDEV` and `DVAR` (`12.06` in 1.00) take a database, a field and
@@ -214,6 +242,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* The array functions it does not implement yet; such formulas keep their saved results.
+* `NOW` and `RAND`, tables and links to other documents, whose formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

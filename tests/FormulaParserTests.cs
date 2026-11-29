@@ -222,7 +222,8 @@ public class FormulaParserTests
                 Normalize(expected, false).AsSpan().SequenceEqual(Normalize(actual, false))
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
                     || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
-                    || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false)),
+                    || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
+                    || (formula.IsArrayFormula && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }
     }
@@ -260,6 +261,22 @@ public class FormulaParserTests
     private static bool DiffersOnlyInNumberPrecision(byte[] expected, byte[] actual, string text, ExcelDocument document)
         => expected.Length == actual.Length && text.Contains('.')
             && new ExcelDefinedName("Name", actual).GetDefinitionText(document) == text;
+
+    // Recalculating an array formula whose IF condition is a range rewrites the skips after its branches to flags 00 in
+    // place (spec §15.2); the compiler writes 08.
+    private static byte[] WithSkipFlags(byte[] expression)
+    {
+        var output = expression.ToArray();
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            if (token.Code == 0x19 && output[token.Offset + 1] == 0x00)
+            {
+                output[token.Offset + 1] = 0x08;
+            }
+        }
+
+        return output;
+    }
 
     // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1); that
     // text compiles to the integer 0.

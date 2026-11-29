@@ -37,14 +37,26 @@ internal readonly struct Operand
     private readonly CellArea _area;
     private readonly CellArea[]? _more;
 
-    private Operand(OperandKind kind, ExcelValue value, CellArea area, CellArea[]? more, ExcelValue[,]? array)
+    private Operand(OperandKind kind, ExcelValue value, CellArea area, CellArea[]? more, ExcelValue[,]? array, bool arrayClass = false)
     {
         Kind = kind;
         Value = value;
         _area = area;
         _more = more;
         Array = array;
+        IsArrayClass = arrayClass;
     }
+
+    /// <summary>
+    /// Whether a reference came from an array-class token (spec §15.2): operators then work on all its cells, as on an
+    /// array, where a value-class reference gives them one cell.
+    /// </summary>
+    public bool IsArrayClass { get; }
+
+    public Operand AsArrayClass() => new(Kind, Value, _area, _more, Array, arrayClass: true);
+
+    // Whether operators work on this element by element: an array, or an array-class reference.
+    public bool IsArrayLike => Kind == OperandKind.Array || (IsArrayClass && Kind == OperandKind.Reference);
 
     public OperandKind Kind { get; }
 
@@ -93,6 +105,10 @@ internal sealed class FormulaEvaluator
     private int _nameDepth;
     private RecordContext _record = RecordContext.None;
 
+    // An array formula is worked out cell by cell, each cell showing its own element of the result.
+    private bool _arrayFormula;
+    private int _elementRow, _elementColumn;
+
     public FormulaEvaluator(ExcelCalculator calculator) => _calculator = calculator;
 
     // The cell the formula is in.
@@ -118,9 +134,27 @@ internal sealed class FormulaEvaluator
     {
         value = default;
         _record = record;
-        if (formula.IsArrayFormula || formula.IsTable)
+        _arrayFormula = false;
+        ReadOnlySpan<byte> expression = formula.Expression, fixupBytes = formula.Fixups;
+        if (formula.IsTable)
         {
             return false;
+        }
+
+        if (formula.IsArrayFormula)
+        {
+            // The shared expression in the range's top-left cell, worked out for this cell's place in the range.
+            var anchor = formula.IsSharedAnchor ? formula : formula.SharedAnchor is { } at ? Document.Cells.Find(at)?.Formula : null;
+            if (anchor is null || anchor.SharedRange is not { } range || anchor.SharedExpression.IsEmpty)
+            {
+                return false;
+            }
+
+            _arrayFormula = true;
+            _elementRow = cell.Row - range.FirstRow;
+            _elementColumn = cell.Column - range.FirstColumn;
+            expression = anchor.SharedExpression;
+            fixupBytes = anchor.SharedFixups;
         }
 
         Cell = cell;
@@ -128,14 +162,14 @@ internal sealed class FormulaEvaluator
         _arithmetic = default;
         _unsupported = false;
         _nameDepth = 0;
-        var fixups = new FormulaDecompiler.FixupSource(formula.Fixups);
-        Run(formula.Expression, ref fixups, definition: false);
+        var fixups = new FormulaDecompiler.FixupSource(fixupBytes);
+        Run(expression, ref fixups, definition: false);
         if (_unsupported || _count != 1)
         {
             return false;
         }
 
-        var result = ToValue(_stack[0]);
+        var result = _arrayFormula ? Element(_stack[0], _elementRow, _elementColumn) : ToValue(_stack[0]);
         value = _arithmetic.Failed ? ExcelValue.FromError(_arithmetic.Error) : result.IsEmpty ? 0 : result;
         return true;
     }
@@ -190,6 +224,7 @@ internal sealed class FormulaEvaluator
                     // branch is worked out and the function picks one.
                     if ((expression[p] & 0x10) != 0)
                     {
+                        CallClass = 2;
                         Call(4, 1);
                     }
 
@@ -218,6 +253,7 @@ internal sealed class FormulaEvaluator
                     if (fixups.TryNextArray(out var block))
                     {
                         Push(Operand.Of(ReadArray(block)));
+                        ApplyClass(token.RawCode);
                     }
                     else
                     {
@@ -228,12 +264,16 @@ internal sealed class FormulaEvaluator
                 case 0x21 or 0x39:
                 {
                     int number = expression[p] + (token.Code == 0x39 ? 256 : 0);
+                    CallClass = token.RawCode >> 5 & 3;
                     Call(number, ExcelFunctions.Get(number)?.MinArguments ?? 0);
+                    ApplyClass(token.RawCode);
                     break;
                 }
 
                 case 0x22 or 0x3A:
+                    CallClass = token.RawCode >> 5 & 3;
                     Call(expression[p + 1] + (token.Code == 0x3A ? 256 : 0), expression[p] & 0x7F);
+                    ApplyClass(token.RawCode);
                     break;
                 case 0x23 or 0x30:
                 {
@@ -245,6 +285,7 @@ internal sealed class FormulaEvaluator
                     else
                     {
                         PushName(index);
+                        ApplyClass(token.RawCode);
                     }
 
                     break;
@@ -254,6 +295,7 @@ internal sealed class FormulaEvaluator
                 {
                     var (row, column) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)), expression[p + 2], token.Code == 0x2C);
                     Push(Operand.Of(CellArea.Of(row, column)));
+                    ApplyClass(token.RawCode);
                     break;
                 }
 
@@ -263,6 +305,7 @@ internal sealed class FormulaEvaluator
                     var (firstRow, firstColumn) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)), expression[p + 4], offsets);
                     var (lastRow, lastColumn) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p + 2)), expression[p + 5], offsets);
                     Push(Operand.Of(new CellArea(Math.Min(firstRow, lastRow), Math.Max(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstColumn, lastColumn))));
+                    ApplyClass(token.RawCode);
                     break;
                 }
 
@@ -276,6 +319,7 @@ internal sealed class FormulaEvaluator
                     if (!definition && fixups.TryReadMemoryAreas(out var stored))
                     {
                         Push(Operand.Of(ReadAreas(stored)));
+                        ApplyClass(token.RawCode);
                         skipTo = token.Offset + token.Length + expression[p + 3];
                     }
 
@@ -402,6 +446,77 @@ internal sealed class FormulaEvaluator
 
         return array;
     }
+
+    /// <summary>Whether the formula is an array formula, worked out for one cell of its range.</summary>
+    public bool IsArrayFormula => _arrayFormula;
+
+    /// <summary>The class of the function token being called: 1 reference, 2 value, 3 array (spec §15.2).</summary>
+    public int CallClass { get; private set; } = 2;
+
+    // How an operand token's class takes its value (spec §15.2). A value-class token gives one value: in an array formula
+    // the cell's element of a reference or array, otherwise a reference stays for the formula's row or column to pick
+    // from and an array gives its first element. An array-class reference keeps all its cells for the operators.
+    private void ApplyClass(byte rawCode)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        ref var top = ref _stack[_count - 1];
+        switch (rawCode >> 5 & 3)
+        {
+            case 2 when _arrayFormula && top.Kind is OperandKind.Reference or OperandKind.Array:
+                top = Operand.Of(Element(top, _elementRow, _elementColumn));
+                break;
+            case 2 when top.Kind == OperandKind.Array:
+                top = Operand.Of(ToValue(top));
+                break;
+            case 3 when top.Kind == OperandKind.Reference:
+                top = top.AsArrayClass();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The element of a reference or array at a row and column: a dimension of one is repeated, and past the end of
+    /// a longer one is #N/A (docs/Calculation.md).
+    /// </summary>
+    public ExcelValue Element(in Operand operand, int row, int column)
+    {
+        switch (operand.Kind)
+        {
+            case OperandKind.Value:
+                return operand.Value;
+            case OperandKind.Missing:
+                return ExcelValue.Empty;
+            case OperandKind.Reference when operand.AreaCount != 1:
+                return ExcelValue.FromError(ExcelError.Value);
+        }
+
+        var (rows, columns) = Dimensions(operand);
+        int r = rows == 1 ? 0 : row, c = columns == 1 ? 0 : column;
+        if (r >= rows || c >= columns)
+        {
+            return ExcelValue.FromError(ExcelError.NotAvailable);
+        }
+
+        if (operand.Kind == OperandKind.Array)
+        {
+            return operand.Array![r, c];
+        }
+
+        var area = operand.GetArea(0);
+        return CellValue(area.FirstRow + r, area.FirstColumn + c);
+    }
+
+    // The rows and columns of an array or a reference's first area; one by one for a value.
+    public static (int Rows, int Columns) Dimensions(in Operand operand) => operand.Kind switch
+    {
+        OperandKind.Array => (operand.Array!.GetLength(0), operand.Array.GetLength(1)),
+        OperandKind.Reference => (operand.GetArea(0).Rows, operand.GetArea(0).Columns),
+        _ => (1, 1),
+    };
 
     private void Push(Operand operand)
     {
@@ -586,15 +701,63 @@ internal sealed class FormulaEvaluator
             return;
         }
 
-        var left = ToValue(_stack[_count - 2]);
-        var right = ToValue(_stack[_count - 1]);
+        var leftOperand = _stack[_count - 2];
+        var rightOperand = _stack[_count - 1];
         _count--;
-        _stack[_count - 1] = Operand.Of(code switch
+        if (leftOperand.IsArrayLike || rightOperand.IsArrayLike)
         {
-            >= 0x03 and <= 0x07 => Calculate(code, left, right),
-            0x08 => Concatenate(left, right),
-            _ => Compare(code, left, right),
-        });
+            // Element by element, over the larger of each dimension (docs/Calculation.md).
+            var (leftRows, leftColumns) = Dimensions(leftOperand);
+            var (rightRows, rightColumns) = Dimensions(rightOperand);
+            var result = new ExcelValue[Math.Max(leftRows, rightRows), Math.Max(leftColumns, rightColumns)];
+            for (int r = 0; r < result.GetLength(0); r++)
+            {
+                for (int c = 0; c < result.GetLength(1); c++)
+                {
+                    result[r, c] = Operate(code, Element(leftOperand, r, c), Element(rightOperand, r, c));
+                }
+            }
+
+            _stack[_count - 1] = Operand.Of(result);
+            return;
+        }
+
+        _stack[_count - 1] = Operand.Of(Operate(code, ToValue(leftOperand), ToValue(rightOperand)));
+    }
+
+    private ExcelValue Operate(byte code, ExcelValue left, ExcelValue right) => code switch
+    {
+        >= 0x03 and <= 0x07 => Calculate(code, left, right),
+        0x08 => Concatenate(left, right),
+        _ => Compare(code, left, right),
+    };
+
+    // A unary operator, on each element of an array.
+    private void Unary(Func<ExcelValue, ExcelValue> operation)
+    {
+        if (!Require(1))
+        {
+            return;
+        }
+
+        ref var top = ref _stack[_count - 1];
+        if (!top.IsArrayLike)
+        {
+            top = Operand.Of(operation(ToValue(top)));
+            return;
+        }
+
+        var (rows, columns) = Dimensions(top);
+        var result = new ExcelValue[rows, columns];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                result[r, c] = operation(Element(top, r, c));
+            }
+        }
+
+        top = Operand.Of(result);
     }
 
     // An operator returns the error of its first operand that has one (docs/Calculation.md).
@@ -700,23 +863,11 @@ internal sealed class FormulaEvaluator
         };
     }
 
-    private void Negate()
-    {
-        if (Require(1))
-        {
-            var value = ToValue(_stack[_count - 1]);
-            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromError(error));
-        }
-    }
+    private void Negate() => Unary(static value
+        => TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromError(error));
 
-    private void Percent()
-    {
-        if (Require(1))
-        {
-            var value = ToValue(_stack[_count - 1]);
-            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? _arithmetic.Divide(number, 100) : ExcelValue.FromError(error));
-        }
-    }
+    private void Percent() => Unary(value
+        => TryNumber(value, out double number, out var error) ? _arithmetic.Divide(number, 100) : ExcelValue.FromError(error));
 
     // The reference operators: intersection (space), union (comma) and range (colon).
     private void ReferenceOperator(byte code)

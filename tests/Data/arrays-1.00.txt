@@ -1,0 +1,122 @@
+# Array formulas over ranges of every shape, the array functions in array and normal formulas, and their errors (dumper
+# sheet --worksheet), recalculated and saved by Excel 1.00 (Array Formulas; docs/Calculation.md).
+recalc 1
+value T1 1
+value T2 2
+value T3 3
+value U1 10
+value U2 20
+value U3 30
+value V1 4
+value W1 5
+value X1 6
+value W5 1
+value X5 2
+value W6 3
+value X6 4
+value T5 a
+value Y1 3
+value Y2 5
+value Y3 7
+value Y4 10
+value Y5 15
+value Z1 1
+value Z2 2
+value Z3 3
+value Z4 4
+value Z5 5
+value Z7 6
+value Z8 7
+## Operators
+{=T1:T3*2} 3
+{=T1:T3*2} 4
+{=T1:T3*2} 3x2
+{=T1:T3+U1:U3} 3
+{=T1:T3+V1:X1} 3x3
+{=T1:T3+U1:U2} 3
+{=SUM(T1:T3*U1:U3)} 1
+{=SQRT(T1:T3)} 3
+{=T1:T3>1} 3
+{=IF(T1:T3>1,"y","n")} 3
+{=T1:T3&"x"} 3
+{={1,2,3}*2} 1x3
+{={1,2,3}*2} 2x4
+{=W5:X6} 2x2
+{=W5:X6} 3x3
+{=ROW(T1:T3)} 3
+{=COLUMN(V1:X1)} 1x3
+{=5} 2x2
+{=MAX(ABS(T1:T3-2))} 1
+{=AVERAGE(T1:T3-U1)} 1
+{=T1:T3*T5} 3
+{=SUM(T1:T3)} 2
+{=T1:T3} 2
+{=-T1:T3} 3
+{=T1:T3^2} 3
+{=ISERROR(1/(T1:T3-2))} 3
+{=T1:U3*2} 3x2
+{=SUM(IF(T1:T3>1,U1:U3,0))} 1
+{=MIN(T1:T3*-1)} 1
+{=COUNT(T1:T3*1)} 1
+{=W5:X6*V1:X1} 3x3
+{=T1:T3*{1,2}} 3x2
+{=INDEX(W5:X6,2,2)} 2
+{=SUM(W5:X6*W5:X6)} 1
+{=T1:T3=U1:U3/10} 3
+## Array functions
+{=TRANSPOSE(T1:T3)} 1x3
+{=TRANSPOSE(T1:T3)} 2x4
+{=TRANSPOSE(V1:X1)} 3
+{=TRANSPOSE(W5:X6)} 2x2
+{=TRANSPOSE({1,2,3})} 3x2
+{=LINEST(Y1:Y5,Z1:Z5)} 1x2
+{=LINEST(Y1:Y5,Z1:Z5)} 2x3
+{=LINEST(Y1:Y5)} 1x2
+{=LOGEST(Y1:Y5,Z1:Z5)} 1x2
+{=TREND(Y1:Y5,Z1:Z5)} 5
+{=TREND(Y1:Y5,Z1:Z5,Z7:Z8)} 3x2
+{=TREND(Y1:Y5)} 6
+{=GROWTH(Y1:Y5,Z1:Z5)} 5
+{=GROWTH(Y1:Y5,Z1:Z5,Z7:Z8)} 2
+{=TREND(Y1:Y5,Z1:Z5,V1:X1)} 2x3
+{=TREND({1,2,3},{1,2,3},{1E+307,1,2})} 1x3
+{=GROWTH({1,2,4},{1,2,3},{1,1E+10,3})} 1x3
+{=SUM(LINEST(Y1:Y5,Z1:Z5))} 1
+{=LINEST(Y1:Y5,Z1:Z5)*2} 1x2
+## Normal formulas
+=LINEST(Y1:Y5,Z1:Z5)
+=LOGEST(Y1:Y5,Z1:Z5)
+=LINEST(Y1:Y5)
+=TREND(Y1:Y5,Z1:Z5)
+=TREND(Y1:Y5,Z1:Z5,Z7:Z8)
+=GROWTH(Y1:Y5)
+=GROWTH(Y1:Y5,Z1:Z5,Z7)
+=TRANSPOSE(T1:T3)
+=TRANSPOSE(V1:X1)
+=INDEX(LINEST(Y1:Y5,Z1:Z5),2)
+=INDEX(LINEST(Y1:Y5,Z1:Z5),1,2)
+=SUM(LINEST(Y1:Y5,Z1:Z5))
+=COLUMNS(LINEST(Y1:Y5,Z1:Z5))
+=ROWS(TREND(Y1:Y5))
+=ROWS(TRANSPOSE(V1:X1))
+=SUM(TRANSPOSE(T1:T3))
+=SUM(T1:T3*U1:U3)
+=SUM(T1:T3*2)
+=LINEST({1,2},{1,1})
+=LINEST(Y1:Y5,Z1:Z4)
+=LINEST({1,"a",3})
+=LINEST(T1:T5)
+=LOGEST({1,-2,3})
+=LINEST({3,5,7})
+=LINEST({3,5,7},{2,4,8})
+=LINEST({1E+300,2E+300})
+=LINEST(Y1:Y5,Z1:Z5 Z1:Z5)
+=TREND(Y1:Y5,,Z7:Z8)
+=LINEST(W5:X6)
+=LINEST(W5:X6,{1,2;3,4})
+=TREND(W5:X6,W5:X6,Z7:Z8)
+=TREND(Y1:Y5,Z1:Z5,{8,"a"})
+=GROWTH({0,1,2})
+=LINEST({5})
+=TRANSPOSE(5)
+=TRANSPOSE("abc")

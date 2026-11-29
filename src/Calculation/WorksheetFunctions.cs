@@ -53,6 +53,7 @@ internal static partial class WorksheetFunctions
             38 => Not(e, a),
             39 => Mod(e, a),
             40 or 41 or 42 or 43 or 44 or 45 or 47 => Database(e, a, number),
+            49 or 50 or 51 or 52 => Regression(e, a, number),
             46 => Aggregate(e, a, Variance),
             48 => TextFunction(e, a),
             58 or 59 or 60 or 61 => Annuity(e, a, number),
@@ -67,6 +68,7 @@ internal static partial class WorksheetFunctions
             78 => Dimension(a[0], rows: true),
             79 => Dimension(a[0], rows: false),
             84 => Search(e, a),
+            98 => Transpose(e, a[0]),
             103 => Type(e, a[0]),
             177 => Math2(e, a, ExcelMath.Atan2),
             178 => Math1(e, a, ExcelMath.Asin),
@@ -321,6 +323,11 @@ internal static partial class WorksheetFunctions
 
     private static Operand If(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
+        if (a[0].IsArrayLike)
+        {
+            return IfEach(e, a);
+        }
+
         if (!FormulaEvaluator.TryBoolean(e.ToValue(a[0]), out bool condition, out var error))
         {
             return Operand.Of(error);
@@ -332,6 +339,37 @@ internal static partial class WorksheetFunctions
         }
 
         return a.Length > 2 && a[2].Kind != OperandKind.Missing ? a[2] : Operand.Of(false);
+    }
+
+    // IF with an array of conditions in an array formula (`{=IF(A1:A3>1,"y","n")}`): each element picks from the matching
+    // elements of the other two.
+    private static Operand IfEach(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        int rows = 1, columns = 1;
+        foreach (var operand in a)
+        {
+            var (r, c) = FormulaEvaluator.Dimensions(operand);
+            rows = Math.Max(rows, r);
+            columns = Math.Max(columns, c);
+        }
+
+        var result = new ExcelValue[rows, columns];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                if (!FormulaEvaluator.TryBoolean(e.Element(a[0], r, c), out bool condition, out var error))
+                {
+                    result[r, c] = ExcelValue.FromError(error);
+                    continue;
+                }
+
+                int branch = condition ? 1 : 2;
+                result[r, c] = a.Length > branch && a[branch].Kind != OperandKind.Missing ? e.Element(a[branch], r, c) : ExcelValue.FromBoolean(condition);
+            }
+        }
+
+        return Operand.Of(result);
     }
 
     // CHOOSE truncates its index (docs/Calculation.md).
@@ -602,14 +640,28 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        // An array of the rows (or columns) of a longer reference; one value takes its first (docs/Calculation.md).
         var area = a[0].GetArea(0);
-        return Operand.Of((row ? area.FirstRow : area.FirstColumn) + 1);
+        int count = row ? area.Rows : area.Columns;
+        if (count == 1)
+        {
+            return Operand.Of((row ? area.FirstRow : area.FirstColumn) + 1);
+        }
+
+        var result = row ? new ExcelValue[count, 1] : new ExcelValue[1, count];
+        for (int i = 0; i < count; i++)
+        {
+            result[row ? i : 0, row ? 0 : i] = (row ? area.FirstRow : area.FirstColumn) + i + 1;
+        }
+
+        return Operand.Of(result);
     }
 
     private static Operand Dimension(in Operand operand, bool rows) => operand.Kind switch
     {
         OperandKind.Reference => Operand.Of(rows ? operand.GetArea(0).Rows : operand.GetArea(0).Columns),
         OperandKind.Array => Operand.Of(operand.Array!.GetLength(rows ? 0 : 1)),
+        _ when operand.IsError => operand,
         _ => Operand.Of(1),
     };
 

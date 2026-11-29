@@ -365,6 +365,68 @@ public class CalculatorTests
     }
 
     [Theory]
+    [InlineData("{=A1:A3*2}", "C1:C4", "2,4,6,#N/A")]              // each cell its element; past the end #N/A
+    [InlineData("{=A1:A3*2}", "C1:D2", "2,2,4,4")]                 // a dimension of one repeats
+    [InlineData("{=A1:A3+B1:B2}", "C1:C3", "11,22,#N/A")]
+    [InlineData("{=SUM(A1:A3*B1:B3)}", "C1", "140")]               // array-class operands are worked out whole
+    [InlineData("{=IF(A1:A3>1,\"y\",\"n\")}", "C1:C3", "n,y,y")]
+    [InlineData("{=ROW(A1:A3)}", "C1:C3", "1,2,3")]
+    [InlineData("{=TRANSPOSE(A1:A3)}", "C1:E1", "1,2,3")]
+    [InlineData("{=LINEST(E1:E5)}", "C1:D2", "2.9,-0.7,2.9,-0.7")]
+    [InlineData("{=TREND(E1:E5,,A1:A2)}", "C1", "#VALUE!")]
+    [InlineData("{=TREND(E1:E5,E1:E5,D7:D8)}", "C1:C2", "#VALUE!,#VALUE!")] // one text x: the whole result in an array formula
+    [InlineData("=TREND(E1:E5,E1:E5,D7:D8)", "C1", "#VALUE!")]
+    [InlineData("=TREND(E1:E5,{1,2,3,4,5})", "C1", "#REF!")]        // x values of another shape
+    [InlineData("=TREND(E1:E5,E1:E5,{8,\"a\"})", "C1", "8")]         // a normal formula works out only its first element
+    [InlineData("=LINEST(E1:E5)", "C1", "2.9")]
+    [InlineData("=INDEX(LINEST(E1:E5),2)", "C1", "-0.7")]
+    [InlineData("=LINEST(5)", "C1", "#VALUE!")]
+    [InlineData("=LINEST({5})", "C1", "#NUM!")]                     // one value: D is 0
+    [InlineData("=LOGEST({1,-2,3})", "C1", "#NUM!")]
+    [InlineData("=TRANSPOSE(A1:A3)", "C9", "#VALUE!")]              // a value-class range beside neither row nor column
+    public void Arrays_AreExcels(string formula, string range, string expected)
+    {
+        // A1:A3 1, 2, 3; B1:B3 10, 20, 30; E1:E5 3, 5, 7, 10, 15 (m 2.9, b -0.7); D7 text.
+        var document = ExcelDocument.CreateWorksheet();
+        for (int i = 0; i < 3; i++)
+        {
+            document.Cells[$"A{i + 1}"].SetNumber(i + 1);
+            document.Cells[$"B{i + 1}"].SetNumber(10 * (i + 1));
+        }
+
+        double[] ys = [3, 5, 7, 10, 15];
+        for (int i = 0; i < ys.Length; i++)
+        {
+            document.Cells[$"E{i + 1}"].SetNumber(ys[i]);
+        }
+
+        document.Cells["D7"].SetText("a");
+        document.Cells["D8"].SetNumber(8);
+        var area = ExcelRange.Parse(range);
+        if (formula.StartsWith('{'))
+        {
+            document.SetArrayFormula(area, formula[1..^1]);
+        }
+        else
+        {
+            document.Cells[area.FirstRow, area.FirstColumn].SetFormula(ExcelFormula.Parse(formula, document));
+        }
+
+        var calculator = new ExcelCalculator(document);
+        var results = new List<string>();
+        for (int r = area.FirstRow; r <= area.LastRow; r++)
+        {
+            for (int c = area.FirstColumn; c <= area.LastColumn; c++)
+            {
+                Assert.True(calculator.TryEvaluate(new ExcelCellAddress(r, c), out var value));
+                results.Add(value.ToString());
+            }
+        }
+
+        Assert.Equal(expected, string.Join(",", results));
+    }
+
+    [Theory]
     [InlineData(0.0, "0000000000000000")]
     [InlineData(-0.0, "0000000000000000")]
     [InlineData(1.5, "BFF8000000000000")]

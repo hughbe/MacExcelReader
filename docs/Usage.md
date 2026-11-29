@@ -366,8 +366,9 @@ A formula that uses a defined name passes the name's 1-based index as a fix-up w
 `ExcelCalculator` works out formulas as Excel 1.x does ([Calculation](Calculation.md)): the operators give the IEEE
 double Excel gives, a result outside the normal double range is #NUM! or 0, and each function follows Excel's rules,
 its square root one unit low where Excel's is. `TryEvaluate` works out one formula from the values its cells hold now;
-`Recalculate` works out every formula after the cells it depends on and stores the results. A formula it cannot work
-out (a function not implemented yet, an array formula or table, a link to another document) keeps its saved result.
+`Recalculate` works out every formula after the cells it depends on and stores the results. Each cell of an array
+formula gets its own element of the result. A formula it cannot work out (a function not implemented yet, a table, a
+link to another document) keeps its saved result.
 
 ```csharp
 var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)
