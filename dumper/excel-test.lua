@@ -402,6 +402,13 @@ local function wait_for_alert(text, seconds)
       local t = dialog_text(w.address)
       if t:find(text, 1, true) then return end
       say("dialog: " .. t)
+      -- The next --answer, typed into a dialog with a text field (INPUT's), whose text is selected as it opens.
+      if has_edit_text(w.address) and #CONFIG.answers > 0 then
+        local answer = table.remove(CONFIG.answers, 1)
+        type_text(answer)
+        wait(1)
+        say("answered \"" .. answer .. "\"")
+      end
       -- Each --click item the dialog has, before Return. A check box already ticked, as Print's Preview box stays
       -- from one Print to the next, is left as it is.
       for _, name in ipairs(CONFIG.clicks) do

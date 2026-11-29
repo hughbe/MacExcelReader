@@ -837,14 +837,24 @@ public sealed class ExcelDocument
                 continue;
             }
 
+            // A volatile formula (19 01, spec §15.2) is recalculated every time rather than through Excel's dependencies,
+            // so Open never sees its references: =D20+NOW() and =AREAS(D20) leave the table as it is (`Grow` samples).
             var at = (entry.Row, entry.Column);
             if (Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
                 && !UsesName(record.Slice(15, record[14])))
             {
-                AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref rows, ref columns);
+                if (!IsVolatile(record.Slice(15, record[14])))
+                {
+                    AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref rows, ref columns);
+                }
             }
             else if (entry.GetCell().Formula is { } formula)
             {
+                if (IsVolatile(formula.Expression))
+                {
+                    continue;
+                }
+
                 AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref rows, ref columns);
                 AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref rows, ref columns);
             }
@@ -852,6 +862,8 @@ public sealed class ExcelDocument
 
         return (rows, columns);
     }
+
+    private static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
     private static bool UsesName(ReadOnlySpan<byte> expression)
     {

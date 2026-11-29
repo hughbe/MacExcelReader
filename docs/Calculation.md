@@ -196,7 +196,8 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
   `ABSREF("R[1]C:R[2]C", reference)` reads R1C1 text relative to the reference's first cell, and `RELREF(reference,
   relative to)` writes it (`R[2]C:R[3]C`). `DEREF(reference)` is its value, a range's cell in the formula's row or
   column.
-* `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6), a
+* `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6,
+  a positive offset with no plus sign, `RC[4]`, unlike SYLK's `RC[+4]`), a
   constant as its text and an empty cell as empty text. `GET.NAME(name)` gives a definition the same way
   (`=R1C11`), or the value `ARGUMENT` bound (`=7`); a name with no definition is an error.
 * `SET.NAME(name, value)` defines a name on the macro sheet and gives TRUE: a reference as an absolute one
@@ -215,7 +216,8 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 * `FOR(counter, start, end, step)` runs the cells down to its `NEXT()` while the counter has not passed `end`, NEXT
   adding `step` (1 if left out; down for a negative one, by halves for 0.5). A loop that starts past its end is
   skipped. The counter is a name on the macro sheet holding its value (spec §11), so it ends a step past `end`
-  (6 after 1 to 5) and SET.NAME of it changes the loop: set to 10 inside 1 to 3, the loop ends at its NEXT.
+  (6 after 1 to 5), and NEXT reads it back: SET.NAME of it to 2 inside 1 to 3 makes the loop go on from there, and
+  to 10 ends it. A loop whose start and step are whole numbers ends when its counter is not (SET.NAME of 1.5).
   `WHILE(test)` runs to its `NEXT()` while the test is TRUE, skipping when it starts FALSE. `BREAK()` leaves the
   innermost loop, carrying on after its NEXT. Loops nest; a NEXT is matched to its FOR or WHILE down the column.
 * `REFTEXT(reference, a1)` gives a reference's first area as absolute text, R1C1 style (`R1C25:R2C25`) unless `a1`
@@ -244,9 +246,11 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   18 whether remote references update, 19 precision as displayed, 20 the 1904 date system (always TRUE), 21 and
   22 the standard font's name and size, 23 to 26 its bold, italic, underline and strike-through (FALSE). Any other
   type is #VALUE!.
-* `GET.WINDOW(type)` reports the active window: 1 its title, 2 its number, 3 to 6 its place and size, 7 hidden, 8
-  formulas shown, 9 gridlines, 10 headings, 11 zeros, 12 its gridline colour, 13 and 14 its first column and row
-  showing, 15 and 16 how many columns and rows show, 17 the active pane, 18 and 19 its splits. `GET.WORKSPACE(type)`
+* `GET.WINDOW(type)` reports the active window: 1 its title, 2 its number, 3 to 6 its place and size (its saved
+  content rectangle's left + 1, top − 17, width, and height + 18 for the title bar: `MOVE(30,60)` and
+  `SIZE(300,200)` leave left 29, top 77, right 329, bottom 259), 7 hidden, 8 formulas shown, 9 gridlines, 10
+  headings, 11 zeros, 12 its gridline colour, 13 and 14 its first column and row showing, 15 and 16 how many
+  columns and rows show, fractions of the last included (3.4266666666667), 17 the active pane, 18 and 19 its splits. `GET.WORKSPACE(type)`
   reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 4 whether references show R1C1 style, and the
   screen, memory and bars showing for the rest, to 19. Past those, both are #VALUE!.
 * `WAIT(time)` pauses until a time; the runner does not wait.
@@ -320,9 +324,18 @@ learns what is open from `ExcelMacroRunner.Windows`):
   document's. A document with no links, or one that is not open, gives #N/A.
 * `ALERT(message, type)` and `INPUT(prompt, type, title)` wait for someone at the keyboard, so the runner asks the
   `Alert` and `Input` the host sets. ALERT gives TRUE for OK and FALSE for Cancel, which only type 1 offers. INPUT
-  gives FALSE for Cancel; what was typed is read as `FORMULA` reads typed text and then given the type as `ARGUMENT`
-  gives its value one (1 number, 2 text, 4 logical) **(assumed)**: the harness cannot type into Excel's dialog.
-  INPUT of formulas, references and arrays (types 0, 8 and 64) is not carried out.
+  gives FALSE for Cancel, and reads an answer this way (Excel 1.5, answered by the harness, `Macro Open Items`):
+  * Type 0 gives a formula as R1C1 text relative to the active cell: `=E1*2` with A1 active is `=RC[4]*2`.
+  * Any other formula is worked out on the active document and its value given the type: `=1+2` is 3, or `"3"` for
+    type 2.
+  * Type 8 reads a reference, A1 style, on the active document (`$E$1`), and type 64 an array in braces (`{1,2}`).
+  * Where the type takes text (2, 7), anything else is the text as typed: `5` for type 7 is `"5"`.
+  * Otherwise the answer is read as a typed entry (Text and conversion, below), an error constant included, and given
+    the type as `ARGUMENT` gives its value one: `12%` is 0.12, `1/2/84` 29221, `1` for type 4 TRUE, `#N/A` for 16
+    #N/A.
+  * An answer the type cannot take (`abc` for type 1) brings up "Number is invalid" and is asked for again.
+* `MOVE(x, y)` and `SIZE(width, height)` move and size the active window: the runner changes its saved rectangle as
+  GET.WINDOW reads it (below).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move.
@@ -520,6 +533,7 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* Why Excel 1.5 left a FOR counter that SET.NAME had changed (`r` in `Macro Loops`) as it was before the FOR,
-  #N/A, where the runner leaves the value NEXT gave it.
-* How INPUT reads what was typed, and INPUT of formulas, references and arrays.
+* Why Excel 1.5 left a FOR counter that SET.NAME had set to 10 or 1.5 as it was before the FOR, #N/A, where the
+  runner leaves the value SET.NAME gave it; one set to 2 kept it (`Macro Loops`, `Macro Open Items`).
+* GET.WINDOW's columns and rows showing (15, 16), zeros, colour, panes and splits, which the runner does not
+  answer.

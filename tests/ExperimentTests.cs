@@ -2518,8 +2518,116 @@ public class ExperimentTests
             matched++;
         }
 
-        Assert.All(unsupported, text => Assert.Matches(@"GET\.(DOCUMENT\((2|4|5|8|18)[,)]|WINDOW\(([3-7]|1[0-2]|1[7-9])\)|WORKSPACE\(([35-9]|1[0-9])\))", text));
+        Assert.All(unsupported, text => Assert.Matches(@"GET\.(DOCUMENT\((2|4|5|8|18)[,)]|WINDOW\((7|1[12]|1[5-9])\)|WORKSPACE\(([35-9]|1[0-9])\))", text));
         Assert.Equal(222, matched + unsupported.Count);                // of 225: Excel saved C123:C125 empty (spec §12)
+    }
+
+    [Fact]
+    public void MacroOpenItems_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 ran Go (tests/Data/macro-open-items.txt) on OW: 16 INPUTs answered by the harness and an ALERT
+        // answered OK, then FOR loops whose counter SET.NAME changes, then MOVE, SIZE and GET.WINDOW, storing each
+        // result in OM's cells. The runner, given the same answers, stores the same.
+        const string folder = "Excel 1.5/Macro Open Items/";
+        string[] answers = ["12.5", "12", "true", "1/2/84", "=1+2", "=1+2", "abc", "5", "$E$1", "=E1*2", "#N/A", "{1,2}", "12%", " 7 ", "1", "abc", "9"];
+        var excel = Load(folder + "OM saved");
+        ExcelMacroRunner Runner(ExcelDocument macros)
+        {
+            var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Open Items Input")));
+            var queue = new Queue<string>(answers);
+            var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+            {
+                ActiveDocument = sheet,
+                DocumentResolver = name => name == "OM saved" ? macros : null,
+                Input = (_, _, _) => queue.Dequeue(),
+                Alert = (_, _) => true,
+            };
+            runner.Windows.AddRange(["OW", "OM saved", "Driver", "Worksheet1"]);
+            return runner;
+        }
+
+        int Row(ExcelDocument macros, string start)
+            => Enumerable.Range(0, 100).First(row => macros.Cells.Find(row, 2)?.Formula?.ToText(macros).StartsWith(start, StringComparison.Ordinal) == true);
+
+        void Same(ExcelMacroRunner runner, string cell)
+        {
+            var address = ExcelCellAddress.Parse(cell);
+            Assert.Equal(excel.Cells[address].Value.ToString(), runner.GetMacroValue(address).ToString());
+        }
+
+        // INPUT and ALERT, the macro cut before the first FOR.
+        var macros = Load(folder + "OM saved");
+        macros.Cells[Row(macros, "=FOR(\"r\""), 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = Runner(macros);
+        Assert.True(runner.Run("Go"));
+        for (int row = 1; row <= 17; row++)
+        {
+            Same(runner, "Y" + row);
+        }
+
+        // The loops, from the first FOR to MOVE. Excel left r and r2, set to 1.5 and 10 inside their loops, at their
+        // #N/A (Z2, Z3, Z8, Z9), an open question (docs/Calculation.md); t kept 2, and each loop ended at its NEXT.
+        macros = Load(folder + "OM saved");
+        macros.Cells[Row(macros, "=MOVE("), 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        foreach (string counter in new[] { "Z1", "Z4", "Z7", "Z10" })
+        {
+            macros.Cells[counter].SetNumber(0);                            // as built, before Excel's run counted
+        }
+
+        runner = Runner(macros);
+        Assert.True(runner.Run(new ExcelCellAddress(Row(macros, "=FOR(\"r\""), 2)));
+        foreach (string cell in new[] { "Z1", "Z4", "Z5", "Z6", "Z7", "Z10", "Z11" })
+        {
+            Same(runner, cell);
+        }
+
+        // GET.WINDOW after MOVE(30,60) and SIZE(300,200), type by type; the types only Excel knows are not carried out.
+        var unsupported = new List<int>();
+        for (int type = 1; type <= 19; type++)
+        {
+            macros = Load(folder + "OM saved");
+            int move = Row(macros, "=MOVE(");
+            macros.Cells[move + 2, 2].SetFormula(ExcelFormula.Parse($"=SET.VALUE(AA{type},GET.WINDOW({type}))", macros, ExcelVersion.Excel150));
+            macros.Cells[move + 3, 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+            runner = Runner(macros);
+            if (!runner.Run(new ExcelCellAddress(move, 2)))
+            {
+                unsupported.Add(type);
+                continue;
+            }
+
+            Same(runner, "AA" + type);
+        }
+
+        Assert.Equal([7, 11, 12, 15, 16, 17, 18, 19], unsupported);
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/Grow Hidden")]
+    [InlineData("Excel 1.00/Grow Row")]
+    [InlineData("Excel 1.00/Grow Isref")]
+    [InlineData("Excel 1.00/Grow Areas")]
+    [InlineData("Excel 1.00/Grow Columns")]
+    [InlineData("Excel 1.00/Grow Volatile")]
+    [InlineData("Excel 1.00/Grow Index")]
+    [InlineData("Excel 1.00/Grow Mixed")]
+    [InlineData("Excel 1.5/Grow Cell 1.5")]
+    [InlineData("Excel 1.5/Grow Hidden 1.5")]
+    [InlineData("Excel 1.5/Grow Row 1.5")]
+    [InlineData("Excel 1.5/Grow Isref 1.5")]
+    [InlineData("Excel 1.5/Grow Areas 1.5")]
+    [InlineData("Excel 1.5/Grow Plain 1.5")]
+    public void TableSize_CoversTheReferencesExcelCounts(string sample)
+    {
+        // Each sheet's one formula, in B4, refers to D20, and the library wrote its table grown to cover it. Excel kept
+        // the table for =D20 (in a hidden column too), ROW(D20) and ISREF(D20), and shrank it back for a volatile
+        // formula: AREAS, COLUMNS, INDEX, CELL, or NOW or ROWS beside D20 (spec §6.1). The library, saving the sheet with
+        // its formula entered again, gives the same size.
+        var document = Load(sample);
+        int rows = document.Cells.RowCount, columns = document.Cells.ColumnCount;
+        document.Cells["B4"].SetFormula(document.Cells["B4"].Formula!);
+        var saved = ExcelDocument.Read(document.ToArray());
+        Assert.Equal((rows, columns), (saved.Cells.RowCount, saved.Cells.ColumnCount));
     }
 
     [Fact]

@@ -172,13 +172,17 @@ public class MacroRunnerTests
     [Theory]
     [InlineData(1, "12.5", "12.5")]
     [InlineData(2, "12", "12")]                                     // a number, as text
-    [InlineData(1, "abc", "#VALUE!")]
+    [InlineData(1, "abc|9", "9")]                                   // asked again after an answer the type cannot take
+    [InlineData(7, "5", "5")]                                       // a type taking text keeps the text
+    [InlineData(1, "=2+3", "5")]                                    // a formula is worked out
+    [InlineData(16, "#N/A", "#VALUE!")]
     [InlineData(4, "true", "TRUE")]
     [InlineData(1, null, "FALSE")]                                  // Cancel
     public void Input_ReadsTheAnswerAsItsType(int type, string? answer, string value)
     {
         var (runner, sheet) = Build("=SET.VALUE(Z1,INPUT(\"How many?\"," + type + ",\"Count\"))", "=SELECT(!$B$1)", "=FORMULA(IF(ISERROR(Z1),\"#VALUE!\",Z1&\"\"))", "=RETURN()");
-        runner.Input = (prompt, kind, title) => prompt == "How many?" && kind == type && title == "Count" ? answer : "wrong";
+        var answers = answer is null ? new Queue<string?>([null]) : new Queue<string?>(answer.Split('|'));
+        runner.Input = (prompt, kind, title) => prompt == "How many?" && kind == type && title == "Count" ? answers.Dequeue() : "wrong";
         Assert.True(runner.Run("Go"));
         Assert.Equal(value, sheet.Cells["B1"].Value.ToString());
     }
@@ -208,15 +212,9 @@ public class MacroRunnerTests
     [InlineData("=FORMULA(INDEX(DOCUMENTS(),1))")]                  // what is open is not known
     [InlineData("=FORMULA(ALERT(\"Go on?\",1))")]                   // nobody to answer
     [InlineData("=FORMULA(INPUT(\"How many?\",1))")]
-    [InlineData("=FORMULA(INPUT(\"Where?\",8))")]                   // a reference
     public void Run_IsFalseForWhatTheHostCannotAnswer(string step)
     {
         var (runner, _) = Build("=SELECT(!$B$1)", step, "=RETURN()");
-        if (step.Contains("Where?", StringComparison.Ordinal))
-        {
-            runner.Input = (_, _, _) => "$A$1";
-        }
-
         Assert.False(runner.Run("Go"));
     }
 

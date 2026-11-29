@@ -1,0 +1,99 @@
+# INPUT answered by the harness (excel-test run --answer, in this order: 12.5|12|true|1/2/84|=1+2|=1+2|abc|5|$E$1|=E1*2|#N/A|{1,2}|12%| 7 |1|abc|9|)
+# and ALERT answered OK, FOR loops whose counter SET.NAME changes, and MOVE, SIZE and GET.WINDOW, run by Excel 1.5
+# (the Macro Open Items folder: OM saved, holding the answers, and OW saved). Driver opened OM and OW, then ran
+# =RUN("'OM saved'!Go") on OW (tests/Data/Macro Open Items Input is OW as built). The macro sheet:
+external !
+name Go =$C$1 command g
+name r =#N/A
+name s =#N/A
+name r2 =#N/A
+name t =#N/A
+cell C1 =ERROR(FALSE)
+cell C2 =SET.VALUE(Y1,INPUT("a",1))
+cell C3 =SET.VALUE(Y2,INPUT("b",2))
+cell C4 =SET.VALUE(Y3,INPUT("c",4))
+cell C5 =SET.VALUE(Y4,INPUT("d",1))
+cell C6 =SET.VALUE(Y5,INPUT("e",1))
+cell C7 =SET.VALUE(Y6,INPUT("f",2))
+cell C8 =SET.VALUE(Y7,INPUT("g",7))
+cell C9 =SET.VALUE(Y8,INPUT("h",7))
+cell C10 =SET.VALUE(Y9,REFTEXT(INPUT("i",8)))
+cell C11 =SET.VALUE(Y10,INPUT("j",0))
+cell C12 =SET.VALUE(Y11,INPUT("k",16))
+cell C13 =SET.VALUE(Y12,INDEX(INPUT("l",64),1,2))
+cell C14 =SET.VALUE(Y13,INPUT("m",1))
+cell C15 =SET.VALUE(Y14,INPUT("n",1))
+cell C16 =SET.VALUE(Y15,INPUT("o",4))
+cell C17 =SET.VALUE(Y16,INPUT("p",1))
+cell C18 =SET.VALUE(Y17,ALERT("q",1))
+cell C19 =FOR("r",1,3)
+cell C20 =SET.VALUE(Z1,Z1+1)
+cell C21 =IF(Z1>5,BREAK())
+cell C22 =SET.NAME("r",1.5)
+cell C23 =SET.VALUE(Z2,GET.NAME("r"))
+cell C24 =NEXT()
+cell C25 =SET.VALUE(Z3,GET.NAME("r"))
+cell C26 =FOR("s",1,3)
+cell C27 =SET.VALUE(Z4,Z4+1)
+cell C28 =SET.VALUE(Z5,GET.NAME("s"))
+cell C29 =NEXT()
+cell C30 =SET.VALUE(Z6,GET.NAME("s"))
+cell C31 =FOR("r2",1,3)
+cell C32 =SET.VALUE(Z7,Z7+1)
+cell C33 =SET.NAME("r2",10)
+cell C34 =SET.VALUE(Z8,GET.NAME("r2"))
+cell C35 =NEXT()
+cell C36 =SET.VALUE(Z9,GET.NAME("r2"))
+cell C37 =FOR("t",1,3)
+cell C38 =SET.VALUE(Z10,Z10+1)
+cell C39 =SET.NAME("t",2)
+cell C40 =IF(Z10>4,BREAK())
+cell C41 =NEXT()
+cell C42 =SET.VALUE(Z11,GET.NAME("t"))
+cell C43 =MOVE(30,60)
+cell C44 =SIZE(300,200)
+cell C45 =SET.VALUE(AA1,GET.WINDOW(1))
+cell C46 =SET.VALUE(AA2,GET.WINDOW(2))
+cell C47 =SET.VALUE(AA3,GET.WINDOW(3))
+cell C48 =SET.VALUE(AA4,GET.WINDOW(4))
+cell C49 =SET.VALUE(AA5,GET.WINDOW(5))
+cell C50 =SET.VALUE(AA6,GET.WINDOW(6))
+cell C51 =SET.VALUE(AA7,GET.WINDOW(7))
+cell C52 =SET.VALUE(AA8,GET.WINDOW(8))
+cell C53 =SET.VALUE(AA9,GET.WINDOW(9))
+cell C54 =SET.VALUE(AA10,GET.WINDOW(10))
+cell C55 =SET.VALUE(AA11,GET.WINDOW(11))
+cell C56 =SET.VALUE(AA12,GET.WINDOW(12))
+cell C57 =SET.VALUE(AA13,GET.WINDOW(13))
+cell C58 =SET.VALUE(AA14,GET.WINDOW(14))
+cell C59 =SET.VALUE(AA15,GET.WINDOW(15))
+cell C60 =SET.VALUE(AA16,GET.WINDOW(16))
+cell C61 =SET.VALUE(AA17,GET.WINDOW(17))
+cell C62 =SET.VALUE(AA18,GET.WINDOW(18))
+cell C63 =SET.VALUE(AA19,GET.WINDOW(19))
+cell C64 =ACTIVATE("OM saved")
+cell C65 =SAVE()
+cell C66 =ACTIVATE("OW")
+cell C67 =RETURN()
+value Z1 0
+value Z4 0
+value Z7 0
+value Z10 0
+## Macros
+=1
+
+# The Grow samples: one formula in B4 each, built with the library's table grown to cover it and saved by Excel:
+# Grow Areas 1.5: =AREAS(D20)
+# Grow Areas: =AREAS(D20)
+# Grow Cell 1.5: =CELL("width",D20)
+# Grow Columns: =COLUMNS(D20:E30)
+# Grow Hidden 1.5: =D20
+# Grow Hidden: =D20
+# Grow Index: =INDEX(D20:D21,1)
+# Grow Isref 1.5: =ISREF(D20)
+# Grow Isref: =ISREF(D20)
+# Grow Mixed: =D20+ROWS(A1)
+# Grow Plain 1.5: =D20
+# Grow Row 1.5: =ROW(D20)
+# Grow Row: =ROW(D20)
+# Grow Volatile: =D20+NOW()

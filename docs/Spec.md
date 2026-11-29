@@ -485,7 +485,11 @@ formula is `=D20` in A1 with a 21 × 5 table (last-index form) whatever size the
   `B2:B16384`) does not count for rows and one running to column IV (`1:3`, `B2:IV2`) not for columns;
 * the definition of every name a formula uses, followed through the names it uses in turn, with relative rows
   and columns taken from the cell that uses the name (§11). A name no formula uses does not count;
-* not a reference to another document (§10).
+* not a reference to another document (§10);
+* nothing in a volatile formula (one starting `19 01`, §15.2: INDEX, RAND, NOW, AREAS, ROWS, COLUMNS and Excel
+  1.5's CELL), which Excel recalculates every time rather than through its dependencies: `=D20+NOW()`,
+  `=AREAS(D20)`, `=INDEX(D20:D21,1)` and `=CELL("width",D20)` leave the table as it is, while `=ROW(D20)`,
+  `=ISREF(D20)` and `=D20` in a hidden column grow it (the `Grow` samples, Excel 1.00 and 1.5).
 
 Excel 1.00 saved `Referenced Cells`, whose formulas in A1:A7 are `=D20`, `=SUM(50:51)`, `=SUM(F:G)`,
 `=SUM(B2:B16384)`, `=SUM(B2:IV2)`, `=Far` (a name for `$Z$90`) and `=Other!K99`, with a 91 × 27 table, from a
@@ -2440,9 +2444,6 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
-* Which references grow a worksheet's table (§6.1): Excel 1.5 saved `Functions 1.5 Edges`, whose `=CELL("width",S1)`
-  refers to S1 in a hidden column, with 18 columns, not covering S **(unknown)**: whether information functions'
-  references, hidden columns or Excel 1.5 itself make the difference.
 
 ---
 

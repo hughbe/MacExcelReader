@@ -77,13 +77,14 @@ internal static class FormulaDecompiler
     }
 
     /// <summary>
-    /// Appends a cell formula's expression in R1C1 style, as Excel's SYLK export writes it: relative references as
-    /// offsets from <paramref name="cell"/>, such as <c>R[-1]C[+2]</c>.
+    /// Appends a cell formula's expression in R1C1 style: relative references as offsets from <paramref name="cell"/>,
+    /// such as <c>R[-1]C[+2]</c> as Excel's SYLK export writes them, or <c>R[-1]C[2]</c> without the plus sign as its
+    /// macro functions do (INPUT's formula text, `Macro Open Items`).
     /// </summary>
-    internal static void AppendR1C1(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, ExcelCellAddress cell)
+    internal static void AppendR1C1(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, ExcelCellAddress cell, bool plusSign = true)
     {
         var fixups = new FixupSource(fixupBytes);
-        Write(ref text, expression, fixups, document, new References(cell, r1c1: true));
+        Write(ref text, expression, fixups, document, new References(cell, r1c1: true, plusSign));
     }
 
     /// <summary>
@@ -98,16 +99,19 @@ internal static class FormulaDecompiler
         Write(ref text, name.Definition.Span, fixups, document, new References(relativeTo, r1c1: false));
     }
 
-    internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document)
+    internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, bool plusSign = true)
     {
         var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
-        Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true));
+        Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true, plusSign));
     }
 
     // How references are written: A1 style, with a definition's relative parts placed relative to Origin, or R1C1
     // style, with a cell formula's relative parts written as offsets from Origin, the formula's cell.
-    private readonly struct References(ExcelCellAddress origin, bool r1c1)
+    private readonly struct References(ExcelCellAddress origin, bool r1c1, bool plusSign = true)
     {
+        // Whether an R1C1 offset above 0 has its plus sign (R[+1]), as SYLK writes it; the macro functions write R[1].
+        public bool PlusSign { get; } = plusSign;
+
         public ExcelCellAddress Origin { get; } = origin;
 
         public bool R1C1 { get; } = r1c1;
@@ -260,7 +264,7 @@ internal static class FormulaDecompiler
                         bool definition = token.Code == 0x2C;
                         if (references.R1C1)
                         {
-                            AppendCellR1C1(ref text, rowWord, expression[p + 2], references.Origin, offsets: definition);
+                            AppendCellR1C1(ref text, rowWord, expression[p + 2], references.Origin, offsets: definition, references.PlusSign);
                         }
                         else
                         {
@@ -599,7 +603,7 @@ internal static class FormulaDecompiler
     {
         if (references.R1C1)
         {
-            AppendAreaR1C1(ref text, firstRowWord, lastRowWord, firstColumn, lastColumn, references.Origin, definition);
+            AppendAreaR1C1(ref text, firstRowWord, lastRowWord, firstColumn, lastColumn, references.Origin, definition, references.PlusSign);
             return;
         }
 
@@ -649,44 +653,44 @@ internal static class FormulaDecompiler
     // A reference in R1C1 style: R5C2 for an absolute row and column, R[-1]C[+2] for relative ones, and R or C for
     // an offset of 0. A cell formula's relative parts are positions, written as offsets from `origin`; a name
     // definition's are already offsets (spec §11).
-    private static void AppendCellR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets)
+    private static void AppendCellR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets, bool plus)
     {
-        AppendRowR1C1(ref text, rowWord, origin, offsets);
-        AppendColumnR1C1(ref text, rowWord, column, origin, offsets);
+        AppendRowR1C1(ref text, rowWord, origin, offsets, plus);
+        AppendColumnR1C1(ref text, rowWord, column, origin, offsets, plus);
     }
 
     // An area in R1C1 style. As in A1 style, one that spans every column is written as rows (R1:R3) and one that
     // spans every row as columns (C1:C2).
-    private static void AppendAreaR1C1(ref TextBuffer text, ushort firstRowWord, ushort lastRowWord, byte firstColumn, byte lastColumn, ExcelCellAddress origin, bool offsets)
+    private static void AppendAreaR1C1(ref TextBuffer text, ushort firstRowWord, ushort lastRowWord, byte firstColumn, byte lastColumn, ExcelCellAddress origin, bool offsets, bool plus)
     {
         // Unlike A1 style, a single row or column is written once: R[-20], not R[-20]:R[-20].
         if (firstColumn == 0 && lastColumn == ExcelCellGrid.MaxColumns - 1)
         {
-            AppendRowR1C1(ref text, firstRowWord, origin, offsets);
+            AppendRowR1C1(ref text, firstRowWord, origin, offsets, plus);
             if (lastRowWord != firstRowWord)
             {
                 text.Append(':');
-                AppendRowR1C1(ref text, lastRowWord, origin, offsets);
+                AppendRowR1C1(ref text, lastRowWord, origin, offsets, plus);
             }
         }
         else if (RowWord.Row(firstRowWord) == 0 && RowWord.Row(lastRowWord) == ExcelCellGrid.MaxRows - 1)
         {
-            AppendColumnR1C1(ref text, firstRowWord, firstColumn, origin, offsets);
+            AppendColumnR1C1(ref text, firstRowWord, firstColumn, origin, offsets, plus);
             if (lastColumn != firstColumn || (lastRowWord & RowWord.ColumnRelative) != (firstRowWord & RowWord.ColumnRelative))
             {
                 text.Append(':');
-                AppendColumnR1C1(ref text, lastRowWord, lastColumn, origin, offsets);
+                AppendColumnR1C1(ref text, lastRowWord, lastColumn, origin, offsets, plus);
             }
         }
         else
         {
-            AppendCellR1C1(ref text, firstRowWord, firstColumn, origin, offsets);
+            AppendCellR1C1(ref text, firstRowWord, firstColumn, origin, offsets, plus);
             text.Append(':');
-            AppendCellR1C1(ref text, lastRowWord, lastColumn, origin, offsets);
+            AppendCellR1C1(ref text, lastRowWord, lastColumn, origin, offsets, plus);
         }
     }
 
-    private static void AppendRowR1C1(ref TextBuffer text, ushort rowWord, ExcelCellAddress origin, bool offsets)
+    private static void AppendRowR1C1(ref TextBuffer text, ushort rowWord, ExcelCellAddress origin, bool offsets, bool plus)
     {
         text.Append('R');
         int row = RowWord.Row(rowWord);
@@ -699,11 +703,11 @@ internal static class FormulaDecompiler
             // Excel 1.00 reads a definition's 14-bit row offset with the relative-column flag (bit 14) as its sign
             // bit, inverted: with an absolute column −1 is R[-1], but with a relative column −3 is R[+16381]
             // (Relative Names sample; docs/Sylk.md).
-            AppendOffset(ref text, offsets ? row - (RowWord.IsColumnRelative(rowWord) ? 0 : RowWord.RowMask + 1) : row - origin.Row);
+            AppendOffset(ref text, offsets ? row - (RowWord.IsColumnRelative(rowWord) ? 0 : RowWord.RowMask + 1) : row - origin.Row, plus);
         }
     }
 
-    private static void AppendColumnR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets)
+    private static void AppendColumnR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets, bool plus)
     {
         text.Append('C');
         if (!RowWord.IsColumnRelative(rowWord))
@@ -712,11 +716,11 @@ internal static class FormulaDecompiler
         }
         else
         {
-            AppendOffset(ref text, offsets ? (sbyte)column : column - origin.Column);
+            AppendOffset(ref text, offsets ? (sbyte)column : column - origin.Column, plus);
         }
     }
 
-    private static void AppendOffset(ref TextBuffer text, int offset)
+    private static void AppendOffset(ref TextBuffer text, int offset, bool plus)
     {
         if (offset == 0)
         {
@@ -724,7 +728,7 @@ internal static class FormulaDecompiler
         }
 
         text.Append('[');
-        if (offset > 0)
+        if (offset > 0 && plus)
         {
             text.Append('+');
         }

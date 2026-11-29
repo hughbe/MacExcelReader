@@ -147,7 +147,8 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Error or FunctionNumber.Select or FunctionNumber.DefineName or FunctionNumber.Echo or
             FunctionNumber.DeleteName or FunctionNumber.CalculateNow or FunctionNumber.Run or FunctionNumber.Message or
             FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep or FunctionNumber.Documents or
-            FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input;
+            FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input or
+            FunctionNumber.Move or FunctionNumber.Size;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -179,8 +180,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                 return Links(e, a, active);
             case FunctionNumber.Alert:
                 return Alert(e, a);
+            case FunctionNumber.Move or FunctionNumber.Size:
+                return MoveOrSize(e, a, active, move: number == FunctionNumber.Move);
             case FunctionNumber.Input:
-                return Input(e, a);
+                return Input(e, a, active);
             case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
             case FunctionNumber.Selection:
@@ -393,6 +396,35 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return row;
     }
 
+    // MOVE(x, y) and SIZE(width, height) on the active document's window, its saved content rectangle following as
+    // GET.WINDOW reads it: left = x − 1, top = y + 17, right = left + width, bottom = top + height − 18 (`Macro Open
+    // Items`). Another window named as the third argument is not carried out.
+    private Operand MoveOrSize(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, bool move)
+    {
+        if (active is null || active.Document.Windows.Count == 0 || a.Length < 2 || (a.Length > 2 && a[2].Kind != OperandKind.Missing)
+            || !FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double first, out _) || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double second, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var window = active.Document.Windows[0];
+        short width = (short)(window.Right - window.Left), height = (short)(window.Bottom - window.Top);
+        if (move)
+        {
+            window.Left = (short)(Math.Truncate(first) - 1);
+            window.Top = (short)(Math.Truncate(second) + 17);
+        }
+        else
+        {
+            width = (short)Math.Truncate(first);
+            height = (short)(Math.Truncate(second) - 18);
+        }
+
+        window.Right = (short)(window.Left + width);
+        window.Bottom = (short)(window.Top + height);
+        return Operand.Of(true);
+    }
+
     // ALERT(message, type): TRUE for OK, FALSE for Cancel, which only type 1 offers.
     private Operand Alert(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -406,12 +438,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return Operand.Of((int)type != 1 || ok);
     }
 
-    // INPUT(prompt, type, title): what was typed, read as a typed entry and given the type as ARGUMENT gives its
-    // value one (1 number, 2 text, 4 logical, added together); FALSE for Cancel. Formulas, references and arrays (0, 8,
-    // 64) are not carried out.
-    private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    // INPUT(prompt, type, title) (Excel 1.5, `Macro Open Items`): FALSE for Cancel; otherwise what was typed, asked for
+    // again until the type can take it, as Excel asks after "Number is invalid".
+    private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
     {
-        if (Runner.Input is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string prompt, out _)
+        if (Runner.Input is null || active is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string prompt, out _)
             || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double typeNumber, out _))
         {
             return Operand.Missing;
@@ -419,13 +450,133 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
 
         int type = (int)typeNumber;
         string title = "Input";
-        if (type is <= 0 or > 7 || (a.Length > 2 && a[2].Kind != OperandKind.Missing && !FormulaEvaluator.TryText(e.ToValue(a[2]), out title, out _)))
+        if (type < 0 || (type & ~(1 | 2 | 4 | 8 | 16 | 64)) != 0
+            || (a.Length > 2 && a[2].Kind != OperandKind.Missing && !FormulaEvaluator.TryText(e.ToValue(a[2]), out title, out _)))
         {
             return Operand.Missing;
         }
 
-        string? answer = Runner.Input(prompt, type, title);
-        return answer is null ? Operand.Of(false) : Operand.Of(FormulaEvaluator.ConvertToType(TypedValue(answer, out _), type));
+        for (int asked = 0; asked < 100; asked++)
+        {
+            string? answer = Runner.Input(prompt, type, title);
+            if (answer is null)
+            {
+                return Operand.Of(false);
+            }
+
+            if (ReadAnswer(e, answer, type, active) is { Kind: not OperandKind.Missing } result)
+            {
+                return result;
+            }
+        }
+
+        return Operand.Missing;
+    }
+
+    // What INPUT makes of an answer, or Missing for one the type cannot take. Type 0 gives a formula as R1C1 text relative
+    // to the active cell (=E1*2 typed in A1 is =RC[4]*2); a formula is otherwise worked out on the active document, its
+    // value given the type. A reference (8) is read A1 style on the active document, an array (64) from its braces.
+    // Where the type takes text (2) any other answer is the text as typed; otherwise it is read as a typed entry, an
+    // error constant included, and given the type as ARGUMENT gives its value one.
+    private Operand ReadAnswer(FormulaEvaluator e, string answer, int type, ExcelCalculator active)
+    {
+        if (answer.StartsWith('='))
+        {
+            ExcelFormula formula;
+            try
+            {
+                formula = ExcelFormula.Parse(answer, active.Document, Runner.Version);
+            }
+            catch (ExcelFormulaSyntaxException)
+            {
+                return Operand.Missing;
+            }
+
+            if (type == 0)
+            {
+                var text = new TextBuffer(stackalloc char[256]);
+                try
+                {
+                    text.Append('=');
+                    FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, active.Document, Runner.ActiveCell, plusSign: false);
+                    return Operand.Of(text.ToString());
+                }
+                finally
+                {
+                    text.Dispose();
+                }
+            }
+
+            if (!active.TryEvaluate(formula, Runner.ActiveCell, out var worked))
+            {
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+            }
+
+            return Typed(FormulaEvaluator.ConvertToType(worked, type), worked);
+        }
+
+        if (type == 0)
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if ((type & 8) != 0 && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
+        {
+            return Operand.Of(area.Source == e.Calculator ? area with { Source = active } : area);
+        }
+
+        if ((type & 64) != 0 && TryArrayConstant(answer, out var array))
+        {
+            return Operand.Of(array);
+        }
+
+        if ((type & 2) != 0)
+        {
+            return Operand.Of(answer);
+        }
+
+        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, out _);
+        return Typed(FormulaEvaluator.ConvertToType(value, type), value);
+
+        // A conversion that fails is no answer: Excel asks again.
+        static Operand Typed(ExcelValue converted, ExcelValue original)
+            => converted.Kind == ExcelValueKind.Error && original.Kind != ExcelValueKind.Error ? Operand.Missing : Operand.Of(converted);
+    }
+
+    // An array typed in braces: rows parted by semicolons and elements by commas, each read as a typed entry, text in
+    // quotes as it is.
+    private static bool TryArrayConstant(string text, out ExcelValue[,] array)
+    {
+        array = new ExcelValue[0, 0];
+        var span = text.AsSpan().Trim(' ');
+        if (span.Length < 2 || span[0] != '{' || span[^1] != '}')
+        {
+            return false;
+        }
+
+        var rows = span[1..^1].ToString().Split(';');
+        var cells = rows.Select(row => row.Split(',')).ToArray();
+        int columns = cells[0].Length;
+        if (cells.Any(row => row.Length != columns))
+        {
+            return false;
+        }
+
+        array = new ExcelValue[cells.Length, columns];
+        for (int r = 0; r < cells.Length; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                string element = cells[r][c].Trim(' ');
+                array[r, c] = element.Length >= 2 && element[0] == '"' && element[^1] == '"' ? element[1..^1].Replace("\"\"", "\"")
+                    : ExcelErrorExtensions.TryParse(element, out var error) ? ExcelValue.FromError(error)
+                    : TypedValue(element, out _);
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

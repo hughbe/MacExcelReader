@@ -1045,7 +1045,9 @@ internal sealed class FormulaEvaluator
             return Operand.Of(true);
         }
 
-        if (!TryNumber(NameValue(counter), out double value, out _))
+        // A counter that is no longer a number, or a fraction where start and step were whole (SET.NAME of 1.5 in a loop
+        // from 1, `Macro Open Items`), ends the loop.
+        if (!TryNumber(NameValue(counter), out double value, out _) || (loop.Whole && value != Math.Floor(value)))
         {
             run.Loops.RemoveAt(run.Loops.Count - 1);
             return Operand.Of(true);

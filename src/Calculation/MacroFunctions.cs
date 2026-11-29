@@ -172,7 +172,7 @@ internal static partial class WorksheetFunctions
             }
 
             text.Append('=');
-            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, document, new ExcelCellAddress(area.FirstRow, area.FirstColumn));
+            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, document, new ExcelCellAddress(area.FirstRow, area.FirstColumn), plusSign: false);
             return Operand.Of(text.ToString());
         }
         finally
@@ -215,7 +215,7 @@ internal static partial class WorksheetFunctions
             try
             {
                 buffer.Append('=');
-                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, found, calculator.Document);
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, found, calculator.Document, plusSign: false);
                 return Operand.Of(buffer.ToString());
             }
             finally
@@ -337,7 +337,7 @@ internal static partial class WorksheetFunctions
             try
             {
                 buffer.Append('=');
-                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, document);
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, document, plusSign: false);
                 if (ExcelText.Equal(buffer.ToString(), wanted))
                 {
                     return Operand.Of(name.Name);
@@ -602,9 +602,9 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// GET.WINDOW(type, name): of the active window (the runner's first), 1 its title, 2 its number (1, the runner
-    /// knowing one window per document), 8 whether it shows formulas, 9 gridlines, 13 and 14 its first column and row
-    /// showing, 15 and 16 how many columns and rows show, from the window the document saved. Its place, size and the
-    /// rest are Excel's to know. Any other type is #VALUE!.
+    /// knowing one window per document), 3 to 6 its place and size, 8 whether it shows formulas, 9 gridlines, 10 headings, 13 and 14
+    /// its first column and row showing, from the window the document saved. How much of a column or row shows (15,
+    /// 16, a fraction) and the rest are Excel's to know. Any other type is #VALUE!.
     /// </summary>
     private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -637,14 +637,22 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(window.DisplayFormulas);
             case 9:
                 return Operand.Of(window.DisplayGridlines);
+            case 10:
+                return Operand.Of(window.DisplayHeadings);
+            case 3:
+                // The window's place and size from its content rectangle (spec §13): left + 1, top − 17, its width, and
+                // its height with the title bar's 18 pixels (`Macro Get`, `Macro Open Items`).
+                return Operand.Of(window.Left + 1.0);
+            case 4:
+                return Operand.Of(window.Top - 17.0);
+            case 5:
+                return Operand.Of((double)(window.Right - window.Left));
+            case 6:
+                return Operand.Of(window.Bottom - window.Top + 18.0);
             case 13:
                 return Operand.Of(window.LeftColumn + 1.0);
             case 14:
                 return Operand.Of(window.TopRow + 1.0);
-            case 15:
-                return Operand.Of(window.RightColumn - window.LeftColumn + 1.0);
-            case 16:
-                return Operand.Of(window.BottomRow - window.TopRow + 1.0);
             default:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
@@ -738,7 +746,7 @@ internal static partial class WorksheetFunctions
     }
 
     // Reference text: an optional document name and !, then a cell, area, or whole rows or columns, A1 or R1C1 style.
-    private static bool TryReadReference(FormulaEvaluator e, string text, bool a1, out CellArea area)
+    internal static bool TryReadReference(FormulaEvaluator e, string text, bool a1, out CellArea area)
     {
         area = default;
         var source = e.Calculator;
