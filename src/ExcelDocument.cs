@@ -408,6 +408,7 @@ public sealed class ExcelDocument
         // do not read where the table says, measure the cell data and read them from its end.
         bool fromTable = table[6] >= cellData && table[6] <= table[7] && table[7] <= data.Length;
         reader.Position = fromTable ? table[6] : MeasureCellData(data, cellTable, cellData, rows, columns);
+        int cellDataEnd = reader.Position;
         try
         {
             document.ReadWindows(reader);
@@ -415,9 +416,11 @@ public sealed class ExcelDocument
         catch (ExcelFormatException) when (fromTable)
         {
             document.Windows.Clear();
-            reader.Position = MeasureCellData(data, cellTable, cellData, rows, columns);
+            reader.Position = cellDataEnd = MeasureCellData(data, cellTable, cellData, rows, columns);
             document.ReadWindows(reader);
         }
+
+        document.Cells.SetSourceDataEnd(cellDataEnd);
         var printSettings = reader;
         if (document.ExtraHeader.Length == 0)
         {
@@ -1312,6 +1315,14 @@ public sealed class ExcelDocument
 
     private void WriteCells(BigEndianWriter writer, int tableStart, int rows, int columns)
     {
+        // Cells untouched since reading: the table and data as they were, records no cell points at included.
+        if (Cells.TryGetSourceSections(rows, columns, out var sourceTable, out var sourceData))
+        {
+            writer.PatchBytes(tableStart, sourceTable);
+            writer.WriteBytes(sourceData);
+            return;
+        }
+
         int dataStart = writer.Position;
         for (int r = 0; r < rows; r++)
         {

@@ -62,6 +62,20 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Deref => Operand.Of(e.ToValue(a[0])),
             FunctionNumber.GetFormula => GetFormula(e, a[0]),
             FunctionNumber.GetName => GetName(e, a[0]),
+            FunctionNumber.Reftext => RefText(e, a),
+            FunctionNumber.Textref => TextRef(e, a),
+            FunctionNumber.Indirect => Indirect(e, a),
+            FunctionNumber.GetDef => GetDef(e, a),
+            FunctionNumber.Iserr => Operand.Of(e.ToValue(a[0]) is { Kind: ExcelValueKind.Error } v && v.Error != ExcelError.NotAvailable),
+            FunctionNumber.Istext => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Text),
+            FunctionNumber.Isnontext => Operand.Of(FirstCellValue(e, a[0]).Kind != ExcelValueKind.Text),
+            FunctionNumber.Isnumber => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Number),
+            FunctionNumber.Islogical => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Boolean),
+            FunctionNumber.Isblank => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Empty),
+            FunctionNumber.GetCell => GetCell(e, a),
+            FunctionNumber.GetDocument => GetDocument(e, a),
+            FunctionNumber.GetWindow => GetWindow(e, a),
+            FunctionNumber.GetWorkspace => GetWorkspace(e, a),
             FunctionNumber.Now => Operand.Of(ExcelDates.Now(e.LocalNow)),
             FunctionNumber.Var => Aggregate(e, a, Variance),
             FunctionNumber.Text => TextFunction(e, a),
@@ -93,6 +107,19 @@ internal static partial class WorksheetFunctions
     }
 
     // ---- Arguments ----------------------------------------------------------------------------------------------
+
+    // ISTEXT, ISNUMBER, ISBLANK, ISLOGICAL and ISNONTEXT take a reference whole and look at its first cell (Excel 1.5,
+    // `IS Functions`); anything else is its value.
+    private static ExcelValue FirstCellValue(FormulaEvaluator e, in Operand operand)
+    {
+        if (operand.Kind != OperandKind.Reference)
+        {
+            return e.ToValue(operand);
+        }
+
+        var area = operand.GetArea(0);
+        return e.CellValue(area, area.FirstRow, area.FirstColumn);
+    }
 
     private static bool TryNumber(FormulaEvaluator e, in Operand operand, out double number, out Operand error)
     {

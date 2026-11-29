@@ -134,7 +134,10 @@ internal static partial class WorksheetFunctions
     /// GET.FORMULA(reference): the first cell's formula as R1C1 text, relative references relative to the cell
     /// (<c>=R[-5]C+R2C26</c>); a constant as its text; an empty cell as empty text.
     /// </summary>
-    private static Operand GetFormula(FormulaEvaluator e, in Operand operand)
+    private static Operand GetFormula(FormulaEvaluator e, in Operand operand) => GetFormula(e, operand, r1c1: true);
+
+    // A formula as text, R1C1 style (relative to its cell) or A1 style, as GET.FORMULA and GET.CELL(6) give it.
+    private static Operand GetFormula(FormulaEvaluator e, in Operand operand, bool r1c1)
     {
         if (operand.Kind != OperandKind.Reference)
         {
@@ -163,6 +166,11 @@ internal static partial class WorksheetFunctions
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
+            if (!r1c1)
+            {
+                return Operand.Of(formula.ToText(document));
+            }
+
             text.Append('=');
             FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, document, new ExcelCellAddress(area.FirstRow, area.FirstColumn));
             return Operand.Of(text.ToString());
@@ -217,6 +225,683 @@ internal static partial class WorksheetFunctions
         }
 
         return Operand.Of(ExcelError.Name);
+    }
+
+    /// <summary>
+    /// REFTEXT(reference, a1): the reference's first area as absolute text, R1C1 style (<c>R1C25:R2C25</c>) unless
+    /// <paramref name="a"/>[1] is TRUE (<c>$Y$1:$Y$2</c>), with its document's name in front when it is on another
+    /// (<c>LW!R1C5</c>).
+    /// </summary>
+    private static Operand RefText(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (a[0].Kind != OperandKind.Reference)
+        {
+            return a[0].IsError ? a[0] : Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryStyle(e, a, defaultA1: false, out bool a1, out var error))
+        {
+            return error;
+        }
+
+        var area = a[0].GetArea(0);
+        string text = a1 ? AbsoluteA1(area) : AbsoluteR1C1(area);
+        if ((area.Source ?? e.Calculator) != e.Calculator)
+        {
+            if (DocumentName(e, area.Source!) is not { } name)
+            {
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+            }
+
+            text = QuotedDocument(name) + "!" + text;
+        }
+
+        return Operand.Of(text);
+    }
+
+    /// <summary>
+    /// TEXTREF(text, a1): the reference the text names, read R1C1 style (relative parts from the formula's cell) unless
+    /// <paramref name="a"/>[1] is TRUE, on another document when the text names one (<c>LW!R1C5</c>); #REF! for text
+    /// that names none.
+    /// </summary>
+    private static Operand TextRef(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string text, out var error) || !TryStyle(e, a, defaultA1: false, out bool a1, out error))
+        {
+            return error;
+        }
+
+        return TryReadReference(e, text, a1, out var area) ? Operand.Of(area) : Operand.Of(ExcelError.Reference);
+    }
+
+    /// <summary>
+    /// INDIRECT(text, a1): the value of the reference the text names, read A1 style unless <paramref name="a"/>[1] is
+    /// FALSE; a range gives its cell in the formula's row or column, as a value always does. #REF! for text that names
+    /// no reference.
+    /// </summary>
+    private static Operand Indirect(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string text, out var error) || !TryStyle(e, a, defaultA1: true, out bool a1, out error))
+        {
+            return error;
+        }
+
+        return TryReadReference(e, text, a1, out var area) ? Operand.Of(e.ToValue(Operand.Of(area))) : Operand.Of(ExcelError.Reference);
+    }
+
+    /// <summary>
+    /// GET.DEF(definition, document): the name whose definition, as R1C1 text, is the text (the <c>=</c> may be left
+    /// out: <c>R1C25</c>, <c>5</c>), on the macro sheet or the document named; #NAME? when no name has it.
+    /// </summary>
+    private static Operand GetDef(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string text, out var error))
+        {
+            return error;
+        }
+
+        var document = e.Calculator.Document;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        {
+            if (!TryText(e, a[1], out string documentName, out error))
+            {
+                return error;
+            }
+
+            if (DocumentNamed(e, documentName) is not { } named)
+            {
+                return Operand.Of(ExcelError.Name);
+            }
+
+            document = named.Document;
+        }
+
+        if (a.Length > 2 && a[2].Kind != OperandKind.Missing)
+        {
+            // Which names to look at: 1 those shown, 2 hidden ones, 3 all. The library does not yet read which are hidden.
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        string wanted = text.StartsWith('=') ? text : "=" + text;
+        Span<char> scratch = stackalloc char[256];
+        foreach (var name in document.Names)
+        {
+            if (name.Definition.IsEmpty)
+            {
+                continue;
+            }
+
+            var buffer = new TextBuffer(scratch);
+            try
+            {
+                buffer.Append('=');
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, document);
+                if (ExcelText.Equal(buffer.ToString(), wanted))
+                {
+                    return Operand.Of(name.Name);
+                }
+            }
+            finally
+            {
+                buffer.Dispose();
+            }
+        }
+
+        return Operand.Of(ExcelError.Name);
+    }
+
+    /// <summary>
+    /// GET.CELL(type, reference): what Excel 1.5 knows of the reference's first cell (the active cell with none): 1 its
+    /// reference as text, 2 its row, 3 its column, 4 its value's TYPE (256 when empty), 5 its value, 6 its formula as text (a constant
+    /// as GET.FORMULA gives it), 7 its number format, 8 its alignment (1 General to 5 Fill), 9–12 its left, right, top
+    /// and bottom borders, 13 shading (Excel 1.x has none), 14 locked, 15 hidden, 16 its column's width in whole characters,
+    /// 17 the row height in pixels, 18 and 19 the standard font's name and size, 20 bold, 21 italic, 22 and 23
+    /// underline and strike-through (none in Excel 1.x). Any other type is #VALUE!.
+    /// </summary>
+    private static Operand GetCell(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        {
+            return error;
+        }
+
+        CellArea area;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        {
+            if (a[1].Kind != OperandKind.Reference)
+            {
+                return a[1].IsError ? a[1] : Operand.Of(ExcelError.Value);
+            }
+
+            area = a[1].GetArea(0);
+        }
+        else if (e.Session is { Active: { } active } session)
+        {
+            area = CellArea.Of(session.Runner.ActiveCell.Row, session.Runner.ActiveCell.Column) with { Source = active };
+        }
+        else
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var source = area.Source ?? e.Calculator;
+        var document = source.Document;
+        var cell = document.Cells.Find(area.FirstRow, area.FirstColumn);
+        var state = document.State;
+        int type = (int)Math.Truncate(typeNumber);
+        switch (type)
+        {
+            case 1:
+            {
+                var at = CellArea.Of(area.FirstRow, area.FirstColumn);
+                string text = e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1 ? AbsoluteR1C1(at) : AbsoluteA1(at);
+                if (source == e.Calculator)
+                {
+                    return Operand.Of(text);
+                }
+
+                if (DocumentName(e, source) is not { } name)
+                {
+                    e.Unsupported();
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                return Operand.Of(QuotedDocument(name) + "!" + text);
+            }
+
+            case 2:
+                return Operand.Of(area.FirstRow + 1.0);
+            case 3:
+                return Operand.Of(area.FirstColumn + 1.0);
+            case 4:
+            {
+                // An empty cell's type is 256 here, where TYPE gives 1.
+                var value = source.GetCellValue(area.FirstRow, area.FirstColumn);
+                return value.IsEmpty ? Operand.Of(256.0) : Type(e, Operand.Of(value));
+            }
+            case 5:
+            {
+                var value = source.GetCellValue(area.FirstRow, area.FirstColumn);
+                return Operand.Of(value.IsEmpty ? 0 : value);
+            }
+
+            case 6:
+                return GetFormula(e, Operand.Of(area), r1c1: state.ReferenceStyle == ExcelReferenceStyle.R1C1 || e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
+            case 7:
+                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
+                    ? Operand.Of(format.ToText(e.Calculator.Version))
+                    : Operand.Of(ExcelError.Value);
+            case 8:
+                return Operand.Of((int)(cell?.Alignment ?? ExcelAlignment.General) + 1.0);
+            case 9:
+                return Operand.Of(cell?.LeftBorder ?? false);
+            case 10:
+                return Operand.Of(cell?.RightBorder ?? false);
+            case 11:
+                return Operand.Of(cell?.TopBorder ?? false);
+            case 12:
+                return Operand.Of(cell?.BottomBorder ?? false);
+            case 13 or 22 or 23:
+                return Operand.Of(false);
+            case 14:
+                return Operand.Of(cell?.IsLocked ?? true);
+            case 15:
+                return Operand.Of(cell?.IsHidden ?? false);
+            case 16:
+            {
+                // A column w characters wide is w times the width of 0, plus 5, pixels (spec §6).
+                int pixels = state.GetColumnWidth(area.FirstColumn);
+                return Operand.Of(pixels <= 5 || state.DigitWidth == 0 ? 0 : Math.Round((pixels - 5) / (double)state.DigitWidth, MidpointRounding.AwayFromZero));
+            }
+
+            case 17:
+                return Operand.Of((double)state.CachedRowHeight);
+            case 18:
+                return FontName(e, state.StandardFont);
+            case 19:
+                return Operand.Of((double)state.StandardFontSize);
+            case 20:
+                return Operand.Of(cell?.Bold ?? false);
+            case 21:
+                return Operand.Of(cell?.Italic ?? false);
+            default:
+                return Operand.Of(ExcelError.Value);
+        }
+    }
+
+    /// <summary>
+    /// GET.DOCUMENT(type, name): what Excel 1.5 knows of a document (the active one with no name): 1 its name, 3 its
+    /// kind (1 worksheet, 2 chart, 3 macro sheet), 6 whether it has a password, 7 whether its contents are protected,
+    /// 9–12 the first and last rows and columns its cells use, 13 its windows, 14 the calculation mode (1 automatic,
+    /// 2 automatic except tables, 3 manual), 15 iteration, 16 its most iterations, 17 its largest change, 19 precision
+    /// as displayed, 20 the 1904 date system (always, on the Macintosh), 21 and 22 the standard font's name and size,
+    /// 23–26 its bold, italic, underline and strike-through (none). Its folder, whether it has changed or is read-only,
+    /// whether its windows are protected and whether remote references update (2, 4, 5, 8, 18) are Excel's to know.
+    /// Any other type is #VALUE!.
+    /// </summary>
+    private static Operand GetDocument(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        {
+            return error;
+        }
+
+        ExcelCalculator? source;
+        string? name;
+        var session = e.Session;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        {
+            if (!TryText(e, a[1], out string text, out error))
+            {
+                return error;
+            }
+
+            source = DocumentNamed(e, text);
+            name = text;
+            if (session is not null)
+            {
+                foreach (string window in session.Runner.Windows)
+                {
+                    if (ExcelText.Equal(window, text))
+                    {
+                        name = window;
+                    }
+                }
+            }
+
+            if (source is null)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+        }
+        else if (session is { Active: { } active } && session.Runner.Windows.Count > 0)
+        {
+            source = active;
+            name = session.Runner.Windows[0];
+        }
+        else
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var document = source.Document;
+        var state = document.State;
+        switch ((int)Math.Truncate(typeNumber))
+        {
+            case 1:
+                return Operand.Of(name);
+            case 3:
+                return Operand.Of(document.Kind switch { ExcelDocumentKind.Chart => 2.0, ExcelDocumentKind.MacroSheet => 3.0, _ => 1.0 });
+            case 6:
+                return Operand.Of(state.IsProtected && state.PasswordHash != 0);
+            case 7:
+                return Operand.Of(state.IsProtected);
+            case >= 9 and <= 12 when document.Kind != ExcelDocumentKind.Chart:
+            {
+                int firstRow = int.MaxValue, lastRow = -1, firstColumn = int.MaxValue, lastColumn = -1;
+                foreach (var entry in document.Cells.NonEmptyCells)
+                {
+                    firstRow = Math.Min(firstRow, entry.Row);
+                    lastRow = Math.Max(lastRow, entry.Row);
+                    firstColumn = Math.Min(firstColumn, entry.Column);
+                    lastColumn = Math.Max(lastColumn, entry.Column);
+                }
+
+                if (lastRow < 0)
+                {
+                    e.Unsupported();
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                return Operand.Of((int)Math.Truncate(typeNumber) switch { 9 => firstRow, 10 => lastRow, 11 => firstColumn, _ => lastColumn } + 1.0);
+            }
+
+            case 13 when session is not null:
+            {
+                int windows = 0;
+                foreach (string window in session.Runner.Windows)
+                {
+                    if (ExcelText.Equal(window, name))
+                    {
+                        windows++;
+                    }
+                }
+
+                return Operand.Of((double)windows);
+            }
+
+            case 14:
+                return Operand.Of(state.CalculationMode switch { ExcelCalculationMode.Manual => 3.0, ExcelCalculationMode.AutomaticExceptTables => 2.0, _ => 1.0 });
+            case 15:
+                return Operand.Of(state.Iteration);
+            case 16:
+                return Operand.Of((double)state.MaxIterations);
+            case 17:
+                return Operand.Of(state.MaxChange);
+            case 19:
+                return Operand.Of(!state.FullPrecision);
+            case 20:
+                return Operand.Of(true);
+            case 21:
+                return FontName(e, state.StandardFont);
+            case 22:
+                return Operand.Of((double)state.StandardFontSize);
+            case 23 or 24 or 25 or 26:
+                return Operand.Of(false);
+            case 2 or 4 or 5 or 8 or 13 or 18 or (>= 9 and <= 12):
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+            default:
+                return Operand.Of(ExcelError.Value);
+        }
+    }
+
+    /// <summary>
+    /// GET.WINDOW(type, name): of the active window (the runner's first), 1 its title, 2 its number (1, the runner
+    /// knowing one window per document), 8 whether it shows formulas, 9 gridlines, 13 and 14 its first column and row
+    /// showing, 15 and 16 how many columns and rows show, from the window the document saved. Its place, size and the
+    /// rest are Excel's to know. Any other type is #VALUE!.
+    /// </summary>
+    private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        {
+            return error;
+        }
+
+        int type = (int)Math.Truncate(typeNumber);
+        if (type is < 1 or > 19)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0 || (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+            || active.Document.Windows.Count == 0)
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var window = active.Document.Windows[0];
+        switch (type)
+        {
+            case 1:
+                return Operand.Of(session.Runner.Windows[0]);
+            case 2:
+                return Operand.Of(1.0);
+            case 8:
+                return Operand.Of(window.DisplayFormulas);
+            case 9:
+                return Operand.Of(window.DisplayGridlines);
+            case 13:
+                return Operand.Of(window.LeftColumn + 1.0);
+            case 14:
+                return Operand.Of(window.TopRow + 1.0);
+            case 15:
+                return Operand.Of(window.RightColumn - window.LeftColumn + 1.0);
+            case 16:
+                return Operand.Of(window.BottomRow - window.TopRow + 1.0);
+            default:
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+        }
+    }
+
+    /// <summary>
+    /// GET.WORKSPACE(type): 1 the environment (<c>Macintosh</c>), 2 Excel's version (<c>1.5</c>), 4 whether references
+    /// show R1C1 style. The rest (the screen, memory, the bars showing) are Excel's to know. Any other type is
+    /// #VALUE!.
+    /// </summary>
+    private static Operand GetWorkspace(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        {
+            return error;
+        }
+
+        switch ((int)Math.Truncate(typeNumber))
+        {
+            case 1:
+                return Operand.Of("Macintosh");
+            case 2:
+                return Operand.Of(e.Calculator.Version switch
+                {
+                    ExcelVersion.Excel100 => "1.00",
+                    ExcelVersion.Excel101 => "1.01",
+                    ExcelVersion.Excel103 => "1.03",
+                    ExcelVersion.Excel104 => "1.04",
+                    _ => "1.5",
+                });
+            case 4:
+                return Operand.Of(e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
+            case >= 3 and <= 19:
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+            default:
+                return Operand.Of(ExcelError.Value);
+        }
+    }
+
+    // A Macintosh font's name, by its number (Inside Macintosh, the Font Manager).
+    private static Operand FontName(FormulaEvaluator e, int number)
+    {
+        string? name = number switch
+        {
+            0 => "Chicago",
+            2 => "New York",
+            3 => "Geneva",
+            4 => "Monaco",
+            5 => "Venice",
+            6 => "London",
+            7 => "Athens",
+            8 => "San Francisco",
+            9 => "Toronto",
+            11 => "Cairo",
+            12 => "Los Angeles",
+            20 => "Times",
+            21 => "Helvetica",
+            22 => "Courier",
+            23 => "Symbol",
+            24 => "Taliesin",
+            _ => null,
+        };
+        if (name is null)
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        return Operand.Of(name);
+    }
+
+    // The a1 argument of REFTEXT, TEXTREF and INDIRECT: TRUE for A1 style, FALSE for R1C1.
+    private static bool TryStyle(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool defaultA1, out bool a1, out Operand error)
+    {
+        a1 = defaultA1;
+        error = default;
+        if (a.Length < 2 || a[1].Kind == OperandKind.Missing)
+        {
+            return true;
+        }
+
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(a[1]), out a1, out var code))
+        {
+            error = Operand.Of(code);
+            return false;
+        }
+
+        return true;
+    }
+
+    // Reference text: an optional document name and !, then a cell, area, or whole rows or columns, A1 or R1C1 style.
+    private static bool TryReadReference(FormulaEvaluator e, string text, bool a1, out CellArea area)
+    {
+        area = default;
+        var source = e.Calculator;
+        string reference = text.Trim();
+        int bang = reference.LastIndexOf('!');
+        if (bang >= 0)
+        {
+            string document = reference[..bang];
+            if (document.Length >= 2 && document[0] == '\'' && document[^1] == '\'')
+            {
+                document = document[1..^1].Replace("''", "'");
+            }
+
+            if (document.Length == 0 || DocumentNamed(e, document) is not { } found)
+            {
+                return false;
+            }
+
+            source = found;
+            reference = reference[(bang + 1)..];
+        }
+
+        if (!a1)
+        {
+            if (!R1C1Formula.TryToA1("=" + reference, e.Cell, out string converted, out int references) || references != 1)
+            {
+                return false;
+            }
+
+            reference = converted[1..];
+        }
+
+        if (!TryA1Area(reference.Replace("$", string.Empty), out area))
+        {
+            return false;
+        }
+
+        area = area with { Source = source };
+        return true;
+    }
+
+    // A1 text without dollars: B2, B2:C5, 1:3 (whole rows) or A:C (whole columns).
+    private static bool TryA1Area(string text, out CellArea area)
+    {
+        area = default;
+        if (ExcelRange.TryParse(text, out var range))
+        {
+            area = new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn);
+            return true;
+        }
+
+        int colon = text.IndexOf(':');
+        if (colon <= 0 || colon == text.Length - 1)
+        {
+            return false;
+        }
+
+        string first = text[..colon], last = text[(colon + 1)..];
+        if (int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int top)
+            && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int bottom))
+        {
+            if (top < 1 || bottom < top || bottom > MaxRow + 1)
+            {
+                return false;
+            }
+
+            area = new CellArea(top - 1, bottom - 1, 0, MaxColumn);
+            return true;
+        }
+
+        if (TryColumn(first, out int left) && TryColumn(last, out int right) && left <= right)
+        {
+            area = new CellArea(0, MaxRow, left, right);
+            return true;
+        }
+
+        return false;
+
+        static bool TryColumn(string letters, out int column)
+        {
+            column = -1;
+            if (letters.Length is < 1 or > 2)
+            {
+                return false;
+            }
+
+            int value = 0;
+            foreach (char c in letters)
+            {
+                if (!char.IsAsciiLetter(c))
+                {
+                    return false;
+                }
+
+                value = value * 26 + (char.ToUpperInvariant(c) - 'A' + 1);
+            }
+
+            column = value - 1;
+            return column <= MaxColumn;
+        }
+    }
+
+    private static bool IsWholeRows(in CellArea area) => area.FirstColumn == 0 && area.LastColumn == MaxColumn;
+
+    private static bool IsWholeColumns(in CellArea area) => area.FirstRow == 0 && area.LastRow == MaxRow;
+
+    private static string AbsoluteR1C1(in CellArea area)
+    {
+        if (IsWholeRows(area) && !IsWholeColumns(area))
+        {
+            return area.FirstRow == area.LastRow ? $"R{area.FirstRow + 1}" : $"R{area.FirstRow + 1}:R{area.LastRow + 1}";
+        }
+
+        if (IsWholeColumns(area) && !IsWholeRows(area))
+        {
+            return area.FirstColumn == area.LastColumn ? $"C{area.FirstColumn + 1}" : $"C{area.FirstColumn + 1}:C{area.LastColumn + 1}";
+        }
+
+        string first = $"R{area.FirstRow + 1}C{area.FirstColumn + 1}";
+        return area.IsCell ? first : first + $":R{area.LastRow + 1}C{area.LastColumn + 1}";
+    }
+
+    private static string AbsoluteA1(in CellArea area)
+    {
+        if (IsWholeRows(area) && !IsWholeColumns(area))
+        {
+            return $"${area.FirstRow + 1}:${area.LastRow + 1}";
+        }
+
+        if (IsWholeColumns(area) && !IsWholeRows(area))
+        {
+            string Letters(int column) => new ExcelCellAddress(0, column).ToString()[..^1];
+            return $"${Letters(area.FirstColumn)}:${Letters(area.LastColumn)}";
+        }
+
+        return CommandSession.Absolute(area);
+    }
+
+    // The name of another document's calculator: the active document's window in a command macro, else the name it was
+    // linked by.
+    private static string? DocumentName(FormulaEvaluator e, ExcelCalculator source)
+        => e.Session is { } session && source == session.Active && session.Runner.Windows.Count > 0
+            ? session.Runner.Windows[0]
+            : source.LinkName;
+
+    // The calculator of a document named by its window or its name in the external-document table.
+    private static ExcelCalculator? DocumentNamed(FormulaEvaluator e, string name)
+        => e.Session is { } session && session.Runner.Windows.Count > 0 && ExcelText.Equal(name, session.Runner.Windows[0])
+            ? session.Active
+            : e.Calculator.ResolveDocument(name);
+
+    // A document's name as a reference writes it: quoted, quotes doubled, unless it is letters, digits, . and _.
+    private static string QuotedDocument(string name)
+    {
+        foreach (char c in name)
+        {
+            if (!(char.IsLetterOrDigit(c) || c is '.' or '_'))
+            {
+                return "'" + name.Replace("'", "''") + "'";
+            }
+        }
+
+        return name;
     }
 
     // A constant as a formula shows it: a number as General does, text as it is (or quoted), TRUE, FALSE or an error.

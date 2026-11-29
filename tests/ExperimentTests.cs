@@ -2420,6 +2420,109 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 ran Go (tests/Data/macro-loops.txt) on LW: FOR with steps up, down and by halves, nested, skipped and
+        // ended by SET.NAME, WHILE, BREAK, and REFTEXT, TEXTREF, INDIRECT and GET.DEF, each result written into LW's G
+        // column. The runner writes the same.
+        const string folder = "Excel 1.5/Macro Loops/";
+        var macros = Load(folder + "LM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Loops Input")));
+        var excel = Load(folder + "LW saved");
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = name => name == "LM saved" ? macros : null,
+        };
+        runner.Windows.AddRange(["LW", "LM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int row = 0; row < 45; row++)
+        {
+            var theirs = excel.Cells.Find(row, 6);
+            var ours = sheet.Cells.Find(row, 6);
+            Assert.Equal(theirs is { HasValue: true } ? theirs.Value.ToString() : null, ours is { HasValue: true } ? ours.Value.ToString() : null);
+        }
+
+        // Go2 stored the errors and the rest in Y20:Y37 with the active cell G50, then activated LM and saved it, which
+        // the runner does not do: the run stops before ACTIVATE.
+        int activate = Enumerable.Range(0, 40).First(row => macros.Cells.Find(row, 3)?.Formula?.ToText(macros).StartsWith("=ACTIVATE", StringComparison.Ordinal) == true);
+        macros.Cells[activate, 3].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        Assert.True(runner.Run("Go2"));
+        for (int row = 19; row <= 36; row++)
+        {
+            Assert.Equal(macros.Cells[row, 24].Value.ToString(), runner.GetMacroValue(new ExcelCellAddress(row, 24)).ToString());
+        }
+    }
+
+    [Fact]
+    public void MacroGetFunctions_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 stored GET.CELL, GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE of every type in GM's cells
+        // (tests/Data/macro-get.txt). Each step runs here on its own, after the SELECT before it, and gives what Excel
+        // stored. The ones the runner does not carry out are what only Excel knows: folders, changes, the window's
+        // place and the screen.
+        const string folder = "Excel 1.5/Macro Get/";
+        var excelMacros = Load(folder + "GM saved");
+        // GET.DOCUMENT of GM ran before Get filled column AF.
+        var macrosThen = Load(folder + "GM saved");
+        for (int row = 0; row < 20; row++)
+        {
+            macrosThen.Cells.Find(row, 31)?.Clear();
+        }
+
+        string select = "=SELECT(!$E$1)";
+        int matched = 0;
+        var unsupported = new List<string>();
+        for (int row = 0; row < 300; row++)
+        {
+            if (excelMacros.Cells.Find(row, 2)?.Formula?.ToText(excelMacros) is not { } text)
+            {
+                continue;
+            }
+
+            if (text.StartsWith("=SELECT(", StringComparison.Ordinal))
+            {
+                select = text;
+                continue;
+            }
+
+            if (!text.StartsWith("=SET.VALUE(", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var target = ExcelCellAddress.Parse(text["=SET.VALUE(".Length..text.IndexOf(',')]);
+            var macros = ExcelDocument.CreateMacroSheet();
+            macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+            var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+            go.SetDefinition("=$C$1", default, macros);
+            macros.Names.Add(go);
+            macros.Cells["C1"].SetFormula(ExcelFormula.Parse(select, macros, ExcelVersion.Excel150));
+            macros.Cells["C2"].SetFormula(ExcelFormula.Parse(text, macros, ExcelVersion.Excel150));
+            macros.Cells["C3"].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+            var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Get Input")));
+            new ExcelCalculator(sheet, ExcelVersion.Excel150).Recalculate();   // as Excel did on opening it (its recalc flag)
+            var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+            {
+                ActiveDocument = sheet,
+                DocumentResolver = name => name == "GM saved" ? macrosThen : null,
+            };
+            runner.Windows.AddRange(["GW", "GM saved", "Driver"]);
+            if (!runner.Run("Go"))
+            {
+                unsupported.Add(text);
+                continue;
+            }
+
+            Assert.Equal(excelMacros.Cells[target].Value.ToString(), runner.GetMacroValue(target).ToString());
+            matched++;
+        }
+
+        Assert.All(unsupported, text => Assert.Matches(@"GET\.(DOCUMENT\((2|4|5|8|18)[,)]|WINDOW\(([3-7]|1[0-2]|1[7-9])\)|WORKSPACE\(([35-9]|1[0-9])\))", text));
+        Assert.Equal(222, matched + unsupported.Count);                // of 225: Excel saved C123:C125 empty (spec §12)
+    }
+
+    [Fact]
     public void MacroInformation_IsWhatExcelGave()
     {
         // Excel 1.00 ran Info (tests/Data/macro-info.txt) on IW with Driver, IM, Zed, Alpha and Worksheet1 open:

@@ -41,6 +41,7 @@ public sealed class ExcelCellGrid
     private int _dataStart;
     private int _sourceRows;
     private int _sourceColumns;
+    private int _dataEnd;
 
     /// <summary>Gets the number of rows.</summary>
     public int RowCount => _rowCount;
@@ -411,6 +412,38 @@ public sealed class ExcelCellGrid
         _sourceRows = rows;
         _sourceColumns = columns;
         ColumnCount = columns;
+    }
+
+    /// <summary>Records where the file's cell data ends (the windows' start), so it can be copied whole.</summary>
+    internal void SetSourceDataEnd(int end) => _dataEnd = end;
+
+    /// <summary>
+    /// Gets the file's whole cell table and cell data when no cell has been created since reading and the grid is the
+    /// size it was read at, so the writer can copy them as they are: Excel's cell data can hold records no cell points
+    /// at (spec §12), which writing cell by cell would drop.
+    /// </summary>
+    internal bool TryGetSourceSections(int rows, int columns, out ReadOnlySpan<byte> table, out ReadOnlySpan<byte> data)
+    {
+        table = data = default;
+        if (_source is null || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns || _rowCount != _sourceRows)
+        {
+            return false;
+        }
+
+        if (_rows is not null)
+        {
+            foreach (var row in _rows)
+            {
+                if (row is not null)
+                {
+                    return false;
+                }
+            }
+        }
+
+        table = _source.AsSpan(_tableStart, rows * columns * EntrySize);
+        data = _source.AsSpan(_dataStart, _dataEnd - _dataStart);
+        return true;
     }
 
     /// <summary>

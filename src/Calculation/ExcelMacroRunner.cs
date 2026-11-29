@@ -105,6 +105,12 @@ public sealed class ExcelMacroRunner
         return _macros.TryRunFunctionMacro(start, [], default, session, out _, out _);
     }
 
+    /// <summary>
+    /// Gets the value a cell of the macro sheet holds now: what its formula last gave, or what SET.VALUE put there, as
+    /// Excel keeps them in its cells.
+    /// </summary>
+    public ExcelValue GetMacroValue(ExcelCellAddress cell) => _macros.GetCellValue(cell.Row, cell.Column);
+
     // The calculator for a document the runner works on; one per document, so their state is kept.
     internal ExcelCalculator CalculatorFor(ExcelDocument document)
     {
@@ -682,15 +688,16 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return null;
     }
 
-    // Defines a name as a value: a number token holding it to its last digit (a whole number to 65535 as an integer),
-    // or text, TRUE, FALSE or an error as their constants. False for text too long for a definition.
-    internal static bool DefineAsValue(ExcelDefinedName name, ExcelValue value, ExcelDocument document)
+    // Defines a name as a value: a number token holding it to its last digit (a whole number to 65535 as an integer,
+    // unless worked out as a fraction), or text, TRUE, FALSE or an error as their constants. False for text too long
+    // for a definition.
+    internal static bool DefineAsValue(ExcelDefinedName name, ExcelValue value, ExcelDocument document, bool fraction = false)
     {
         if (value.Kind is ExcelValueKind.Number or ExcelValueKind.Empty)
         {
             double number = value.IsEmpty ? 0 : value.Number;
             byte[] tokens;
-            if (number is >= 0 and <= ushort.MaxValue && number == Math.Floor(number) && !double.IsNegative(number))
+            if (!fraction && number is >= 0 and <= ushort.MaxValue && number == Math.Floor(number) && !double.IsNegative(number))
             {
                 tokens = [0x1E, 0, 0];
                 BinaryPrimitives.WriteUInt16BigEndian(tokens.AsSpan(1), (ushort)number);

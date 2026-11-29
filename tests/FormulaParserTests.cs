@@ -248,11 +248,19 @@ public class FormulaParserTests
             var arrays = compiled.ArrayConstants.Select(a => a.ToArray()).ToList();
             Assert.True(
                 Normalize(name.Definition.Span, true).AsSpan().SequenceEqual(Normalize(parsed, true))
-                    || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document),
+                    || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document)
+                    || IsStoredNumber(name.Definition.Span, text),
                 $"{name.Name} = {text}: {Convert.ToHexString(name.Definition.Span)} vs {Convert.ToHexString(parsed)}");
             Assert.Equal(name.ArrayConstants.Select(a => ClearLeftovers(a.ToArray())), arrays.Select(ClearLeftovers));
         }
     }
+
+    // A name Excel gave a value while a macro ran (FOR's counter, spec §11) holds the number as it was worked out: a double
+    // even when whole or negative (`n` is 3 and `j` −2 in Macro Loops), where its text compiles to an integer.
+    private static bool IsStoredNumber(ReadOnlySpan<byte> definition, string text)
+        => definition.Length == 9 && definition[0] == 0x1F
+            && double.TryParse(text.TrimStart('='), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number)
+            && number == System.Buffers.Binary.BinaryPrimitives.ReadDoubleBigEndian(definition[1..]);
 
     // Excel shows a number constant to 14 significant digits, so its text may not give back the stored double:
     // CORRECT MACROS defines Tb as a time whose text is 0.71097222222222, and Calc 1 has =123456789012345678

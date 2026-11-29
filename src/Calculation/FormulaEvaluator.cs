@@ -36,7 +36,14 @@ internal sealed class MacroRun(MacroArgument[] arguments)
     public CommandSession? Session { get; init; }
 
     public ExcelCellAddress? Jump { get; set; }
+
+    // The FOR and WHILE loops under way, innermost last.
+    public List<MacroLoop> Loops { get; } = [];
 }
+
+// A loop under way: the FOR or WHILE cell, and for FOR its counter's name, last value and step, and whether its start and
+// step are whole numbers (so the counter is kept as an integer).
+internal sealed record MacroLoop(ExcelCellAddress Start, string? Counter, double End, double Step, bool Whole);
 
 internal readonly record struct CellArea(int FirstRow, int LastRow, int FirstColumn, int LastColumn)
 {
@@ -145,6 +152,9 @@ internal sealed class FormulaEvaluator
 
     /// <summary>The calculator of the document the formula is worked out in.</summary>
     public ExcelCalculator Calculator => Current;
+
+    /// <summary>The command macro under way, if one is: its runner's windows name the active document.</summary>
+    public CommandSession? Session => _calculator.CurrentRun?.Session;
 
     // An array formula is worked out cell by cell, each cell showing its own element of the result.
     private bool _arrayFormula;
@@ -823,7 +833,8 @@ internal sealed class FormulaEvaluator
     private static bool IsMacroControl(FunctionNumber number)
         => number is FunctionNumber.Goto or FunctionNumber.Halt or FunctionNumber.Return or FunctionNumber.Argument
             or FunctionNumber.Caller or FunctionNumber.Result or FunctionNumber.SetValue or FunctionNumber.SetName
-            or FunctionNumber.Step;
+            or FunctionNumber.Step or FunctionNumber.For or FunctionNumber.While or FunctionNumber.Next or FunctionNumber.Break
+            or FunctionNumber.Wait;
 
     private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> a)
     {
@@ -891,11 +902,30 @@ internal sealed class FormulaEvaluator
                 return Operand.Of(true);
             case FunctionNumber.Caller:
                 return Operand.Of(run.Caller);
-            case FunctionNumber.Step:
-                // STEP shows Excel's single-step dialog; it changes nothing.
+            case FunctionNumber.Step or FunctionNumber.Wait:
+                // STEP shows Excel's single-step dialog and WAIT pauses until a time; neither changes anything.
                 return Operand.Of(true);
             case FunctionNumber.SetName:
                 return SetName(run, a);
+            case FunctionNumber.For:
+                return For(run, a);
+            case FunctionNumber.While:
+                return While(run, a);
+            case FunctionNumber.Next:
+                return Next(run);
+            case FunctionNumber.Break:
+            {
+                // BREAK leaves the innermost loop: the run carries on after its NEXT.
+                if (run.Loops.Count == 0)
+                {
+                    return Operand.Missing;
+                }
+
+                var loop = run.Loops[^1];
+                run.Loops.RemoveAt(run.Loops.Count - 1);
+                SkipLoop(run, loop.Start);
+                return Operand.Of(true);
+            }
             case var command when !IsMacroControl(command):
                 return run.Session!.Command(this, number, a);
             case FunctionNumber.SetValue:
@@ -932,6 +962,202 @@ internal sealed class FormulaEvaluator
                 run.Jump = new ExcelCellAddress(a[0].GetArea(0).FirstRow, a[0].GetArea(0).FirstColumn);
                 return Operand.Of(true);
         }
+    }
+
+    /// <summary>
+    /// FOR(counter, start, end, step): the counter (a name, as ARGUMENT binds one) starts at start; the cells down to
+    /// the matching NEXT run while it has not passed end, NEXT adding step (1 if left out) each time. A loop that starts
+    /// past its end is skipped.
+    /// </summary>
+    private Operand For(MacroRun run, ReadOnlySpan<Operand> a)
+    {
+        if (a.Length < 3 || !TryText(ToValue(a[0]), out string counter, out _))
+        {
+            return Operand.Missing;
+        }
+
+        double step = 1;
+        if (!TryNumber(ToValue(a[1]), out double start, out var code) || !TryNumber(ToValue(a[2]), out double end, out code)
+            || (a.Length > 3 && a[3].Kind != OperandKind.Missing && !TryNumber(ToValue(a[3]), out step, out code)))
+        {
+            return Operand.Of(code);
+        }
+
+        bool whole = start == Math.Floor(start) && step == Math.Floor(step);
+        if (!SetCounter(counter, start, whole))
+        {
+            return Operand.Missing;
+        }
+
+        if (step >= 0 ? start > end : start < end)
+        {
+            SkipLoop(run, Cell);
+        }
+        else
+        {
+            run.Loops.Add(new MacroLoop(Cell, counter, end, step, whole));
+        }
+
+        return Operand.Of(true);
+    }
+
+    /// <summary>WHILE(test): the cells down to the matching NEXT run while the test is TRUE; NEXT works it out again.</summary>
+    private Operand While(MacroRun run, ReadOnlySpan<Operand> a)
+    {
+        if (a.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        if (!TryBoolean(ToValue(a[0]), out bool test, out var code))
+        {
+            return Operand.Of(code);
+        }
+
+        if (test)
+        {
+            run.Loops.Add(new MacroLoop(Cell, null, 0, 0, Whole: true));
+        }
+        else
+        {
+            SkipLoop(run, Cell);
+        }
+
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// NEXT(): the end of the innermost loop. A WHILE is worked out again; a FOR's counter, read from its name (which
+    /// SET.NAME may have changed), takes its step, and the loop runs again unless that passes the end.
+    /// </summary>
+    private Operand Next(MacroRun run)
+    {
+        if (run.Loops.Count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        var loop = run.Loops[^1];
+        if (loop.Counter is not { } counter)
+        {
+            run.Loops.RemoveAt(run.Loops.Count - 1);
+            run.Jump = loop.Start;
+            return Operand.Of(true);
+        }
+
+        if (!TryNumber(NameValue(counter), out double value, out _))
+        {
+            run.Loops.RemoveAt(run.Loops.Count - 1);
+            return Operand.Of(true);
+        }
+
+        value += loop.Step;
+        if (!SetCounter(counter, value, loop.Whole))
+        {
+            return Operand.Missing;
+        }
+
+        if (loop.Step >= 0 ? value <= loop.End : value >= loop.End)
+        {
+            run.Jump = new ExcelCellAddress(loop.Start.Row + 1, loop.Start.Column);
+        }
+        else
+        {
+            run.Loops.RemoveAt(run.Loops.Count - 1);
+        }
+
+        return Operand.Of(true);
+    }
+
+    // FOR's counter is a name on the macro sheet holding its value: an integer while start and step are whole numbers,
+    // else a double even when whole (`n` is 3 as 1F 4008… in Macro Loops), as Excel 1.5 saves it.
+    private bool SetCounter(string counter, double value, bool whole)
+    {
+        var document = _calculator.Document;
+        _calculator.MacroNames.Remove(counter);
+        var name = document.FindName(counter);
+        if (name is null)
+        {
+            name = new ExcelDefinedName(counter);
+            document.Names.Add(name);
+        }
+
+        return CommandSession.DefineAsValue(name, value, document, fraction: !whole);
+    }
+
+    // A name's value as a formula on the macro sheet sees it: a number constant read straight from its definition.
+    private ExcelValue NameValue(string name)
+    {
+        if (!_calculator.MacroNames.ContainsKey(name) && _calculator.Document.FindName(name) is { } defined)
+        {
+            var tokens = defined.Definition.Span;
+            if (tokens.Length == 3 && tokens[0] == 0x1E)
+            {
+                return BinaryPrimitives.ReadUInt16BigEndian(tokens[1..]);
+            }
+
+            if (tokens.Length == 9 && tokens[0] == 0x1F)
+            {
+                return BinaryPrimitives.ReadDoubleBigEndian(tokens[1..]);
+            }
+        }
+
+        try
+        {
+            return _calculator.TryEvaluate(ExcelFormula.Parse("=" + name, _calculator.Document), Cell, out var value) ? value : ExcelValue.FromError(ExcelError.Name);
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return ExcelValue.FromError(ExcelError.Name);
+        }
+    }
+
+    // Carries the run on after the NEXT that matches a FOR or WHILE: the first below it, in its column, that closes no
+    // loop opened in between; past the sheet's end when there is none.
+    private void SkipLoop(MacroRun run, ExcelCellAddress start)
+    {
+        var cells = _calculator.Document.Cells;
+        int depth = 0;
+        for (int row = start.Row + 1; row < cells.RowCount; row++)
+        {
+            if (cells.Find(row, start.Column)?.Formula is not { } formula)
+            {
+                continue;
+            }
+
+            if (Calls(formula.Expression, FunctionNumber.For) || Calls(formula.Expression, FunctionNumber.While))
+            {
+                depth++;
+            }
+            else if (Calls(formula.Expression, FunctionNumber.Next) && depth-- == 0)
+            {
+                run.Jump = new ExcelCellAddress(row + 1, start.Column);
+                return;
+            }
+        }
+
+        run.Jump = new ExcelCellAddress(cells.RowCount, start.Column);
+    }
+
+    // Whether a formula calls a function.
+    private static bool Calls(ReadOnlySpan<byte> expression, FunctionNumber function)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int p = token.Offset + 1;
+            int number = token.Code switch
+            {
+                0x21 or 0x39 => expression[p] + (token.Code == 0x39 ? 256 : 0),
+                0x22 or 0x3A => expression[p + 1] + (token.Code == 0x3A ? 256 : 0),
+                _ => -1,
+            };
+            if (number == (int)function)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

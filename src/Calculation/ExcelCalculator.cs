@@ -196,6 +196,12 @@ public sealed class ExcelCalculator
             return this;
         }
 
+        return ResolveDocument(name);
+    }
+
+    // The calculator for a document named as the external-document table names it, or null when it is not to be had.
+    internal ExcelCalculator? ResolveDocument(string name)
+    {
         if (!_linked.TryGetValue(name, out var linked))
         {
             var document = DocumentResolver?.Invoke(name);
@@ -204,12 +210,16 @@ public sealed class ExcelCalculator
                 DocumentResolver = DocumentResolver,
                 TimeProvider = TimeProvider,
                 _root = _root ?? this,
+                LinkName = name,
             };
             _linked[name] = linked;
         }
 
         return linked;
     }
+
+    // The name this calculator's document was found by, as a linked document; null for the one the caller made.
+    internal string? LinkName { get; private init; }
 
     // Function macros: the runs under way, and the values the macro sheet's cells and ARGUMENT's names have been given,
     // which they keep from one call to the next, as Excel's cells do.

@@ -192,6 +192,53 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
 Checked in Excel 1.00 (`Macro Functions` and `Macro References`, each folder with its macro sheet `FM saved`;
 `SET.NAME` in `Macro Info`, below).
 
+Excel 1.5 adds loops and more functions that read references and documents, checked in command macros run on a
+worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with `GM saved`):
+
+* `FOR(counter, start, end, step)` runs the cells down to its `NEXT()` while the counter has not passed `end`, NEXT
+  adding `step` (1 if left out; down for a negative one, by halves for 0.5). A loop that starts past its end is
+  skipped. The counter is a name on the macro sheet holding its value (spec §11), so it ends a step past `end`
+  (6 after 1 to 5) and SET.NAME of it changes the loop: set to 10 inside 1 to 3, the loop ends at its NEXT.
+  `WHILE(test)` runs to its `NEXT()` while the test is TRUE, skipping when it starts FALSE. `BREAK()` leaves the
+  innermost loop, carrying on after its NEXT. Loops nest; a NEXT is matched to its FOR or WHILE down the column.
+* `REFTEXT(reference, a1)` gives a reference's first area as absolute text, R1C1 style (`R1C25:R2C25`) unless `a1`
+  is TRUE (`$Y$1:$Y$2`), with the document's name in front when it is on another (`LW!R1C5`).
+* `TEXTREF(text, a1)` reads reference text, R1C1 style unless `a1` is TRUE, relative parts from the formula's own
+  cell (`R[1]C` in D12 is D13), whole rows too, on another document when the text names one (`LW!R1C5:R2C6`).
+  Text naming no reference, `!R1C5` included, is #REF!. `INDIRECT(text, a1)` reads it A1 style unless `a1` is
+  FALSE and gives its value: a range beside neither the formula's row nor column is #VALUE!, so
+  `SUM(INDIRECT("Y1:Y3"))` is #VALUE!.
+* `GET.DEF(definition, document)` gives the name defined as the R1C1 text (`R1C25`, `=R1C25` or `5`), on the macro
+  sheet or the document named; #NAME? when none is.
+* `GET.CELL(type, reference)` reports the reference's first cell, the active cell with none: 1 its reference as
+  text (A1 or R1C1 as the workspace shows them, with the document's name when on another: `GW!$E$3`, `$Y$1`), 2 its
+  row, 3 its column, 4 its value's type as TYPE gives it, but 256 for an empty cell, 5 its value (0 when empty), 6
+  its formula as text, a constant as GET.FORMULA gives it (`4`, `hi`), 7 its number format's text, 8 its alignment
+  (1 General to 5 Fill), 9 to 12 its left, right, top and bottom borders, 13 shading (always FALSE: Excel 1.x has
+  none), 14 locked, 15 hidden, 16 its column's width in characters, the pixels less 5 over the width of `0`
+  rounded (spec §6: 150 pixels is 21, 76 and 78 are 10, under 5 is 0), 17 the row height in pixels, 18 and 19 the
+  standard font's name and size, 20 bold, 21 italic, 22 and 23 underline and strike-through (always FALSE). Any
+  other type is #VALUE!.
+* `GET.DOCUMENT(type, name)` reports a document, the active one with no name: 1 its name, 2 its folder (`Test`), 3
+  its kind (1 worksheet, 2 chart, 3 macro sheet), 4 whether it has changed since it was saved, 5 whether it is
+  read-only, 6 and 7 whether it has a password and whether its contents are protected, 8 whether its windows are,
+  9 to 12 the first and last rows and columns its cells use, 13 how many windows it has, 14 the calculation mode
+  (1 automatic, 2 automatic except tables, 3 manual), 15 iteration, 16 its most iterations, 17 its largest change,
+  18 whether remote references update, 19 precision as displayed, 20 the 1904 date system (always TRUE), 21 and
+  22 the standard font's name and size, 23 to 26 its bold, italic, underline and strike-through (FALSE). Any other
+  type is #VALUE!.
+* `GET.WINDOW(type)` reports the active window: 1 its title, 2 its number, 3 to 6 its place and size, 7 hidden, 8
+  formulas shown, 9 gridlines, 10 headings, 11 zeros, 12 its gridline colour, 13 and 14 its first column and row
+  showing, 15 and 16 how many columns and rows show, 17 the active pane, 18 and 19 its splits. `GET.WORKSPACE(type)`
+  reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 4 whether references show R1C1 style, and the
+  screen, memory and bars showing for the rest, to 19. Past those, both are #VALUE!.
+* `WAIT(time)` pauses until a time; the runner does not wait.
+
+The runner answers GET.CELL whole, and GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE from the document and the
+`Windows` it is told about: their types that only Excel knows (a document's folder, unsaved changes, read-only,
+window protection and remote updates; a window's place, size, headings, zeros, panes and splits; the screen,
+memory and bars) are not carried out.
+
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
 `DocumentResolver` gives.
@@ -356,6 +403,10 @@ out too (`Database 01`–`04`, `Database Headers`).
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
   is a range or array in an array formula takes every branch (Arrays, above).
 * `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case.
+* Excel 1.5's `ISTEXT`, `ISNUMBER`, `ISBLANK`, `ISLOGICAL` and `ISNONTEXT` take a reference whole and look at its
+  first cell (`ISNUMBER(D1:D2)` beside neither row is TRUE for 5 in D1); `ISERR` takes a value, so a range beside
+  neither row is #VALUE!, an error. `ISERR` is TRUE for every error but #N/A. Empty text is text, not blank: only an
+  empty cell is blank. TRUE is not a number (`IS Functions`).
 
 ## Errors
 
@@ -393,10 +444,13 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's macro functions (GET.CELL, GET.DOCUMENT, GET.DEF, REFTEXT, TEXTREF, INDIRECT, FOR and NEXT and the
-  rest) and the commands not above (SORT, the file and window commands and the rest): a function macro that uses one
-  keeps its saved result, and `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document
-  holding array formulas or tables.
+* Excel 1.5's other new worksheet functions (LEFT, RIGHT, PROPER, MMULT, MINVERSE, DDB and the rest),
+  its menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands not above
+  (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
+  `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
+  tables.
+* Why Excel 1.5 left a FOR counter that SET.NAME had changed (`r` in `Macro Loops`) as it was before the FOR,
+  #N/A, where the runner leaves the value NEXT gave it.
 * How INPUT reads what was typed, and INPUT of formulas, references and arrays.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

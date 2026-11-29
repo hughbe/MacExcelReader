@@ -832,6 +832,11 @@ The defined names, then the data of the array constants their definitions contai
 **Names.** A sequence of entries in alphabetical order, ending with a `0x00` byte. A name's 1-based position is
 the index `0x23` tokens use, so Save numbers the names in this order.
 
+A name a macro gives a value (FOR's counter, SET.NAME) holds it as a number constant (§15.2): `1E` for a whole
+number from 0 to 65535 worked out from whole numbers, `1F` otherwise, even when whole: a counter stepped by 0.5
+that ends at 3 is `1F 40 08 00 00 00 00 00 00`, and one that ends at −2 is `1F C0 00 …`, where the text `=3` and
+`=-2` compiles to `1E 00 03` and a negation (`Macro Loops`).
+
 Excel compares names letter by letter, ignoring case and accents: the French 1.01 puts `Critères` before
 `Criteria`. Three letters stand for two or for a plain one, and the rest of Mac OS Roman cannot be in a name
 (`DEFINE.NAME` with each character from `0x80` to `0xFF`, `tests/Data/name-characters-1.00.txt`):
@@ -931,6 +936,12 @@ memory), and its block, `01 00 06` followed by six elements, follows the names.
 The cell table (§9) holds integers, TRUE, FALSE and errors itself. Every other value lives here: numbers,
 text and formulas, one record per cell, in the order of the cell table. A cell's entry gives the offset of
 its record (§9). Records carry no type of their own; the cell type says how to read each one.
+
+The section is Excel's cell heap as it stands, so a sheet changed since it was opened can break that order. A
+record Excel moved, to hold a larger result, lies after the others, and the old copy stays where it was, pointed
+at by no cell; a cell emptied keeps its record there too. Excel 1.5's `Macro Get` macro sheet, saved by the
+macro running in it, holds 117 such bytes after C122: the records of C123 to C125, which it saved as empty cells
+although they had run. A reader goes by each cell's offset; a writer may leave the bytes out.
 
 ### 12.1 Number (type 2)
 
