@@ -111,3 +111,5 @@ Draw Labels Font Geneva 24	Test:F3_24 saved	0
 Draw Labels Font Monaco	Test:F4_0 saved	0
 Draw Labels Font Monaco 24	Test:F4_24 saved	0
 Draw Labels Font Geneva 18	Test:F3_18 saved	0
+Draw Vertical Title Geneva 24	Test:VT24 saved	0
+Draw Vertical Title Geneva 12	Test:VT12 saved	0

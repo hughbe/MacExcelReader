@@ -2,3 +2,5 @@
 Draw Labels Format Currency 1.01	Test:Draw Labels Format Curren saved	0
 Draw Arrow 1.01	Test:Draw Arrow saved	0
 Draw Labels Format Percent 1.01	Test:Draw Labels Format Percen saved	0
+Draw Vertical Title Geneva 24 1.01	Test:VT24 saved	0
+Draw Vertical Title Geneva 12 1.01	Test:VT12 saved	0

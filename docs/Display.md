@@ -639,7 +639,10 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    bottom. Vertical text swaps the widths, and stacks its characters, each a line high, in columns an M wide with an
    n between them (`33.1e`); from Excel 1.01 on the columns are a W wide, for the layout and for drawing (`33.1e`
    and `33.1b` in the French 1.01, `31.1e` and `31.1b` in 1.03, `33.20` and `33.1d` in 1.5), a pixel more in
-   Geneva 10 (`Draw Arrow 1.01`, `Draw Arrow 1.03`, `Area Drop Lines`).
+   Geneva 10 (`Draw Arrow 1.01`, `Draw Arrow 1.03`, `Area Drop Lines`). A centred vertical title in Geneva 12 or
+   24, whose W is 2 or 4 pixels wider than its M, shows it on screen in every release (`Draw Vertical Title
+   Geneva 12` and `24`, saved and captured in 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5): drawn with the other
+   letter, each window differs by 104 to 416 pixels.
 7. **The provisional plot area** is what is left: Excel counts the tick labels that fit against it (`37.0a`, below),
    works out the scales, and takes the labels' room off it (`37.0e`) to leave the plot area.
 
@@ -835,7 +838,8 @@ the number and show negatives with a minus sign (`4 $`, `-2 $` under an English 
 wider than 1.00's (`Draw Labels Format Currency 1.01`, and the category labels of `Draw Arrow 1.01`, which wrap
 `175,000 $` to `175,0` and `00 $`). Its saves of the 1.00 samples lay out as it saved them, and its windows match
 pixel for pixel (`tests/Data/Screens/charts-1.01.txt`). Excel 1.04 and 1.06 write every 1.00 sample's chart as 1.03
-does, but for bytes left over from memory, and lay them out the same.
+does, but for bytes left over from memory, and lay them out and draw them the same (eight windows each,
+`tests/Data/Screens/charts-1.04.txt` and `charts-1.06.txt`).
 
 **Excel 1.03** draws charts the same way, with two differences. A new font descriptor gets the default font Excel
 reads from its resources at start-up (`02.00`, `0d.10` in 1.03), Geneva 10, where 1.00's `0f.10` sets Geneva 9, so

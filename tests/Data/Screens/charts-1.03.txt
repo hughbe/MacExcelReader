@@ -105,3 +105,5 @@ Draw Stacked Column One Series 1.03	K104 saved	0
 Draw Chart Area Border 1.03	K105 saved	0
 Draw Chart Area Shadow 1.03	K106 saved	0
 Draw Chart Area Border Shadow 1.03	K107 saved	0
+Draw Vertical Title Geneva 24 1.03	VT24 saved	0
+Draw Vertical Title Geneva 12 1.03	VT12 saved	0

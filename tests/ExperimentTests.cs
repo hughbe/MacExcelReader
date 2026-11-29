@@ -1790,6 +1790,47 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    // Excel 1.04's and 1.06's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.04.txt and
+    // charts-1.06.txt), drawn as 1.03 draws them: both write and draw what 1.03 does.
+    public static TheoryData<string, string> ChartScreens104And106()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.04", "1.06" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"charts-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ChartScreens104And106))]
+    public void ChartRendering_MatchesExcel104sAnd106sScreen(string release, string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"charts-{release}.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel104);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected[x, y] != actual[x, y] ? 1 : 0;
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
     // Excel 1.03's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.03.txt), drawn as 1.03 draws
     // them with that System's fonts, which MACEXCEL_PROGRAM_1_03 (the 1.03 Program disk) holds.
     public static TheoryData<string> ChartScreens103() => new(File.ReadLines(ChartScreenIndex103).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
