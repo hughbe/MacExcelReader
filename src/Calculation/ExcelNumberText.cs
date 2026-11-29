@@ -56,7 +56,7 @@ internal static class ExcelNumberText
 
         if (negative)
         {
-            value = -value;
+            value = ExcelArithmetic.Negate(value);
         }
 
         return true;

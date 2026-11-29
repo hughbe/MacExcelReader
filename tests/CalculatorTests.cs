@@ -299,6 +299,72 @@ public class CalculatorTests
     }
 
     [Theory]
+    [InlineData("apple", "2")]           // text with no operator matches the start, without regard to case
+    [InlineData("=apple", "1")]
+    [InlineData("a*", "3")]              // * and ? are wildcards, and the pattern need only match the start
+    [InlineData("*e", "4")]
+    [InlineData("?pple", "2")]
+    [InlineData(">a*", "5")]             // after <, >, <= or >= they are only characters
+    [InlineData("<>apple", "4")]         // an empty record matches no text criterion
+    [InlineData("=", "1")]               // "=" alone matches the empty record, "<>" alone the others
+    [InlineData("<>", "5")]
+    [InlineData(">", "0")]
+    public void Database_TextCriteria_AreExcels(string criterion, string expected)
+        => Assert.Equal(expected, DatabaseResult("=DCOUNT(A1:B7,,D1:D2)", "Name", criterion));
+
+    [Theory]
+    [InlineData("=DCOUNT(A1:B7,,D1:D2)", "Qty", ">5", "3")]
+    [InlineData("=DCOUNT(A1:B7,,D1:D2)", "Qty", "> -1", "5")]     // the rest reads as a typed number does
+    [InlineData("=DCOUNT(A1:B7,,D1:D2)", "Qty", ">$1,000", "1")]
+    [InlineData("=DCOUNT(A1:B7,,D1:D2)", "Qty", ">5%", "4")]
+    [InlineData("=DSUM(A1:B7,\"Qty\",D1:D2)", "Qty", ">5", "5017")]
+    [InlineData("=DSUM(A1:B7,2,D1:D2)", "Qty", "<=5", "1.5")]
+    [InlineData("=DSUM(A1:B7,2.9,D1:D2)", "Qty", "<=5", "1.5")]   // a field number is truncated
+    [InlineData("=DSUM(A1:B7,0,D1:D2)", "Qty", "<=5", "#VALUE!")]
+    [InlineData("=DSUM(A1:B7,\"Nope\",D1:D2)", "Qty", "<=5", "#VALUE!")]
+    [InlineData("=DSUM(A1:B7,,D1:D2)", "Qty", "<=5", "#VALUE!")] // only DCOUNT counts records with no field
+    [InlineData("=DMIN(A1:B7,2,D1:D2)", "Qty", ">99999", "0")]  // no numbers: as MIN of none
+    [InlineData("=DAVERAGE(A1:B7,2,D1:D2)", "Qty", ">99999", "#DIV/0!")]
+    [InlineData("=DSUM(A1:B7,2,D1:D2)", "Nope", "=B2>5", "5017")] // a computed criterion, written for the first record
+    [InlineData("=DSUM(A1:B7,2,D1:D2)", "Nope", "=B3>5", "5005")] // moved down by each record's distance from it
+    [InlineData("=DCOUNT(A1:B7,,D1:D2)", "Nope", "=B$2>5", "0")]
+    [InlineData("=DCOUNT(A1:B7,,D1:D1)", "Qty", ">5", "#VALUE!")] // criteria with no row under the names
+    public void Database_Criteria_AreExcels(string formula, string header, string criterion, string expected)
+        => Assert.Equal(expected, DatabaseResult(formula, header, criterion));
+
+    // A database in A1:B7 (Name, Qty) with an empty name in row 7, and one criterion under a header in D1:D2.
+    private static string DatabaseResult(string formula, string header, string criterion)
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetText("Name");
+        document.Cells["B1"].SetText("Qty");
+        string[] names = ["apple", "APPLE pie", "Apricot", "cherry", "zebra"];
+        double[] quantities = [5, 10, -3.5, 0, 5000, 7];
+        for (int i = 0; i < quantities.Length; i++)
+        {
+            if (i < names.Length)
+            {
+                document.Cells[$"A{i + 2}"].SetText(names[i]);
+            }
+
+            document.Cells[$"B{i + 2}"].SetNumber(quantities[i]);
+        }
+
+        document.Cells["D1"].SetText(header);
+        if (criterion.StartsWith("=B", StringComparison.Ordinal))
+        {
+            document.Cells["D2"].SetFormula(ExcelFormula.Parse(criterion));
+        }
+        else
+        {
+            document.Cells["D2"].SetText(criterion);
+        }
+
+        Assert.True(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse(formula), ExcelCellAddress.Parse("F1"), out var value));
+        return value.ToString();
+    }
+
+    [Theory]
     [InlineData(0.0, "0000000000000000")]
     [InlineData(-0.0, "0000000000000000")]
     [InlineData(1.5, "BFF8000000000000")]

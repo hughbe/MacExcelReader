@@ -201,6 +201,9 @@ sealed class FormulaList
     public List<(string Name, List<string> Names)> Externals { get; } = [];
     public List<(string Name, string Definition, ExcelMacroKind Kind, char? Key)> Names { get; } = [];
     public List<(string Address, string Formula)> Cells { get; } = [];
+
+    /// <summary>Constant cells: a number, TRUE or FALSE, or text (the rest of the line, quotes kept).</summary>
+    public List<(string Address, string Text)> Values { get; } = [];
     public ushort? RecalculationState { get; private set; }
     public List<Line> Lines { get; } = [];
 
@@ -266,6 +269,9 @@ sealed class FormulaList
                 case "recalc" when words.Count == 2:
                     list.RecalculationState = ushort.Parse(words[1]);
                     break;
+                case "value" when words.Count >= 3:
+                    list.Values.Add((words[1], line[(line.IndexOf(words[1], 5, StringComparison.Ordinal) + words[1].Length)..].Trim()));
+                    break;
                 case "cell" when words.Count >= 3:
                     list.Cells.Add((words[1], line[(line.IndexOf(words[1], 4, StringComparison.Ordinal) + words[1].Length)..].Trim()));
                     break;
@@ -317,6 +323,23 @@ sealed class FormulaList
             var formula = ExcelFormula.Parse(text, document, version);
             formula.SetResult(0);
             document.Cells[address].SetFormula(formula);
+        }
+
+        foreach (var (address, text) in Values)
+        {
+            var cell = document.Cells[address];
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number))
+            {
+                cell.SetNumber(number);
+            }
+            else if (text is "TRUE" or "FALSE")
+            {
+                cell.SetBoolean(text == "TRUE");
+            }
+            else
+            {
+                cell.SetText(text);
+            }
         }
 
         if (RecalculationState is { } state)

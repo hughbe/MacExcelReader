@@ -234,3 +234,11 @@ with system error 10 while it draws the window: two cells at 30 and 40 do, two a
 at 63. Which indices crash depends on the bytes that lie past the table in memory, which the file does not decide. Excel's own files never have such indices; a file renumbered from another
 count of built-in formats can (spec §7).
 
+## A criteria name from a formula can be read by its old result (Excel 1.00)
+
+Seen in Excel 1.00. A database function takes a criteria name from a formula only when the result the formula
+already holds is text: `4c.11` checks the stored result's type before it recalculates the formula (`05.16`). Excel
+recalculates a sheet row by row, so a function above a criteria name `="Qty"` that last held 0 finds no field of that
+name. It then takes the column as computed criteria, and `>5` under it matches nothing (`Database 03`, B98 and B99).
+Placed below the name, the function finds it (`Database Headers`). The library always reads the name's new result.
+

@@ -6,7 +6,7 @@ namespace MacExcelReader;
 /// Excel 1.x's worksheet functions, by function number (spec §15.3). A function the calculator does not implement
 /// leaves the formula unsupported, so it keeps its saved result.
 /// </summary>
-internal static class WorksheetFunctions
+internal static partial class WorksheetFunctions
 {
     public static bool TryCall(FormulaEvaluator e, int number, ReadOnlySpan<Operand> a, out Operand result)
     {
@@ -52,6 +52,7 @@ internal static class WorksheetFunctions
             37 => Logical(e, a, and: false),
             38 => Not(e, a),
             39 => Mod(e, a),
+            40 or 41 or 42 or 43 or 44 or 45 or 47 => Database(e, a, number),
             46 => Aggregate(e, a, Variance),
             48 => TextFunction(e, a),
             58 or 59 or 60 or 61 => Annuity(e, a, number),

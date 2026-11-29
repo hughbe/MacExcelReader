@@ -131,6 +131,39 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   calculated in the samples. The other five are padded thousands formats with an exponent, whose digit count Excel
   takes from a byte an earlier `TEXT` call left on the stack (Excel bugs); the library takes it as 0.
 
+## Database functions
+
+`DCOUNT`, `DSUM`, `DAVERAGE`, `DMIN`, `DMAX`, `DSTDEV` and `DVAR` (`12.06` in 1.00) take a database, a field and
+criteria, each database and criteria one area with at least one row under its first. Otherwise they are #VALUE!. The
+database's first row names its fields, and each row after it is a record. The criteria's first row names fields too,
+and each row after it is an alternative: a record matches when every cell of some row matches it (`12.03`). The
+field's numbers in the matching records are then counted, added and so on as `COUNT`, `SUM`, `AVERAGE`, `MIN`, `MAX`,
+`STDEV` and `VAR` do. So no matching numbers give 0 for `DSUM`, `DMIN` and `DMAX` and #DIV/0! for `DAVERAGE`. Text and
+logical values are left out, and the first error among them is the result, except for `DCOUNT`, which leaves errors
+out too (`Database 01`–`04`, `Database Headers`).
+
+* The field is a column counted from 1 (a number truncated, TRUE as 1), the name of one in the first row without
+  regard to case (`4c.12`), or a cell holding either; anything else, 0 or past the last column is #VALUE!. Leaving it
+  out (`DCOUNT(db,,crit)`) counts the matching records; for the other six it is #VALUE!.
+* A criteria name is matched to a field the same way (`4c.11`). An empty criteria cell matches every record.
+* A number, TRUE, FALSE or an error in a criteria cell matches a record holding the same: numbers compare by their
+  bits as signed 64-bit integers, the two swapped when both are negative, so −0 is below 0. A logical value and an
+  error never match each other, and nothing matches an empty record.
+* Text (`4c.20`) starts with an optional operator, `<`, `>`, `<=`, `>=`, `=` or `<>`, and the rest is read as a typed
+  entry is when it can be: a number with spaces, a sign, `$`, commas or `%`, a date or time, TRUE, FALSE or an error
+  (`> -1`, `>$1,000`, `>5%`, `>1/1/84` and `true` all do). Otherwise it is text, which matches only text, compared
+  without regard to case or accents. With no operator a record need only start with it (`ap` matches `apple`), and
+  with no operator, `=` or `<>` the characters `?` and `*` are wildcards (`4c.1f`; `*e` matches any text with an
+  `e`), while after `<`, `>`, `<=` or `>=` they are characters (`>a*` matches every name starting `a`, then a letter).
+  `=` alone matches an empty record, `<>` alone any other, and any other operator with nothing after it matches
+  nothing.
+* A criteria name that names no field, or no name at all, makes its cells computed criteria (`4c.1b`, `4c.1e`). A
+  formula there is written for the first record and worked out for each: each reference into the database's columns
+  whose row is relative moves down by the record's distance from the first, so `=E3>5` looks at the record after
+  each one and `=SUM(E2:E3)>10` at each record and the next. References outside the database's columns, and absolute
+  rows, stay put (`=H2>6`, `=E$2>5`). TRUE, a number other than 0 and the text TRUE match; so does a constant of
+  those, and an empty cell. Anything else, an error among them, does not.
+
 ## References
 
 * An intersection with no cells is #NULL! (the compiler stores it as a memory error, spec §15.2): `=D1 E1`,
@@ -181,7 +214,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* The database, array and lookup-by-reference functions it does not implement yet; such formulas keep their saved
-  results.
+* The array functions it does not implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

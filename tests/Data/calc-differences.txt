@@ -3,7 +3,10 @@
 # CalculatorTests checks that every other formula Excel calculated matches bit for bit, and that every one listed still
 # differs, so a fix removes its lines.
 # The TEXT lines are Excel's bug: the exponent's count is a byte left on the stack by an earlier TEXT (docs/ExcelBugs.md).
+# The Database 03 lines are Excel's bug: a criteria header formula recalculated after the function is read by its old result (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.00/Database 03	B98	=DCOUNT($D$1:$G$13,,$I$142:$I$143)	ours 401C000000000000 7	Excel 0000000000000000 0
+Excel 1.00/Database 03	B99	=DSUM($D$1:$G$13,"Qty",$I$142:$I$143)	ours 7E37E43C8800759C 1E+300	Excel 0000000000000000 0
 Excel 1.00/Fill Format	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Link Open	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Literals	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0

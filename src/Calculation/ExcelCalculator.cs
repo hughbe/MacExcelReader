@@ -53,7 +53,12 @@ public sealed class ExcelCalculator
     public bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, out ExcelValue value)
     {
         ArgumentNullException.ThrowIfNull(formula);
+        return TryEvaluate(formula, cell, RecordContext.None, out value);
+    }
 
+    // A formula worked out with its relative rows taken in a record's row (a database function's computed criterion).
+    internal bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, RecordContext record, out ExcelValue value)
+    {
         // One evaluator for each formula being worked out at once: a formula that refers to another formula works that
         // one out first, on the next.
         if (_depth == _evaluators.Count)
@@ -64,7 +69,7 @@ public sealed class ExcelCalculator
         _depth++;
         try
         {
-            return _evaluators[_depth - 1].TryEvaluate(formula, cell, out value);
+            return _evaluators[_depth - 1].TryEvaluate(formula, cell, record, out value);
         }
         finally
         {

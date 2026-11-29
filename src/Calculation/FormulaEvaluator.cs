@@ -4,6 +4,13 @@ using MacExcelReader.Internal;
 namespace MacExcelReader;
 
 // A rectangle of cells, inclusive.
+// A record a database function's computed criterion is worked out for: how many rows it is below the first record, and
+// the database's columns.
+internal readonly record struct RecordContext(int Shift, int FirstColumn, int LastColumn)
+{
+    public static RecordContext None => new(0, 0, -1);
+}
+
 internal readonly record struct CellArea(int FirstRow, int LastRow, int FirstColumn, int LastColumn)
 {
     public int Rows => LastRow - FirstRow + 1;
@@ -84,6 +91,7 @@ internal sealed class FormulaEvaluator
     private ExcelArithmetic _arithmetic;
     private bool _unsupported;
     private int _nameDepth;
+    private RecordContext _record = RecordContext.None;
 
     public FormulaEvaluator(ExcelCalculator calculator) => _calculator = calculator;
 
@@ -99,9 +107,17 @@ internal sealed class FormulaEvaluator
     // Marks the formula as one the calculator cannot work out, so it keeps its saved result.
     public void Unsupported() => _unsupported = true;
 
-    public bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, out ExcelValue value)
+    public bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, out ExcelValue value) => TryEvaluate(formula, cell, RecordContext.None, out value);
+
+    /// <summary>
+    /// Works out a formula with each reference into a database's columns whose row is relative moved down to a record:
+    /// a computed criterion of a database function, written for the first record and worked out for each (<c>4c.1b</c>
+    /// in 1.00).
+    /// </summary>
+    public bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, RecordContext record, out ExcelValue value)
     {
         value = default;
+        _record = record;
         if (formula.IsArrayFormula || formula.IsTable)
         {
             return false;
@@ -297,6 +313,15 @@ internal sealed class FormulaEvaluator
     // relative parts are offsets from the cell the name is used in, which wrap round the sheet (spec §11).
     private (int Row, int Column) Position(ushort rowWord, byte column, bool offsets)
     {
+        if (_record.LastColumn >= 0 && RowWord.IsRowRelative(rowWord))
+        {
+            var (word, moved) = offsets ? RowWord.Move(rowWord, column, Cell.Row, Cell.Column) : (rowWord, column);
+            if (moved >= _record.FirstColumn && moved <= _record.LastColumn)
+            {
+                return (RowWord.Row(word) + _record.Shift, moved);
+            }
+        }
+
         if (offsets)
         {
             (rowWord, column) = RowWord.Move(rowWord, column, Cell.Row, Cell.Column);
@@ -423,6 +448,10 @@ internal sealed class FormulaEvaluator
 
     // A cell's value as a formula sees it.
     public ExcelValue CellValue(int row, int column) => _calculator.GetCellValue(row, column);
+
+    // A computed criterion worked out for a record, on another evaluator.
+    public bool TryEvaluateForRecord(ExcelFormula formula, ExcelCellAddress cell, in CellArea database, int row, out ExcelValue value)
+        => _calculator.TryEvaluate(formula, cell, new RecordContext(row - database.FirstRow - 1, database.FirstColumn, database.LastColumn), out value);
 
     /// <summary>
     /// An operand as a single value: a reference to one cell gives its value; a reference to more gives the cell in
