@@ -398,17 +398,17 @@ table).
 | 0x03C | word | | Used when a table is unlinked only. Open keeps the file's value. |
 | 0x03E | word | 0 / 1 / 2 | 1-based position of the active-sheet external entry (the one named `\0`, §8), or 0 if there is none. Link refresh skips that entry. Excel 1.00 and 1.03 recompute it when they save. |
 | 0x040 | word | 1 | Window counter for the document: set to 1 for a new sheet and updated as windows are opened and closed |
-| 0x042 | 256 words | 75 | **Column widths** in pixels, columns 0…255. Default 75. COLUMN.WIDTH(*w*) stores *w* × the width of `0` in the standard font (`0x254`, 7) + 5, rounded: 1 → 12, 2.5 → 23, 10 → 75, 20 → 145; 0 hides the column (`Column Widths` sample). |
+| 0x042 | 256 words | 75 | **Column widths** in pixels, columns 0…255. Default 75, at most 765. COLUMN.WIDTH(*w*) stores *w* × the width of `0` in the standard font (`0x254`, 7), rounded half up, + 5: 1 → 12, 2.5 → 23, 1.4 → 15, 10 → 75, 20 → 145; a width that rounds to 0 stores 0, which hides the column, and one over 765 is refused (`Column Widths`, `Format Commands`). Changing the standard font rescales every width but 0 to the new width of `0`: (*w* − 5) × new ÷ old, rounded half up (in whole numbers: ((*w* − 5) × new + old ÷ 2) ÷ old, each division truncating), + 5, at most 765. Geneva 10 to Monaco 9 (7 to 6) makes 75 65 and 15 14 (`Font Monaco 9`, `Font Geneva 12`). |
 | 0x242 | word | 0 | **Protection password hash**; 0 = none. Unprotect hashes the typed password and refuses on mismatch. See §6.2. |
 | 0x244 | word | 3 | Standard font number (passed to `TextFont`; 3 = Geneva) |
 | 0x246 | word | 10 | Standard font size (passed to `TextSize`) |
-| 0x248 | word | 5 | Cached: half the font ascent |
+| 0x248 | word | 5 | Cached: half the font ascent, rounded down |
 | 0x24A | word | 12 | Cached: ascent + descent |
-| 0x24C | word | 13 | Cached: default row height in pixels |
+| 0x24C | word | 13 | Cached: row height in pixels, ascent + descent + 1, but at least (the screen's width + 2) ÷ 64: 8 on the Mac Plus, which Geneva 5 reaches (ascent 5, descent 1: `Font Geneva 5`) |
 | 0x24E | word | 10 | Cached: font ascent |
-| 0x250 | word | | Cached: packed font metric |
-| 0x252 | word | 8 | Cached: width of `0` in bold |
-| 0x254 | word | 7 | Cached: width of `0` in plain |
+| 0x250 | word | 3320 | Cached: the widest character's width × 255 + the half ascent (`0x248`). The width is QuickDraw's `widMax` for the font in bold italic: its widest character plus bold's pixel, the sum scaled to the nearest pixel (halves up) for a size the System has no bitmap for. Geneva 10 is 13 × 255 + 5; Monaco 18, drawn from Monaco 9 (widest 6) doubled, is 14. Every sample follows this but `Expenses`, saved by a build before 1.00, whose 12 leaves out bold's pixel (`Fonts`). |
+| 0x252 | word | 8 | Cached: width of `0` in bold, a pixel more for a size the System has no bitmap for |
+| 0x254 | word | 7 | Cached: width of `0` in plain, a pixel more for a size the System has no bitmap for |
 | 0x256 | long | | Pointer into the document's own record (its offset 38), set by Open and read throughout the application. Open sets it. |
 | 0x25A | long | 0 | Head of the row page-break list in memory (rebuilt from §14) |
 | 0x25E | long | 0 | Head of the column page-break list in memory (rebuilt from §14) |

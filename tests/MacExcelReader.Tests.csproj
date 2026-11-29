@@ -53,6 +53,9 @@
     <Content Include="Data\Macro Get Input">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="Data\Format * Input">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Data\Macro Open Items Input">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

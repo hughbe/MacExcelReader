@@ -3271,4 +3271,125 @@ public class ExperimentTests
         Assert.Equal("=A1*2", document.Cells["A2"].Formula!.ToText(document));
         Assert.Single(document.Windows);
     }
+
+    [Theory]
+    [InlineData("Fmt1", "Format Cells Input", "Format Cells")]
+    [InlineData("Fmt2", "Format Array Input", "Format Array")]
+    [InlineData("Fmt3", "Format Blank Input", "Font Monaco 9")]
+    [InlineData("Fmt4", "Format Blank Input", "Font Geneva 12")]
+    [InlineData("Fmt5", "Format Blank Input", "Format Settings")]
+    public void FormatCommands_ChangeTheSheetAsExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran each macro of FM (tests/Data/format-commands.txt) on its own worksheet: COLUMN.WIDTH, BORDER,
+        // CELL.PROTECTION, DELETE.FORMAT, PASTE.SPECIAL, FORMULA.FILL, DATA.SERIES, CREATE.NAMES, SET.DATABASE and
+        // SET.CRITERIA (Fmt1); FORMULA.ARRAY, DISPLAY and PROTECT.DOCUMENT (Fmt2); column widths then FONT (Fmt3, Fmt4);
+        // PRECISION, CALCULATION and A1.R1C1 (Fmt5). The runner leaves each sheet as Excel saved it.
+        var macros = Load("Excel 1.00/Format Commands/FM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.00/Format Commands/" + result);
+
+        // The input asks to be recalculated when it opens, as Excel did.
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        static string Show(ExcelDocument document, ExcelCell? cell)
+            => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && !cell.Italic && cell.Alignment == ExcelAlignment.General
+                && !cell.LeftBorder && !cell.RightBorder && !cell.TopBorder && !cell.BottomBorder && cell.IsLocked && !cell.IsHidden)
+                ? string.Empty
+                : $"{cell.Formula?.ToText(document)}|{cell.Type}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Italic}|{cell.Alignment}|"
+                    + $"{cell.LeftBorder}{cell.RightBorder}{cell.TopBorder}{cell.BottomBorder}|{cell.IsLocked}|{cell.IsHidden}";
+
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            // B4 keeps the list's =1 where Excel had no reason to recalculate it.
+            if (input != "Format Cells Input" && (row, column) == (3, 1))
+            {
+                continue;
+            }
+
+            Assert.Equal($"{new ExcelCellAddress(row, column)} {Show(excel, excel.Cells.Find(row, column))}", $"{new ExcelCellAddress(row, column)} {Show(sheet, sheet.Cells.Find(row, column))}");
+        }
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).OrderBy(n => n.Name, StringComparer.Ordinal).Select(n => n.Name + n.GetDefinitionText(document)));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        Assert.Equal(excel.NumberFormats.Count, sheet.NumberFormats.Count);
+
+        // The settings, protection, last visible column, column widths and font with its cached metrics.
+        var (ours, theirs) = (sheet.State, excel.State);
+        Assert.Equal(
+            (theirs.CalculationMode, theirs.FullPrecision, theirs.Iteration, theirs.MaxIterations, theirs.MaxChange, theirs.ReferenceStyle, theirs.IsProtected),
+            (ours.CalculationMode, ours.FullPrecision, ours.Iteration, ours.MaxIterations, ours.MaxChange, ours.ReferenceStyle, ours.IsProtected));
+        Assert.Equal(theirs.LastVisibleColumn, ours.LastVisibleColumn);
+        Assert.Equal(Convert.ToHexString(theirs.RawData[0x042..0x256]), Convert.ToHexString(ours.RawData[0x042..0x256]));
+        var (window, excelWindow) = (sheet.Windows[0], excel.Windows[0]);
+        Assert.Equal((excelWindow.DisplayFormulas, excelWindow.DisplayGridlines, excelWindow.DisplayHeadings), (window.DisplayFormulas, window.DisplayGridlines, window.DisplayHeadings));
+    }
+
+    [Theory]
+    [InlineData("Format Commands/Font Monaco 9")]
+    [InlineData("Format Commands/Font Geneva 12")]
+    [InlineData("Fonts/Font Chicago 12")]
+    [InlineData("Fonts/Font Geneva 5")]
+    [InlineData("Fonts/Font Geneva 7")]
+    [InlineData("Fonts/Font Geneva 11")]
+    [InlineData("Fonts/Font Geneva 28")]
+    [InlineData("Fonts/Font Monaco 12")]
+    [InlineData("Fonts/Font Monaco 18")]
+    [InlineData("Fonts/Font New York 6")]
+    [InlineData("Fonts/Font New York 9")]
+    [InlineData("Fonts/Font New York 14")]
+    public void SetStandardFont_CachesWhatExcelDid(string sample)
+    {
+        // Excel 1.00's FONT on a new sheet, or on one whose columns COLUMN.WIDTH had set first (Format Commands): the
+        // font's cached metrics (0x248–0x254, the widest character at 0x250 among them), the row height's floor (Geneva
+        // 5's 8) and every column's width rescaled. Sizes the System has no bitmap for are scaled (New York 6, Geneva
+        // 28, Monaco 18).
+        var excel = Load("Excel 1.00/" + sample);
+        var state = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input"))).State;
+        if (sample.StartsWith("Format", StringComparison.Ordinal))
+        {
+            foreach (var (column, width) in new[] { (0, 1), (1, 2.5), (2, 3), (3, 7.3), (4, 0), (5, 33), (6, 1.4) })
+            {
+                Assert.True(state.SetColumnWidthInCharacters(column, column, width));
+            }
+        }
+
+        Assert.True(state.SetStandardFont(excel.State.StandardFont, excel.State.StandardFontSize));
+        Assert.Equal(excel.State.LastVisibleColumn, state.LastVisibleColumn);
+        Assert.Equal(Convert.ToHexString(excel.State.RawData[0x042..0x256]), Convert.ToHexString(state.RawData[0x042..0x256]));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllSheets), MemberType = typeof(TestData))]
+    public void CachedFontMetrics_AreTheFontsOwn(string path)
+    {
+        // Every sheet caches its standard font's metrics as FONT works them out (09.1c in 1.00), the widest character
+        // at 0x250 as its width × 255 plus half the ascent; Expenses, saved by a build before 1.00, measured the widest
+        // character without bold's pixel and caches 8 for the width of 0.
+        byte[] bytes = File.ReadAllBytes(TestData.SampleFile(path));
+        var saved = ExcelDocument.Read(bytes).State;
+        var state = ExcelDocument.Read(bytes).State;
+        Assert.True(state.SetStandardFont(saved.StandardFont, saved.StandardFontSize));
+        if (path.EndsWith("/Expenses", StringComparison.Ordinal))
+        {
+            Assert.Equal((12, 8), (saved.MaxCharacterWidth, (int)saved.DigitWidth));
+            return;
+        }
+
+        Assert.Equal(Convert.ToHexString(saved.RawData[0x248..0x256]), Convert.ToHexString(state.RawData[0x248..0x256]));
+    }
 }

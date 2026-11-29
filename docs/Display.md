@@ -141,7 +141,9 @@ scaled bold Geneva gets no extra pixel. Times and Helvetica's `FOND`s do have ex
 of the size). `excel-test files` lists and copies out a disk's files to look at them.
 
 **Rows.** Every row has the same height, the font's ascent + descent + 1 (`09.1c`; 13 in Geneva 10, 15 in Geneva
-11), and its bottom pixel is its gridline. `09.1c` also sets a floor from the screen's size that no font reaches.
+11), and its bottom pixel is its gridline. `09.1c` sets a floor of (the screen's width + 2) ÷ 64 pixels, 8 on the
+Mac Plus, which Geneva 5 reaches: its ascent 5 and descent 1 would make 7, and Excel 1.00 draws its rows 8 high
+(`Font Geneva 5`).
 Text sits on a baseline one ascent below the row's top: in Geneva 10 capitals cover pixel rows 3–10 of 13 and
 descenders reach row 12.
 

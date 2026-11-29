@@ -104,6 +104,10 @@ release is given.
 * `10.0b`: …the file's values until then (only New clears them
 * `46.06`: …into a scratch buffer and drops them
 * `09.1c`: …It also recomputes the font metrics at 0x248–0x254
+* `09.1c` in 1.00: …but at least (the screen's width + 2) ÷ 64
+* `09.1c` in 1.00: …The width is QuickDraw's `widMax` for the font in bold italic
+* `07.1a` in 1.00: …Changing the standard font rescales every width
+* `07.1e` in 1.00: …COLUMN.WIDTH(*w*) stores *w* × the width of `0`
 
 **6.1 Grid dimensions**
 

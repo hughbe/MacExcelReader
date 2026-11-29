@@ -591,6 +591,8 @@ sealed class DumpCommand : Command<FileSettings>
         settingsTable.AddRow("Defined names with a definition", state.DefinedNameCount.ToString(CultureInfo.InvariantCulture));
         settingsTable.AddRow("Protected", $"{Program.YesNo(state.IsProtected)}, password hash 0x{state.PasswordHash:X4}");
         settingsTable.AddRow("Standard font", $"font {state.StandardFont}, {state.StandardFontSize} pt");
+        settingsTable.AddRow("Cached font metrics", $"ascent {state.CachedAscent}, line {state.CachedLineHeight}, row {state.CachedRowHeight}, "
+            + $"0 {state.DigitWidth} (bold {state.BoldDigitWidth}), widest {state.MaxCharacterWidth}");
         settingsTable.AddRow("Last non-hidden column", state.LastVisibleColumn.ToString(CultureInfo.InvariantCulture));
         var widths = Enumerable.Range(0, ExcelCellGrid.MaxColumns)
             .Where(c => state.GetColumnWidth(c) != 75)

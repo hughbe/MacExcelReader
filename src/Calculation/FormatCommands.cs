@@ -1,0 +1,564 @@
+using MacExcelReader.Internal;
+
+namespace MacExcelReader;
+
+// The commands that format cells, fill them, name them and change the document's settings (docs/Calculation.md,
+// `Format Commands`).
+internal sealed partial class CommandSession
+{
+    // COLUMN.WIDTH(width, columns): the columns of the reference, or of the selection, set to the width in characters
+    // (ExcelSheetState.SetColumnWidthInCharacters), 10 with none given. A protected document, or a width over 765
+    // pixels, is refused (07.1e in 1.00).
+    private Operand ColumnWidth(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (widthArgument, columnsArgument) = arguments;
+        if (active is null || active.Document.State.IsProtected)
+        {
+            return Operand.Missing;
+        }
+
+        double width = StandardColumnWidth;
+        if (arguments.Length > 0 && !FormulaEvaluator.TryNumber(e.ToValue(widthArgument), out width, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var state = active.Document.State;
+        if (columnsArgument.IsGiven())
+        {
+            if (columnsArgument.Kind != OperandKind.Reference || columnsArgument.GetArea(0).Source != active)
+            {
+                return Operand.Missing;
+            }
+
+            for (int i = 0; i < columnsArgument.AreaCount; i++)
+            {
+                var area = columnsArgument.GetArea(i);
+                if (!state.SetColumnWidthInCharacters(area.FirstColumn, area.LastColumn, width))
+                {
+                    return Operand.Missing;
+                }
+            }
+        }
+        else
+        {
+            foreach (var range in Runner.Selection)
+            {
+                if (!state.SetColumnWidthInCharacters(range.FirstColumn, range.LastColumn, width))
+                {
+                    return Operand.Missing;
+                }
+            }
+        }
+
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // The width COLUMN.WIDTH gives with none: the standard 10 characters.
+    private const double StandardColumnWidth = 10;
+
+    // BORDER(outline, left, right, top, bottom): each selected cell gets the edges asked for, and with outline those on
+    // the outside of its range (`Format Commands`: D2:D3 outlined are LRT and LRB).
+    private Operand Border(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (outlineArgument, leftArgument, rightArgument, topArgument, bottomArgument) = arguments;
+        if (active is null || arguments.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        bool outline = Logical(e, outlineArgument) ?? false, left = Logical(e, leftArgument) ?? false, right = Logical(e, rightArgument) ?? false;
+        bool top = Logical(e, topArgument) ?? false, bottom = Logical(e, bottomArgument) ?? false;
+        var document = active.Document;
+        foreach (var range in Runner.Selection)
+        {
+            for (int row = range.FirstRow; row <= range.LastRow; row++)
+            {
+                for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+                {
+                    var cell = document.Cells[row, column];
+                    cell.LeftBorder = left || (outline && column == range.FirstColumn);
+                    cell.RightBorder = right || (outline && column == range.LastColumn);
+                    cell.TopBorder = top || (outline && row == range.FirstRow);
+                    cell.BottomBorder = bottom || (outline && row == range.LastRow);
+                }
+            }
+        }
+
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+    }
+
+    // CELL.PROTECTION(locked, hidden): the selection locked or not, its formulas hidden or not; one left out stays.
+    private Operand CellProtection(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (lockedArgument, hiddenArgument) = arguments;
+        if (active is null || arguments.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        bool? locked = Logical(e, lockedArgument), hidden = Logical(e, hiddenArgument);
+        foreach (var cell in SelectedCells(active.Document))
+        {
+            cell.IsLocked = locked ?? cell.IsLocked;
+            cell.IsHidden = hidden ?? cell.IsHidden;
+        }
+
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // FONT(name, size): the active document's standard font (ExcelSheetState.SetStandardFont), its row height floored
+    // by the Mac's screen width. A font the library has no metrics for is not carried out.
+    private Operand Font(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (nameArgument, sizeArgument) = arguments;
+        if (active is null || arguments.Length < 2
+            || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font
+            || !FormulaEvaluator.TryNumber(e.ToValue(sizeArgument), out double size, out _) || size != Math.Truncate(size)
+            || !active.Document.State.SetStandardFont(font, (int)size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
+        {
+            return Operand.Missing;
+        }
+
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // DELETE.FORMAT(text): removes a number format the document added; the cells that had it become General, and those
+    // with a later one keep theirs (`Format Commands`). A built-in format, or one the document lacks, is not carried
+    // out.
+    private Operand DeleteFormat(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (textArgument, _) = arguments;
+        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var document = active.Document;
+        var format = ExcelNumberFormat.Parse(text);
+        int index = document.NumberFormats.FindIndex(f => f.Equals(format));
+        if (index < 0)
+        {
+            return Operand.Missing;
+        }
+
+        int deleted = ExcelNumberFormat.BuiltIn.Count + index;
+        document.NumberFormats.RemoveAt(index);
+        foreach (var entry in document.Cells.NonEmptyCells)
+        {
+            var cell = entry.GetCell();
+            if (cell.NumberFormat == deleted)
+            {
+                cell.NumberFormat = 0;
+            }
+            else if (cell.NumberFormat > deleted)
+            {
+                cell.NumberFormat--;
+            }
+        }
+
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+    }
+
+    // PASTE.SPECIAL(paste, operation): what COPY took, at the selection (CellEditing.PasteSpecial). A worksheet's
+    // ignores a third argument, and a protected document refuses it (3e.02 in 1.00 and 1.5).
+    private Operand PasteSpecial(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (partArgument, operationArgument) = arguments;
+        if (active is null || active.Document.State.IsProtected || Runner.Clipboard is not var (source, range, cut) || cut || source != active.Document)
+        {
+            return Operand.Missing;
+        }
+
+        var part = PastePart.All;
+        var operation = PasteOperation.None;
+        if (partArgument.IsGiven() && !TryCode(e, partArgument, PastePart.All, PastePart.Formats, out part)
+            || operationArgument.IsGiven() && !TryCode(e, operationArgument, PasteOperation.None, PasteOperation.Divide, out operation))
+        {
+            return Operand.Missing;
+        }
+
+        ref var arithmetic = ref e.Arithmetic;
+        return Done(active, CellEditing.PasteSpecial(source, range, Runner.Selection[0], part, operation, ref arithmetic));
+    }
+
+    // FORMULA.FILL(text): FORMULA's entry in every selected cell, an R1C1 formula's relative references from each.
+    private Operand FormulaFill(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (valueArgument, _) = arguments;
+        if (active is null || arguments.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        var document = active.Document;
+        var value = e.ToValue(valueArgument);
+        foreach (var range in Runner.Selection)
+        {
+            for (int row = range.FirstRow; row <= range.LastRow; row++)
+            {
+                for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+                {
+                    var address = new ExcelCellAddress(row, column);
+                    if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
+                    {
+                        if (R1C1Formula.TryParse(value.Text, address, document) is not { } formula)
+                        {
+                            return Operand.Of(false);
+                        }
+
+                        document.Cells[address].SetFormula(formula);
+                    }
+                    else
+                    {
+                        Enter(document.Cells[address], value);
+                    }
+                }
+            }
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // FORMULA.ARRAY(text): an array formula over the selection's first range, its R1C1 references relative to the
+    // active cell.
+    private Operand FormulaArray(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (textArgument, _) = arguments;
+        if (active is null || arguments.Length != 1 || !FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out _)
+            || !text.StartsWith('=') || !R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _))
+        {
+            return Operand.Missing;
+        }
+
+        try
+        {
+            active.Document.SetArrayFormula(Runner.Selection[0], a1, active.Version);
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return Operand.Of(false);
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // DATA.SERIES(rows or columns, type, date unit, step, stop): each row (or column) of the selection continued from
+    // its first cell, adding the step (linear) or multiplying by it (growth), each value entered as typed, until one
+    // would pass the stop (`Format Commands`: 1, 3, 5, 7, 9 and 2, 6, 18, 54 stopping before 162). Dates, and a first
+    // cell that is not a number, are not carried out.
+    private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (inArgument, typeArgument, _, stepArgument, stopArgument) = arguments;
+        if (active is null || !TryCode(e, inArgument, SeriesIn.Rows, SeriesIn.Columns, out var direction)
+            || !TryCode(e, typeArgument, SeriesType.Linear, SeriesType.Date, out var type) || type == SeriesType.Date)
+        {
+            return Operand.Missing;
+        }
+
+        double step = 1;
+        if (stepArgument.IsGiven() && !FormulaEvaluator.TryNumber(e.ToValue(stepArgument), out step, out _))
+        {
+            return Operand.Missing;
+        }
+
+        double? stop = null;
+        if (stopArgument.IsGiven())
+        {
+            if (!FormulaEvaluator.TryNumber(e.ToValue(stopArgument), out double last, out _))
+            {
+                return Operand.Missing;
+            }
+
+            stop = last;
+        }
+
+        var document = active.Document;
+        var range = Runner.Selection[0];
+        bool down = direction == SeriesIn.Columns;
+        int lines = down ? range.LastColumn - range.FirstColumn + 1 : range.LastRow - range.FirstRow + 1;
+        int length = down ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
+        ref var arithmetic = ref e.Arithmetic;
+        for (int line = 0; line < lines; line++)
+        {
+            int row = down ? range.FirstRow : range.FirstRow + line, column = down ? range.FirstColumn + line : range.FirstColumn;
+            if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Number } first)
+            {
+                return Operand.Missing;
+            }
+
+            double value = first.Number;
+            for (int i = 1; i < length; i++)
+            {
+                value = type == SeriesType.Linear ? arithmetic.Add(value, step) : arithmetic.Multiply(value, step);
+                if (arithmetic.Failed)
+                {
+                    arithmetic = default;
+                    return Operand.Missing;
+                }
+
+                if (stop is { } last && (step >= 0 || type == SeriesType.Growth ? value > last : value < last))
+                {
+                    break;
+                }
+
+                document.Cells[down ? row + i : row, down ? column : column + i].SetValue(value);
+            }
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // CREATE.NAMES(top row, left column, bottom row, right column): names each column of the selection after the text
+    // in its top (or bottom) row, for the cells below (or above) it, and each row after its left (or right) column's
+    // text (`Format Commands`: Alpha =$P$2, Gamma =$T$1).
+    private Operand CreateNames(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (topArgument, leftArgument, bottomArgument, rightArgument) = arguments;
+        if (active is null || arguments.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        bool top = Logical(e, topArgument) ?? false, left = Logical(e, leftArgument) ?? false;
+        bool bottom = Logical(e, bottomArgument) ?? false, right = Logical(e, rightArgument) ?? false;
+        var range = Runner.Selection[0];
+        int firstRow = range.FirstRow + (top ? 1 : 0), lastRow = range.LastRow - (bottom ? 1 : 0);
+        int firstColumn = range.FirstColumn + (left ? 1 : 0), lastColumn = range.LastColumn - (right ? 1 : 0);
+        if (firstRow > lastRow || firstColumn > lastColumn)
+        {
+            return Operand.Missing;
+        }
+
+        foreach (var (labelRow, isRow) in new[] { (top ? range.FirstRow : -1, true), (bottom ? range.LastRow : -1, true) })
+        {
+            for (int column = firstColumn; labelRow >= 0 && column <= lastColumn; column++)
+            {
+                if (!NameFromLabel(active, labelRow, column, new CellArea(firstRow, lastRow, column, column)))
+                {
+                    return Operand.Missing;
+                }
+            }
+        }
+
+        foreach (int labelColumn in new[] { left ? range.FirstColumn : -1, right ? range.LastColumn : -1 })
+        {
+            for (int row = firstRow; labelColumn >= 0 && row <= lastRow; row++)
+            {
+                if (!NameFromLabel(active, row, labelColumn, new CellArea(row, row, firstColumn, lastColumn)))
+                {
+                    return Operand.Missing;
+                }
+            }
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // Defines the name a label cell holds as an area; false for a label that is not text or not a name.
+    private bool NameFromLabel(ExcelCalculator active, int row, int column, CellArea area)
+    {
+        if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Text } label)
+        {
+            return false;
+        }
+
+        var document = active.Document;
+        var name = FindName(document, label.Text!);
+        if (name is null)
+        {
+            name = new ExcelDefinedName(label.Text!);
+            document.Names.Add(name);
+        }
+
+        try
+        {
+            name.SetDefinition("=" + Absolute(area), default, document);
+            return true;
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return false;
+        }
+    }
+
+    // The names SET.DATABASE and SET.CRITERIA define, which every new document has without a definition.
+    private const string DatabaseName = "Database", CriteriaName = "Criteria";
+
+    // SET.DATABASE() and SET.CRITERIA(): define Database or Criteria as the selection's first range.
+    private Operand DefineSelection(ExcelCalculator? active, string nameText)
+    {
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        var range = Runner.Selection[0];
+        if (!NameFromArea(active, nameText, new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn)))
+        {
+            return Operand.Missing;
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    private bool NameFromArea(ExcelCalculator active, string nameText, CellArea area)
+    {
+        var document = active.Document;
+        var name = FindName(document, nameText);
+        if (name is null)
+        {
+            name = new ExcelDefinedName(nameText);
+            document.Names.Add(name);
+        }
+
+        name.SetDefinition("=" + Absolute(area), default, document);
+        return true;
+    }
+
+    // CALCULATION(type, iteration, maximum iterations, maximum change), PRECISION(full) and A1.R1C1(A1): Excel's own
+    // settings, which every open document saves (`Format Commands`: a document opened after them saves them too); the
+    // runner sets them on every document it has open.
+    private Operand Settings(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (first, second, third, fourth) = arguments;
+        if (active is null || arguments.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        Action<ExcelSheetState>? apply = null;
+        switch (number)
+        {
+            case FunctionNumber.Calculation:
+            {
+                if (!TryCode(e, first, 1, 3, out int type))
+                {
+                    return Operand.Missing;
+                }
+
+                var mode = type switch { 1 => ExcelCalculationMode.Automatic, 2 => ExcelCalculationMode.AutomaticExceptTables, _ => ExcelCalculationMode.Manual };
+                bool? iteration = Logical(e, second);
+                double? maxIterations = null, maxChange = null;
+                if (third.IsGiven())
+                {
+                    if (!FormulaEvaluator.TryNumber(e.ToValue(third), out double count, out _) || count is < 1 or > short.MaxValue)
+                    {
+                        return Operand.Missing;
+                    }
+
+                    maxIterations = Math.Truncate(count);
+                }
+
+                if (fourth.IsGiven())
+                {
+                    if (!FormulaEvaluator.TryNumber(e.ToValue(fourth), out double change, out _))
+                    {
+                        return Operand.Missing;
+                    }
+
+                    maxChange = change;
+                }
+
+                apply = state =>
+                {
+                    state.CalculationMode = mode;
+                    state.Iteration = iteration ?? state.Iteration;
+                    state.MaxIterations = (ushort)(maxIterations ?? state.MaxIterations);
+                    state.MaxChange = maxChange ?? state.MaxChange;
+                };
+                break;
+            }
+
+            case FunctionNumber.Precision or FunctionNumber.A1R1C1:
+            {
+                if (Logical(e, first) is not { } on)
+                {
+                    return Operand.Missing;
+                }
+
+                apply = number == FunctionNumber.Precision
+                    ? state => state.FullPrecision = on
+                    : state => state.ReferenceStyle = on ? ExcelReferenceStyle.A1 : ExcelReferenceStyle.R1C1;
+                break;
+            }
+        }
+
+        foreach (var document in Runner.OpenDocuments)
+        {
+            apply!(document.State);
+            Runner.Changed.Add(document);
+        }
+
+        return Operand.Of(true);
+    }
+
+    // DISPLAY(formulas, gridlines, headings): the active window's, one left out unchanged.
+    private Operand Display(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (formulasArgument, gridlinesArgument, headingsArgument) = arguments;
+        if (active is null || active.Document.Windows.Count == 0 || arguments.Length == 0 || arguments.Length > 3)
+        {
+            return Operand.Missing;
+        }
+
+        var window = active.Document.Windows[0];
+        window.DisplayFormulas = Logical(e, formulasArgument) ?? window.DisplayFormulas;
+        window.DisplayGridlines = Logical(e, gridlinesArgument) ?? window.DisplayGridlines;
+        window.DisplayHeadings = Logical(e, headingsArgument) ?? window.DisplayHeadings;
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // PROTECT.DOCUMENT(protect): protects the active document's contents, with no password, or takes the protection
+    // off.
+    private Operand ProtectDocument(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (protectArgument, _) = arguments;
+        if (active is null || Logical(e, protectArgument) is not { } protect)
+        {
+            return Operand.Missing;
+        }
+
+        active.Document.State.IsProtected = protect;
+        active.Document.State.PasswordHash = 0;
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // A whole-number code from first to last, as an enum.
+    private static bool TryCode<T>(FormulaEvaluator e, in Operand argument, T first, T last, out T code) where T : struct, Enum
+    {
+        code = first;
+        if (!TryCode(e, argument, Convert.ToInt32(first), Convert.ToInt32(last), out int number))
+        {
+            return false;
+        }
+
+        code = (T)Enum.ToObject(typeof(T), number);
+        return true;
+    }
+
+    private static bool TryCode(FormulaEvaluator e, in Operand argument, int first, int last, out int code)
+    {
+        code = 0;
+        if (!argument.IsGiven() || !FormulaEvaluator.TryNumber(e.ToValue(argument), out double number, out _)
+            || number != Math.Truncate(number) || number < first || number > last)
+        {
+            return false;
+        }
+
+        code = (int)number;
+        return true;
+    }
+}

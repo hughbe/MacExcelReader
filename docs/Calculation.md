@@ -356,8 +356,48 @@ learns what is open from `ExcelMacroRunner.Windows`):
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the active window: the runner changes its saved rectangle as
   GET.WINDOW reads it (below).
 
+The formatting and settings commands were checked the same way (`Format Commands`: the macro sheet `FM saved`, its
+`Fmt1` run on `tests/Data/Format Cells Input` to give `Format Cells`, `Fmt2` on `Format Array Input` to give `Format
+Array`, and `Fmt3` to `Fmt5` on new sheets to give `Font Monaco 9`, `Font Geneva 12` and `Format Settings`; the
+macro sheet is in `tests/Data/format-commands.txt`):
+
+* `COLUMN.WIDTH(width, columns)` sets the columns of the reference, or of the selection, to the width in characters,
+  10 with none given, as spec §6 (`0x042`) stores it; a protected document, or a width over 765 pixels, refuses it
+  (`07.1e` in 1.00).
+* `BORDER(outline, left, right, top, bottom)` gives each selected cell the edges asked for, and with outline the
+  edges on the outside of its range: D2:D3 outlined are left, right and top, and left, right and bottom.
+  `CELL.PROTECTION(locked, hidden)` sets the two flags, one left out staying as it was.
+* `FONT(name, size)` sets the standard font, the metrics Excel caches from it and every column's width rescaled to
+  it, as spec §6 (`0x042`, `0x244`–`0x254`) describes (`07.1a` and `09.1c` in 1.00). Twelve fonts and sizes were
+  checked, sizes the System scales among them (the `Fonts` samples: Geneva 5 to 28, New York 6 to 14, Monaco 9 to 18,
+  Chicago 12).
+* `DELETE.FORMAT(text)` removes a number format the document added; the cells that had it become General.
+* `PASTE.SPECIAL(paste, operation)` pastes part of what `COPY` took: 2 the formulas (moved as `PASTE` moves them)
+  or constants, 3 the values, a formula's result entered as typed (`=A5*3` showing 3 pastes the integer 3) and a
+  constant as it is stored, 4 the formats alone; formulas and values keep the target's formats. An empty copied cell
+  empties its target. Operation 2 to 5 adds, subtracts, multiplies or divides the number it lands on by the pasted
+  one, entered as typed (10 added to 1 is the integer 11). Excel 1.00 and 1.5 ignore a third argument on a worksheet
+  (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)` pastes blanks too. `CANCEL.COPY()` forgets what was copied.
+* `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
+  from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
+  selection, its references relative to the active cell.
+* `DATA.SERIES(rows or columns, type, date unit, step, stop)` continues each row (1) or column (2) of the selection
+  from its first cell, adding the step (type 1) or multiplying by it (type 2), each value entered as typed, until
+  one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
+  leaves the fifth cell as it was.
+* `CREATE.NAMES(top, left, bottom, right)` names each column after the text in its top (or bottom) row, for the
+  cells below (or above), and each row after its left (or right) column's text: `Alpha` is `=$P$2`, `Gamma`
+  `=$T$1`. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
+* `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
+  Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
+  them on every document it has open, and with manual calculation no longer recalculates after a change.
+* `DISPLAY(formulas, gridlines, headings)` sets the active window's three, and `PROTECT.DOCUMENT(TRUE)` protects
+  the document with no password.
+
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
-with intersections Excel keeps in memory (spec §15), which it does not yet move.
+with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out a date series,
+PASTE.SPECIAL of everything with an operation, or an operation on anything but two numbers, which no experiment has
+shown.
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.
@@ -548,7 +588,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above
-  (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
+  not above: SORT, TABLE, the database commands (DATA.FIND, EXTRACT, DATA.DELETE), FORMULA.FIND and FORMULA.GOTO,
+  the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.

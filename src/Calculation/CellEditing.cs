@@ -103,6 +103,143 @@ internal static class CellEditing
     }
 
     /// <summary>
+    /// PASTE.SPECIAL: like a copy's <see cref="Paste"/>, only part of each copied cell (`Format Commands`). Formulas
+    /// pastes a formula moved as PASTE moves it, or a constant, keeping the target's formats; values pastes a constant
+    /// as it is and a formula's result as typed, keeping the formats; formats pastes the formats alone. An operation
+    /// combines a pasted number with the number it lands on (11 for 10 added to 1), entered as typed. An empty copied
+    /// cell empties its target's contents. False for what the experiments have not shown: an operation on anything but
+    /// numbers, or with formulas or everything.
+    /// </summary>
+    public static bool PasteSpecial(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
+    {
+        if (part == PastePart.All && operation == PasteOperation.None)
+        {
+            return Paste(document, source, target, cut: false);
+        }
+
+        if (HasSharedFormulas(document) || part == PastePart.All || (operation != PasteOperation.None && part != PastePart.Values))
+        {
+            return false;
+        }
+
+        int rows = source.LastRow - source.FirstRow + 1, columns = source.LastColumn - source.FirstColumn + 1;
+        var cells = new ExcelCell?[rows, columns];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                cells[r, c] = Snapshot(document, source.FirstRow + r, source.FirstColumn + c);
+            }
+        }
+
+        int targetRows = target.LastRow - target.FirstRow + 1, targetColumns = target.LastColumn - target.FirstColumn + 1;
+        int down = targetRows % rows == 0 ? targetRows / rows : 1;
+        int across = targetColumns % columns == 0 ? targetColumns / columns : 1;
+        for (int i = 0; i < down; i++)
+        {
+            for (int j = 0; j < across; j++)
+            {
+                for (int r = 0; r < rows; r++)
+                {
+                    for (int c = 0; c < columns; c++)
+                    {
+                        int row = target.FirstRow + i * rows + r, column = target.FirstColumn + j * columns + c;
+                        var from = cells[r, c];
+                        if (row >= ExcelCellGrid.MaxRows || column >= ExcelCellGrid.MaxColumns)
+                        {
+                            continue;
+                        }
+
+                        if (!PutPart(document, row, column, from, part, operation, row - source.FirstRow - r, column - source.FirstColumn - c, ref arithmetic))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool PutPart(ExcelDocument document, int row, int column, ExcelCell? source, PastePart part, PasteOperation operation, int rows, int columns, ref ExcelArithmetic arithmetic)
+    {
+        if (part == PastePart.Formats)
+        {
+            if (source is null)
+            {
+                document.Cells.Find(row, column)?.ClearFormats();
+            }
+            else
+            {
+                document.Cells[row, column].CopyFormatsFrom(source);
+            }
+
+            return true;
+        }
+
+        if (source is null || !source.HasValue)
+        {
+            document.Cells.Find(row, column)?.Clear();
+            return true;
+        }
+
+        var target = document.Cells[row, column];
+        if (part == PastePart.Formulas)
+        {
+            var kept = new ExcelCell();
+            kept.CopyFrom(target);
+            if (!Put(document, row, column, source, rows, columns))
+            {
+                return false;
+            }
+
+            target.CopyFormatsFrom(kept);
+            return true;
+        }
+
+        var value = source.Formula is { } formula ? formula.Result : source.Value;
+        if (operation == PasteOperation.None)
+        {
+            if (source.Formula is null)
+            {
+                // A constant keeps the form it is stored in (a whole number typed as 1.0 stays a number).
+                var kept = new ExcelCell();
+                kept.CopyFrom(target);
+                target.CopyFrom(source);
+                target.CopyFormatsFrom(kept);
+            }
+            else
+            {
+                target.SetValue(value);
+            }
+
+            return true;
+        }
+
+        if (value.Kind != ExcelValueKind.Number || target.Formula is not null || target.Value is not { Kind: ExcelValueKind.Number } landed)
+        {
+            return false;
+        }
+
+        double result = operation switch
+        {
+            PasteOperation.Add => arithmetic.Add(landed.Number, value.Number),
+            PasteOperation.Subtract => arithmetic.Subtract(landed.Number, value.Number),
+            PasteOperation.Multiply => arithmetic.Multiply(landed.Number, value.Number),
+            _ => arithmetic.Divide(landed.Number, value.Number),
+        };
+        if (arithmetic.Failed)
+        {
+            arithmetic = default;
+            return false;
+        }
+
+        target.SetValue(result);
+        return true;
+    }
+
+    /// <summary>
     /// INSERT and EDIT.DELETE: rows (or columns) of cells inserted (<paramref name="count"/> above 0) or deleted at
     /// <paramref name="at"/>, within the band of the other axis, the cells after them moving; every reference follows
     /// (see <see cref="ReferenceEditor.Shift"/>).

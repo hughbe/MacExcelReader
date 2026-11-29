@@ -335,6 +335,15 @@ public sealed class ExcelCell
         _data = source._data;
     }
 
+    // Takes another cell's formatting (number format, alignment, style, borders, protection), keeping this cell's value.
+    internal void CopyFormatsFrom(ExcelCell source)
+    {
+        const ushort formats = CellWords.AlignmentMask | CellWords.NumberFormatMask;
+        const ushort arrayFunction = 1 << CellWords.ArrayFunctionBit;
+        Word1 = (ushort)((Word1 & ~formats) | (source.Word1 & formats));
+        Word2 = (ushort)((Word2 & arrayFunction) | (source.Word2 & ~arrayFunction));
+    }
+
     // Puts the formatting back to a new cell's: General, no style or borders, locked.
     internal void ClearFormats()
     {

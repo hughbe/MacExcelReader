@@ -1,0 +1,137 @@
+# Formatting and settings commands run by Excel 1.00 (the Format Commands folder: FM saved, and Excel's results
+# Format Cells, Format Array, Font Monaco 9, Font Geneva 12 and Format Settings; tests/Data/Format Cells Input,
+# Format Array Input and Format Blank Input are the worksheets as built). Fmt1 ran on the first, Fmt2 on the second
+# and Fmt3 to Fmt5 each on a new copy of the third, each with =RUN("'Test:FM saved'!FmtN"). The Fonts folder holds
+# FONT alone run on Format Blank Input (=FONT("Geneva",11) and so on, one sheet each). The macro sheet:
+external !
+name Fmt1 =$C$1 command a
+name Fmt2 =$D$1 command b
+name Fmt3 =$E$1 command c
+name Fmt4 =$F$1 command d
+name Fmt5 =$G$1 command e
+## Macros
+=1
+cell C1 =SELECT(!$B$1:$C$1)
+cell C2 =COLUMN.WIDTH(2.5)
+cell C3 =SELECT(!$E$1)
+cell C4 =COLUMN.WIDTH(0)
+cell C5 =COLUMN.WIDTH(5,!$X$1)
+cell C6 =SELECT(!$D$2:$D$3)
+cell C7 =BORDER(TRUE)
+cell C8 =SELECT(!$F$2)
+cell C9 =BORDER(FALSE,TRUE,FALSE,TRUE)
+cell C10 =SELECT(!$G$2)
+cell C11 =CELL.PROTECTION(FALSE,TRUE)
+cell C12 =SELECT(!$C$5)
+cell C13 =SELECT(!$H$1)
+cell C14 =FORMAT.NUMBER("0.000")
+cell C15 =DELETE.FORMAT("0.000")
+cell C16 =SELECT(!$C$5)
+cell C17 =STYLE(TRUE,FALSE)
+cell C18 =SELECT(!$A$5:$C$6)
+cell C19 =COPY()
+cell C20 =SELECT(!$A$8)
+cell C21 =PASTE.SPECIAL(3)
+cell C22 =SELECT(!$B$5:$B$6)
+cell C23 =COPY()
+cell C24 =SELECT(!$A$5)
+cell C25 =PASTE.SPECIAL(3,2)
+cell C26 =SELECT(!$C$5)
+cell C27 =COPY()
+cell C28 =SELECT(!$D$8)
+cell C29 =PASTE.SPECIAL(2)
+cell C30 =SELECT(!$D$2)
+cell C31 =COPY()
+cell C32 =SELECT(!$E$8)
+cell C33 =PASTE.SPECIAL(4)
+cell C34 =SELECT(!$H$1:$H$2)
+cell C35 =COPY()
+cell C36 =SELECT(!$A$10)
+cell C37 =PASTE.SPECIAL(3)
+cell C38 =SELECT(!$A$12)
+cell C39 =PASTE.SPECIAL(3,1,TRUE)
+cell C40 =CANCEL.COPY()
+cell C41 =SELECT(!$I$1:$I$3)
+cell C42 =FORMULA.FILL("=RC[-1]+1")
+cell C43 =SELECT(!$J$1:$J$5)
+cell C44 =DATA.SERIES(2,1,1,2)
+cell C45 =SELECT(!$K$1:$K$5)
+cell C46 =DATA.SERIES(2,2,1,3,100)
+cell C47 =SELECT(!$P$1:$Q$2)
+cell C48 =CREATE.NAMES(TRUE,FALSE)
+cell C49 =SELECT(!$S$1:$T$1)
+cell C50 =CREATE.NAMES(FALSE,TRUE)
+cell C51 =SELECT(!$U$1:$V$3)
+cell C52 =SET.DATABASE()
+cell C53 =SELECT(!$W$1:$W$2)
+cell C54 =SET.CRITERIA()
+cell C55 =RETURN()
+cell D1 =SELECT(!$B$1:$B$2)
+cell D2 =FORMULA.ARRAY("=R1C3:R2C3*2")
+cell D3 =DISPLAY(TRUE,FALSE,FALSE)
+cell D4 =PROTECT.DOCUMENT(TRUE)
+cell D5 =RETURN()
+cell E1 =SELECT(!$A$1)
+cell E2 =COLUMN.WIDTH(1)
+cell E3 =COLUMN.WIDTH(2.5,!$B$1)
+cell E4 =COLUMN.WIDTH(3,!$C$1)
+cell E5 =COLUMN.WIDTH(7.3,!$D$1)
+cell E6 =COLUMN.WIDTH(0,!$E$1)
+cell E7 =COLUMN.WIDTH(33,!$F$1)
+cell E8 =COLUMN.WIDTH(1.4,!$G$1)
+cell E9 =FONT("Monaco",9)
+cell E10 =RETURN()
+cell F1 =SELECT(!$A$1)
+cell F2 =COLUMN.WIDTH(1)
+cell F3 =COLUMN.WIDTH(2.5,!$B$1)
+cell F4 =COLUMN.WIDTH(3,!$C$1)
+cell F5 =COLUMN.WIDTH(7.3,!$D$1)
+cell F6 =COLUMN.WIDTH(0,!$E$1)
+cell F7 =COLUMN.WIDTH(33,!$F$1)
+cell F8 =COLUMN.WIDTH(1.4,!$G$1)
+cell F9 =FONT("Geneva",12)
+cell F10 =RETURN()
+cell G1 =PRECISION(FALSE)
+cell G2 =CALCULATION(3,TRUE,50,0.01)
+cell G3 =A1.R1C1(FALSE)
+cell G4 =RETURN()
+
+# Format Cells Input:
+# recalc 1
+# value H1 1.5
+# value A5 1
+# value A6 2
+# value B5 10
+# value B6 20
+# cell C5 =A5*3
+# cell C6 =A6*3
+# value A10 98
+# value A11 99
+# value A12 5
+# value A13 6
+# value J1 1
+# value K1 2
+# value P1 Alpha
+# value Q1 Beta
+# value P2 5
+# value Q2 6
+# value S1 Gamma
+# value T1 7
+# value U1 Name
+# value V1 Qty
+# value U2 a
+# value V2 1
+# value U3 b
+# value V3 2
+# value W1 Qty
+# value W2 >1
+# ## W
+# =1
+# Format Array Input:
+# value C1 3
+# value C2 4
+# ## W
+# =1
+# Format Blank Input:
+# ## W
+# =1

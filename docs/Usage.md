@@ -439,7 +439,10 @@ state.FullPrecision;      // false = precision as displayed
 state.Iteration; state.MaxIterations; state.MaxChange;
 state.GetColumnWidth(0); state.SetColumnWidth(0, 100);   // 0 hides a column
 state.GetColumnWidthInCharacters(0);                       // as GET.CELL gives it: (pixels - ColumnPadding) / DigitWidth
+state.SetColumnWidthInCharacters(1, 2, 2.5);              // as COLUMN.WIDTH does: B:C 23 pixels in Geneva 10
 state.StandardFont; state.StandardFontSize;
+state.DigitWidth; state.BoldDigitWidth; state.CachedRowHeight; state.MaxCharacterWidth;   // cached from the font
+state.SetStandardFont(4, 9);    // as FONT does: Monaco 9, its metrics cached and every column rescaled
 
 document.Protect("secret");     // as Protect Document does; the password is optional
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password

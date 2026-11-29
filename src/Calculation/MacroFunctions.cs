@@ -832,26 +832,7 @@ internal static partial class WorksheetFunctions
     // A Macintosh font's name, by its number (Inside Macintosh, the Font Manager).
     private static Operand FontName(FormulaEvaluator e, int number)
     {
-        string? name = number switch
-        {
-            0 => "Chicago",
-            2 => "New York",
-            3 => "Geneva",
-            4 => "Monaco",
-            5 => "Venice",
-            6 => "London",
-            7 => "Athens",
-            8 => "San Francisco",
-            9 => "Toronto",
-            11 => "Cairo",
-            12 => "Los Angeles",
-            20 => "Times",
-            21 => "Helvetica",
-            22 => "Courier",
-            23 => "Symbol",
-            24 => "Taliesin",
-            _ => null,
-        };
+        string? name = MacFont.FamilyName(number);
         if (name is null)
         {
             e.Unsupported();

@@ -138,12 +138,27 @@ public sealed class ExcelMacroRunner
     }
 
     internal ExcelDocument? Resolve(string name) => DocumentResolver?.Invoke(name);
+
+    // The documents the runner has open: the macro sheet, the active document and every one it has worked on.
+    internal IEnumerable<ExcelDocument> OpenDocuments
+    {
+        get
+        {
+            var documents = new HashSet<ExcelDocument>(_calculators.Keys) { MacroSheet };
+            if (ActiveDocument is { } active)
+            {
+                documents.Add(active);
+            }
+
+            return documents;
+        }
+    }
 }
 
 /// <summary>
 /// A command macro's state: the runner, whose active document and selection the commands change.
 /// </summary>
-internal sealed class CommandSession(ExcelMacroRunner runner)
+internal sealed partial class CommandSession(ExcelMacroRunner runner)
 {
     public ExcelMacroRunner Runner { get; } = runner;
 
@@ -157,7 +172,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.DeleteName or FunctionNumber.CalculateNow or FunctionNumber.Run or FunctionNumber.Message or
             FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep or FunctionNumber.Documents or
             FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input or
-            FunctionNumber.Move or FunctionNumber.Size;
+            FunctionNumber.Move or FunctionNumber.Size or FunctionNumber.ColumnWidth or FunctionNumber.Border or
+            FunctionNumber.CellProtection or FunctionNumber.Font or FunctionNumber.DeleteFormat or FunctionNumber.PasteSpecial or
+            FunctionNumber.CancelCopy or FunctionNumber.FormulaFill or FunctionNumber.FormulaArray or FunctionNumber.DataSeries or
+            FunctionNumber.CreateNames or FunctionNumber.SetDatabase or FunctionNumber.SetCriteria or FunctionNumber.Calculation or
+            FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -260,8 +279,41 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             }
 
             case FunctionNumber.CalculateNow:
-                Recalculate(active);
+                Recalculate(active, now: true);
                 return Operand.Of(true);
+            case FunctionNumber.ColumnWidth:
+                return ColumnWidth(e, arguments, active);
+            case FunctionNumber.Border:
+                return Border(e, arguments, active);
+            case FunctionNumber.CellProtection:
+                return CellProtection(e, arguments, active);
+            case FunctionNumber.Font:
+                return Font(e, arguments, active);
+            case FunctionNumber.DeleteFormat:
+                return DeleteFormat(e, arguments, active);
+            case FunctionNumber.PasteSpecial:
+                return PasteSpecial(e, arguments, active);
+            case FunctionNumber.CancelCopy:
+                Runner.Clipboard = null;
+                return Operand.Of(true);
+            case FunctionNumber.FormulaFill:
+                return FormulaFill(e, arguments, active);
+            case FunctionNumber.FormulaArray:
+                return FormulaArray(e, arguments, active);
+            case FunctionNumber.DataSeries:
+                return DataSeries(e, arguments, active);
+            case FunctionNumber.CreateNames:
+                return CreateNames(e, arguments, active);
+            case FunctionNumber.SetDatabase:
+                return DefineSelection(active, DatabaseName);
+            case FunctionNumber.SetCriteria:
+                return DefineSelection(active, CriteriaName);
+            case FunctionNumber.Calculation or FunctionNumber.Precision or FunctionNumber.A1R1C1:
+                return Settings(e, number, arguments, active);
+            case FunctionNumber.Display:
+                return Display(e, arguments, active);
+            case FunctionNumber.ProtectDocument:
+                return ProtectDocument(e, arguments, active);
             default:
                 return Operand.Missing;
         }
@@ -325,17 +377,24 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(true);
         }
 
-        var cell = document.Cells[Runner.ActiveCell];
+        Enter(document.Cells[Runner.ActiveCell], value);
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // A value entered as FORMULA enters it: text read as typed, a date shown m/d/yy.
+    private static void Enter(ExcelCell cell, ExcelValue value)
+    {
         bool date = false;
         cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, out date) : value);
         if (date)
         {
-            cell.NumberFormat = 10;
+            cell.NumberFormat = DateFormat;
         }
-
-        Recalculate(active);
-        return Operand.Of(true);
     }
+
+    // The built-in format m/d/yy.
+    private const int DateFormat = 10;
 
     // Text typed into a cell or a dialog: TRUE or FALSE, a number or date (shown m/d/yy), or else the text.
     private static ExcelValue TypedValue(string text, out bool date)
@@ -923,13 +982,16 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return area.IsCell ? Cell(area.FirstRow, area.FirstColumn) : Cell(area.FirstRow, area.FirstColumn) + ":" + Cell(area.LastRow, area.LastColumn);
     }
 
-    // Excel's automatic calculation after a change.
-    private void Recalculate(ExcelCalculator? active)
+    // Excel's calculation after a change, unless calculation is manual; CALCULATE.NOW's whatever the mode.
+    private void Recalculate(ExcelCalculator? active, bool now = false)
     {
         if (active is not null)
         {
             Runner.Changed.Add(active.Document);
-            active.Recalculate();
+            if (now || active.Document.State.CalculationMode != ExcelCalculationMode.Manual)
+            {
+                active.Recalculate();
+            }
         }
     }
 }
