@@ -162,10 +162,10 @@ public class MacroRunnerTests
     public void Alert_AsksTheHost(int type, bool answer, string value)
     {
         var (runner, sheet) = Build("=SELECT(!$B$1)", $"=FORMULA(ALERT(\"Go on?\",{type}))", "=RETURN()");
-        (string, int)? asked = null;
+        (string, ExcelAlertType)? asked = null;
         runner.Alert = (message, kind) => { asked = (message, kind); return answer; };
         Assert.True(runner.Run("Go"));
-        Assert.Equal(("Go on?", type), asked);
+        Assert.Equal(("Go on?", (ExcelAlertType)type), asked);
         Assert.Equal(value, sheet.Cells["B1"].Value.ToString());
     }
 
@@ -182,7 +182,7 @@ public class MacroRunnerTests
     {
         var (runner, sheet) = Build("=SET.VALUE(Z1,INPUT(\"How many?\"," + type + ",\"Count\"))", "=SELECT(!$B$1)", "=FORMULA(IF(ISERROR(Z1),\"#VALUE!\",Z1&\"\"))", "=RETURN()");
         var answers = answer is null ? new Queue<string?>([null]) : new Queue<string?>(answer.Split('|'));
-        runner.Input = (prompt, kind, title) => prompt == "How many?" && kind == type && title == "Count" ? answers.Dequeue() : "wrong";
+        runner.Input = (prompt, kind, title) => prompt == "How many?" && (int)kind == type && title == "Count" ? answers.Dequeue() : "wrong";
         Assert.True(runner.Run("Go"));
         Assert.Equal(value, sheet.Cells["B1"].Value.ToString());
     }

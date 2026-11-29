@@ -231,7 +231,7 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// REFTEXT(reference, a1): the reference's first area as absolute text, R1C1 style (<c>R1C25:R2C25</c>) unless
-    /// <paramref name="a"/>[1] is TRUE (<c>$Y$1:$Y$2</c>), with its document's name in front when it is on another
+    /// <i>a1</i> is TRUE (<c>$Y$1:$Y$2</c>), with its document's name in front when it is on another
     /// (<c>LW!R1C5</c>).
     /// </summary>
     private static Operand RefText(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
@@ -265,7 +265,7 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// TEXTREF(text, a1): the reference the text names, read R1C1 style (relative parts from the formula's cell) unless
-    /// <paramref name="a"/>[1] is TRUE, on another document when the text names one (<c>LW!R1C5</c>); #REF! for text
+    /// <i>a1</i> is TRUE, on another document when the text names one (<c>LW!R1C5</c>); #REF! for text
     /// that names none.
     /// </summary>
     private static Operand TextRef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
@@ -280,7 +280,7 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>
-    /// INDIRECT(text, a1): the value of the reference the text names, read A1 style unless <paramref name="a"/>[1] is
+    /// INDIRECT(text, a1): the value of the reference the text names, read A1 style unless <i>a1</i> is
     /// FALSE; a range gives its cell in the formula's row or column, as a value always does. #REF! for text that names
     /// no reference.
     /// </summary>
@@ -399,9 +399,9 @@ internal static partial class WorksheetFunctions
         var cell = document.Cells.Find(area.FirstRow, area.FirstColumn);
         var state = document.State;
         int type = (int)Math.Truncate(typeNumber);
-        switch (type)
+        switch ((CellInfo)type)
         {
-            case 1:
+            case CellInfo.Reference:
             {
                 var at = CellArea.Of(area.FirstRow, area.FirstColumn);
                 string text = e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1 ? AbsoluteR1C1(at) : AbsoluteA1(at);
@@ -419,60 +419,57 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(QuotedDocument(name) + "!" + text);
             }
 
-            case 2:
+            case CellInfo.Row:
                 return Operand.Of(area.FirstRow + 1.0);
-            case 3:
+            case CellInfo.Column:
                 return Operand.Of(area.FirstColumn + 1.0);
-            case 4:
+            case CellInfo.Type:
             {
-                // An empty cell's type is 256 here, where TYPE gives 1.
                 var value = source.GetCellValue(area.FirstRow, area.FirstColumn);
-                return value.IsEmpty ? Operand.Of(256.0) : Type(e, Operand.Of(value));
+                return value.IsEmpty ? Operand.Of(EmptyCellType) : Type(e, Operand.Of(value));
             }
-            case 5:
+            case CellInfo.Contents:
             {
                 var value = source.GetCellValue(area.FirstRow, area.FirstColumn);
                 return Operand.Of(value.IsEmpty ? 0 : value);
             }
 
-            case 6:
+            case CellInfo.Formula:
                 return GetFormula(e, Operand.Of(area), r1c1: state.ReferenceStyle == ExcelReferenceStyle.R1C1 || e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
-            case 7:
+            case CellInfo.NumberFormat:
                 return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
                     ? Operand.Of(format.ToText(e.Calculator.Version))
                     : Operand.Of(ExcelError.Value);
-            case 8:
+            case CellInfo.Alignment:
                 return Operand.Of((int)(cell?.Alignment ?? ExcelAlignment.General) + 1.0);
-            case 9:
+            case CellInfo.LeftBorder:
                 return Operand.Of(cell?.LeftBorder ?? false);
-            case 10:
+            case CellInfo.RightBorder:
                 return Operand.Of(cell?.RightBorder ?? false);
-            case 11:
+            case CellInfo.TopBorder:
                 return Operand.Of(cell?.TopBorder ?? false);
-            case 12:
+            case CellInfo.BottomBorder:
                 return Operand.Of(cell?.BottomBorder ?? false);
-            case 13 or 22 or 23:
+            case CellInfo.Shaded or CellInfo.Underline or CellInfo.StrikeThrough:
                 return Operand.Of(false);
-            case 14:
+            case CellInfo.Locked:
                 return Operand.Of(cell?.IsLocked ?? true);
-            case 15:
+            case CellInfo.Hidden:
                 return Operand.Of(cell?.IsHidden ?? false);
-            case 16:
+            case CellInfo.ColumnWidth:
             {
-                // A column w characters wide is w times the width of 0, plus 5, pixels (spec §6).
-                int pixels = state.GetColumnWidth(area.FirstColumn);
-                return Operand.Of(pixels <= 5 || state.DigitWidth == 0 ? 0 : Math.Round((pixels - 5) / (double)state.DigitWidth, MidpointRounding.AwayFromZero));
+                return Operand.Of(state.GetColumnWidthInCharacters(area.FirstColumn));
             }
 
-            case 17:
+            case CellInfo.RowHeight:
                 return Operand.Of((double)state.CachedRowHeight);
-            case 18:
+            case CellInfo.FontName:
                 return FontName(e, state.StandardFont);
-            case 19:
+            case CellInfo.FontSize:
                 return Operand.Of((double)state.StandardFontSize);
-            case 20:
+            case CellInfo.Bold:
                 return Operand.Of(cell?.Bold ?? false);
-            case 21:
+            case CellInfo.Italic:
                 return Operand.Of(cell?.Italic ?? false);
             default:
                 return Operand.Of(ExcelError.Value);
@@ -538,26 +535,26 @@ internal static partial class WorksheetFunctions
 
         var document = source.Document;
         var state = document.State;
-        switch ((int)Math.Truncate(typeNumber))
+        switch ((DocumentInfo)Math.Truncate(typeNumber))
         {
-            case 1:
+            case DocumentInfo.Name:
                 return Operand.Of(name);
-            case 2 when session?.Runner.Mac.DocumentFolder?.Invoke(name) is { } folder:
+            case DocumentInfo.Folder when session?.Runner.Mac.DocumentFolder?.Invoke(name) is { } folder:
                 return Operand.Of(folder);
-            case 3:
+            case DocumentInfo.Kind:
                 return Operand.Of(document.Kind switch { ExcelDocumentKind.Chart => 2.0, ExcelDocumentKind.MacroSheet => 3.0, _ => 1.0 });
-            case 4:
+            case DocumentInfo.Changed:
                 // Changed since saved: recalculated on opening, as a sheet whose state asks for it is (`Macro Get`), or
                 // edited by one of the runner's commands; SET.VALUE does not count.
                 return Operand.Of(state.RecalculationState != ExcelRecalculationState.Clean
                     || (session is not null && session.Runner.Changed.Contains(document)));
-            case 5 or 6 or 8 or 18:
+            case DocumentInfo.ReadOnly or DocumentInfo.Password or DocumentInfo.WindowsProtected or DocumentInfo.UpdatesRemoteReferences:
                 // Read-only (a document in memory is not), and three Excel 1.5 always gives FALSE (4e.01): a password,
                 // protected windows, and remote references updating.
                 return Operand.Of(false);
-            case 7:
+            case DocumentInfo.ContentsProtected:
                 return Operand.Of(state.IsProtected);
-            case >= 9 and <= 12 when document.Kind != ExcelDocumentKind.Chart:
+            case >= DocumentInfo.FirstRow and <= DocumentInfo.LastColumn when document.Kind != ExcelDocumentKind.Chart:
             {
                 int firstRow = int.MaxValue, lastRow = -1, firstColumn = int.MaxValue, lastColumn = -1;
                 foreach (var entry in document.Cells.NonEmptyCells)
@@ -577,7 +574,7 @@ internal static partial class WorksheetFunctions
                 return Operand.Of((int)Math.Truncate(typeNumber) switch { 9 => firstRow, 10 => lastRow, 11 => firstColumn, _ => lastColumn } + 1.0);
             }
 
-            case 13 when session is not null:
+            case DocumentInfo.Windows when session is not null:
             {
                 int windows = 0;
                 foreach (string window in session.Runner.Windows)
@@ -591,25 +588,25 @@ internal static partial class WorksheetFunctions
                 return Operand.Of((double)windows);
             }
 
-            case 14:
+            case DocumentInfo.CalculationMode:
                 return Operand.Of(state.CalculationMode switch { ExcelCalculationMode.Manual => 3.0, ExcelCalculationMode.AutomaticExceptTables => 2.0, _ => 1.0 });
-            case 15:
+            case DocumentInfo.Iteration:
                 return Operand.Of(state.Iteration);
-            case 16:
+            case DocumentInfo.MaxIterations:
                 return Operand.Of((double)state.MaxIterations);
-            case 17:
+            case DocumentInfo.MaxChange:
                 return Operand.Of(state.MaxChange);
-            case 19:
+            case DocumentInfo.PrecisionAsDisplayed:
                 return Operand.Of(!state.FullPrecision);
-            case 20:
+            case DocumentInfo.Date1904:
                 return Operand.Of(true);
-            case 21:
+            case DocumentInfo.FontName:
                 return FontName(e, state.StandardFont);
-            case 22:
+            case DocumentInfo.FontSize:
                 return Operand.Of((double)state.StandardFontSize);
-            case 23 or 24 or 25 or 26:
+            case DocumentInfo.Bold or DocumentInfo.Italic or DocumentInfo.Underline or DocumentInfo.StrikeThrough:
                 return Operand.Of(false);
-            case 2 or 13 or (>= 9 and <= 12):
+            case DocumentInfo.Folder or DocumentInfo.Windows or (>= DocumentInfo.FirstRow and <= DocumentInfo.LastColumn):
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
             default:
@@ -633,8 +630,8 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        int type = (int)Math.Truncate(typeNumber);
-        if (type is < 1 or > 19)
+        var type = (WindowInfo)Math.Truncate(typeNumber);
+        if (type is < WindowInfo.Title or > WindowInfo.SplitUpperAndLower)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -649,39 +646,39 @@ internal static partial class WorksheetFunctions
         var window = active.Document.Windows[0];
         switch (type)
         {
-            case 1:
+            case WindowInfo.Title:
                 return Operand.Of(session.Runner.Windows[0]);
-            case 2:
+            case WindowInfo.Number:
                 return Operand.Of(1.0);
-            case 8:
+            case WindowInfo.Formulas:
                 return Operand.Of(window.DisplayFormulas);
-            case 9:
+            case WindowInfo.Gridlines:
                 return Operand.Of(window.DisplayGridlines);
-            case 10:
+            case WindowInfo.Headings:
                 return Operand.Of(window.DisplayHeadings);
-            case 3:
-                // The window's place and size from its content rectangle (spec §13): left + 1, top − 17, its width, and
-                // its height with the title bar's 18 pixels (`Macro Get`, `Macro Open Items`).
-                return Operand.Of(window.Left + 1.0);
-            case 4:
-                return Operand.Of(window.Top - 17.0);
-            case 5:
+            case WindowInfo.X:
+                // The window's place and size from its content rectangle (spec §13): past the frame, above the title
+                // bar, its width, and its height with the title bar (`Macro Get`, `Macro Open Items`).
+                return Operand.Of(window.Left + (double)WindowGeometry.Frame);
+            case WindowInfo.Y:
+                return Operand.Of(window.Top - WindowGeometry.TitleBar + (double)WindowGeometry.Frame);
+            case WindowInfo.Width:
                 return Operand.Of((double)(window.Right - window.Left));
-            case 6:
-                return Operand.Of(window.Bottom - window.Top + 18.0);
-            case 7:
+            case WindowInfo.Height:
+                return Operand.Of(window.Bottom - window.Top + (double)WindowGeometry.TitleBar);
+            case WindowInfo.Hidden:
                 // Hidden and zeros shown: Excel 1.5 always gives FALSE and TRUE (4e.01).
                 return Operand.Of(false);
-            case 11:
+            case WindowInfo.Zeros:
                 return Operand.Of(true);
-            case 12:
+            case WindowInfo.GridlineColor:
                 // The gridline colour, 0 for automatic, else its number from 1 (spec §13).
                 return Operand.Of(window.GridlineColor is { } color ? (int)color + 1.0 : 0.0);
-            case >= 13 and <= 16:
+            case >= WindowInfo.FirstColumn and <= WindowInfo.LastRow:
             {
                 // One value for each pane (4e.01): upper left; then upper right, or lower left when the window is split
                 // only across; then lower left and lower right (`Split Windows`).
-                if (window.PanesFrozen || (type is 15 or 16 && active.Document.State.CachedRowHeight == 0))
+                if (window.PanesFrozen || (type is WindowInfo.LastColumn or WindowInfo.LastRow && active.Document.State.CachedRowHeight == 0))
                 {
                     e.Unsupported();
                     return Operand.Of(ExcelError.Value);
@@ -704,11 +701,11 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(values);
             }
 
-            case 17:
+            case WindowInfo.ActivePane:
                 return Operand.Of(window.ActivePane + 1.0);
-            case 18:
+            case WindowInfo.SplitLeftAndRight:
                 return Operand.Of(window.VerticalSplit != 0);
-            case 19:
+            case WindowInfo.SplitUpperAndLower:
                 return Operand.Of(window.HorizontalSplit != 0);
             default:
                 e.Unsupported();
@@ -718,36 +715,39 @@ internal static partial class WorksheetFunctions
 
     // GET.WINDOW 13 to 16 for one pane: its first column and row, and its last column and row showing with the
     // fraction of them that shows (4e.01, `Split Windows`). A left pane's columns start after the row headings and end
-    // at the vertical split, a right pane's start 4 pixels past it; without a split they end at the window's width
-    // less the 15 pixels of the vertical scroll bar. Rows the same way: an upper pane's start after the heading row and
-    // end at the horizontal split, a lower pane's start 4 pixels past it and end at the height less the horizontal
-    // scroll bar. Widths double while formulas show; Excel takes them from the macro sheet's (Excel bugs).
-    private static double PaneValue(ExcelWindow window, ExcelSheetState state, int type, bool right, bool lower)
+    // at the vertical split, a right pane's start past the split bar; without a split they end before the vertical
+    // scroll bar. Rows the same way: an upper pane's start after the heading row and end at the horizontal split, a
+    // lower pane's start past the split bar and end before the horizontal scroll bar. Widths double while formulas
+    // show; Excel takes them from the macro sheet's (Excel bugs).
+    // GET.CELL's type of an empty cell, where TYPE gives a number's (1).
+    private const double EmptyCellType = 256;
+
+    private static double PaneValue(ExcelWindow window, ExcelSheetState state, WindowInfo type, bool right, bool lower)
     {
         int width = window.Right - window.Left, height = window.Bottom - window.Top;
         int firstColumn = right ? window.LeftColumnRightPanes : window.LeftColumn;
         int firstRow = lower ? window.TopRowLowerPanes : window.TopRow;
         switch (type)
         {
-            case 13:
+            case WindowInfo.FirstColumn:
                 return firstColumn + 1.0;
-            case 14:
+            case WindowInfo.FirstRow:
                 return firstRow + 1.0;
-            case 15:
+            case WindowInfo.LastColumn:
             {
-                int edge = !right && window.VerticalSplit != 0 ? window.VerticalSplit : width - 15;
-                int x = right ? window.VerticalSplit + 4 : window.DisplayHeadings ? window.RowHeadingWidth : 0;
+                int edge = !right && window.VerticalSplit != 0 ? window.VerticalSplit : width - WindowGeometry.ScrollBar;
+                int x = right ? window.VerticalSplit + WindowGeometry.SplitBar : window.DisplayHeadings ? window.RowHeadingWidth : 0;
                 int column = firstColumn, columnWidth = 0;
-                while (x <= edge && column < 256)
+                while (x <= edge && column < ExcelCellGrid.MaxColumns)
                 {
                     columnWidth = state.GetColumnWidth(column) << (window.DisplayFormulas ? 1 : 0);
                     x += columnWidth;
                     column++;
                 }
 
-                if (column >= 256 && x <= edge)
+                if (column >= ExcelCellGrid.MaxColumns && x <= edge)
                 {
-                    return 256;
+                    return ExcelCellGrid.MaxColumns;
                 }
 
                 column--;
@@ -757,9 +757,9 @@ internal static partial class WorksheetFunctions
             default:
             {
                 int rowHeight = state.CachedRowHeight;
-                int pixels = lower ? height - window.HorizontalSplit - 18
-                    : (window.HorizontalSplit != 0 ? window.HorizontalSplit + 1 : height - 14) - (window.DisplayHeadings ? rowHeight : 0);
-                pixels = Math.Min(pixels, (16384 - firstRow) * rowHeight);
+                int bottom = lower || window.HorizontalSplit == 0 ? height - WindowGeometry.ScrollBar : window.HorizontalSplit;
+                int top = lower ? window.HorizontalSplit + WindowGeometry.SplitBar : window.DisplayHeadings ? rowHeight : 0;
+                int pixels = Math.Min(bottom - top + 1, (ExcelCellGrid.MaxRows - firstRow) * rowHeight);
                 return firstRow + pixels / rowHeight + (pixels % rowHeight) / (double)rowHeight;
             }
         }
@@ -783,11 +783,11 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        switch ((int)Math.Truncate(typeNumber))
+        switch ((WorkspaceInfo)Math.Truncate(typeNumber))
         {
-            case 1:
+            case WorkspaceInfo.Environment:
                 return Operand.Of("Macintosh");
-            case 2:
+            case WorkspaceInfo.Version:
                 return Operand.Of(e.Calculator.Version switch
                 {
                     ExcelVersion.Excel100 => "1.00",
@@ -796,32 +796,32 @@ internal static partial class WorksheetFunctions
                     ExcelVersion.Excel104 => "1.04",
                     _ => "1.5",
                 });
-            case 4:
+            case WorkspaceInfo.R1C1:
                 return Operand.Of(e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
-            case 3 or 10 or 11 or 12:
+            case WorkspaceInfo.FixedDecimals or WorkspaceInfo.Mode or WorkspaceInfo.X or WorkspaceInfo.Y:
                 // Fixed decimals, the mode (0, ready, while a macro runs) and the workspace's place: Excel 1.5 gives 0
                 // (4e.01).
                 return Operand.Of(0.0);
-            case 5 or 6 or 7 or 19:
+            case WorkspaceInfo.ScrollBars or WorkspaceInfo.StatusBar or WorkspaceInfo.FormulaBar or WorkspaceInfo.Mouse:
                 // The scroll bars, status bar and formula bar showing, and a mouse: always TRUE.
                 return Operand.Of(true);
-            case 8:
+            case WorkspaceInfo.RemoteRequests:
                 return Operand.Of(false);
-            case 9:
+            case WorkspaceInfo.MenuKey:
                 return Operand.Of(ExcelError.NotAvailable);
-            case 15:
+            case WorkspaceInfo.WindowState:
                 return Operand.Of(3.0);
-            case 13 when e.Session?.Runner.Mac.ScreenWidth is { } width:
+            case WorkspaceInfo.ScreenWidth when e.Session?.Runner.Mac.ScreenWidth is { } width:
                 return Operand.Of((double)width);
-            case 14 when e.Session?.Runner.Mac.ScreenHeight is { } height:
+            case WorkspaceInfo.ScreenHeight when e.Session?.Runner.Mac.ScreenHeight is { } height:
                 return Operand.Of((double)height);
-            case 16 when e.Session?.Runner.Mac.FreeMemory is { } free:
+            case WorkspaceInfo.FreeMemory when e.Session?.Runner.Mac.FreeMemory is { } free:
                 return Operand.Of((double)free);
-            case 17 when e.Session?.Runner.Mac.TotalMemory is { } total:
+            case WorkspaceInfo.TotalMemory when e.Session?.Runner.Mac.TotalMemory is { } total:
                 return Operand.Of((double)total);
-            case 18 when e.Session?.Runner.Mac.Coprocessor is { } coprocessor:
+            case WorkspaceInfo.Coprocessor when e.Session?.Runner.Mac.Coprocessor is { } coprocessor:
                 return Operand.Of(coprocessor);
-            case >= 3 and <= 19:
+            case >= WorkspaceInfo.FixedDecimals and <= WorkspaceInfo.Mouse:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
             default:

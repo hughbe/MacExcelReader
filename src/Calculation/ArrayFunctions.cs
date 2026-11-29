@@ -130,7 +130,7 @@ internal static partial class WorksheetFunctions
                     {
                         // Worked out whole, in an array formula or an array-class call, the result is #VALUE!; a normal
                         // formula that takes one value works out only its first element.
-                        if (e.CallClass == 3 || e.IsArrayFormula)
+                        if (e.CallClass == TokenClass.Array || e.IsArrayFormula)
                         {
                             return Operand.Of(ExcelError.Value);
                         }

@@ -768,13 +768,14 @@ internal static partial class WorksheetFunctions
     private static Operand Type(FormulaEvaluator e, in Operand operand)
     {
         var value = e.ToValue(operand);
-        return Operand.Of(operand.Kind == OperandKind.Array ? 64 : value.Kind switch
+        var type = operand.Kind == OperandKind.Array ? ExcelValueTypes.Array : value.Kind switch
         {
-            ExcelValueKind.Text => 2,
-            ExcelValueKind.Boolean => 4,
-            ExcelValueKind.Error => 16,
-            _ => 1,
-        });
+            ExcelValueKind.Text => ExcelValueTypes.Text,
+            ExcelValueKind.Boolean => ExcelValueTypes.Logical,
+            ExcelValueKind.Error => ExcelValueTypes.Error,
+            _ => ExcelValueTypes.Number,
+        };
+        return Operand.Of((int)type);
     }
 
     // A grid of values: a reference's first area, an array, or a single value.

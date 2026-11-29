@@ -67,16 +67,16 @@ public sealed class ExcelMacroRunner
     public List<string> Windows { get; } = [];
 
     /// <summary>
-    /// Gets or sets what answers ALERT(message, type): given the message and type (1 OK and Cancel, 2 a note, 3 a
-    /// caution), true for OK. Without it ALERT is not carried out.
+    /// Gets or sets what answers ALERT(message, type): given the message and type, true for OK. Without it ALERT is not
+    /// carried out.
     /// </summary>
-    public Func<string, int, bool>? Alert { get; set; }
+    public Func<string, ExcelAlertType, bool>? Alert { get; set; }
 
     /// <summary>
     /// Gets or sets what answers INPUT(prompt, type, title): given the prompt, type and title, the text typed, or null
     /// for Cancel. Without it INPUT is not carried out.
     /// </summary>
-    public Func<string, int, string, string?>? Input { get; set; }
+    public Func<string, ExcelValueTypes, string, string?>? Input { get; set; }
 
     /// <summary>
     /// Gets what Excel knows of the Macintosh it runs on, for GET.WORKSPACE and GET.DOCUMENT: the screen, memory, a
@@ -427,13 +427,13 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         short width = (short)(window.Right - window.Left), height = (short)(window.Bottom - window.Top);
         if (move)
         {
-            window.Left = (short)(Math.Truncate(first) - 1);
-            window.Top = (short)(Math.Truncate(second) + 17);
+            window.Left = (short)(Math.Truncate(first) - WindowGeometry.Frame);
+            window.Top = (short)(Math.Truncate(second) + WindowGeometry.TitleBar - WindowGeometry.Frame);
         }
         else
         {
             width = (short)Math.Truncate(first);
-            height = (short)(Math.Truncate(second) - 18);
+            height = (short)(Math.Truncate(second) - WindowGeometry.TitleBar);
         }
 
         window.Right = (short)(window.Left + width);
@@ -451,9 +451,14 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
-        bool ok = Runner.Alert(message, (int)type);
-        return Operand.Of((int)type != 1 || ok);
+        var kind = (ExcelAlertType)(int)type;
+        bool ok = Runner.Alert(message, kind);
+        return Operand.Of(kind != ExcelAlertType.Confirmation || ok);
     }
+
+    // The types INPUT asks for (none, 0, for a formula).
+    private const ExcelValueTypes InputTypes = ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical
+        | ExcelValueTypes.Reference | ExcelValueTypes.Error | ExcelValueTypes.Array;
 
     // INPUT(prompt, type, title) (Excel 1.5, `Macro Open Items`): FALSE for Cancel; otherwise what was typed, asked for
     // again until the type can take it, as Excel asks after "Number is invalid".
@@ -466,9 +471,9 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
-        int type = (int)typeNumber;
+        var type = (ExcelValueTypes)(int)typeNumber;
         string title = "Input";
-        if (type < 0 || (type & ~(1 | 2 | 4 | 8 | 16 | 64)) != 0
+        if (typeNumber < 0 || (type & ~InputTypes) != 0
             || (titleArgument.IsGiven() && !FormulaEvaluator.TryText(e.ToValue(titleArgument), out title, out _)))
         {
             return Operand.Missing;
@@ -496,7 +501,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     // value given the type. A reference (8) is read A1 style on the active document, an array (64) from its braces.
     // Where the type takes text (2) any other answer is the text as typed; otherwise it is read as a typed entry, an
     // error constant included, and given the type as ARGUMENT gives its value one.
-    private Operand ReadAnswer(FormulaEvaluator e, string answer, int type, ExcelCalculator active)
+    private Operand ReadAnswer(FormulaEvaluator e, string answer, ExcelValueTypes type, ExcelCalculator active)
     {
         if (answer.StartsWith('='))
         {
@@ -510,7 +515,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                 return Operand.Missing;
             }
 
-            if (type == 0)
+            if (type == ExcelValueTypes.None)
             {
                 var text = new TextBuffer(stackalloc char[256]);
                 try
@@ -534,23 +539,23 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             return Typed(FormulaEvaluator.ConvertToType(worked, type), worked);
         }
 
-        if (type == 0)
+        if (type == ExcelValueTypes.None)
         {
             e.Unsupported();
             return Operand.Of(ExcelError.Value);
         }
 
-        if ((type & 8) != 0 && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
+        if (type.HasFlag(ExcelValueTypes.Reference) && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
         {
             return Operand.Of(area.Source == e.Calculator ? area with { Source = active } : area);
         }
 
-        if ((type & 64) != 0 && TryArrayConstant(answer, out var array))
+        if (type.HasFlag(ExcelValueTypes.Array) && TryArrayConstant(answer, out var array))
         {
             return Operand.Of(array);
         }
 
-        if ((type & 2) != 0)
+        if (type.HasFlag(ExcelValueTypes.Text))
         {
             return Operand.Of(answer);
         }
@@ -684,15 +689,18 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
-    // CLEAR(type): 1 everything, 2 the formats (the values stay), 3 the formulas and values (the formats stay).
+    // CLEAR(type): everything, the formats (the values stay), or the formulas and values (the formats stay).
     private Operand Clear(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (typeArgument, _) = arguments;
 
-        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double type, out _) || type is not (1 or 2 or 3))
+        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _)
+            || (ClearType)(int)typeNumber is not (ClearType.All or ClearType.Formats or ClearType.Formulas) || typeNumber != Math.Truncate(typeNumber))
         {
             return Operand.Missing;
         }
+
+        var type = (ClearType)(int)typeNumber;
 
         foreach (var range in Runner.Selection)
         {
@@ -705,12 +713,12 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                         continue;
                     }
 
-                    if (type != 2)
+                    if (type != ClearType.Formats)
                     {
                         cell.Clear();
                     }
 
-                    if (type != 3)
+                    if (type != ClearType.Formulas)
                     {
                         cell.ClearFormats();
                     }
@@ -772,10 +780,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             rows = wholeRows;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
-        else if (shiftArgument.IsGiven() && FormulaEvaluator.TryNumber(e.ToValue(shiftArgument), out double shift, out _) && shift is 1 or 2)
+        else if (shiftArgument.IsGiven() && FormulaEvaluator.TryNumber(e.ToValue(shiftArgument), out double shift, out _)
+            && shift == Math.Truncate(shift) && (ShiftDirection)(int)shift is ShiftDirection.Sideways or ShiftDirection.Vertically)
         {
-            // 1 shifts the cells beside the selection sideways, 2 those below it up or down.
-            rows = shift == 2;
+            rows = (ShiftDirection)(int)shift == ShiftDirection.Vertically;
             (bandFirst, bandLast) = rows ? (range.FirstColumn, range.LastColumn) : (range.FirstRow, range.LastRow);
         }
         else

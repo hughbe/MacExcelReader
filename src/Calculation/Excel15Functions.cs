@@ -812,12 +812,7 @@ internal static partial class WorksheetFunctions
             case "type":
                 return Operand.Of(value.IsEmpty ? "b" : value.Kind == ExcelValueKind.Text ? "l" : "v");
             case "width":
-            {
-                var state = document.State;
-                int pixels = state.GetColumnWidth(area.FirstColumn);
-                return Operand.Of(pixels <= 5 || state.DigitWidth == 0 ? 0 : Math.Round((pixels - 5) / (double)state.DigitWidth, MidpointRounding.AwayFromZero));
-            }
-
+                return Operand.Of(document.State.GetColumnWidthInCharacters(area.FirstColumn));
             case "format":
             {
                 string? code = document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format

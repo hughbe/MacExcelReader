@@ -239,10 +239,10 @@ public sealed class ExcelCalculator
     /// run with its value, converted to RESULT's type; GOTO carries on from another cell; past the last row it is #N/A.
     /// False for a formula the calculator cannot work out.
     /// </summary>
-    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, CommandSession? session, out Operand returned, out int resultType)
+    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, CommandSession? session, out Operand returned, out ExcelValueTypes resultType)
     {
         returned = default;
-        resultType = 7;
+        resultType = FormulaEvaluator.AnyValue;
         if (_runs.Count >= 32)
         {
             return false;

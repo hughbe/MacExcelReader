@@ -250,6 +250,22 @@ public sealed class ExcelSheetState
     }
 
     /// <summary>
+    /// The pixels a column adds to its characters: a column <i>w</i> characters wide is <i>w</i> times the width of
+    /// <c>0</c> (<see cref="DigitWidth"/>) plus this (spec §6).
+    /// </summary>
+    public const int ColumnPadding = 5;
+
+    /// <summary>
+    /// Gets the width of a column (0–255) in characters, as Excel 1.5's GET.CELL and CELL give it: its pixels less the
+    /// <see cref="ColumnPadding"/>, in widths of <c>0</c> rounded to the nearest whole one; 0 when that leaves nothing.
+    /// </summary>
+    public double GetColumnWidthInCharacters(int column)
+    {
+        int pixels = GetColumnWidth(column);
+        return pixels <= ColumnPadding || DigitWidth == 0 ? 0 : Math.Round((pixels - ColumnPadding) / (double)DigitWidth, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
     /// Sets the width of a column (0–255).
     /// </summary>
     public void SetColumnWidth(int column, ushort width)

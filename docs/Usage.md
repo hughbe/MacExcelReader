@@ -390,8 +390,8 @@ Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, an
 ```csharp
 var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };
 runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
-runner.Alert = (message, type) => true;                          // OK
-runner.Input = (prompt, type, title) => "12";                    // or null for Cancel
+runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
+runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT
 runner.Mac.DocumentFolder = name => "Test";
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
@@ -438,6 +438,7 @@ state.CalculationMode;    // ExcelCalculationMode.Automatic, AutomaticExceptTabl
 state.FullPrecision;      // false = precision as displayed
 state.Iteration; state.MaxIterations; state.MaxChange;
 state.GetColumnWidth(0); state.SetColumnWidth(0, 100);   // 0 hides a column
+state.GetColumnWidthInCharacters(0);                       // as GET.CELL gives it: (pixels - ColumnPadding) / DigitWidth
 state.StandardFont; state.StandardFontSize;
 
 document.Protect("secret");     // as Protect Document does; the password is optional

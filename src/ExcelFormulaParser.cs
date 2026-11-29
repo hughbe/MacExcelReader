@@ -531,9 +531,9 @@ internal static class ExcelFormulaParser
         public static Context Range => new(ContextKind.Range);
     }
 
-    private const int ReferenceClass = 1;
-    private const int ValueClass = 2;
-    private const int ArrayClass = 3;
+    private const int ReferenceClass = (int)TokenClass.Reference;
+    private const int ValueClass = (int)TokenClass.Value;
+    private const int ArrayClass = (int)TokenClass.Array;
 
     // An area a memory-area token caches: rows and columns of the sheet.
     private readonly record struct CachedArea(ushort FirstRow, ushort LastRow, byte FirstColumn, byte LastColumn);

@@ -78,6 +78,11 @@ specification it is built from. The library is unreleased, so its API can change
 - Tests use the public API only; the library has no `InternalsVisibleTo`. A test that needs something internal
   either shows missing public API, which should be added, or should test the behaviour through public calls.
 - Write modern, idiomatic C# that is careful with allocations (spans, `stackalloc`, no LINQ on hot paths).
+- Name every number Excel defines: function numbers (`FunctionNumber`), the type numbers functions and commands take
+  (`WindowInfo.LastColumn`, `ClearType.Formats`), value-type masks (`ExcelValueTypes`), token classes, and sizes such
+  as the scroll bar's width (`WindowGeometry.ScrollBar`) or the sheet's columns (`ExcelCellGrid.MaxColumns`). Use an
+  enum for a set of codes and a named constant for one value; never `case 9:` or `type & 8`. Name arguments too:
+  `var (text, start) = arguments;`, not `arguments[0]`.
 - When the API changes, update `docs/Usage.md`; when the format or behaviour changes, update the spec or the
   document it belongs in in the same change, so the docs never lag the code.
 - Random tests use stable seeds (`string.GetHashCode` changes with each process), so a failure reproduces.

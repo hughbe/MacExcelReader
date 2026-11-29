@@ -207,7 +207,7 @@ internal sealed class SylkWriter : IDisposable
         for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
         {
             int pixels = state.GetColumnWidth(column);
-            int width = pixels == 0 || digit == 0 ? 0 : (pixels + digit / 2 - 5) / digit;
+            int width = pixels == 0 || digit == 0 ? 0 : (pixels + digit / 2 - ExcelSheetState.ColumnPadding) / digit;
             if (width != runWidth)
             {
                 WriteWidths(runStart + 1, column, runWidth);

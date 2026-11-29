@@ -22,7 +22,7 @@ internal sealed class MacroRun(MacroArgument[] arguments)
 
     public int Next { get; set; }
 
-    public int ResultType { get; set; } = 7;
+    public ExcelValueTypes ResultType { get; set; } = FormulaEvaluator.AnyValue;
 
     // What RETURN gave (a reference keeps its cells on the macro sheet), or HALT.
     public Operand? Returned { get; set; }
@@ -283,7 +283,7 @@ internal sealed class FormulaEvaluator
                     byte flags = expression[p];
                     if ((flags & 0x10) != 0)
                     {
-                        CallClass = 2;
+                        CallClass = TokenClass.Value;
                         Call(FunctionNumber.Sum, 1);
                     }
 
@@ -370,7 +370,7 @@ internal sealed class FormulaEvaluator
                 case 0x21 or 0x39:
                 {
                     int number = expression[p] + (token.Code == 0x39 ? 256 : 0);
-                    CallClass = token.RawCode >> 5 & 3;
+                    CallClass = (TokenClass)(token.RawCode >> 5 & 3);
                     Call((FunctionNumber)number, ExcelFunctions.Get(number)?.MinArguments ?? 0);
                     ApplyClass(token.RawCode);
                     break;
@@ -390,7 +390,7 @@ internal sealed class FormulaEvaluator
                         }
                     }
 
-                    CallClass = token.RawCode >> 5 & 3;
+                    CallClass = (TokenClass)(token.RawCode >> 5 & 3);
                     Call(number, count);
                     ApplyClass(token.RawCode);
                     break;
@@ -579,8 +579,8 @@ internal sealed class FormulaEvaluator
         {
             for (int c = 0; c < columns; c++)
             {
-                byte type = block[p++];
-                if (type == 2)
+                var type = (ExcelValueTypes)block[p++];
+                if (type == ExcelValueTypes.Text)
                 {
                     array[r, c] = ExcelValue.FromText(MacRoman.GetString(block.Slice(p + 1, block[p])));
                     p += 1 + block[p];
@@ -589,9 +589,9 @@ internal sealed class FormulaEvaluator
 
                 array[r, c] = type switch
                 {
-                    1 => ExcelValue.FromNumber(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p))),
-                    4 => ExcelValue.FromBoolean(block[p + 1] != 0),
-                    16 => ExcelValue.FromError((ExcelError)block[p + 1]),
+                    ExcelValueTypes.Number => ExcelValue.FromNumber(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p))),
+                    ExcelValueTypes.Logical => ExcelValue.FromBoolean(block[p + 1] != 0),
+                    ExcelValueTypes.Error => ExcelValue.FromError((ExcelError)block[p + 1]),
                     _ => ExcelValue.Empty,
                 };
                 p += 8;
@@ -605,7 +605,7 @@ internal sealed class FormulaEvaluator
     public bool IsArrayFormula => _arrayFormula;
 
     /// <summary>The class of the function token being called: 1 reference, 2 value, 3 array (spec §15.2).</summary>
-    public int CallClass { get; private set; } = 2;
+    public TokenClass CallClass { get; private set; } = TokenClass.Value;
 
     // How an operand token's class takes its value (spec §15.2). A value-class token gives one value: in an array formula
     // the cell's element of a reference or array, otherwise a reference stays for the formula's row or column to pick
@@ -781,7 +781,7 @@ internal sealed class FormulaEvaluator
         }
 
         var caller = new CellArea(Cell.Row, Cell.Row, Cell.Column, Cell.Column) { Source = Current };
-        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, _calculator.CurrentRun?.Session, out var returned, out int resultType))
+        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, _calculator.CurrentRun?.Session, out var returned, out var resultType))
         {
             Unsupported();
             return;
@@ -790,7 +790,7 @@ internal sealed class FormulaEvaluator
         // A reference RETURN gave: taken whole (an array- or reference-class call) under RESULT(8), it is the same
         // cells on the calling sheet; otherwise its value, the cell in the caller's row or column of the macro sheet's.
         _count = start;
-        if (returned.Kind == OperandKind.Reference && CallClass != 2 && (resultType & 8) != 0)
+        if (returned.Kind == OperandKind.Reference && CallClass != TokenClass.Value && resultType.HasFlag(ExcelValueTypes.Reference))
         {
             var areas = new CellArea[returned.AreaCount];
             for (int i = 0; i < areas.Length; i++)
@@ -802,9 +802,9 @@ internal sealed class FormulaEvaluator
             return;
         }
 
-        // A reference RESULT allows (8) gives its value as it is; anything else is converted to RESULT's type.
+        // A reference RESULT allows gives its value as it is; anything else is converted to RESULT's type.
         var value = ToValue(returned);
-        Push(Operand.Of(returned.Kind == OperandKind.Reference && (resultType & 8) != 0 ? value : ConvertToType(value, resultType)));
+        Push(Operand.Of(returned.Kind == OperandKind.Reference && resultType.HasFlag(ExcelValueTypes.Reference) ? value : ConvertToType(value, resultType)));
     }
 
     private static Operand WithSource(in Operand operand, ExcelCalculator source)
@@ -848,7 +848,7 @@ internal sealed class FormulaEvaluator
                     return Operand.Missing;
                 }
 
-                int type = 7;
+                var type = AnyValue;
                 if (typeArgument.IsGiven())
                 {
                     if (!TryNumber(ToValue(typeArgument), out double typeNumber, out _))
@@ -856,12 +856,12 @@ internal sealed class FormulaEvaluator
                         return Operand.Missing;
                     }
 
-                    type = (int)typeNumber;
+                    type = (ExcelValueTypes)(int)typeNumber;
                 }
 
                 var argument = run.Next < run.Arguments.Length ? run.Arguments[run.Next] : new MacroArgument(Operand.Missing, default, Missing: true);
                 run.Next++;
-                if ((type & 8) != 0)
+                if (type.HasFlag(ExcelValueTypes.Reference))
                 {
                     // A reference: one on the macro sheet is bound as it is. Excel leaves the name as it was for one
                     // from the calling sheet (#N/A in the Function Macros sample); the calculator does the same.
@@ -870,7 +870,7 @@ internal sealed class FormulaEvaluator
                     {
                         _calculator.MacroNames[name] = argument.Raw;
                     }
-                    else if (type == 8)
+                    else if (type == ExcelValueTypes.Reference)
                     {
                         return Operand.Of(true);
                     }
@@ -890,7 +890,7 @@ internal sealed class FormulaEvaluator
             case FunctionNumber.Result:
                 if (arguments is [var resultArgument, ..] && resultArgument.IsGiven() && TryNumber(ToValue(resultArgument), out double resultType, out _))
                 {
-                    run.ResultType = (int)resultType;
+                    run.ResultType = (ExcelValueTypes)(int)resultType;
                 }
 
                 return Operand.Of(true);
@@ -1329,38 +1329,41 @@ internal sealed class FormulaEvaluator
         return null;
     }
 
-    private static ExcelValue ConvertMacroValue(in MacroArgument argument, int type)
+    // ARGUMENT's and RESULT's type when none is given: a number, text or a logical value.
+    internal const ExcelValueTypes AnyValue = ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical;
+
+    private static ExcelValue ConvertMacroValue(in MacroArgument argument, ExcelValueTypes type)
         => argument.Missing ? ExcelValue.FromError(ExcelError.NotAvailable) : ConvertToType(argument.Value, type);
 
     /// <summary>
     /// A value as ARGUMENT's or RESULT's type wants it (1 number, 2 text, 4 logical, added together): an error, or a
     /// value of an accepted kind, stays; anything else is converted to the first accepted kind it can be, or #VALUE!.
     /// </summary>
-    public static ExcelValue ConvertToType(ExcelValue value, int type)
+    public static ExcelValue ConvertToType(ExcelValue value, ExcelValueTypes type)
     {
-        int kind = value.Kind switch
+        var kind = value.Kind switch
         {
-            ExcelValueKind.Number or ExcelValueKind.Empty => 1,
-            ExcelValueKind.Text => 2,
-            ExcelValueKind.Boolean => 4,
-            _ => 16,
+            ExcelValueKind.Number or ExcelValueKind.Empty => ExcelValueTypes.Number,
+            ExcelValueKind.Text => ExcelValueTypes.Text,
+            ExcelValueKind.Boolean => ExcelValueTypes.Logical,
+            _ => ExcelValueTypes.Error,
         };
-        if (kind == 16 || (type & kind) != 0)
+        if (kind == ExcelValueTypes.Error || (type & kind) != 0)
         {
             return value.IsEmpty ? 0 : value;
         }
 
-        if ((type & 1) != 0 && TryNumber(value, out double number, out _))
+        if (type.HasFlag(ExcelValueTypes.Number) && TryNumber(value, out double number, out _))
         {
             return number;
         }
 
-        if ((type & 2) != 0 && TryText(value, out string text, out _))
+        if (type.HasFlag(ExcelValueTypes.Text) && TryText(value, out string text, out _))
         {
             return text;
         }
 
-        if ((type & 4) != 0 && TryBoolean(value, out bool logical, out _))
+        if (type.HasFlag(ExcelValueTypes.Logical) && TryBoolean(value, out bool logical, out _))
         {
             return logical;
         }
