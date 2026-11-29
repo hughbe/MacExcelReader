@@ -217,8 +217,9 @@ MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options)
 `Title` is what the header and footer's `&f` prints (Excel puts the volume in front of a file on another disk) and
 `Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it, in the printer's dots, the same
 byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
-the page shrunk onto its sheet of paper and the Next and Cancel buttons. Print areas and print titles are not
-applied.
+the page shrunk onto its sheet of paper and the Next and Cancel buttons, or with `FullSizeAt` set to a point on the
+paper, the page full size as clicking it there shows it. The sheet's print area and print titles (the `Print_Area`
+and `Print_Titles` names) apply.
 
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 

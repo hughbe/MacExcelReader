@@ -55,9 +55,10 @@ The library targets .NET 9 and has no dependencies.
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 107 chart windows
   captured from Excel 1.00 pixel for pixel. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
-  does and draws its Print Preview window: header and footer codes, margins, headings, gridlines, manual breaks and
-  text running on. Each page's QuickDraw picture is the same byte for byte as the one Excel records, and the
-  window matches 27 preview pages captured from Excel 1.00 pixel for pixel.
+  does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
+  gridlines, manual breaks, print areas, print titles and text running on. Each page's QuickDraw picture is the same
+  byte for byte as the one Excel records, and the window matches 39 preview pages captured from Excel 1.00 pixel
+  for pixel.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.

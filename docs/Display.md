@@ -329,26 +329,36 @@ nearest dot (halves to even: 0.30625 inch is 24 dots across, 0.3125 is 22 down) 
 and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page, (0, 40, 720, 600)
 whatever the margins.
 
-**Pages** (`51.18`–`51.1c`). Excel prints from row 1 and column A to the last row and column with a value, a border
+**Pages** (`51.18`–`51.1c`). With a print area (the `Print_Area` name), Excel prints each of its ranges in turn,
+just those cells. Otherwise it prints from row 1 and column A to the last row and column with a value, a border
 or Fill alignment (`51.19`), and on past that column as far as any text runs: unless it is right aligned, a text
 needs its width and 2 pixels (centred text half of that and its column's width) from its own column on, so a long
 text in column C prints columns A–G even when C is the last column with anything in it. The columns go into bands:
 a band ends at a manual column break, at its last column, or where the row headings' width, the band's columns and
-the next column would be wider than the printable rectangle (a column wider than that gets a band of its own).
-Down each band the rows go into pages of (printable height ÷ row height) rows less one for the headings' row (48
-rows of Geneva 10 by default), a manual row break ending a page early. Pages are numbered down each band, then
-across. A sheet with nothing in it prints nothing.
+the next column would be wider than the printable rectangle less the title columns (a column wider than that gets
+a band of its own). Down each band the rows go into pages of (printable height ÷ row height) rows less one for the
+headings' row and one for each title row (48 rows of Geneva 10 by default), a manual row break ending a page early.
+Pages are numbered down each band, then across, and on from one print area's range to the next. A sheet with
+nothing in it prints nothing.
+
+**Print titles** (the `Print_Titles` name: whole rows, whole columns or both) print on every page, as the panes of
+a window split without its bars: the title rows above the page's rows and the title columns left of its columns,
+the panes drawn top left, top right, bottom left, bottom right, each as below, the upper ones with the column
+headings and the left ones with the row headings (`51.21`, `19.10`). A page's own rows and columns still start
+where its range starts, so the first page repeats the titles when they are the range's first rows.
 
 **A page** (`51.21`, `09.02`, `09.03`, `09.0c`), in the order Excel draws it, in the standard font:
 
 1. The header, in a band as tall as the font's ascent + descent + 1 at the top of the header area.
 2. The cells' rectangle sits one dot inside the printable rectangle's top left corner, as wide as the row headings
-   (the window's heading width) and the page's columns and as tall as the headings' row and the page's rows. When
+   (the window's heading width), the title columns and the page's columns and as tall as the headings' row, the
+   title rows and the page's rows. When
    gridlines or headings print, it is framed with a one-pixel line one dot outside its top and left edges.
-3. With headings, in `patOr` and bold: a line down the headings' right edge, a line under the column headings and
-   under each row, each row's number centred ((left + right of the strip − width) ÷ 2, rounded down), then a line
-   under the column headings across the columns, and each column's letter centred in its column less its right
-   gridline, ((width − 1 − letter's width) ÷ 2 in), and a line down that gridline, the row's height − 2 long.
+3. Each pane, in `patOr`: with row headings, in bold, a line down the headings' right edge, a line under the
+   column headings (if any) and under each row, and each row's number centred ((left + right of the strip −
+   width) ÷ 2, rounded down); then with column headings a line under them across the columns, and in bold each
+   column's letter centred in its column less its right gridline ((width − 1 − letter's width) ÷ 2 in), and a
+   line down that gridline, the row's height − 2 long; then 4 to 6 in that pane.
 4. With gridlines, in grey (`patOr`): a line along each row's bottom and down each column's right edge, from the
    gridline before the cells. A hidden first column moves their start back to the visible column before it, and a
    hidden last column moves their end on to the one after it.
@@ -392,6 +402,12 @@ pixels, 15 to the right of the paper and its top 80 above the paper's foot, with
 rounded rectangle 4 pixels outside it with corners 16 across, drawn with a 3-pixel pen); Cancel is 30 pixels below
 it. The System's push button (`CDEF` 0) is a white rounded rectangle with corners 10 across, its title centred in
 Chicago 12. The screen's rounded corners stay black at its foot.
+
+**Full size** (`51.22`, `51.3c`, `51.3b`). A click on the paper shows the page full size: scale 1, the origin moved
+by the clicked point (in local coordinates) times the old scale − 1, so that the spot clicked stays under the
+pointer, and the window drawn as above without the buttons. The full-size paper runs past the window, and what
+Excel draws stays inside its contents. Another click goes back to the shrunk page, and a click with Option held
+down drags the page about (`51.23`), neither of which `ExcelPrintPreview` draws.
 
 **Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
 rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
@@ -753,10 +769,6 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
   its scatter X labels, and 1.5's automatic titles and axis titles (`Area Drop Lines`, `Scatter`, `BREAK CHART`,
   `Chart 102 Categories`).
 * How Excel 1.03 and 1.5 draw charts, which no capture has yet.
-* What a print area (`Print_Area`) or print titles (`Print_Titles`) change on a printed page: the code prints each
-  of a print area's ranges in turn and adds the titles' rows and columns as panes of their own (`51.18`, `51.21`),
-  but no sample has either, and `ExcelPrintPreview` ignores them.
-* Print Preview's other states: clicking the page shows it at full size (`51.3b` with scale 1, scrolled with the
-  mouse, `51.23`), which `ExcelPrintPreview` does not draw, and other printers and paper, which no capture has: a
-  scale other than 3, a different page and paper, and a TTY printer's text pages (`6d.07`).
+* Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
+  paper, and a TTY printer's text pages (`6d.07`).
 * How Excel 1.03 and 1.5 lay out and preview a page.

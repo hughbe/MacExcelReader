@@ -291,6 +291,23 @@ local function wait_for(what, seconds, test)
   end
 end
 
+-- Waits until the screen has stopped changing for a second (at most 30), as a window being drawn slowly, such as
+-- Print Preview's shrunk page, needs.
+local function settle()
+  local function sum()
+    local base, total = r32(ScrnBase) & 0xFFFFFF, 0
+    for i = 0, 512 * 342 / 8 - 1, 4 do total = (total * 31 + r32(base + i)) & 0xFFFFFFFF end
+    return total
+  end
+  local stop, last = now() + 30, sum()
+  while now() < stop do
+    wait(1)
+    local current = sum()
+    if current == last then return end
+    last = current
+  end
+end
+
 local function describe(w)
   if not w then return "no window" end
   if w.kind == 2 then return "dialog: " .. dialog_text(w.address) end
@@ -334,6 +351,7 @@ local function wait_for_alert(text, seconds)
     local m = next_modal and window_titled(next_modal.title)
     if m then
       wait(3)
+      settle()
       -- A click in the window first, such as on Print Preview's page to see it full size.
       if next_modal.x then
         local where = (((s16(m.address + 16) - s16(m.address + 8) + next_modal.y) & 0xFFFF) << 16)
@@ -341,6 +359,7 @@ local function wait_for_alert(text, seconds)
         pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
         pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
         wait(3)
+        settle()
         say("clicked at " .. next_modal.x .. "," .. next_modal.y .. " in \"" .. next_modal.title .. "\"")
       end
       capture(next_modal.index, next_modal.title, m.address)

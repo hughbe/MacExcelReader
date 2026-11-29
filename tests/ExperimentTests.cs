@@ -1510,6 +1510,9 @@ public class ExperimentTests
         {
             Title = fields[3],
             Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
+            FullSizeAt = fields.Length > 5 && fields[5].Split(',') is [var x, var y]
+                ? (int.Parse(x, System.Globalization.CultureInfo.InvariantCulture), int.Parse(y, System.Globalization.CultureInfo.InvariantCulture))
+                : null,
         };
         return (Load(fields[1]), int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), options);
     }
@@ -1562,10 +1565,18 @@ public class ExperimentTests
     [InlineData("Print Extent", "0-3 A-G")]
     [InlineData("Print Extent2", "0-4 A-F")]
     [InlineData("Print Geneva 14", "0-2 A-C")]
+    [InlineData("Print Area", "2-11 B-E")]
+    [InlineData("Print Areas", "1-4 A-B, 9-13 C-D")]
+    [InlineData("Print Title Rows", "0-45 A-D, 46-69 A-D")]
+    [InlineData("Print Title Columns", "0-9 A-E, 0-9 F-J, 0-9 K-N")]
+    [InlineData("Print Titles", "0-46 A-F, 47-59 A-F, 0-46 G-L, 47-59 G-L")]
+    [InlineData("Print Area Titles", "9-19 C-F")]
     public void Pages_AreExcels(string name, string expected)
     {
-        // Down each band of columns, then across (51.18-51.1b); a manual break ends a band or a page; the rows per page
-        // are the printable height in rows less the headings' row; text running on widens the columns printed (51.19).
+        // Down each band of columns, then across (51.18-51.1b), for each range of a print area in turn; a manual break
+        // ends a band or a page; the rows per page are the printable height in rows less the headings' row and the
+        // title rows, and the title columns take room from each band; text running on widens the columns printed
+        // (51.19).
         static string Column(int c) => ((char)('A' + c)).ToString();
         var pages = Rendering.ExcelPrintPreview.GetPages(Load(name));
         Assert.Equal(expected, string.Join(", ", pages.Select(p => $"{p.FirstRow}-{p.LastRow} {Column(p.FirstColumn)}-{Column(p.LastColumn)}")));

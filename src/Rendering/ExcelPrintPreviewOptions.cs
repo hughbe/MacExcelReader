@@ -23,4 +23,11 @@ public sealed record ExcelPrintPreviewOptions
     /// change the page. Defaults to the first, the front window.
     /// </summary>
     public int Window { get; init; }
+
+    /// <summary>
+    /// Gets a point in the Preview window's contents, from its top left corner below the title bar, where the page was
+    /// clicked: on the paper, Excel shows the page full size with the spot clicked under the pointer and no buttons.
+    /// Null, the default, or a point off the paper shows the page shrunk.
+    /// </summary>
+    public (int X, int Y)? FullSizeAt { get; init; }
 }

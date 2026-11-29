@@ -23,6 +23,11 @@ internal sealed class ExcelPrintLayout
     private readonly int _rowHeight, _ascent, _descent, _headingWidth;
     private readonly MacFont? _font;
 
+    // The Print_Area name's ranges, printed one after another, or none for the cells in use; and the Print_Titles
+    // name's rows and columns, printed on every page.
+    private readonly List<ExcelRange> _areas = [];
+    private readonly (int First, int Last)? _titleRows, _titleColumns;
+
     public ExcelPrintLayout(ExcelDocument document, int window)
     {
         _document = document;
@@ -67,6 +72,71 @@ internal sealed class ExcelPrintLayout
 
         // The header and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page.
         HeaderArea = Paper.Inset(hRes * 3 / 4, vRes / 2).Intersect(Page);
+
+        foreach (var name in document.Names)
+        {
+            if (name.Definition.IsEmpty)
+            {
+                continue;
+            }
+
+            if (string.Equals(name.Name, "Print_Area", StringComparison.OrdinalIgnoreCase))
+            {
+                _areas.AddRange(Ranges(name.GetDefinitionText(document)));
+            }
+            else if (string.Equals(name.Name, "Print_Titles", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var range in Ranges(name.GetDefinitionText(document)))
+                {
+                    if (range.FirstColumn == 0 && range.LastColumn == ExcelCellGrid.MaxColumns - 1)
+                    {
+                        _titleRows = (range.FirstRow, range.LastRow);
+                    }
+                    else if (range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1)
+                    {
+                        _titleColumns = (range.FirstColumn, range.LastColumn);
+                    }
+                }
+            }
+        }
+    }
+
+    // The ranges a reference's text names, such as "=$C$10:$F$20" or "=$1:$2,$A:$A": whole rows run across every
+    // column and whole columns down every row.
+    private static IEnumerable<ExcelRange> Ranges(string definition)
+    {
+        foreach (var part in definition.TrimStart('=').Split(','))
+        {
+            var ends = part.Split(':');
+            if (Point(ends[0]) is not { } first || Point(ends[^1]) is not { } last)
+            {
+                continue;
+            }
+
+            int firstRow = first.Row ?? 0, lastRow = last.Row ?? ExcelCellGrid.MaxRows - 1;
+            int firstColumn = first.Column ?? 0, lastColumn = last.Column ?? ExcelCellGrid.MaxColumns - 1;
+            yield return new ExcelRange(Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn));
+        }
+
+        // "$C$10", "$1" or "$A": a cell, a row or a column, from 0.
+        static (int? Row, int? Column)? Point(string text)
+        {
+            text = text.Replace("$", "", StringComparison.Ordinal).Trim();
+            int i = 0, column = 0;
+            while (i < text.Length && char.IsAsciiLetter(text[i]))
+            {
+                column = column * 26 + char.ToUpperInvariant(text[i]) - 'A' + 1;
+                i++;
+            }
+
+            bool hasRow = int.TryParse(text.AsSpan(i), NumberStyles.None, CultureInfo.InvariantCulture, out int row);
+            if ((i == 0 && !hasRow) || (i < text.Length && !hasRow))
+            {
+                return null;
+            }
+
+            return (hasRow ? row - 1 : null, i > 0 ? column - 1 : null);
+        }
     }
 
     /// <summary>The page the printer can print on, in its dots: the picture's frame.</summary>
@@ -91,51 +161,78 @@ internal sealed class ExcelPrintLayout
     private int ColumnWidth(int column) => column < ExcelCellGrid.MaxColumns ? _document.State.GetColumnWidth(column) << (_formulas ? 1 : 0) : 0;
 
     /// <summary>
-    /// The pages in the order Excel prints them (51.18–51.1b): the columns in use split into bands as wide as the
-    /// printable rectangle allows, and down each band the rows split into pages of as many rows as fit, a manual page
-    /// break ending a band or a page early.
+    /// The pages in the order Excel prints them (51.18–51.1b): the print area's ranges one after another, or the
+    /// cells in use; each one's columns split into bands as wide as the printable rectangle allows beside the row
+    /// headings and the title columns, and down each band the rows split into pages of as many rows as fit below the
+    /// headings' row and the title rows, a manual page break ending a band or a page early.
     /// </summary>
     public List<ExcelPrintPage> Paginate()
     {
         var pages = new List<ExcelPrintPage>();
-        var (rows, columns) = Extent();
-        if (rows == 0 && columns == 0)
+        var ranges = _areas;
+        if (ranges.Count == 0)
         {
-            return pages;
+            var (rows, columns) = Extent();
+            if (rows == 0 && columns == 0)
+            {
+                return pages;
+            }
+
+            ranges = [new ExcelRange(0, 0, rows - 1, columns - 1)];
         }
 
         int rowsPerPage = Math.Max(1, Printable.Height / Math.Max(1, _rowHeight));
         int widthLimit = Printable.Width;
+        int titleWidth = TitleWidth();
+        int titleRows = _titleRows is { } t ? t.Last - t.First + 1 : 0;
         var columnBreaks = new HashSet<int>(_document.ColumnPageBreaks.Select(b => (int)b));
         var rowBreaks = new HashSet<int>(_document.RowPageBreaks.Select(b => (int)b));
-
-        // Down the columns: a band ends at a manual break, at the last column, or where the next column would not fit.
-        int bandFirst = 0, used = 0;
-        for (int c = 0; c < columns; c++)
+        foreach (var range in ranges)
         {
-            used += ColumnWidth(c);
-            int next = ColumnWidth(c + 1);
-            if (columnBreaks.Contains(c) || c == ExcelCellGrid.MaxColumns - 1 || _headingWidth + used + next > widthLimit || c == columns - 1)
+            // Across the columns: a band ends at a manual break, at the last column, or where the next column would
+            // not fit.
+            int bandFirst = range.FirstColumn, used = 0;
+            for (int c = range.FirstColumn; c <= range.LastColumn; c++)
             {
-                // Down the rows: a page ends at a manual break, at the last row, or when the rows and the headings'
-                // row fill the page.
-                int pageFirst = 0;
-                for (int r = 0; r < rows; r++)
+                used += ColumnWidth(c);
+                int next = ColumnWidth(c + 1);
+                if (columnBreaks.Contains(c) || c == ExcelCellGrid.MaxColumns - 1 || _headingWidth + titleWidth + used + next > widthLimit || c == range.LastColumn)
                 {
-                    int count = r - pageFirst + 1;
-                    if (rowBreaks.Contains(r) || (_headings ? 1 : 0) + count >= rowsPerPage || r == rows - 1)
+                    // Down the rows: a page ends at a manual break, at the last row, or when the rows, the title rows
+                    // and the headings' row fill the page.
+                    int pageFirst = range.FirstRow;
+                    for (int r = range.FirstRow; r <= range.LastRow; r++)
                     {
-                        pages.Add(new ExcelPrintPage(pages.Count + 1, pageFirst, r, bandFirst, c));
-                        pageFirst = r + 1;
+                        int count = r - pageFirst + 1;
+                        if (rowBreaks.Contains(r) || (_headings ? 1 : 0) + titleRows + count >= rowsPerPage || r == range.LastRow)
+                        {
+                            pages.Add(new ExcelPrintPage(pages.Count + 1, pageFirst, r, bandFirst, c));
+                            pageFirst = r + 1;
+                        }
                     }
-                }
 
-                bandFirst = c + 1;
-                used = 0;
+                    bandFirst = c + 1;
+                    used = 0;
+                }
             }
         }
 
         return pages;
+    }
+
+    // The title columns' width.
+    private int TitleWidth()
+    {
+        int width = 0;
+        if (_titleColumns is { } t)
+        {
+            for (int c = t.First; c <= t.Last; c++)
+            {
+                width += ColumnWidth(c);
+            }
+        }
+
+        return width;
     }
 
     // How many rows and columns are printed (51.19): up to the last row and the last column with a cell that has a
@@ -204,15 +301,17 @@ internal sealed class ExcelPrintLayout
         var port = new PictureRecorder();
         var state = _document.State;
 
-        // The cells' rectangle: below and right of the printable rectangle's corner, as wide as the row headings and
-        // the columns and as tall as the headings' row and the rows.
-        int width = _headingWidth;
+        // The cells' rectangle: below and right of the printable rectangle's corner, as wide as the row headings, the
+        // title columns and the page's columns and as tall as the headings' row, the title rows and the page's rows.
+        int titleWidth = TitleWidth();
+        int width = _headingWidth + titleWidth;
         for (int c = page.FirstColumn; c <= page.LastColumn; c++)
         {
             width += ColumnWidth(c);
         }
 
-        int height = ((_headings ? 1 : 0) + page.LastRow - page.FirstRow + 1) * _rowHeight;
+        int titleRows = _titleRows is { } t ? t.Last - t.First + 1 : 0;
+        int height = ((_headings ? 1 : 0) + titleRows + page.LastRow - page.FirstRow + 1) * _rowHeight;
         var pane = new QdRect(Printable.Top + 1, Printable.Left + 1, Printable.Top + 1 + height, Printable.Left + 1 + width);
 
         port.TextFont(state.StandardFont);
@@ -228,7 +327,26 @@ internal sealed class ExcelPrintLayout
             port.FrameRect(frame);
         }
 
-        DrawPane(port, pane, page);
+        // The titles make panes, as a split window's: the title rows above the page's rows and the title columns left
+        // of its columns, drawn top left, top right, bottom left, bottom right, the upper ones with the column
+        // headings and the left ones with the row headings.
+        int splitV = pane.Top + ((_headings ? 1 : 0) + titleRows) * _rowHeight;
+        int splitH = pane.Left + _headingWidth + titleWidth;
+        bool across = _titleRows is not null, down = _titleColumns is not null;
+        for (int i = 0; i < 4; i++)
+        {
+            bool lower = i >= 2, right = (i & 1) != 0;
+            if ((lower && !across) || (right && !down))
+            {
+                continue;
+            }
+
+            var rect = new QdRect(lower ? splitV : pane.Top, right ? splitH : pane.Left,
+                across && !lower ? splitV : pane.Bottom, down && !right ? splitH : pane.Right);
+            var (firstRow, lastRow) = across && !lower ? _titleRows!.Value : (page.FirstRow, page.LastRow);
+            var (firstColumn, lastColumn) = down && !right ? _titleColumns!.Value : (page.FirstColumn, page.LastColumn);
+            DrawPane(port, rect, new ExcelPrintPage(page.Number, firstRow, lastRow, firstColumn, lastColumn), rowHeadings: _headings && !right, columnHeadings: _headings && !lower);
+        }
 
         if (framed)
         {
@@ -371,15 +489,15 @@ internal sealed class ExcelPrintLayout
 
     // The pane's drawing as 09.02 does it when printing: the row headings, the column headings, the gridlines and
     // borders (09.03), then the cells a row at a time.
-    private void DrawPane(PictureRecorder port, QdRect pane, ExcelPrintPage page)
+    private void DrawPane(PictureRecorder port, QdRect pane, ExcelPrintPage page, bool rowHeadings, bool columnHeadings)
     {
         port.ClipRect(pane);
         port.PenPat(PictureRecorder.Black);
         port.PenMode(PictureRecorder.PatOr);
         int left = pane.Left, top = pane.Top;
-        int headingRow = _headings ? _rowHeight : 0;
+        int headingRow = columnHeadings ? _rowHeight : 0;
 
-        if (_headings)
+        if (rowHeadings)
         {
             // The row headings: a line down their right edge, a line under the column headings' row and under each
             // row, and each row's number in bold, centred.
@@ -406,11 +524,15 @@ internal sealed class ExcelPrintLayout
 
             left += _headingWidth;
             port.ClipRect(pane);
+        }
 
+        if (columnHeadings)
+        {
             // The column headings: a line under them, and each column's letter in bold, centred, clipped to the column
             // less its right gridline, then a line down that gridline (09.0c).
             port.MoveTo(left - 1, top + _rowHeight - 1);
             port.Line(pane.Right - left, 0);
+            port.TextFace(1);
             Span<char> name = stackalloc char[2];
             int x = left;
             for (int c = page.FirstColumn; c <= page.LastColumn; c++)

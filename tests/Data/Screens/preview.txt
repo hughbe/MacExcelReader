@@ -1,5 +1,6 @@
 # Excel 1.00's Print Preview windows, captured from MAME's Mac Plus by `dumper excel-test run --click Preview
-# --capture-modal`: capture, sample, page, the window title &f prints, and the Mac's clock (&d, &t) at the capture.
+# --capture-modal`: capture, sample, page, the window title &f prints, and the Mac's clock (&d, &t) at the capture, then, for a full-size
+# view, the point clicked in the window's contents (--capture-modal "Preview: Page 1@X,Y=FILE.png").
 # tests/Data/Pictures holds the page's QuickDraw picture as Excel recorded it, cut out of the Mac's memory (--memory).
 Print Basic	Print Basic	1	Print:Print Basic	2026-11-29T00:12:57
 Print Breaks 1	Print Breaks	1	Print:Print Breaks	2026-11-29T00:14:12
@@ -28,3 +29,15 @@ Print Runs	Print Runs	1	Print:Print Runs	2026-11-29T00:13:10
 Print Wide 1	Print Wide	1	Print:Print Wide	2026-11-29T00:13:54
 Print Wide 2	Print Wide	2	Print:Print Wide	2026-11-29T00:13:59
 Print Wide 3	Print Wide	3	Print:Print Wide	2026-11-29T00:14:04
+Print Area Titles	Print Area Titles	1	Print:Print Area Titles	2026-11-29T00:35:38
+Print Area	Print Area	1	Print:Print Area	2026-11-29T00:33:58
+Print Areas 1	Print Areas	1	Print:Print Areas	2026-11-29T00:34:12
+Print Areas 2	Print Areas	2	Print:Print Areas	2026-11-29T00:34:18
+Print Title Columns 1	Print Title Columns	1	Print:Print Title Columns	2026-11-29T00:34:53
+Print Title Columns 2	Print Title Columns	2	Print:Print Title Columns	2026-11-29T00:34:59
+Print Title Rows 1	Print Title Rows	1	Print:Print Title Rows	2026-11-29T00:34:31
+Print Title Rows 2	Print Title Rows	2	Print:Print Title Rows	2026-11-29T00:34:37
+Print Titles 1	Print Titles	1	Print:Print Titles	2026-11-29T00:35:15
+Print Titles 2	Print Titles	2	Print:Print Titles	2026-11-29T00:35:21
+Print Zoom Corner	Print Zoom Corner	1	Print:Print Zoom Corner	2026-11-29T00:36:15	160,40
+Print Zoom	Print Zoom	1	Print:Print Zoom	2026-11-29T00:35:56	250,150

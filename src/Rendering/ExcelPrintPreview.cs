@@ -76,21 +76,26 @@ public static class ExcelPrintPreview
         ArgumentNullException.ThrowIfNull(fonts);
         var picture = GetPagePicture(document, page, options);
         var record = document.PrintSetup is { } setup ? setup.PrintRecord : DefaultPrintRecord;
-        return RenderWindow(picture, record, page, fonts);
+        return RenderWindow(picture, record, page, fonts, options?.FullSizeAt);
     }
 
     // The window's frame starts one pixel left of the screen, so the window's left edge and the right one fall off it.
-    internal static MonoBitmap RenderWindow(ReadOnlySpan<byte> picture, ReadOnlySpan<byte> printRecord, int page, MacFontSet fonts)
+    internal static MonoBitmap RenderWindow(ReadOnlySpan<byte> picture, ReadOnlySpan<byte> printRecord, int page, MacFontSet fonts, (int X, int Y)? click = null)
     {
         var screen = new MonoBitmap(ScreenWidth, ScreenHeight);
         var geometry = PageGeometry.From(printRecord);
+        bool fullSize = false;
+        if (click is { } at && geometry.FullSizeAt(at.X, at.Y) is { } full)
+        {
+            geometry = full;
+            fullSize = true;
+        }
 
         // The frame and title bar, drawn as for any document window and moved so its contents start at (0, 38).
         var titleFont = fonts.GetFont(0, 12) ?? throw new InvalidOperationException("The fonts have no Chicago 12, the System font.");
         int contentHeight = ScreenHeight - ContentTop;
         var frame = new MonoBitmap(ScreenWidth + 3, contentHeight + 21);
         ExcelRenderer.DrawWindowFrame(frame, ScreenWidth, contentHeight, $"Preview: Page {page}", titleFont);
-        screen.Draw(frame, -1, ContentTop - 19);
 
         // Local coordinates: SetOrigin puts the paper's top left corner at (0, 0) and centres the paper in the window.
         int originH = geometry.OriginH, originV = geometry.OriginV;
@@ -122,16 +127,29 @@ public static class ExcelPrintPreview
 
         // Next, the default button, with its bold outline, 15 pixels right of the paper and 80 above its foot, and
         // Cancel 30 pixels below it.
-        var next = new QdRect(paper.Bottom - 80, paper.Right + 15, paper.Bottom - 60, paper.Right + 65).Offset(offsetX, offsetY);
-        FrameRoundRect(screen, next.Inset(-4, -4), 16, 3, ulong.MaxValue);
-        Button(screen, next, "Next", titleFont);
-        Button(screen, next.Offset(0, 30), "Cancel", titleFont);
+        // Full size, Excel draws neither.
+        if (!fullSize)
+        {
+            var next = new QdRect(paper.Bottom - 80, paper.Right + 15, paper.Bottom - 60, paper.Right + 65).Offset(offsetX, offsetY);
+            FrameRoundRect(screen, next.Inset(-4, -4), 16, 3, ulong.MaxValue);
+            Button(screen, next, "Next", titleFont);
+            Button(screen, next.Offset(0, 30), "Cancel", titleFont);
+        }
 
         // The page, drawn from its picture into its place on the paper, clipped to it.
         var destination = geometry.PageDestination;
         QuickDrawPicture.Draw(picture, screen, offsetX, offsetY, offsetX, offsetY, destination, destination, fonts);
 
         ScreenCorners(screen);
+
+        // The title bar last: what Excel draws is clipped to the window's contents, which the full-size page overruns.
+        for (int y = 0; y < 19; y++)
+        {
+            for (int x = 0; x < ScreenWidth; x++)
+            {
+                screen[x, ContentTop - 19 + y] = frame[x + 1, y];
+            }
+        }
 
         // The screen from the window's title bar down, as a capture of the window shows it.
         var window = new MonoBitmap(ScreenWidth, ScreenHeight - (ContentTop - 19));
@@ -259,6 +277,35 @@ public static class ExcelPrintPreview
     // 1.00): the paper rectangle shrunk by the smallest whole factor from 2 to 7 that fits it in the window, centred.
     internal readonly record struct PageGeometry(int Scale, int OriginH, int OriginV, QdRect PaperFrame, QdRect PageDestination)
     {
+        // The paper and page in the printer's dots, kept to show the page full size.
+        private QdRect Paper { get; init; }
+
+        private QdRect Page { get; init; }
+
+        /// <summary>
+        /// The view a click at (x, y) in the window's contents switches to when it is on the paper (51.22, 51.3c,
+        /// 51.3b): the page full size, the origin moved by the click's local point times (scale − 1) so the spot clicked
+        /// stays under the pointer. Null for a click off the paper.
+        /// </summary>
+        public PageGeometry? FullSizeAt(int x, int y)
+        {
+            int h = x + OriginH, v = y + OriginV;
+            int paperH = h * Scale + Paper.Left, paperV = v * Scale + Paper.Top;
+            if (paperH < Paper.Left || paperH >= Paper.Right || paperV < Paper.Top || paperV >= Paper.Bottom)
+            {
+                return null;
+            }
+
+            return this with
+            {
+                Scale = 1,
+                OriginH = OriginH + h * (Scale - 1),
+                OriginV = OriginV + v * (Scale - 1),
+                PaperFrame = Paper.Offset(-Paper.Left, -Paper.Top).Inset(-1, -1),
+                PageDestination = Page.Offset(-Paper.Left, -Paper.Top),
+            };
+        }
+
         public static PageGeometry From(ReadOnlySpan<byte> record)
         {
             static short Word(ReadOnlySpan<byte> r, int offset) => BinaryPrimitives.ReadInt16BigEndian(r[offset..]);
@@ -290,7 +337,7 @@ public static class ExcelPrintPreview
 
             var frame = Shrink(paper.Offset(-paper.Left, -paper.Top), scale).Inset(-1, -1);
             var destination = Shrink(page.Offset(-paper.Left, -paper.Top), scale);
-            return new PageGeometry(scale, originH, originV, frame, destination);
+            return new PageGeometry(scale, originH, originV, frame, destination) { Paper = paper, Page = page };
         }
 
         private static QdRect Convert(QdRect r, int hRes, int paperHRes, int vRes, int paperVRes)
