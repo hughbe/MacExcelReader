@@ -913,6 +913,22 @@ internal sealed class ChartLayoutEngine
         return (lines, widest);
     }
 
+    /// <summary>The width Excel aligns a line of text by (33.1d): the sum of its words' widths, each word measured on its
+    /// own (33.21), so a hyphen splits the measure. In a scaled font, where <c>TextWidth</c> rounds its total down, that
+    /// can be a pixel less than the line measured whole: "-0.5" in Monaco 12 (from Monaco 9) is 7 + 23, not 31.</summary>
+    internal static int MeasureLine(ReadOnlySpan<char> text, LabelFont font)
+    {
+        int width = 0;
+        while (text.Length > 0)
+        {
+            int length = Math.Max(1, WordLength(text));
+            width += font.Measure(text[..length]);
+            text = text[length..];
+        }
+
+        return width;
+    }
+
     // 33.21: the characters up to and including the next space or hyphen; a return ends a word before it.
     private static int WordLength(ReadOnlySpan<char> text)
     {

@@ -2185,6 +2185,9 @@ public class ExperimentTests
         // Under System 3.2, which has no New York, Excel 1.03 and 1.5 draw the New York 18 labels in Geneva 18 and fit
         // 4 to 7 of them where 1.00 fits 8 to 10.
         ["Font Codes H4 1.03"] = 7, ["Font Codes H4 1.5"] = 7,
+        // Tick labels in Geneva 24, Monaco 24 and Geneva 18 (Geneva 18 fits one fewer under System 3.2).
+        ["Draw Labels Font Geneva 24"] = 5, ["Draw Labels Font Monaco 24"] = 5, ["Draw Labels Font Geneva 18"] = 7,
+        ["Draw Labels Font Geneva 18 1.5"] = 6,
         // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
         ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
         ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,

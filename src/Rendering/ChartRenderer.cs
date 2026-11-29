@@ -695,6 +695,8 @@ public static class ChartRenderer
         {
             var (font, bold, italic) = style;
             var (left, top) = TextPoint(box.Left, box.Top + box.Height);
+            // Excel draws the text clipped to its box (33.1b in 1.00, 33.1d in 1.5), rounded out to whole pixels (38.04).
+            int clipRight = left + canvas.Across(box.Width + TwipsPerPixel - 1);
 
             // A border moves the text in by its pen and narrows its room (33.1b).
             left += pen;
@@ -732,7 +734,7 @@ public static class ChartRenderer
                 int baseline = top + 2 + font.Ascent;
                 if (erase)
                 {
-                    canvas.Fill(x - 1, baseline - font.Ascent, x + widest, baseline + font.Descent + (content.Length - 1) * lineHeight + 1, false);
+                    canvas.Fill(x - 1, baseline - font.Ascent, Math.Min(x + widest, clipRight), baseline + font.Descent + (content.Length - 1) * lineHeight + 1, false);
                 }
 
                 for (int i = 0; i < content.Length; i++)
@@ -746,7 +748,7 @@ public static class ChartRenderer
             for (int i = 0; i < Math.Min(count, lines.Length); i++)
             {
                 var line = content.AsSpan()[lines[i]].TrimEnd(' ');
-                int width = font.MeasureText(line, bold) + style.ItalicExtra;
+                int width = ChartLayoutEngine.MeasureLine(line, style) + style.ItalicExtra;
                 int x = alignment switch
                 {
                     ChartHorizontalAlignment.Left => left + 1,
@@ -754,20 +756,22 @@ public static class ChartRenderer
                     _ => left + 1 + (inner + 1 - width) / 2,
                 };
 
-                TextLine(style, x, top + 1 + font.Ascent + i * lineHeight, line, erase);
+                TextLine(style, x, top + 1 + font.Ascent + i * lineHeight, line, erase, clipRight);
             }
         }
 
         // A line of text (33.09), on a rectangle erased from a pixel left of it to its end and from its ascent to a pixel
         // below its descent (33.0a), unless the text's box is filled solid or white.
-        // Italic text erases half its ascent further right, and Excel 1.5 an eighth of the line height more (33.0a).
-        private void TextLine(LabelFont style, int x, int baseline, ReadOnlySpan<char> line, bool erase = true)
+        // Italic text erases half its ascent further right, and Excel 1.5 an eighth of the line height more (33.0a), but
+        // no further than the right edge of the text's box, which the drawing is clipped to (31.06).
+        private void TextLine(LabelFont style, int x, int baseline, ReadOnlySpan<char> line, bool erase = true, int clipRight = int.MaxValue)
         {
             var (font, bold, italic) = style;
             if (erase)
             {
                 int extra = version >= ExcelVersion.Excel150 ? (font.Ascent + font.Descent + font.Leading) / 8 : 0;
-                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold) + style.ItalicExtra + extra, baseline + font.Descent + 1, false);
+                int right = Math.Min(x + font.MeasureText(line, bold) + style.ItalicExtra + extra, clipRight);
+                canvas.Fill(x - 1, baseline - font.Ascent, right, baseline + font.Descent + 1, false);
             }
 
             canvas.Text(font, x, baseline, line, bold, italic);
@@ -962,8 +966,8 @@ public static class ChartRenderer
             var (_, top) = TextPoint(0, y + boxHeight / 2);
             // The label's box is as wide as its text, trailing spaces included, and its line is centred in it by its width
             // without them (33.1d, 33.1f), so a trailing space moves the text right by half its width.
-            int whole = font.MeasureText(label, style.Bold), trimmed = font.MeasureText(label.TrimEnd(' '), style.Bold);
-            TextLine(style, right - whole - style.ItalicExtra + (whole - trimmed + 1) / 2, top + 1 + font.Ascent, label);
+            int whole = ChartLayoutEngine.MeasureLine(label, style), trimmed = ChartLayoutEngine.MeasureLine(label.TrimEnd(' '), style);
+            TextLine(style, right - whole - style.ItalicExtra + (whole - trimmed + 1) / 2, top + 1 + font.Ascent, label, clipRight: right + 1);
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
@@ -990,8 +994,8 @@ public static class ChartRenderer
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
-                int lineWidth = font.MeasureText(line, style.Bold) + style.ItalicExtra;
-                TextLine(style, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line);
+                int lineWidth = ChartLayoutEngine.MeasureLine(line, style) + style.ItalicExtra;
+                TextLine(style, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, clipRight: boxLeft + width + 2);
             }
         }
 

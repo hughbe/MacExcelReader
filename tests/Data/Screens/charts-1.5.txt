@@ -9,7 +9,7 @@ Draw Labels Short 1.5	K007 saved	0
 Draw Layout Legend Right 1.5	K008 saved	0
 Draw Layout Bar Titles 1.5	K009 saved	0
 Draw Scale Stacked Area 1.5	K010 saved	0
-Draw Scale Log 1.5	K011 saved	3
+Draw Scale Log 1.5	K011 saved	0
 Draw Library Pie 1.5	K012 saved	0
 Draw Legend Column Names 1.5	K013 saved	0
 Draw Legend Column Three 1.5	K014 saved	0
@@ -23,7 +23,7 @@ Draw Legend Line Categories 1.5	K021 saved	0
 Draw Legend Column Rows 1.5	K022 saved	0
 Draw Legend Bar 1.5	K023 saved	0
 Draw Legend Line Top 1.5	K024 saved	0
-Draw Log Point Below Axis 1.5	K025 saved	1
+Draw Log Point Below Axis 1.5	K025 saved	0
 Draw Log 1.5	K026 saved	0
 Draw Stacked Column 1.5	K027 saved	0
 Draw Stacked Column 100 1.5	K028 saved	0
@@ -40,7 +40,7 @@ Draw Excel Column 1.5	K040 saved	0
 Draw Excel Pie Labels 4 1.5	K041 saved	0
 Draw Excel Area Labels 3 1.5	K042 saved	0
 Draw Excel Line 1.5	K043 saved	0
-Draw Labels Column Negative 1.5	K044 saved	16
+Draw Labels Column Negative 1.5	K044 saved	0
 Draw Labels Line 1.5	K045 saved	0
 Draw Labels Bar 1.5	K046 saved	0
 Draw Labels Pie Percent 1.5	K047 saved	0
@@ -83,9 +83,9 @@ Font Codes H2 1.5	K083 saved	0
 Font Codes H3 1.5	K084 saved	0
 Font Codes H4 1.5	K085 saved	0
 Draw Labels Format Percent 1.5	K086 saved	0
-Draw Labels Format Currency 1.5	K087 saved	16
+Draw Labels Format Currency 1.5	K087 saved	0
 Draw Labels Format Axis 1.5	K088 saved	0
-Draw Labels Format Scientific 1.5	K089 saved	16
+Draw Labels Format Scientific 1.5	K089 saved	0
 Draw Minor Ticks 1.5	K090 saved	0
 Draw Minor Ticks Cross 1.5	K091 saved	0
 Draw Medium Lines 1.5	K092 saved	0
@@ -104,3 +104,8 @@ Draw Stacked Column One Series 1.5	K104 saved	0
 Draw Chart Area Border 1.5	K105 saved	0
 Draw Chart Area Shadow 1.5	K106 saved	0
 Draw Chart Area Border Shadow 1.5	K107 saved	0
+Draw Labels Font Chicago 12 1.5	F0_12 saved	0
+Draw Labels Font Geneva 24 1.5	F3_24 saved	0
+Draw Labels Font Monaco 1.5	F4_0 saved	0
+Draw Labels Font Monaco 24 1.5	F4_24 saved	0
+Draw Labels Font Geneva 18 1.5	F3_18 saved	16

@@ -218,10 +218,11 @@ NaN shows as `-2.6965397022935E+308` whatever its sign, and infinity as `1.79769
 
 Seen in Excel 1.00 in MAME, November 2026 (`excel-test run`).
 
-Open does not check a cell's number-format index against the document's formats (spec §7). A cell whose index is
-past them is drawn blank (`Format Missing`, one cell at 21 with two user formats; `Format Missing 63`), but some
-sheets with two or more such cells crash Excel with system error 10 while it draws the window: two cells at 30
-and 40 do, two at 21 and 22 do not, and nor does one at 63. Which indices crash depends on what lies past the
-format table in memory **(inferred)**. Excel's own files never have such indices; a file renumbered from another
+Open does not check a cell's number-format index against the document's formats (spec §7), and nor does the cell
+formatter (`19.0e` in 1.00): it takes the compiled format 10 bytes per index past the start of the current format
+table and interprets whatever it finds there. A cell whose index is past the table is drawn blank (`Format Missing`,
+one cell at 21 with two user formats; `Format Missing 63`), but some sheets with two or more such cells crash Excel
+with system error 10 while it draws the window: two cells at 30 and 40 do, two at 21 and 22 do not, and nor does one
+at 63. Which indices crash depends on the bytes that lie past the table in memory, which the file does not decide. Excel's own files never have such indices; a file renumbered from another
 count of built-in formats can (spec §7).
 

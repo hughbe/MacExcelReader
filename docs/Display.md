@@ -755,7 +755,11 @@ pixel inside its right and bottom edges with its border's pattern, in bands as w
 draws nothing.
 
 **Text objects** (`33.1b`): a bordered object moves its text in by the border's pen and narrows its room by twice the pen. Each line is aligned a pixel inside: left,
-right, or centred at (room + 1 − width) / 2. Free text is aligned up and down in its room, the box's height less a
+right, or centred at (room + 1 − width) / 2, a line's width being its words' widths added up as it was wrapped
+(`33.21`), not the line measured whole. In a font the System has no bitmap for, whose `TextWidth` rounds its total
+down, a hyphen makes that a pixel less: `-0.5` in Monaco 12, drawn from Monaco 9, is 7 + 23 pixels, not 31, so a
+negative tick label stands a pixel right of where its whole width would put it (`Draw Labels Font Monaco`,
+`Draw Labels Font Monaco 24`). Free text is aligned up and down in its room, the box's height less a
 pixel and twice the pen (`33.03`): at the top, at the foot, or centred at (room − text height + 1) / 2. Vertical
 text stacks its characters a line apart in a column an M wide (`33.09`), the first baseline two pixels and an
 ascent below the top; the column erases one rectangle, as wide as its widest character. Text takes its font, size and style from its font descriptor (`33.22`; spec §16.4): bold from bit 4 of the
@@ -839,24 +843,22 @@ bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from 
 draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
 has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). And
 it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
-(`33.0a`: a pixel for Geneva 9, two for Chicago 12). It lays a legend at the side out 120 twips wider (`5e.04` in
+(`33.0a`: a pixel for Geneva 9, two for Chicago 12), but like the rest of the text's drawing no further than its box,
+which `33.1d` clips to (`31.06`, as `33.1b` does in 1.00). A legend's or a title's box leaves room for the whole
+widening; a tick or data label's box is its text and a pixel of margin, so a pixel of it shows there whatever the
+font: Geneva 9 to 24, Chicago 12 and Monaco 12 and 24 alike (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`,
+`Monaco 24`, `Draw Labels Column Negative 1.5`). It lays a legend at the side out 120 twips wider (`5e.04` in
 1.5, `57.04` in 1.00), and takes a value format of 19 or more from the sheet the series come from, when it is open:
 `PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). With these, every chart
-sample Excel 1.03 and 1.5 saved lays out as they saved it. Of 105
-of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 100 match
-pixel for pixel.
+sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
+captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
 
 ## Open questions
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Which font's information Excel 1.5 erases behind tick and data labels with. `33.0a` widens the erase by an
-  eighth of the line height stored at `28B4`–`28B8`, which only a full `33.24` call sets: `33.24` sets just the
-  text font and returns before `TextSize`, `TextFace` and `GetFontInfo` while the flag at `29CC` is 0, and
-  `31.00` clears that flag around the layout (`37.00`) and `3b.03` around the tick labels' first font call. So those
-  labels are erased with the line height of whichever text last went through a full call, not their own: in the
-  five charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and
-  `Scientific`, `Draw Scale Log`, `Draw Log Point Below Axis`) that gives one pixel where their own Chicago 12
-  would give two. Following the flag through a whole redraw would settle which text that is.
+* Where Excel puts a data label over a column that reaches the top of the plot area when the labels are large.
+  In `Draw Labels Font Geneva 18` (and its 1.5 save) the Geneva 18 label over the tallest column shows only its
+  foot, cut off at the top, and Excel draws it a pixel left of where the renderer does; the other labels match.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
