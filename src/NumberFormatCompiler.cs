@@ -12,34 +12,39 @@ internal static class NumberFormatCompiler
     private const int Slack = 16;
 
 
-    /// <summary>Compiles a whole format; <paramref name="textSection"/> asks for Excel 1.5's four-slot form.</summary>
-    public static ExcelNumberFormat Compile(string text, ExcelVersion version, bool textSection)
+    /// <summary>
+    /// Compiles a whole format; <paramref name="textSection"/> asks for Excel 1.5's four-slot form, and
+    /// <paramref name="forText"/> compiles it for the TEXT function, which takes neither General nor a fill
+    /// (<c>07.09</c> while <c>43.00</c> sets <c>g0826</c> in 1.00).
+    /// </summary>
+    public static ExcelNumberFormat Compile(string text, ExcelVersion version, bool textSection, bool forText = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         Span<byte> body = stackalloc byte[MaxBody + Slack];
+        int mode = forText ? 8 : 0;
         return version >= ExcelVersion.Excel150
-            ? CompileExcel15(text, body, textSection)
-            : CompileExcel100(text, body);
+            ? CompileExcel15(text, body, textSection, mode)
+            : CompileExcel100(text, body, mode);
     }
 
     // 07.10 in Excel 1.00: up to three sections, stored positive, negative, zero. With one section the others share
     // its bytes and the single-section byte is 1; with two, zero shares the positive section's bytes.
-    private static ExcelNumberFormat CompileExcel100(string text, Span<byte> body)
+    private static ExcelNumberFormat CompileExcel100(string text, Span<byte> body, int mode)
     {
         int position = 0;
-        int p = new SectionCompiler(text, body, 0, excel15: false, flagsIn: 0).Compile(ref position, out _);
+        int p = new SectionCompiler(text, body, 0, excel15: false, flagsIn: mode).Compile(ref position, out _);
         if (position < 0)
         {
             return Create([0, 0, 0, (byte)p, (byte)p, (byte)p, 1], body[..p]);
         }
 
-        int n = new SectionCompiler(text, body, p, excel15: false, flagsIn: 0).Compile(ref position, out _);
+        int n = new SectionCompiler(text, body, p, excel15: false, flagsIn: mode).Compile(ref position, out _);
         if (position < 0)
         {
             return Create([(byte)p, 0, 0, (byte)n, (byte)p, (byte)p, 0], body[..(p + n)]);
         }
 
-        int z = new SectionCompiler(text, body, p + n, excel15: false, flagsIn: 0).Compile(ref position, out _);
+        int z = new SectionCompiler(text, body, p + n, excel15: false, flagsIn: mode).Compile(ref position, out _);
         if (position >= 0)
         {
             throw Error(text, position - 1, "A number format has at most three sections in Excel 1.0x.");
@@ -51,7 +56,7 @@ internal static class NumberFormatCompiler
     // 0d.12 in Excel 1.5: up to four sections, positive, negative, zero, text. A section that uses @ is the text
     // section and ends the format; a positive section that is only General (and a colour) doubles as it; without
     // either, General is appended as the text section. A version-17 file keeps the first three slots (47.11).
-    private static ExcelNumberFormat CompileExcel15(string text, Span<byte> body, bool textSection)
+    private static ExcelNumberFormat CompileExcel15(string text, Span<byte> body, bool textSection, int mode)
     {
         // Slots in the descriptor's order: negative, zero, positive, text.
         Span<int> offset = stackalloc int[4];
@@ -63,7 +68,7 @@ internal static class NumberFormatCompiler
         {
             int slot = slots[i];
             int start = used;
-            int size = new SectionCompiler(text, body, start, excel15: true, flagsIn: slot == 3 ? 2 : 0).Compile(ref position, out int flags);
+            int size = new SectionCompiler(text, body, start, excel15: true, flagsIn: (slot == 3 ? 2 : 0) | mode).Compile(ref position, out int flags);
             used += size;
             if ((flags & (slot == 2 ? 3 : 2)) != 0)
             {
@@ -167,6 +172,7 @@ internal static class NumberFormatCompiler
         private readonly Span<byte> _section;
         private readonly int _start;
         private readonly bool _excel15;
+        private readonly bool _forText;
         private int _count;
         private int _i;
         private int _header;
@@ -198,6 +204,7 @@ internal static class NumberFormatCompiler
             _excel15 = excel15;
             _header = _firstDigit = _exponent = _lastHour = _color = -1;
             _at = (flagsIn & 2) != 0;
+            _forText = (flagsIn & 8) != 0;
             _numeric = (flagsIn & 4) != 0;
             _generalLike = !_numeric && !_at;
         }
@@ -266,6 +273,11 @@ internal static class NumberFormatCompiler
             switch (keyword)
             {
                 case 0:
+                    if (_forText)
+                    {
+                        throw Fail("TEXT does not take General.");
+                    }
+
                     if (_general || _header >= 0 || _date)
                     {
                         throw Fail("General cannot be combined with numbers or dates.");
@@ -335,6 +347,11 @@ internal static class NumberFormatCompiler
                     Literal(_text[_i++]);
                     return;
                 case '*':
+                    if (_forText)
+                    {
+                        throw Fail("TEXT does not take a fill.");
+                    }
+
                     if (_fill || _i >= _text.Length)
                     {
                         throw Fail("A section has at most one fill, and * needs a character after it.");
@@ -389,7 +406,7 @@ internal static class NumberFormatCompiler
             }
 
             var rest = _text.AsSpan(_i - 1);
-            if (!_general && _header < 0 && !_date && rest.StartsWith("General", StringComparison.OrdinalIgnoreCase))
+            if (!_forText && !_general && _header < 0 && !_date && rest.StartsWith("General", StringComparison.OrdinalIgnoreCase))
             {
                 Emit(0x01);
                 _general = true;

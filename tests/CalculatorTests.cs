@@ -264,6 +264,23 @@ public class CalculatorTests
         Assert.Equal(expected, value.ToString());
     }
 
+    [Theory]
+    [InlineData("=TEXT(1,\"General\")", "#VALUE!")]               // TEXT compiles without General (07.09 with g0826 set)
+    [InlineData("=TEXT(1,\"General;\")", "#VALUE!")]
+    [InlineData("=TEXT(1,\"0*-\")", "#VALUE!")]                    // nor a fill
+    [InlineData("=TEXT(50039,\"m/d/yy\")", "#VALUE!")]             // past 2^32 seconds, a date Excel cannot show
+    [InlineData("=TEXT(49710,\"m/d/yy h:mm:ss\")", "2/6/40 0:00:00")]
+    [InlineData("=TEXT(-49709,\"m/d/yy h:mm:ss\")", "-2/5/40 0:00:00")] // a negative date is its magnitude, signed
+    [InlineData("=TEXT(1E+300,\"0\")", "#VALUE!")]                // past 255 characters
+    [InlineData("=TEXT(1234.567,\"#,##0.00\")", "1,234.57")]
+    [InlineData("=TEXT(-1,\"\")", "-")]                            // the sign before an empty section
+    public void Text_FollowsExcelsRules(string formula, string expected)
+    {
+        // TEXT (43.00 in Excel 1.00), as the TEXT samples recorded it (docs/Calculation.md).
+        var value = Evaluate(formula);
+        Assert.Equal(expected, value.Kind == ExcelValueKind.Text ? value.Text : value.ToString());
+    }
+
     [Fact]
     public void MemoryArea_IsTakenFromItsStoredAreas()
     {

@@ -535,7 +535,10 @@ internal static class WorksheetFunctions
         return found < 0 ? Operand.Of(ExcelError.Value) : Operand.Of(found + 1);
     }
 
-    // TEXT: the number in the format given as text (spec §7).
+    /// <summary>
+    /// TEXT (<c>43.00</c> in 1.00): the number in the format given as text, compiled without General or a fill, which
+    /// make it #VALUE!, as are a date Excel cannot show and a result past 255 characters (docs/Calculation.md).
+    /// </summary>
     private static Operand TextFunction(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
         var value = e.ToValue(a[0]);
@@ -552,14 +555,14 @@ internal static class WorksheetFunctions
         ExcelNumberFormat format;
         try
         {
-            format = ExcelNumberFormat.Parse(formatText, e.Version);
+            format = NumberFormatCompiler.Compile(formatText, e.Version, textSection: e.Version >= ExcelVersion.Excel150, forText: true);
         }
         catch (FormatException)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        return Operand.Of(format.Format(number));
+        return format.TryFormatForText(number, out string text) ? Operand.Of(text) : Operand.Of(ExcelError.Value);
     }
 
     // FIXED and DOLLAR: the number rounded to so many decimals and shown with commas, DOLLAR's with a dollar sign and a

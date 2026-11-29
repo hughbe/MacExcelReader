@@ -105,6 +105,13 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
 * `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses.
+* `TEXT` (`43.00`) compiles its format text with the compiler in a mode (`g0826`) that takes neither the word
+  General nor a `*` fill, so `TEXT(x,"General")`, `TEXT(x,"General;@")` (1.5 as well) and `TEXT(x,"0*-")` are
+  #VALUE!. It then formats as a cell does, and is #VALUE! where the value's section is a date Excel cannot show
+  (2³² seconds from 1904 or more, so 50039 in `m/d/yy`; a negative date is its magnitude with a minus sign) or the
+  result passes 255 characters (`1E+300` in `0`). This gives all but five of the 1,770 `TEXT` results Excel
+  calculated in the samples; those five put digits or literals after an exponent's sign (`0,00.00E+00+`), see the open
+  questions.
 
 ## References
 
@@ -156,7 +163,9 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* `TEXT` with formats it gives #VALUE! for, numbers too long to show and dates past its limits (the `TEXT` samples).
+* How an exponent prints when the compiler stored its digit count as 0, which it does when digits or literals follow
+  the exponent's sign in an unusual order (`0,00.00E+00+` shows 0 as `0,000.00+00+`; five `TEXT` results). The
+  digits come from the digit token after it (`19.0d`), but the padding rule for a count of 0 is not yet worked out.
 * `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
   implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
