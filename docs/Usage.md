@@ -223,7 +223,8 @@ MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options)
 byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
 the page shrunk onto its sheet of paper and the Next and Cancel buttons, or with `FullSizeAt` set to a point on the
 paper, the page full size as clicking it there shows it. The sheet's print area and print titles (the `Print_Area`
-and `Print_Titles` names) apply.
+and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
+borders into lines); render those with the System 3.2 fonts they ran under.
 
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 

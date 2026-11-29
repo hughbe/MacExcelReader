@@ -365,11 +365,13 @@ local function wait_for_alert(text, seconds)
       wait(3)
       settle()
       -- A click in the window first, such as on Print Preview's page to see it full size.
+      local click_where = nil
       if next_modal.x then
         local where = (((s16(m.address + 16) - s16(m.address + 8) + next_modal.y) & 0xFFFF) << 16)
           | ((s16(m.address + 18) - s16(m.address + 10) + next_modal.x) & 0xFFFF)
         pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
         pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+        click_where = where
         wait(3)
         settle()
         say("clicked at " .. next_modal.x .. "," .. next_modal.y .. " in \"" .. next_modal.title .. "\"")
@@ -384,9 +386,14 @@ local function wait_for_alert(text, seconds)
       local stem, number = next_modal.title:match("^(.-)(%d+)$")
       local button = (after and stem and after.title == stem .. (tonumber(number) + 1)) and "Next" or "Cancel"
       if next_modal.x then
-        -- Clicked into another view, whose buttons may be gone: Return ends the page.
-        key("\r")
-      elseif not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
+        -- Clicked into another view, whose buttons are gone, such as Print Preview's full-size page: a second click
+        -- goes back before the button.
+        pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = click_where, button = 0 }
+        pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = click_where, button = 0x80 }
+        wait(3)
+        settle()
+      end
+      if not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
       wait(2)
     end
     local w = front()

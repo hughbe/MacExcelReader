@@ -30,4 +30,11 @@ public sealed record ExcelPrintPreviewOptions
     /// Null, the default, or a point off the paper shows the page shrunk.
     /// </summary>
     public (int X, int Y)? FullSizeAt { get; init; }
+
+    /// <summary>
+    /// Gets the release whose Print Preview to draw: Excel 1.5's window has four buttons (Next, Previous, Cancel and
+    /// Print) where 1.00 and 1.03 have two, and 1.03 fits text in a font size with no bitmap as its windows do
+    /// (docs/Display.md). Defaults to Excel 1.00.
+    /// </summary>
+    public ExcelVersion Version { get; init; } = ExcelVersion.Excel100;
 }

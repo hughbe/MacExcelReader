@@ -1503,11 +1503,13 @@ public class ExperimentTests
 
     private static string PreviewIndex => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview.txt");
 
-    private static (ExcelDocument Document, int Page, Rendering.ExcelPrintPreviewOptions Options) PreviewSample(string name)
+    private static (ExcelDocument Document, int Page, Rendering.ExcelPrintPreviewOptions Options) PreviewSample(string name, string? release = null)
     {
-        var fields = File.ReadLines(PreviewIndex).First(l => l.Split('\t')[0] == name).Split('\t');
+        string index = release is null ? PreviewIndex : Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"preview-{release}.txt");
+        var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
         var options = new Rendering.ExcelPrintPreviewOptions
         {
+            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
             Title = fields[3],
             Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
             FullSizeAt = fields.Length > 5 && fields[5].Split(',') is [var x, var y]
@@ -1554,6 +1556,59 @@ public class ExperimentTests
         }
 
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
+    }
+
+    // Excel 1.03's and 1.5's Print Preview windows captured under System 3.2 (tests/Data/Screens/preview-1.03.txt and
+    // preview-1.5.txt): the same pages, recorded the same but for 1.5's borders, gathered into lines, and 1.5's
+    // window with four buttons.
+    public static TheoryData<string, string> PreviewScreensLater()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.03", "1.5" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"preview-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensLater))]
+    public void PagePicture_IsLaterReleasesExcels(string release, string name)
+    {
+        var (document, page, options) = PreviewSample(name, release);
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", name + ".pict"));
+        Assert.Equal(expected, Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensLater))]
+    public void PrintPreview_MatchesLaterReleasesScreens(string release, string name)
+    {
+        if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
+        {
+            return;
+        }
+
+        var (document, page, options) = PreviewSample(name, release);
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
     }
 
     [Theory]

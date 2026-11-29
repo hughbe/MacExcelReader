@@ -52,7 +52,7 @@ public static class ExcelPrintPreview
     {
         ArgumentNullException.ThrowIfNull(document);
         options ??= new ExcelPrintPreviewOptions();
-        var layout = new ExcelPrintLayout(document, options.Window);
+        var layout = new ExcelPrintLayout(document, options.Window, options.Version);
         var pages = layout.Paginate();
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, pages.Count);
@@ -76,11 +76,12 @@ public static class ExcelPrintPreview
         ArgumentNullException.ThrowIfNull(fonts);
         var picture = GetPagePicture(document, page, options);
         var record = document.PrintSetup is { } setup ? setup.PrintRecord : DefaultPrintRecord;
-        return RenderWindow(picture, record, page, fonts, options?.FullSizeAt);
+        return RenderWindow(picture, record, page, fonts, options?.FullSizeAt, options?.Version ?? ExcelVersion.Excel100);
     }
 
     // The window's frame starts one pixel left of the screen, so the window's left edge and the right one fall off it.
-    internal static MonoBitmap RenderWindow(ReadOnlySpan<byte> picture, ReadOnlySpan<byte> printRecord, int page, MacFontSet fonts, (int X, int Y)? click = null)
+    internal static MonoBitmap RenderWindow(ReadOnlySpan<byte> picture, ReadOnlySpan<byte> printRecord, int page, MacFontSet fonts, (int X, int Y)? click = null,
+        ExcelVersion version = ExcelVersion.Excel100)
     {
         var screen = new MonoBitmap(ScreenWidth, ScreenHeight);
         var geometry = PageGeometry.From(printRecord);
@@ -127,10 +128,24 @@ public static class ExcelPrintPreview
         Fill(screen, new QdRect(paper.Bottom, paper.Left + 2, paper.Bottom + 2, paper.Right + 2).Offset(offsetX, offsetY), true);
         Fill(screen, paper.Inset(1, 1).Offset(offsetX, offsetY), false);
 
-        // Next, the default button, with its bold outline, 15 pixels right of the paper and 80 above its foot, and
-        // Cancel 30 pixels below it.
-        // Full size, Excel draws neither.
-        if (!fullSize)
+        // The buttons, 15 pixels right of the paper; full size, Excel draws none. In 1.00 and 1.03, Next, the default
+        // button, with its bold outline, is 50 × 20 pixels with its top 80 above the paper's foot, and Cancel 30
+        // pixels below it (51.25). Excel 1.5 has four, 75 pixels wide (its string 0x206a), stacked up from Print, whose
+        // top is 50 below the middle of the paper: Cancel 30 above it, Previous 60 above that and Next, the default
+        // button, 30 above Previous (58.26).
+        if (!fullSize && version >= ExcelVersion.Excel150)
+        {
+            var print = new QdRect(0, 0, 20, 75).Offset(paper.Right + 15, (paper.Bottom - paper.Top) / 2 + 50).Offset(offsetX, offsetY);
+            var cancel = print.Offset(0, -30);
+            var previous = cancel.Offset(0, -60);
+            var next = previous.Offset(0, -30);
+            FrameRoundRect(screen, next.Inset(-4, -4), 16, 3, ulong.MaxValue);
+            Button(screen, print, "Print", titleFont);
+            Button(screen, cancel, "Cancel", titleFont);
+            Button(screen, previous, "Previous", titleFont);
+            Button(screen, next, "Next", titleFont);
+        }
+        else if (!fullSize)
         {
             var next = new QdRect(paper.Bottom - 80, paper.Right + 15, paper.Bottom - 60, paper.Right + 65).Offset(offsetX, offsetY);
             FrameRoundRect(screen, next.Inset(-4, -4), 16, 3, ulong.MaxValue);

@@ -28,9 +28,12 @@ internal sealed class ExcelPrintLayout
     private readonly List<ExcelRange> _areas = [];
     private readonly (int First, int Last)? _titleRows, _titleColumns;
 
-    public ExcelPrintLayout(ExcelDocument document, int window)
+    private readonly ExcelVersion _version;
+
+    public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100)
     {
         _document = document;
+        _version = version;
         if ((uint)window >= (uint)document.Windows.Count)
         {
             throw new InvalidOperationException($"The document has no window {window}.");
@@ -266,7 +269,7 @@ internal sealed class ExcelPrintLayout
                     grid.GetWords(r, c, out ushort word0, out ushort word1, out ushort word2);
                     var cell = new ExcelCellRef(grid, r, c, word0, word1, word2);
                     if (cell.Type == ExcelCellType.Empty || cell.Value.Kind != ExcelValueKind.Text
-                        || ExcelValueFormatter.Layout(_document, r, c, left, ExcelVersion.Excel100) is not { } shown
+                        || ExcelValueFormatter.Layout(_document, r, c, left, _version) is not { } shown
                         || shown.Alignment == ExcelAlignment.Right)
                     {
                         continue;
@@ -618,7 +621,14 @@ internal sealed class ExcelPrintLayout
             }
         }
 
-        // The borders go a column at a time, down each column.
+        // The borders go a column at a time, down each column, each cell's left, right, top and bottom. Excel 1.00 and
+        // 1.03 draw each as they come; Excel 1.5 gathers them into lines first (09.05 in 1.5): a list of vertical
+        // lines by x and one of horizontal lines by y, each line one stretch that a touching or overlapping border
+        // extends and any other replaces, drawing the old one. A list holds 25 vertical or 60 horizontal lines and
+        // draws its first to make room. At the end the vertical lines are drawn left to right, then the horizontal
+        // ones top to bottom.
+        var vertical = _version >= ExcelVersion.Excel150 ? new BorderLines(port, true, 25) : null;
+        var horizontal = _version >= ExcelVersion.Excel150 ? new BorderLines(port, false, 60) : null;
         var grid = _document.Cells;
         int left = cells.Left;
         for (int c = page.FirstColumn; c <= page.LastColumn && c < grid.ColumnCount; c++)
@@ -642,30 +652,123 @@ internal sealed class ExcelPrintLayout
                 int right = left + w - 1, bottom = rowTop + _rowHeight - 1;
                 if (CellWords.Has(attributes, CellWords.LeftBorderBit))
                 {
-                    port.MoveTo(left - 1, rowTop - 1);
-                    port.Line(0, _rowHeight);
+                    Edge(true, left - 1, rowTop - 1, bottom);
                 }
 
                 if (CellWords.Has(attributes, CellWords.RightBorderBit))
                 {
-                    port.MoveTo(right, rowTop - 1);
-                    port.Line(0, _rowHeight);
+                    Edge(true, right, rowTop - 1, bottom);
                 }
 
                 if (CellWords.Has(attributes, CellWords.TopBorderBit))
                 {
-                    port.MoveTo(left - 1, rowTop - 1);
-                    port.Line(w, 0);
+                    Edge(false, rowTop - 1, left - 1, right);
                 }
 
                 if (CellWords.Has(attributes, CellWords.BottomBorderBit))
                 {
-                    port.MoveTo(left - 1, bottom);
-                    port.Line(w, 0);
+                    Edge(false, bottom, left - 1, right);
                 }
             }
 
             left += w;
+        }
+
+        vertical?.Flush();
+        horizontal?.Flush();
+
+        // A border line along `key` from `start` to `end`: drawn at once, or gathered.
+        void Edge(bool down, int key, int start, int end)
+        {
+            if ((down ? vertical : horizontal) is { } lines)
+            {
+                lines.Add(key, start, end);
+            }
+            else if (down)
+            {
+                port.MoveTo(key, start);
+                port.Line(0, end - start);
+            }
+            else
+            {
+                port.MoveTo(start, key);
+                port.Line(end - start, 0);
+            }
+        }
+    }
+
+    // Excel 1.5's lists of border lines, kept in order of their x (vertical) or y (horizontal).
+    private sealed class BorderLines(PictureRecorder port, bool vertical, int capacity)
+    {
+        private readonly List<(int Key, int Start, int End)> _lines = [];
+
+        public void Add(int key, int start, int end)
+        {
+            int i = 0;
+            while (i < _lines.Count && _lines[i].Key < key)
+            {
+                i++;
+            }
+
+            if (i < _lines.Count && _lines[i].Key == key)
+            {
+                var (_, oldStart, oldEnd) = _lines[i];
+                if (end > oldEnd)
+                {
+                    if (start > oldEnd)
+                    {
+                        Draw(_lines[i]);
+                        oldStart = start;
+                    }
+
+                    _lines[i] = (key, oldStart, end);
+                }
+                else if (start < oldStart)
+                {
+                    if (end < oldStart)
+                    {
+                        Draw(_lines[i]);
+                        oldEnd = end;
+                    }
+
+                    _lines[i] = (key, start, oldEnd);
+                }
+
+                return;
+            }
+
+            if (_lines.Count == capacity)
+            {
+                Draw(_lines[0]);
+                _lines.RemoveAt(0);
+                i = Math.Max(0, i - 1);
+            }
+
+            _lines.Insert(i, (key, start, end));
+        }
+
+        public void Flush()
+        {
+            foreach (var line in _lines)
+            {
+                Draw(line);
+            }
+
+            _lines.Clear();
+        }
+
+        private void Draw((int Key, int Start, int End) line)
+        {
+            if (vertical)
+            {
+                port.MoveTo(line.Key, line.Start);
+                port.LineTo(line.Key, line.End);
+            }
+            else
+            {
+                port.MoveTo(line.Start, line.Key);
+                port.LineTo(line.End, line.Key);
+            }
         }
     }
 
@@ -746,10 +849,10 @@ internal sealed class ExcelPrintLayout
         bool bold = CellWords.Has(attributes, CellWords.BoldBit), italic = CellWords.Has(attributes, CellWords.ItalicBit);
         var display = _formulas
             ? FormulaDisplay(new ExcelCellRef(grid, row, column, word0, word1, word2: attributes), lefts[column], bold)
-            : ExcelValueFormatter.Layout(_document, row, column, lefts[column], ExcelVersion.Excel100, boldDigits);
+            : ExcelValueFormatter.Layout(_document, row, column, lefts[column], _version, boldDigits);
 
         // Excel 1.00's digit width after a bold TRUE, FALSE or error (docs/Display.md).
-        if (bold && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
+        if (bold && _version < ExcelVersion.Excel103 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
         {
             boldDigits = true;
         }

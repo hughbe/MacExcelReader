@@ -52,7 +52,7 @@ sealed class RunSettings : CommandSettings
     [CommandOption("--capture-modal <TITLE>")]
     [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button, " +
         "or click its Next button when the next --capture-modal is its next page (\"Preview: Page 2\" after \"Preview: Page 1\"). TITLE=FILE names the PNG, as for --capture. " +
-        "TITLE@X,Y=FILE first clicks at (X, Y) in the window's content, such as on Print Preview's page to see it full size, and ends the window with Return after the capture. Repeatable, in the order the windows come up.")]
+        "TITLE@X,Y=FILE first clicks at (X, Y) in the window's content, such as on Print Preview's page to see it full size, and clicks there again after the capture, before the window's button. Repeatable, in the order the windows come up.")]
     public string[] CaptureModal { get; init; } = [];
 
     [CommandOption("--memory")]

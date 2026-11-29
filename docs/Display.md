@@ -444,6 +444,29 @@ pointer, and the window drawn as above without the buttons. The full-size paper 
 Excel draws stays inside its contents. Another click goes back to the shrunk page, and a click with Option held
 down drags the page about (`51.23`), neither of which `ExcelPrintPreview` draws.
 
+**Excel 1.03 and 1.5.** Both lay out and record pages as 1.00 does, and draw them in the preview the same way, with
+two differences, both read from 1.5's code; 1.03's code and captures match 1.00's. Each release's &f prints the
+window's title, which from 1.03 on has no volume (`Print Basic`, not `Print:Print Basic`). Under System 3.2, which
+both run under, the fonts are that System's: it has no Geneva 14, so a sheet in Geneva 14 gets the rows and widths
+of Geneva 12 scaled, as in its windows.
+
+* Excel 1.5 draws a page's borders a different way (`09.05` in 1.5, the counterpart of 1.00's `09.03`). Going
+  down each column in turn as 1.00 does, it gathers each cell's left, right, top and bottom border into lines: a
+  list of vertical lines, at most 25, kept in order of x, and one of horizontal lines, at most 60, in order of y,
+  each line one stretch from a start to an end. A border on a line already in the list that touches or overlaps
+  its stretch extends it; one that does not makes Excel draw the stretch there and keep the new one; a border on a
+  new line goes into the list in its place, and when the list is full Excel first draws and drops its first line.
+  When the pane's cells have all been gone through, Excel draws the vertical lines left to right, then the
+  horizontal ones top to bottom, each with `MoveTo` and `LineTo`. So a border two cells share is drawn once, and the
+  bottoms of a row of bordered cells as one line.
+* Excel 1.5's Preview window has four buttons, each 75 pixels wide (its string `0x206A`, read when it starts) and
+  20 high, 15 pixels right of the paper (`58.26` in 1.5): Print, its top 50 pixels below the middle of the paper's
+  height ((bottom − top) ÷ 2 + 50 in the local coordinates, the paper's top at −1); Cancel 30 pixels above it;
+  Previous 60 above Cancel; and Next, the default button with the bold outline, 30 above Previous. Previous shows on
+  every page. When the preview is shown another way (`58.34` sets a flag that `58.18`, the Print command's,
+  clears), Excel instead moves Previous off the window and puts the outline round Cancel, which no capture shows.
+  The Page Setup dialog's check box is called "Page Preview".
+
 **Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
 rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
 edge times the destination's size over the frame's, rounded to the nearest (halves away from the edge), so lines
@@ -837,4 +860,3 @@ pixel for pixel.
   would give two. Following the flag through a whole redraw would settle which text that is.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
-* How Excel 1.03 and 1.5 lay out and preview a page.

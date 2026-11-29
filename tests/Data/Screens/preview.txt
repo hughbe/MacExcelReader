@@ -50,3 +50,4 @@ Print No Breaks	Print No Breaks	1	Print:Print No Breaks	2026-11-29T01:14:28
 Print Reduced	Print Reduced	1	Print:Print Reduced	2026-11-29T01:14:18
 Print Tall Adjusted	Print Tall Adjusted	1	Print:Print Tall Adjusted	2026-11-29T01:14:12
 Print Landscape	Print Landscape	1	Print:Print Wide	2026-11-29T01:14:07
+Print Borders	Print Borders	1	Print:Print Borders	2026-11-29T01:48:24
