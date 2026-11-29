@@ -455,7 +455,8 @@ the count is against that provisional plot area:
 Each division rounds down. A label height here is the font's ascent and descent and a width that of 0 (in bold
 for bold labels), from `37.0b`, in twips: 20 a pixel (`32.01` maps the window's pixels onto the drawing's twips).
 On screen Excel 1.00 draws a chart's labels at their own size in every window; `30.26`, which picks smaller sizes
-to fit a window's share of each font, belongs to another path, perhaps printing **(inferred)**.
+to fit a window's share of each font, belongs to printing: it is reached only through `30.23`, whose two callers both
+print, `30.21` from the print code (`51.34`) and `5a.0c`, which calls the print code itself (`51.28`).
 
 **Wrapping category labels** (`37.2b`, `33.1e`, `33.1f`). A category label's slot is the plot area's width divided
 among the labels (as many as the categories, one fewer when the value axis does not cross between them, divided by
@@ -543,7 +544,9 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    round, a pixel more each side for a border; a shadow adds a fortieth of the chart area's smaller side to the
    room it takes (`38.02`). Its font is the Macintosh number and size at mem 20 and 21 (spec §16.7): Geneva 10 in
    Excel's own charts, 0 and 0, the System font at 12, in the library's. A chart without a title of its own but with a single named series is titled with the
-   series' name, in Geneva 9 **(inferred)**: library charts lose 280 + 5% at every window size. Excel's own charts
+   series' name, in Geneva 9: `37.07` sets its font from the chart's title object (`33.22`), which `0f.02` copies
+   from the template text object `0f.0d` makes, whose font `0f.10` sets to Geneva 9, plain. Library charts lose
+   280 + 5% at every window size. Excel's own charts
    made from unnamed series have no title.
 4. **The legend** (`57.00`–`57.04`): its entries are the series' names, or a single series' categories (not in an
    area chart, or with an overlay's series). Each entry is a key, as wide as the legend font's ascent and widest

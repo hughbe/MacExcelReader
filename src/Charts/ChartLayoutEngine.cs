@@ -204,7 +204,7 @@ internal sealed class ChartLayoutEngine
                 return;
             }
 
-            // The automatic title's font is Geneva 9 in the samples (inferred).
+            // The automatic title's font is the template text object's, Geneva 9 (37.07, 0f.0d; docs/Display.md).
             content = series[0].Name;
             font = title is null ? GetFont(3, 9, bold: false) : GetTextFont(title);
         }
@@ -933,7 +933,7 @@ internal sealed class ChartLayoutEngine
 
     private LabelFont GetFont(ChartFont font) => GetFont(font.Family, font.Size, font.Bold) with { Italic = font.Italic };
 
-    /// <summary>A text object's font, or the automatic title's (Geneva 9).</summary>
+    /// <summary>A text object's font, or the automatic title's (Geneva 9, from Excel's template text object).</summary>
     internal LabelFont TextFont(ChartText? text) => text is null ? GetFont(3, 9, bold: false) : GetTextFont(text);
 
     // 33.1d: a text object's box: its lines and widest line, or for vertical text its stacked columns, with a pixel of
