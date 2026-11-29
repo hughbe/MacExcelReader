@@ -1,0 +1,38 @@
+# Text compared with accents, ligatures and SEARCH, recalculated by Excel 1.00 on opening (the Text Accents sample).
+value D1 apple
+value D2 café
+value D3 cafe
+value D4 x
+value D5 e
+recalc 1
+## Accents
+="é"="e"
+="É"="e"
+="é"="E"
+="e"<"é"
+="é"<"e"
+="é"<"f"
+="é"<"d"
+="ä"="a"
+="Å"="a"
+="ç"="c"
+="ñ"="n"
+="ö"="o"
+="ü"="u"
+="ÿ"="y"
+="Æ"="ae"
+="æ"="AE"
+="Œ"="oe"
+="ae"<"æ"
+="æ"<"af"
+="ß"="ss"
+="ß"<"t"
+="ø"="o"
+="caf"&"é"="cafe"
+=SEARCH("é","cafe")
+=SEARCH("e","café")
+=MATCH("cafe",D1:D3,0)
+=MATCH("é",D4:D5,0)
+="é">"z"
+="à"="a"
+="ı"="i"

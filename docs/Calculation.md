@@ -402,7 +402,10 @@ out too (`Database 01`–`04`, `Database Headers`).
 
 ## Comparisons and logic
 
-* Text compares without regard to case (`"a"="A"`), and as text even when it looks like a number (`"10"<"9"`).
+* Text compares without regard to case (`"a"="A"`) or accents, letter by letter as names do (spec §11): `"é"="E"`,
+  `"Æ"="ae"`, `"ø"="o"` and `"é"<"f"`, but `ß` and `ı` are letters of their own (`"ß"="ss"` is FALSE). `SEARCH` finds
+  the same way (`SEARCH("é","cafe")` is 4; `Text Accents`). Text compares as text even when it looks like a number
+  (`"10"<"9"`).
   Numbers sort before text, and text before TRUE and FALSE (`1<"a"`, `"a"<TRUE`, `TRUE>1`).
 * TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`.
 * `IF` works out only the branch its condition takes: the jump after the condition skips the first branch when it
@@ -459,4 +462,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Why Excel 1.5 left a FOR counter that SET.NAME had changed (`r` in `Macro Loops`) as it was before the FOR,
   #N/A, where the runner leaves the value NEXT gave it.
 * How INPUT reads what was typed, and INPUT of formulas, references and arrays.
-* Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
