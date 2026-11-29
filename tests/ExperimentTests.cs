@@ -1571,6 +1571,10 @@ public class ExperimentTests
     [InlineData("Print Title Columns", "0-9 A-E, 0-9 F-J, 0-9 K-N")]
     [InlineData("Print Titles", "0-46 A-F, 47-59 A-F, 0-46 G-L, 47-59 G-L")]
     [InlineData("Print Area Titles", "9-19 C-F")]
+    [InlineData("Print Landscape", "0-29 A-H, 0-29 I-L")]
+    [InlineData("Print Reduced", "0-29 A-L")]
+    [InlineData("Print Tall Adjusted", "0-29 A-F, 0-29 G-L")]
+    [InlineData("Print Legal Landscape", "0-29 A-K, 0-29 L-L")]
     public void Pages_AreExcels(string name, string expected)
     {
         // Down each band of columns, then across (51.18-51.1b), for each range of a print area in turn; a manual break

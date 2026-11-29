@@ -62,8 +62,9 @@ internal sealed class QuickDrawPicture
 
     /// <summary>
     /// Draws a picture into <paramref name="destination"/>, a rectangle in local coordinates, clipped to
-    /// <paramref name="clip"/>. A local point (h, v) is the target's pixel (h + offsetX, v + offsetY), and patterns line
-    /// up with the target's pixel (−patternX, −patternY), as QuickDraw lines them up with the screen.
+    /// <paramref name="clip"/>. A local point (h, v) is the target's pixel (h + offsetX, v + offsetY), and a pattern's
+    /// top left corner falls on the local point (−patternX, −patternY): QuickDraw lines patterns up with the port's
+    /// coordinates, which SetOrigin moves.
     /// </summary>
     public static void Draw(ReadOnlySpan<byte> picture, MonoBitmap target, int offsetX, int offsetY, int patternX, int patternY,
         QdRect destination, QdRect clip, MacFontSet fonts)

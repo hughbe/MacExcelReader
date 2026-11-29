@@ -320,7 +320,24 @@ byte for byte as Excel 1.00 records it (checked against pictures cut out of the 
 the header and footer and whether headings and gridlines print. A sheet with none prints with Page Setup's
 defaults: header `&f`, footer `Page &p`, margins 0.75, 0.75, 1 and 1 inch, headings and gridlines on, and the
 ImageWriter driver's own record: US Letter at 80 dots per inch across and 72 down, page (0, 0, 752, 640) on paper
-(−36, −20, 756, 660).
+(−36, −20, 756, 660). The ImageWriter on Excel 1.00's Data disk offers, in its part of the Page Setup dialog:
+
+| Paper and options | Printer's dots per inch | Page | Paper | Paper's dots per inch | Preview scale |
+|---|---|---|---|---|---|
+| US Letter | 80 × 72 | (0, 0, 752, 640) | (−36, −20, 756, 660) | 80 × 72 | 3 |
+| US Legal | 80 × 72 | (0, 0, 968, 640) | (−36, −20, 972, 660) | 80 × 72 | 4 |
+| A4 Letter | 80 × 72 | (0, 0, 800, 640) | (−36, −10, 804, 650) | 80 × 72 | 3 |
+| International Fanfold | 80 × 72 | (0, 0, 824, 640) | (−36, −10, 828, 650) | 80 × 72 | 3 |
+| Computer Paper | 80 × 72 | (0, 0, 752, 1072) | (−36, −24, 756, 1096) | 80 × 72 | 3 |
+| US Letter, Tall Adjusted | 72 × 72 | (0, 0, 752, 576) | (−36, −18, 756, 594) | 72 × 72 | 3 |
+| US Letter, Wide | 72 × 72 | (0, 0, 576, 752) | (−18, −36, 594, 756) | 72 × 72 | 3 |
+| US Legal, Wide | 72 × 72 | (0, 0, 576, 968) | (−18, −36, 594, 972) | 72 × 72 | 3 |
+| US Letter, 50 percent | 80 × 72 | (0, 0, 1504, 1280) | (−72, −40, 1512, 1320) | 160 × 144 | 3 |
+| US Letter, No breaks between pages | 80 × 72 | (0, 0, 792, 640) | (0, −20, 792, 660) | 80 × 72 | 3 |
+
+Wide turns the page: its record's `wDev` has bit 1 clear, which swaps the paper's size in 1/120 inch (below). The 50
+percent reduction lays the page out at twice the dots, which the preview converts back (below), so its page shows at
+half the size on the same paper.
 
 **Where things go** (`51.3d`, `51.14`). The paper's resolution is its size over its size in 1/120 inch (the record's
 `iPageH` and `iPageV`): 80 × 72 for the ImageWriter. Each margin is inches × that resolution, rounded to the
@@ -391,7 +408,9 @@ fits an unsigned byte; a frame of the last rectangle as "same". The System on Ex
 `StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
 where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
 
-**The Preview window** (`51.3b`, `51.25`). The window fills the screen below the menu bar, its contents at
+**The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
+per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
+only the 50 percent reduction's. The window fills the screen below the menu bar, its contents at
 (0, 38)–(512, 342). Its scale is the smallest whole number from 2 that fits the paper, shrunk, in 512 × 306 pixels,
 at most 7: 3 for US Letter. The paper's top left corner is put at the window's local (0, 0) and the window's origin
 moved to centre it ((paper's width ÷ scale − 512) ÷ 2 across, (paper's height ÷ scale − 306) ÷ 2 down, each
@@ -401,7 +420,9 @@ below its top and along its foot from 2 pixels in, and whitens it inside. Next, 
 pixels, 15 to the right of the paper and its top 80 above the paper's foot, with the System's bold outline (a
 rounded rectangle 4 pixels outside it with corners 16 across, drawn with a 3-pixel pen); Cancel is 30 pixels below
 it. The System's push button (`CDEF` 0) is a white rounded rectangle with corners 10 across, its title centred in
-Chicago 12. The screen's rounded corners stay black at its foot.
+Chicago 12. The screen's rounded corners stay black at its foot. Every pattern, the grey here and the gridlines'
+in the page, lines up with the window's local coordinates after `SetOrigin`, not with the screen: for US Letter
+the two kinds of alignment give the same grey, but with A4's origin (−146, −13) they are a pixel apart.
 
 **Full size** (`51.22`, `51.3c`, `51.3b`). A click on the paper shows the page full size: scale 1, the origin moved
 by the clicked point (in local coordinates) times the old scale − 1, so that the spot clicked stays under the
@@ -799,6 +820,6 @@ pixel for pixel.
   charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and `Scientific`,
   16 pixels each; `Draw Scale Log`, `Draw Log Point Below Axis`, a few) match with one pixel instead. `33.24`
   fills the font information `33.0a` reads; how it does so for size 0 is to be read.
-* Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
-  paper, and a TTY printer's text pages (`6d.07`).
+* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
+  width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
 * How Excel 1.03 and 1.5 lay out and preview a page.

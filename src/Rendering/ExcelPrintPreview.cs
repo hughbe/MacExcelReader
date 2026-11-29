@@ -102,19 +102,21 @@ public static class ExcelPrintPreview
         int offsetX = -originH, offsetY = ContentTop - originV;
         var paper = geometry.PaperFrame;
 
-        // The grey round the paper and its shadow: everything in the window but the two rectangles.
+        // The grey round the paper and its shadow: everything in the window but the two rectangles. Patterns line up
+        // with the window's local coordinates, which SetOrigin has moved with the paper.
         var shadow = paper.Offset(2, 2);
         for (int y = ContentTop; y < ScreenHeight; y++)
         {
-            byte row = (byte)(Gray >> (8 * (7 - (y & 7))));
+            int v = y - offsetY;
+            byte row = (byte)(Gray >> (8 * (7 - (v & 7))));
             for (int x = 0; x < ScreenWidth; x++)
             {
-                int h = x - offsetX, v = y - offsetY;
+                int h = x - offsetX;
                 bool inPaper = h >= paper.Left && h < paper.Right && v >= paper.Top && v < paper.Bottom;
                 bool inShadow = h >= shadow.Left && h < shadow.Right && v >= shadow.Top && v < shadow.Bottom;
                 if (!inPaper && !inShadow)
                 {
-                    screen[x, y] = (row & (0x80 >> (x & 7))) != 0;
+                    screen[x, y] = (row & (0x80 >> (h & 7))) != 0;
                 }
             }
         }
@@ -138,7 +140,7 @@ public static class ExcelPrintPreview
 
         // The page, drawn from its picture into its place on the paper, clipped to it.
         var destination = geometry.PageDestination;
-        QuickDrawPicture.Draw(picture, screen, offsetX, offsetY, offsetX, offsetY, destination, destination, fonts);
+        QuickDrawPicture.Draw(picture, screen, offsetX, offsetY, 0, 0, destination, destination, fonts);
 
         ScreenCorners(screen);
 

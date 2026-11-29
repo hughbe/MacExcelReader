@@ -60,6 +60,22 @@ local function front()
   return nil
 end
 
+-- A dialog item's text: a control's own title when it is a control (kind 4 to 7), as the printer driver sets the
+-- paper buttons' titles when its dialog opens, and otherwise the text in the item list.
+local function item_text(p)
+  local kind, length = r8(p + 12) & 0x7F, r8(p + 13)
+  if kind >= 4 and kind <= 7 then
+    local c = r32(p) & 0xFFFFFF
+    if c ~= 0 and r32(c) & 0xFFFFFF ~= 0 then
+      local title = pstring((r32(c) & 0xFFFFFF) + 40)
+      if title ~= "" then return title end
+    end
+  end
+  local t = {}
+  for i = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + i)) end
+  return table.concat(t)
+end
+
 -- A dialog's text: its static-text and button items, and the ParamText strings an alert's "^0" stands for.
 local function dialog_text(w)
   local parts = {}
@@ -71,9 +87,7 @@ local function dialog_text(w)
     for _ = 1, math.min(count, 64) do
       local kind, length = r8(p + 12) & 0x7F, r8(p + 13)
       if kind == 4 or kind == 5 or kind == 6 or kind == 8 then
-        local t = {}
-        for i = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + i)) end
-        parts[#parts + 1] = table.concat(t)
+        parts[#parts + 1] = item_text(p)
       end
       p = p + 14 + length + (length % 2)
     end
@@ -232,9 +246,7 @@ local function item_named(w, text)
   p = p + 2
   for i = 1, math.min(count, 64) do
     local length = r8(p + 13)
-    local t = {}
-    for k = 0, length - 1 do t[#t + 1] = string.char(r8(p + 14 + k)) end
-    if table.concat(t) == text then return i end
+    if item_text(p) == text then return i end
     p = p + 14 + length + (length % 2)
   end
   return nil

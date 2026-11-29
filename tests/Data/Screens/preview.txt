@@ -41,3 +41,12 @@ Print Titles 1	Print Titles	1	Print:Print Titles	2026-11-29T00:35:15
 Print Titles 2	Print Titles	2	Print:Print Titles	2026-11-29T00:35:21
 Print Zoom Corner	Print Zoom Corner	1	Print:Print Zoom Corner	2026-11-29T00:36:15	160,40
 Print Zoom	Print Zoom	1	Print:Print Zoom	2026-11-29T00:35:56	250,150
+Print A4	Print A4	1	Print:Print A4	2026-11-29T01:13:50
+Print Computer Paper	Print Computer Paper	1	Print:Print Computer Paper	2026-11-29T01:14:02
+Print Fanfold	Print Fanfold	1	Print:Print Fanfold	2026-11-29T01:13:56
+Print Legal Landscape	Print Legal Landscape	1	Print:Print Legal Wide	2026-11-29T01:14:25
+Print Legal	Print Legal	1	Print:Print Legal	2026-11-29T01:13:46
+Print No Breaks	Print No Breaks	1	Print:Print No Breaks	2026-11-29T01:14:28
+Print Reduced	Print Reduced	1	Print:Print Reduced	2026-11-29T01:14:18
+Print Tall Adjusted	Print Tall Adjusted	1	Print:Print Tall Adjusted	2026-11-29T01:14:12
+Print Landscape	Print Landscape	1	Print:Print Wide	2026-11-29T01:14:07
