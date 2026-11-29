@@ -376,6 +376,11 @@ result:
 calculator.DocumentResolver = name => ExcelDocument.Load(Path.Combine(folder, name[(name.LastIndexOf(':') + 1)..]));
 ```
 
+A call to a function macro on a macro sheet the resolver gives (`=Macros!Sq(4)`) runs it as Excel does: ARGUMENT,
+RESULT, RETURN and GOTO, each formula's result kept in its cell (in the calculator, not the document) for the next
+call. When you add a linked document's names yourself (`new ExcelExternalDocument("Macros") { Names = { … } }`), list
+them in name order, as Excel looks them up by it.
+
 ```csharp
 var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)
 if (calculator.TryEvaluate(ExcelCellAddress.Parse("B27"), out ExcelValue value)) { … }

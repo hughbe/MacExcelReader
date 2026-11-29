@@ -468,6 +468,53 @@ public class CalculatorTests
         Assert.False(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse(formula, document), ExcelCellAddress.Parse("A1"), out _));
     }
 
+    [Fact]
+    public void FunctionMacros_RunAsExcelRunsThem()
+    {
+        // Macros: Sq at A1 (ARGUMENT x, x*x, RETURN), Typed at B1 (ARGUMENT n of type 1, RESULT 2, RETURN n+1), and
+        // NoReturn at C1, which runs off the end.
+        var macros = ExcelDocument.CreateMacroSheet();
+        foreach (string argument in new[] { "x", "n" })
+        {
+            var name = new ExcelDefinedName(argument);
+            name.SetDefinition("=#N/A", default, macros);
+            macros.Names.Add(name);
+        }
+
+        foreach (var (name, cell) in new[] { ("Sq", "$A$1"), ("Typed", "$B$1"), ("NoReturn", "$C$1") })
+        {
+            var macro = new ExcelDefinedName(name) { MacroKind = ExcelMacroKind.Function };
+            macro.SetDefinition("=" + cell, default, macros);
+            macros.Names.Add(macro);
+        }
+
+        void Put(string address, string formula) => macros.Cells[address].SetFormula(ExcelFormula.Parse(formula, macros));
+        Put("A1", "=ARGUMENT(\"x\")");
+        Put("A2", "=x*x");
+        Put("A4", "=RETURN(A2)");                                   // A3 is blank: passed over
+        Put("B1", "=ARGUMENT(\"n\",1)");
+        Put("B2", "=RESULT(2)");
+        Put("B3", "=RETURN(n+1)");
+        Put("C1", "=ARGUMENT(\"x\")");
+
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.ExternalDocuments.Add(new ExcelExternalDocument("Macros") { Names = { "NoReturn", "Sq", "Typed" } });
+        var calculator = new ExcelCalculator(sheet) { DocumentResolver = name => name == "Macros" ? macros : null };
+        string Evaluate(string formula)
+        {
+            Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula, sheet), ExcelCellAddress.Parse("D1"), out var value));
+            return value.ToString();
+        }
+
+        Assert.Equal("16", Evaluate("=Macros!Sq(4)"));
+        Assert.Equal("16", Evaluate("=Macros!$A$2"));                 // the macro's cells keep their values
+        Assert.Equal("#N/A", Evaluate("=Macros!Sq()"));              // a missing argument is #N/A
+        Assert.Equal("6", Evaluate("=Macros!Typed(\"5\")"));         // type 1 turns "5" into 5; RESULT 2 makes 6 text
+        Assert.Equal("#VALUE!", Evaluate("=Macros!Typed(\"abc\")"));
+        Assert.Equal("#N/A", Evaluate("=Macros!NoReturn(1)"));        // no RETURN before the last row
+        Assert.Equal(ExcelValueKind.Text, calculator.TryEvaluate(ExcelFormula.Parse("=Macros!Typed(1)", sheet), default, out var text) ? text.Kind : default);
+    }
+
     [Theory]
     [InlineData("=IF(TRUE,1,RAND())", "1")]
     [InlineData("=IF(FALSE,RAND(),2)", "2")]

@@ -816,6 +816,10 @@ list, and that number is the index a name token inside an external reference hol
 this document itself (zero-length name, §8) always gets an empty list: a single `0x00`. With no
 external-document table the section is empty.
 
+Excel keeps each list in name order, as section 4, and finds a name in it by that order: given a list out of order,
+Excel 1.5 found some of the names and gave #NAME? for calls to the rest, and the same list sorted worked
+(`Function Macros`). Write each list sorted.
+
 `DB.FORM` has one external document, the active sheet, so section 3 is one list: `08 "DATABASE" 04 "FORM" 00`.
 Its formulas refer to these as `!DATABASE` (index 1) and `!FORM` (index 2).
 

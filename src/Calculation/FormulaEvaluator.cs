@@ -11,6 +11,24 @@ internal readonly record struct RecordContext(int Shift, int FirstColumn, int La
     public static RecordContext None => new(0, 0, -1);
 }
 
+// An argument of a function macro call: the operand, its value as the caller saw it, and whether it was left out.
+internal readonly record struct MacroArgument(Operand Raw, ExcelValue Value, bool Missing);
+
+// A function macro being run: its arguments, the next one ARGUMENT takes, the result's type, and where RETURN or GOTO
+// leave it.
+internal sealed class MacroRun(MacroArgument[] arguments)
+{
+    public MacroArgument[] Arguments { get; } = arguments;
+
+    public int Next { get; set; }
+
+    public int ResultType { get; set; } = 7;
+
+    public ExcelValue? Returned { get; set; }
+
+    public ExcelCellAddress? Jump { get; set; }
+}
+
 internal readonly record struct CellArea(int FirstRow, int LastRow, int FirstColumn, int LastColumn)
 {
     /// <summary>The calculator of the document the area is in when it is another document (an external reference).</summary>
@@ -463,6 +481,13 @@ internal sealed class FormulaEvaluator
             return;
         }
 
+        // A name ARGUMENT has bound while a function macro runs holds that value.
+        if (Current.MacroNames.TryGetValue(names[index - 1].Name, out var bound))
+        {
+            Push(bound);
+            return;
+        }
+
         RunName(names[index - 1]);
     }
 
@@ -667,6 +692,29 @@ internal sealed class FormulaEvaluator
         }
 
         int start = _count - argumentCount;
+        if (number == 255)
+        {
+            CallFunctionMacro(start, argumentCount);
+            return;
+        }
+
+        if (number is 53 or 55 or 83 or 171 && _calculator.CurrentRun is { } run)
+        {
+            _count = start + argumentCount;
+            var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
+            if (control.Kind != OperandKind.Missing)
+            {
+                _count = start;
+                Push(control);
+            }
+            else
+            {
+                Unsupported();
+            }
+
+            return;
+        }
+
         if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
         {
             _count = start;
@@ -676,6 +724,185 @@ internal sealed class FormulaEvaluator
         {
             Unsupported();
         }
+    }
+
+    // ---- Function macros ----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A call to a function macro (function 255, spec §15.4): the first operand is the macro's name, a reference to the
+    /// cell it starts at on a macro sheet, and the rest are its arguments. The macro sheet's calculator runs it.
+    /// </summary>
+    private void CallFunctionMacro(int start, int argumentCount)
+    {
+        var target = _stack[start];
+        if (target.Kind != OperandKind.Reference || target.AreaCount != 1)
+        {
+            Unsupported();
+            return;
+        }
+
+        var area = target.GetArea(0);
+        var macro = area.Source ?? Current;
+        if (macro.Document.Kind != ExcelDocumentKind.MacroSheet)
+        {
+            Unsupported();
+            return;
+        }
+
+        // Each argument as the caller sees it: its value, taken in the caller's row or column, and the operand itself
+        // with its cells tied to the caller's document.
+        var arguments = new MacroArgument[argumentCount - 1];
+        for (int i = 1; i < argumentCount; i++)
+        {
+            var operand = _stack[start + i];
+            arguments[i - 1] = new MacroArgument(WithSource(operand, Current), ToValue(operand), operand.Kind == OperandKind.Missing);
+        }
+
+        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, out var value))
+        {
+            Unsupported();
+            return;
+        }
+
+        _count = start;
+        Push(Operand.Of(value));
+    }
+
+    private static Operand WithSource(in Operand operand, ExcelCalculator source)
+    {
+        if (operand.Kind != OperandKind.Reference)
+        {
+            return operand;
+        }
+
+        var areas = new CellArea[operand.AreaCount];
+        for (int i = 0; i < areas.Length; i++)
+        {
+            var area = operand.GetArea(i);
+            areas[i] = area with { Source = area.Source ?? source };
+        }
+
+        return Operand.Of(areas);
+    }
+
+    /// <summary>
+    /// The functions that steer a function macro as it runs: ARGUMENT (83) binds a name to the next argument,
+    /// converted to its type (7, a number, text or a logical value, unless given; a missing one is #N/A); RESULT (171)
+    /// sets the type of the result; RETURN (55) ends the run with its value; GOTO (53) carries on from a cell.
+    /// </summary>
+    private Operand MacroControl(MacroRun run, int number, ReadOnlySpan<Operand> a)
+    {
+        switch (number)
+        {
+            case 83:
+            {
+                if (a.Length == 0 || !TryText(ToValue(a[0]), out string name, out _))
+                {
+                    return Operand.Missing;
+                }
+
+                int type = 7;
+                if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+                {
+                    if (!TryNumber(ToValue(a[1]), out double typeNumber, out _))
+                    {
+                        return Operand.Missing;
+                    }
+
+                    type = (int)typeNumber;
+                }
+
+                var argument = run.Next < run.Arguments.Length ? run.Arguments[run.Next] : new MacroArgument(Operand.Missing, default, Missing: true);
+                run.Next++;
+                if ((type & 8) != 0)
+                {
+                    // A reference: one on the macro sheet is bound as it is. Excel leaves the name as it was for one
+                    // from the calling sheet (#N/A in the Function Macros sample); the calculator does the same.
+                    if (argument.Raw.Kind == OperandKind.Reference && argument.Raw.AreaCount == 1
+                        && (argument.Raw.GetArea(0).Source ?? _calculator) == _calculator)
+                    {
+                        _calculator.MacroNames[name] = argument.Raw;
+                    }
+                    else if (type == 8)
+                    {
+                        return Operand.Of(true);
+                    }
+                    else
+                    {
+                        _calculator.MacroNames[name] = Operand.Of(ConvertMacroValue(argument, type));
+                    }
+                }
+                else
+                {
+                    _calculator.MacroNames[name] = Operand.Of(ConvertMacroValue(argument, type));
+                }
+
+                return Operand.Of(true);
+            }
+
+            case 171:
+                if (a.Length > 0 && a[0].Kind != OperandKind.Missing && TryNumber(ToValue(a[0]), out double resultType, out _))
+                {
+                    run.ResultType = (int)resultType;
+                }
+
+                return Operand.Of(true);
+            case 55:
+            {
+                var value = a.Length > 0 && a[0].Kind != OperandKind.Missing ? ToValue(a[0]) : ExcelValue.FromBoolean(true);
+                run.Returned = value;
+                return Operand.Of(value);
+            }
+
+            default:
+                if (a.Length == 0 || a[0].Kind != OperandKind.Reference || a[0].AreaCount != 1
+                    || (a[0].GetArea(0).Source ?? _calculator) != _calculator)
+                {
+                    return Operand.Missing;
+                }
+
+                run.Jump = new ExcelCellAddress(a[0].GetArea(0).FirstRow, a[0].GetArea(0).FirstColumn);
+                return Operand.Of(true);
+        }
+    }
+
+    private static ExcelValue ConvertMacroValue(in MacroArgument argument, int type)
+        => argument.Missing ? ExcelValue.FromError(ExcelError.NotAvailable) : ConvertToType(argument.Value, type);
+
+    /// <summary>
+    /// A value as ARGUMENT's or RESULT's type wants it (1 number, 2 text, 4 logical, added together): an error, or a
+    /// value of an accepted kind, stays; anything else is converted to the first accepted kind it can be, or #VALUE!.
+    /// </summary>
+    public static ExcelValue ConvertToType(ExcelValue value, int type)
+    {
+        int kind = value.Kind switch
+        {
+            ExcelValueKind.Number or ExcelValueKind.Empty => 1,
+            ExcelValueKind.Text => 2,
+            ExcelValueKind.Boolean => 4,
+            _ => 16,
+        };
+        if (kind == 16 || (type & kind) != 0)
+        {
+            return value.IsEmpty ? 0 : value;
+        }
+
+        if ((type & 1) != 0 && TryNumber(value, out double number, out _))
+        {
+            return number;
+        }
+
+        if ((type & 2) != 0 && TryText(value, out string text, out _))
+        {
+            return text;
+        }
+
+        if ((type & 4) != 0 && TryBoolean(value, out bool logical, out _))
+        {
+            return logical;
+        }
+
+        return ExcelValue.FromError(ExcelError.Value);
     }
 
     // ---- Values -------------------------------------------------------------------------------------------------

@@ -113,7 +113,9 @@ counts a day past 28 on from the 1st, so 31 December 2040 is 1 December plus 30 
 
 Excel 1.00 titles a window with its volume when the document is not on the startup disk (`Ws:F 01 saved`), so
 `ACTIVATE("F 01 saved")` fails. The same title is written as the document name in workspace files (Appendix
-B).
+B). It is the document's name for links too: a call to a function macro on `'FM saved'` gives #REF! while the macro
+sheet is open as `Test:FM saved`, and works as `'Test:FM saved'!Sq(3)`, though a plain reference such as
+`'FM saved'!$D$1` still reads the file from the disk (`Function Macros`). Excel 1.03 and 1.5 leave the volume out.
 
 ## GET.FORMULA's whole-row text does not compile back the same (Excel 1.00, 1.03)
 

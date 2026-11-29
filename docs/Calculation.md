@@ -152,6 +152,27 @@ Microsoft's samples check it: all 153 formulas of `QUARTER TEMPLATE`, `QUARTER3`
 that link to `GREAT BRITAIN`, `WEST GERMANY`, `AUSTRALIA`, `JAPAN`, `CASHBUDGET` and `INVENTORY` give the results
 Excel 1.5 saved.
 
+## Function macros
+
+A call to a function macro (`'COMMISSION MACROS'!Bonus(SALES)`, spec §15.4) runs its macro sheet from the cell the
+name points at, down the column, working out each formula in turn; a cell without one, blank or constant, is passed
+over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, with the macro sheet `FM saved`):
+
+* `ARGUMENT(name, type)` binds the name to the call's next argument: a value of a kind the type accepts (1 number,
+  2 text, 4 logical, added together; 7 when left out) as it is, anything else converted to the first accepted kind
+  it can be or #VALUE! (`"5"` is 5 for type 1, `"abc"` #VALUE!, TRUE 1). A range is its cell in the caller's row or
+  column first, so `Sq(T1:T3)` beside none is #VALUE!. An argument left out is #N/A; extra ones are passed over. An
+  error passes through. A reference from the calling sheet given to type 8 leaves the name as it was (#N/A).
+* `RESULT(type)` sets the result's type, the same way: `RESULT(1)` makes a text result #VALUE!.
+* `RETURN(value)` ends the run with that value. With no `RETURN` before the sheet's last row the result is #N/A.
+* `GOTO(cell)` carries on from that cell; inside `IF` only when the condition takes it.
+* Each formula's cell keeps its result after the run, and each name its binding, from one call to the next, so a
+  macro that reads another's cell sees the last call's value. Calls nest, on the same sheet or another.
+
+The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
+so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
+`DocumentResolver` gives.
+
 ## Tables
 
 A table (the TABLE command, spec §12.6) works out one formula again and again with other values in its input cells.
@@ -279,7 +300,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Calls to function macros (`'COMMISSION MACROS'!Bonus(SALES)`), which run a macro sheet; such a formula keeps its
-  saved result when the call is reached.
+* Function macros that use other macro functions or commands than ARGUMENT, RESULT, RETURN and GOTO; a call to
+  one keeps its saved result.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

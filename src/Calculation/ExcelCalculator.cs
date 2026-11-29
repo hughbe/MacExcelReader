@@ -205,6 +205,76 @@ public sealed class ExcelCalculator
         return linked;
     }
 
+    // Function macros: the runs under way, and the values the macro sheet's cells and ARGUMENT's names have been given,
+    // which they keep from one call to the next, as Excel's cells do.
+    private readonly Stack<MacroRun> _runs = new();
+    private readonly Dictionary<int, ExcelValue> _macroValues = [];
+
+    internal Dictionary<string, Operand> MacroNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal MacroRun? CurrentRun => _runs.Count > 0 ? _runs.Peek() : null;
+
+    /// <summary>
+    /// Runs a function macro on this macro sheet from its first cell, down the column (docs/Calculation.md): each
+    /// formula is worked out in turn and its cell keeps the result; cells without one are passed over; RETURN ends the
+    /// run with its value, converted to RESULT's type; GOTO carries on from another cell; past the last row it is #N/A.
+    /// False for a formula the calculator cannot work out.
+    /// </summary>
+    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, out ExcelValue value)
+    {
+        value = default;
+        if (_runs.Count >= 32)
+        {
+            return false;
+        }
+
+        var run = new MacroRun(arguments);
+        _runs.Push(run);
+        try
+        {
+            int row = start.Row, column = start.Column, lastRow = _document.Cells.RowCount - 1;
+            for (int steps = 0; steps < 65536; steps++)
+            {
+                if (row > lastRow)
+                {
+                    value = ExcelValue.FromError(ExcelError.NotAvailable);
+                    return true;
+                }
+
+                var address = new ExcelCellAddress(row, column);
+                if (_document.Cells.Find(address)?.Formula is { } formula)
+                {
+                    if (!TryEvaluate(formula, address, RecordContext.None, out var result))
+                    {
+                        return false;
+                    }
+
+                    _macroValues[Key(address)] = result;
+                    if (run.Returned is { } returned)
+                    {
+                        value = FormulaEvaluator.ConvertToType(returned, run.ResultType);
+                        return true;
+                    }
+
+                    if (run.Jump is { } jump)
+                    {
+                        (row, column) = (jump.Row, jump.Column);
+                        run.Jump = null;
+                        continue;
+                    }
+                }
+
+                row++;
+            }
+
+            return false;
+        }
+        finally
+        {
+            _runs.Pop();
+        }
+    }
+
     // While a table is worked out, its input cells hold the values the table puts in them and every formula is worked
     // out afresh from them.
     private sealed class WhatIf(Dictionary<int, ExcelValue> inputs)
@@ -278,6 +348,11 @@ public sealed class ExcelCalculator
         if (_whatIf is { } whatIf)
         {
             return GetWhatIfValue(whatIf, row, column);
+        }
+
+        if (_macroValues.Count > 0 && _macroValues.TryGetValue((row << 8) | column, out var macroValue))
+        {
+            return macroValue;
         }
 
         var cell = _document.Cells.Find(row, column);
