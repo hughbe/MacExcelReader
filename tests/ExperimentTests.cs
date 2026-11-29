@@ -2612,6 +2612,50 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SplitWindows_GiveEachPanesValues(int sheet)
+    {
+        // Excel 1.5 split PW1 across and down, PW2 across and PW3 down, then stored GET.WINDOW 13 to 16 in array
+        // formulas, one value for each pane, and 17 to 19 (tests/Data/split-windows.txt). The runner, given the window
+        // as Excel saved it, works out each pane's value the same.
+        const string folder = "Excel 1.5/Split Windows/";
+        var excel = Load(folder + "PM saved");
+        var sheetDocument = Load(folder + $"PW{sheet} saved");
+        int first = 3 + 11 * (sheet - 1);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$C$1", default, macros);
+        macros.Names.Add(go);
+        var cells = new List<(ExcelCellAddress Ours, ExcelCellAddress Theirs)>();
+        int row = 0;
+        for (int type = 13; type <= 19; type++)
+        {
+            for (int pane = 1; pane <= (type <= 16 ? 4 : 1); pane++)
+            {
+                var theirs = new ExcelCellAddress(first + type - 13, pane);
+                if (excel.Cells.Find(theirs)?.Value is not { Kind: not ExcelValueKind.Error })
+                {
+                    continue;                                              // past the panes: #N/A
+                }
+
+                string formula = type <= 16 ? $"=INDEX(GET.WINDOW({type}),{pane})" : $"=GET.WINDOW({type})";
+                macros.SetArrayFormula(new ExcelRange(new ExcelCellAddress(row, 2), new ExcelCellAddress(row, 2)), formula, ExcelVersion.Excel150);
+                cells.Add((new ExcelCellAddress(row, 2), theirs));
+                row++;
+            }
+        }
+
+        macros.Cells[row, 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheetDocument };
+        runner.Windows.Add($"PW{sheet}");
+        Assert.True(runner.Run("Go"));
+        Assert.All(cells, cell => Assert.Equal(excel.Cells[cell.Theirs].Value.ToString(), runner.GetMacroValue(cell.Ours).ToString()));
+    }
+
+    [Theory]
     [InlineData("Excel 1.00/Grow Hidden")]
     [InlineData("Excel 1.00/Grow Row")]
     [InlineData("Excel 1.00/Grow Isref")]

@@ -260,7 +260,12 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   scroll bar and the heading row when headings show, over the row height, after the top row (11.923076923077 for
   a 200-pixel window). Columns: the widths from the first column added up to the pane's right edge, the window's
   width less the 15 pixels of the vertical scroll bar, the last counted with the fraction that shows (Excel takes
-  the macro sheet's widths here, [Excel bugs](ExcelBugs.md)). A split window gives each of 13 to 16 for every pane. 17 the active pane
+  the macro sheet's widths here, [Excel bugs](ExcelBugs.md)). A split window gives 13 to 16 as an array, one value
+  for each pane: upper left; upper right, or lower left when it is split only across; lower left; lower right. A
+  left pane's columns run from the headings to the vertical split, a right pane's from 4 pixels past it (the split
+  bar) to the width less 15; an upper pane's rows from the heading row to the horizontal split, a lower pane's from
+  4 pixels past it to the height less 15. A 493 × 274 window split at 253 and 90 gives last columns 3 and 5.96 and
+  last rows 6 and 18.769230769231 (`Split Windows`). 17 the active pane
   (from 1), 18 and 19 whether it is split into left and right or upper and lower panes.
 * `GET.WORKSPACE(type)` reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 3 fixed decimals (0), 4 whether
   references show R1C1 style, 5 to 7 the scroll bars, status bar and formula bar showing (TRUE), 8 remote requests
@@ -272,7 +277,7 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 The runner answers GET.CELL whole, and GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE from the document and the
 `Windows` it is told about, a document it has edited counting as changed and none as read-only, and what only the
 Mac knows (a document's folder, the screen, memory and a coprocessor) from the `Mac` the host fills in; a
-fact left out is not carried out, nor is a split window's panes.
+fact left out is not carried out, nor are the panes of a window whose panes are frozen.
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet

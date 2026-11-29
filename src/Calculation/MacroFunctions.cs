@@ -614,8 +614,8 @@ internal static partial class WorksheetFunctions
     /// knowing one window per document), 3 to 6 its place and size, 7 hidden (FALSE), 8 whether it shows formulas, 9
     /// gridlines, 10 headings, 11 zeros (TRUE), 12 the gridline colour, 13 and 14 its first column and row showing, 16
     /// the last row showing with its fraction, 17 the active pane, 18 and 19 whether it is split, from the window the
-    /// document saved, and 15 the last column showing. A split window's panes are not worked out. Any other type is
-    /// #VALUE!.
+    /// document saved, and 15 the last column showing; 13 to 16 give a value for each pane of a split window. Any other
+    /// type is #VALUE!.
     /// </summary>
     private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -668,53 +668,31 @@ internal static partial class WorksheetFunctions
             case 12:
                 // The gridline colour, 0 for automatic, else its number from 1 (spec §13).
                 return Operand.Of(window.GridlineColor is { } color ? (int)color + 1.0 : 0.0);
-            case 13 or 14 or 15 or 16 when window.HorizontalSplit != 0 || window.VerticalSplit != 0:
-                // A split window gives a value for each pane, which the runner does not work out.
-                e.Unsupported();
-                return Operand.Of(ExcelError.Value);
-            case 13:
-                return Operand.Of(window.LeftColumn + 1.0);
-            case 14:
-                return Operand.Of(window.TopRow + 1.0);
-            case 15:
+            case >= 13 and <= 16:
             {
-                // The last column showing, with the fraction of it: the widths (doubled while formulas show) added up from
-                // the first column, after the row headings, until they pass the pane's right edge, the window's width
-                // less the 15 pixels of the vertical scroll bar; the last counts with the part of it before the edge
-                // (4e.01). Excel takes the widths of the sheet the formula is in, not the window's (Excel bugs).
-                var widths = active.Document.State;
-                int right = window.Right - window.Left - 15;
-                int x = window.DisplayHeadings ? window.RowHeadingWidth : 0, column = window.LeftColumn, width = 0;
-                while (x <= right && column < 256)
-                {
-                    width = widths.GetColumnWidth(column) << (window.DisplayFormulas ? 1 : 0);
-                    x += width;
-                    column++;
-                }
-
-                if (column >= 256 && x <= right)
-                {
-                    return Operand.Of(256.0);
-                }
-
-                column--;
-                return Operand.Of(width == 0 ? column : column + (right - (x - width) + 1) / (double)width);
-            }
-
-            case 16:
-            {
-                // The last row showing, with the fraction of it: the pane's height (the window's less the horizontal
-                // scroll bar, and the heading row when headings show) over the row height, after the top row (4e.01).
-                int height = active.Document.State.CachedRowHeight;
-                if (height == 0)
+                // One value for each pane (4e.01): upper left; then upper right, or lower left when the window is split
+                // only across; then lower left and lower right (`Split Windows`).
+                if (window.PanesFrozen || (type is 15 or 16 && active.Document.State.CachedRowHeight == 0))
                 {
                     e.Unsupported();
                     return Operand.Of(ExcelError.Value);
                 }
 
-                int pixels = window.Bottom - window.Top - 14 - (window.DisplayHeadings ? height : 0);
-                pixels = Math.Min(pixels, (16384 - window.TopRow) * height);
-                return Operand.Of(window.TopRow + pixels / height + (pixels % height) / (double)height);
+                bool across = window.HorizontalSplit != 0, down = window.VerticalSplit != 0;
+                int panes = (across ? 2 : 1) * (down ? 2 : 1);
+                if (panes == 1)
+                {
+                    return Operand.Of(PaneValue(window, active.Document.State, type, right: false, lower: false));
+                }
+
+                var values = new ExcelValue[1, panes];
+                for (int pane = 0; pane < panes; pane++)
+                {
+                    var (right, lower) = pane switch { 0 => (false, false), 1 => down ? (true, false) : (false, true), 2 => (false, true), _ => (true, true) };
+                    values[0, pane] = PaneValue(window, active.Document.State, type, right, lower);
+                }
+
+                return Operand.Of(values);
             }
 
             case 17:
@@ -726,6 +704,55 @@ internal static partial class WorksheetFunctions
             default:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
+        }
+    }
+
+    // GET.WINDOW 13 to 16 for one pane: its first column and row, and its last column and row showing with the
+    // fraction of them that shows (4e.01, `Split Windows`). A left pane's columns start after the row headings and end
+    // at the vertical split, a right pane's start 4 pixels past it; without a split they end at the window's width
+    // less the 15 pixels of the vertical scroll bar. Rows the same way: an upper pane's start after the heading row and
+    // end at the horizontal split, a lower pane's start 4 pixels past it and end at the height less the horizontal
+    // scroll bar. Widths double while formulas show; Excel takes them from the macro sheet's (Excel bugs).
+    private static double PaneValue(ExcelWindow window, ExcelSheetState state, int type, bool right, bool lower)
+    {
+        int width = window.Right - window.Left, height = window.Bottom - window.Top;
+        int firstColumn = right ? window.LeftColumnRightPanes : window.LeftColumn;
+        int firstRow = lower ? window.TopRowLowerPanes : window.TopRow;
+        switch (type)
+        {
+            case 13:
+                return firstColumn + 1.0;
+            case 14:
+                return firstRow + 1.0;
+            case 15:
+            {
+                int edge = !right && window.VerticalSplit != 0 ? window.VerticalSplit : width - 15;
+                int x = right ? window.VerticalSplit + 4 : window.DisplayHeadings ? window.RowHeadingWidth : 0;
+                int column = firstColumn, columnWidth = 0;
+                while (x <= edge && column < 256)
+                {
+                    columnWidth = state.GetColumnWidth(column) << (window.DisplayFormulas ? 1 : 0);
+                    x += columnWidth;
+                    column++;
+                }
+
+                if (column >= 256 && x <= edge)
+                {
+                    return 256;
+                }
+
+                column--;
+                return columnWidth == 0 ? column : column + (edge - (x - columnWidth) + 1) / (double)columnWidth;
+            }
+
+            default:
+            {
+                int rowHeight = state.CachedRowHeight;
+                int pixels = lower ? height - window.HorizontalSplit - 18
+                    : (window.HorizontalSplit != 0 ? window.HorizontalSplit + 1 : height - 14) - (window.DisplayHeadings ? rowHeight : 0);
+                pixels = Math.Min(pixels, (16384 - firstRow) * rowHeight);
+                return firstRow + pixels / rowHeight + (pixels % rowHeight) / (double)rowHeight;
+            }
         }
     }
 
