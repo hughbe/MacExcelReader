@@ -465,7 +465,7 @@ internal static class FormulaDecompiler
 
     // Where name indices, external-document indices and array constants come from: inside the tokens (a name
     // definition), lists of them, or a cell formula's fix-up bytes, read in token order (spec §12.5).
-    private ref struct FixupSource
+    internal ref struct FixupSource
     {
         private readonly IReadOnlyList<ushort>? _words;
         private readonly IReadOnlyList<byte[]>? _arrays;

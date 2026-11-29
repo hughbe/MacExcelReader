@@ -1,0 +1,755 @@
+using System.Buffers.Binary;
+using MacExcelReader.Internal;
+
+namespace MacExcelReader;
+
+// A rectangle of cells, inclusive.
+internal readonly record struct CellArea(int FirstRow, int LastRow, int FirstColumn, int LastColumn)
+{
+    public int Rows => LastRow - FirstRow + 1;
+
+    public int Columns => LastColumn - FirstColumn + 1;
+
+    public bool IsCell => FirstRow == LastRow && FirstColumn == LastColumn;
+
+    public static CellArea Of(int row, int column) => new(row, row, column, column);
+}
+
+internal enum OperandKind : byte
+{
+    Value,
+    Reference,
+    Array,
+    Missing,
+}
+
+// What a token leaves on the evaluation stack: a value, a reference to one or more areas, an array, or a missing
+// argument. A reference keeps its first area inline; only a union needs an array for the rest.
+internal readonly struct Operand
+{
+    private readonly CellArea _area;
+    private readonly CellArea[]? _more;
+
+    private Operand(OperandKind kind, ExcelValue value, CellArea area, CellArea[]? more, ExcelValue[,]? array)
+    {
+        Kind = kind;
+        Value = value;
+        _area = area;
+        _more = more;
+        Array = array;
+    }
+
+    public OperandKind Kind { get; }
+
+    public ExcelValue Value { get; }
+
+    public ExcelValue[,]? Array { get; }
+
+    public int AreaCount => Kind != OperandKind.Reference ? 0 : _more?.Length ?? 1;
+
+    public CellArea GetArea(int index) => _more is { } more ? more[index] : _area;
+
+    public static Operand Missing => new(OperandKind.Missing, default, default, null, null);
+
+    public static Operand Of(ExcelValue value) => new(OperandKind.Value, value, default, null, null);
+
+    public static Operand Of(ExcelError error) => Of(ExcelValue.FromError(error));
+
+    public static Operand Of(double number) => Of(ExcelValue.FromNumber(number));
+
+    public static Operand Of(bool value) => Of(ExcelValue.FromBoolean(value));
+
+    public static Operand Of(string text) => Of(ExcelValue.FromText(text));
+
+    public static Operand Of(CellArea area) => new(OperandKind.Reference, default, area, null, null);
+
+    public static Operand Of(CellArea[] areas) => areas.Length == 1 ? Of(areas[0]) : new(OperandKind.Reference, default, default, areas, null);
+
+    public static Operand Of(ExcelValue[,] array) => new(OperandKind.Array, default, default, null, array);
+
+    public bool IsError => Kind == OperandKind.Value && Value.Kind == ExcelValueKind.Error;
+}
+
+/// <summary>
+/// Runs a formula's tokens on a stack, as Excel's recalculation does (spec §15): constants and references push
+/// operands, operators and functions replace theirs with a result. An evaluator is reused from formula to formula.
+/// </summary>
+internal sealed class FormulaEvaluator
+{
+    private const int MaxNameDepth = 32;
+
+    private readonly ExcelCalculator _calculator;
+    private Operand[] _stack = new Operand[32];
+    private int _count;
+    private ExcelArithmetic _arithmetic;
+    private bool _unsupported;
+    private int _nameDepth;
+
+    public FormulaEvaluator(ExcelCalculator calculator) => _calculator = calculator;
+
+    // The cell the formula is in.
+    public ExcelCellAddress Cell { get; private set; }
+
+    public ExcelDocument Document => _calculator.Document;
+
+    public ExcelVersion Version => _calculator.Version;
+
+    public ref ExcelArithmetic Arithmetic => ref _arithmetic;
+
+    // Marks the formula as one the calculator cannot work out, so it keeps its saved result.
+    public void Unsupported() => _unsupported = true;
+
+    public bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, out ExcelValue value)
+    {
+        value = default;
+        if (formula.IsArrayFormula || formula.IsTable)
+        {
+            return false;
+        }
+
+        Cell = cell;
+        _count = 0;
+        _arithmetic = default;
+        _unsupported = false;
+        _nameDepth = 0;
+        var fixups = new FormulaDecompiler.FixupSource(formula.Fixups);
+        Run(formula.Expression, ref fixups, definition: false);
+        if (_unsupported || _count != 1)
+        {
+            return false;
+        }
+
+        var result = ToValue(_stack[0]);
+        value = _arithmetic.Failed ? ExcelValue.FromError(_arithmetic.Error) : result.IsEmpty ? 0 : result;
+        return true;
+    }
+
+    private void Run(ReadOnlySpan<byte> expression, ref FormulaDecompiler.FixupSource fixups, bool definition)
+    {
+        // Memory-error tokens (0x27) stand for an error in place of the subexpression that follows them (spec §15.2).
+        Span<int> errorEnds = stackalloc int[4];
+        Span<byte> errors = stackalloc byte[4];
+        int pendingErrors = 0;
+        bool external = false;
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            if (_unsupported)
+            {
+                return;
+            }
+
+            int p = token.Offset + 1;
+            switch (token.Code)
+            {
+                case >= 0x03 and <= 0x0E:
+                    Binary(token.Code);
+                    break;
+                case 0x0F or 0x10 or 0x11:
+                    ReferenceOperator(token.Code);
+                    break;
+                case 0x12 or 0x15:
+                    break;
+                case 0x13:
+                    Negate();
+                    break;
+                case 0x14:
+                    Percent();
+                    break;
+                case 0x16:
+                    Push(Operand.Missing);
+                    break;
+                case 0x17:
+                    Push(Operand.Of(ExcelValue.FromText(MacRoman.GetString(expression.Slice(p + 1, expression[p])))));
+                    break;
+                case 0x19:
+                    // SUM with one argument is an attribute (spec §15.2). IF's and CHOOSE's jumps are not needed: every
+                    // branch is worked out and the function picks one.
+                    if ((expression[p] & 0x10) != 0)
+                    {
+                        Call(4, 1);
+                    }
+
+                    break;
+                case 0x1A:
+                    fixups.NextWord(expression, token);
+                    external = true;
+                    Unsupported();
+                    break;
+                case 0x1B:
+                    external = false;
+                    break;
+                case 0x1C:
+                    Push(Operand.Of((ExcelError)expression[p]));
+                    break;
+                case 0x1D:
+                    Push(Operand.Of(ExcelValue.FromBoolean(expression[p] != 0)));
+                    break;
+                case 0x1E:
+                    Push(Operand.Of(ExcelValue.FromNumber(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)))));
+                    break;
+                case 0x1F:
+                    Push(Operand.Of(ExcelValue.FromNumber(BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p)))));
+                    break;
+                case 0x20:
+                    if (fixups.TryNextArray(out var block))
+                    {
+                        Push(Operand.Of(ReadArray(block)));
+                    }
+                    else
+                    {
+                        Unsupported();
+                    }
+
+                    break;
+                case 0x21 or 0x39:
+                {
+                    int number = expression[p] + (token.Code == 0x39 ? 256 : 0);
+                    Call(number, ExcelFunctions.Get(number)?.MinArguments ?? 0);
+                    break;
+                }
+
+                case 0x22 or 0x3A:
+                    Call(expression[p + 1] + (token.Code == 0x3A ? 256 : 0), expression[p] & 0x7F);
+                    break;
+                case 0x23 or 0x30:
+                {
+                    ushort index = fixups.NextWord(expression, token);
+                    if (external)
+                    {
+                        Unsupported();
+                    }
+                    else
+                    {
+                        PushName(index);
+                    }
+
+                    break;
+                }
+
+                case 0x24 or 0x31 or 0x37 or 0x2C:
+                {
+                    var (row, column) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)), expression[p + 2], token.Code == 0x2C);
+                    Push(Operand.Of(CellArea.Of(row, column)));
+                    break;
+                }
+
+                case 0x25 or 0x32 or 0x2D:
+                {
+                    bool offsets = token.Code == 0x2D;
+                    var (firstRow, firstColumn) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)), expression[p + 4], offsets);
+                    var (lastRow, lastColumn) = Position(BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p + 2)), expression[p + 5], offsets);
+                    Push(Operand.Of(new CellArea(Math.Min(firstRow, lastRow), Math.Max(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstColumn, lastColumn))));
+                    break;
+                }
+
+                case 0x2A or 0x2B:
+                    Push(Operand.Of(ExcelError.Reference));
+                    break;
+                case 0x26 or 0x33:
+                    // The areas a memory token stands for are in the fix-ups; the tokens that follow work them out again.
+                    if (!definition)
+                    {
+                        fixups.SkipMemoryArea();
+                    }
+
+                    break;
+                case 0x27 or 0x34:
+                    if (pendingErrors < errorEnds.Length)
+                    {
+                        errorEnds[pendingErrors] = token.Offset + token.Length + BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p + 2));
+                        errors[pendingErrors++] = expression[p + 1];
+                    }
+                    else
+                    {
+                        Unsupported();
+                    }
+
+                    break;
+                case 0x01 or 0x02:
+                    Unsupported();
+                    break;
+                default:
+                    // 0x28, 0x29, 0x2E, 0x2F and their marked copies only wrap the subexpression that follows them.
+                    break;
+            }
+
+            int end = token.Offset + token.Length;
+            while (pendingErrors > 0 && errorEnds[pendingErrors - 1] == end)
+            {
+                pendingErrors--;
+                _stack[_count - 1] = Operand.Of((ExcelError)errors[pendingErrors]);
+            }
+        }
+    }
+
+    // A reference's cell. In a cell formula the row word and column hold the position; in a name definition the
+    // relative parts are offsets from the cell the name is used in, which wrap round the sheet (spec §11).
+    private (int Row, int Column) Position(ushort rowWord, byte column, bool offsets)
+    {
+        if (offsets)
+        {
+            (rowWord, column) = RowWord.Move(rowWord, column, Cell.Row, Cell.Column);
+        }
+
+        return (RowWord.Row(rowWord), column);
+    }
+
+    private void PushName(ushort index)
+    {
+        var names = Document.Names;
+        if (index == 0 || index > names.Count || _nameDepth >= MaxNameDepth)
+        {
+            Unsupported();
+            return;
+        }
+
+        var name = names[index - 1];
+        var definition = name.Definition.Span;
+        if (definition.IsEmpty)
+        {
+            Push(Operand.Of(ExcelError.Name));
+            return;
+        }
+
+        int depth = _count;
+        var fixups = new FormulaDecompiler.FixupSource([], name.ArrayConstantBlocks, inPlace: true);
+        _nameDepth++;
+        Run(definition, ref fixups, definition: true);
+        _nameDepth--;
+        if (_count != depth + 1)
+        {
+            Unsupported();
+        }
+    }
+
+    private static ExcelValue[,] ReadArray(ReadOnlySpan<byte> block)
+    {
+        int columns = block[0] == 0 ? 256 : block[0];
+        int rows = BinaryPrimitives.ReadUInt16BigEndian(block.Slice(1));
+        var array = new ExcelValue[rows, columns];
+        int p = 3;
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                byte type = block[p++];
+                if (type == 2)
+                {
+                    array[r, c] = ExcelValue.FromText(MacRoman.GetString(block.Slice(p + 1, block[p])));
+                    p += 1 + block[p];
+                    continue;
+                }
+
+                array[r, c] = type switch
+                {
+                    1 => ExcelValue.FromNumber(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p))),
+                    4 => ExcelValue.FromBoolean(block[p + 1] != 0),
+                    16 => ExcelValue.FromError((ExcelError)block[p + 1]),
+                    _ => ExcelValue.Empty,
+                };
+                p += 8;
+            }
+        }
+
+        return array;
+    }
+
+    private void Push(Operand operand)
+    {
+        if (_count == _stack.Length)
+        {
+            System.Array.Resize(ref _stack, _stack.Length * 2);
+        }
+
+        _stack[_count++] = operand;
+    }
+
+    private bool Require(int operands)
+    {
+        if (_count >= operands)
+        {
+            return true;
+        }
+
+        Unsupported();
+        return false;
+    }
+
+    // Calls a function on the top operands, which it reads in place, and leaves its result in their stead.
+    private void Call(int number, int argumentCount)
+    {
+        if (!Require(argumentCount))
+        {
+            return;
+        }
+
+        int start = _count - argumentCount;
+        if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
+        {
+            _count = start;
+            Push(result);
+        }
+        else
+        {
+            Unsupported();
+        }
+    }
+
+    // ---- Values -------------------------------------------------------------------------------------------------
+
+    // A cell's value as a formula sees it.
+    public ExcelValue CellValue(int row, int column) => _calculator.GetCellValue(row, column);
+
+    /// <summary>
+    /// An operand as a single value: a reference to one cell gives its value; a reference to more gives the cell in
+    /// the formula's row or column, or #VALUE! when the formula is beside none of them; an array its first element.
+    /// </summary>
+    public ExcelValue ToValue(in Operand operand)
+    {
+        switch (operand.Kind)
+        {
+            case OperandKind.Value:
+                return operand.Value;
+            case OperandKind.Missing:
+                return ExcelValue.Empty;
+            case OperandKind.Array:
+                return operand.Array!.Length > 0 ? operand.Array[0, 0] : ExcelValue.Empty;
+        }
+
+        if (operand.AreaCount != 1)
+        {
+            return ExcelValue.FromError(ExcelError.Value);
+        }
+
+        var area = operand.GetArea(0);
+        if (area.IsCell)
+        {
+            return CellValue(area.FirstRow, area.FirstColumn);
+        }
+
+        if (area.FirstColumn == area.LastColumn && Cell.Row >= area.FirstRow && Cell.Row <= area.LastRow)
+        {
+            return CellValue(Cell.Row, area.FirstColumn);
+        }
+
+        if (area.FirstRow == area.LastRow && Cell.Column >= area.FirstColumn && Cell.Column <= area.LastColumn)
+        {
+            return CellValue(area.FirstRow, Cell.Column);
+        }
+
+        return ExcelValue.FromError(ExcelError.Value);
+    }
+
+    /// <summary>A value as a number: TRUE and FALSE are 1 and 0, an empty cell 0, and text that reads as a number
+    /// that number; other text is #VALUE!.</summary>
+    public static bool TryNumber(ExcelValue value, out double number, out ExcelError error)
+    {
+        error = default;
+        number = 0;
+        switch (value.Kind)
+        {
+            case ExcelValueKind.Number:
+                number = value.Number;
+                return true;
+            case ExcelValueKind.Boolean:
+                number = value.Boolean ? 1 : 0;
+                return true;
+            case ExcelValueKind.Empty:
+                return true;
+            case ExcelValueKind.Text:
+                if (ExcelNumberText.TryParse(value.Text, out number))
+                {
+                    return true;
+                }
+
+                error = ExcelError.Value;
+                return false;
+            default:
+                error = value.Error;
+                return false;
+        }
+    }
+
+    /// <summary>A value as text: a number as General shows it, TRUE or FALSE, an empty cell empty.</summary>
+    public static bool TryText(ExcelValue value, out string text, out ExcelError error)
+    {
+        error = default;
+        switch (value.Kind)
+        {
+            case ExcelValueKind.Text:
+                text = value.Text;
+                return true;
+            case ExcelValueKind.Number:
+                text = ExcelValueFormatter.FormatGeneral(value.Number);
+                return true;
+            case ExcelValueKind.Boolean:
+                text = BooleanText.Of(value.Boolean);
+                return true;
+            case ExcelValueKind.Empty:
+                text = string.Empty;
+                return true;
+            default:
+                text = string.Empty;
+                error = value.Error;
+                return false;
+        }
+    }
+
+    /// <summary>A value as TRUE or FALSE: a number is TRUE unless 0, and the text TRUE or FALSE reads as itself.</summary>
+    public static bool TryBoolean(ExcelValue value, out bool result, out ExcelError error)
+    {
+        error = default;
+        result = false;
+        switch (value.Kind)
+        {
+            case ExcelValueKind.Boolean:
+                result = value.Boolean;
+                return true;
+            case ExcelValueKind.Number:
+                result = value.Number != 0;
+                return true;
+            case ExcelValueKind.Empty:
+                return true;
+            case ExcelValueKind.Text:
+                if (BooleanText.TryParse(value.Text, out result))
+                {
+                    return true;
+                }
+
+                error = ExcelError.Value;
+                return false;
+            default:
+                error = value.Error;
+                return false;
+        }
+    }
+
+    // ---- Operators ----------------------------------------------------------------------------------------------
+
+    private void Binary(byte code)
+    {
+        if (!Require(2))
+        {
+            return;
+        }
+
+        var left = ToValue(_stack[_count - 2]);
+        var right = ToValue(_stack[_count - 1]);
+        _count--;
+        _stack[_count - 1] = Operand.Of(code switch
+        {
+            >= 0x03 and <= 0x07 => Calculate(code, left, right),
+            0x08 => Concatenate(left, right),
+            _ => Compare(code, left, right),
+        });
+    }
+
+    // An operator returns the error of its first operand that has one (docs/Calculation.md).
+    private ExcelValue Calculate(byte code, ExcelValue left, ExcelValue right)
+    {
+        if (!TryNumber(left, out double a, out var error) || !TryNumber(right, out double b, out error))
+        {
+            return ExcelValue.FromError(error);
+        }
+
+        if (code == 0x06 && b == 0)
+        {
+            return ExcelValue.FromError(ExcelError.DivideByZero);
+        }
+
+        return code switch
+        {
+            0x03 => _arithmetic.Add(a, b),
+            0x04 => _arithmetic.Subtract(a, b),
+            0x05 => _arithmetic.Multiply(a, b),
+            0x06 => _arithmetic.Divide(a, b),
+            _ => _arithmetic.Power(a, b),
+        };
+    }
+
+    private static ExcelValue Concatenate(ExcelValue left, ExcelValue right)
+    {
+        if (!TryText(left, out string a, out var error) || !TryText(right, out string b, out error))
+        {
+            return ExcelValue.FromError(error);
+        }
+
+        return a.Length + b.Length > 255 ? ExcelValue.FromError(ExcelError.Value) : string.Concat(a, b);
+    }
+
+    // Comparisons return the first error; otherwise numbers sort before text and text before TRUE and FALSE
+    // (docs/Calculation.md).
+    private static ExcelValue Compare(byte code, ExcelValue left, ExcelValue right)
+    {
+        if (left.Kind == ExcelValueKind.Error)
+        {
+            return left;
+        }
+
+        if (right.Kind == ExcelValueKind.Error)
+        {
+            return right;
+        }
+
+        int order = CompareValues(left, right);
+        return code switch
+        {
+            0x09 => order < 0,
+            0x0A => order <= 0,
+            0x0B => order == 0,
+            0x0C => order >= 0,
+            0x0D => order > 0,
+            _ => order != 0,
+        };
+    }
+
+    /// <summary>
+    /// Orders two values as Excel's comparisons do: an empty cell as 0, empty text or FALSE beside the other, numbers
+    /// before text before TRUE and FALSE, and text without regard to case.
+    /// </summary>
+    public static int CompareValues(ExcelValue left, ExcelValue right)
+    {
+        if (left.IsEmpty)
+        {
+            left = EmptyLike(right);
+        }
+
+        if (right.IsEmpty)
+        {
+            right = EmptyLike(left);
+        }
+
+        int rank = Rank(left) - Rank(right);
+        if (rank != 0)
+        {
+            return rank;
+        }
+
+        return left.Kind switch
+        {
+            ExcelValueKind.Number => left.Number.CompareTo(right.Number),
+            ExcelValueKind.Text => ExcelText.Compare(left.Text, right.Text),
+            _ => left.Boolean.CompareTo(right.Boolean),
+        };
+
+        static ExcelValue EmptyLike(ExcelValue other) => other.Kind switch
+        {
+            ExcelValueKind.Text => string.Empty,
+            ExcelValueKind.Boolean => false,
+            _ => 0,
+        };
+
+        static int Rank(ExcelValue value) => value.Kind switch
+        {
+            ExcelValueKind.Number => 0,
+            ExcelValueKind.Text => 1,
+            _ => 2,
+        };
+    }
+
+    private void Negate()
+    {
+        if (Require(1))
+        {
+            var value = ToValue(_stack[_count - 1]);
+            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(-number) : ExcelValue.FromError(error));
+        }
+    }
+
+    private void Percent()
+    {
+        if (Require(1))
+        {
+            var value = ToValue(_stack[_count - 1]);
+            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? _arithmetic.Divide(number, 100) : ExcelValue.FromError(error));
+        }
+    }
+
+    // The reference operators: intersection (space), union (comma) and range (colon).
+    private void ReferenceOperator(byte code)
+    {
+        if (!Require(2))
+        {
+            return;
+        }
+
+        var left = _stack[_count - 2];
+        var right = _stack[_count - 1];
+        _count--;
+        if (left.Kind != OperandKind.Reference || right.Kind != OperandKind.Reference)
+        {
+            _stack[_count - 1] = Operand.Of(left.IsError ? left.Value.Error : right.IsError ? right.Value.Error : ExcelError.Value);
+            return;
+        }
+
+        _stack[_count - 1] = code switch
+        {
+            0x10 => Union(left, right),
+            0x11 => Operand.Of(Bounds(left, right)),
+            _ => Intersection(left, right),
+        };
+    }
+
+    private static Operand Union(in Operand left, in Operand right)
+    {
+        var areas = new CellArea[left.AreaCount + right.AreaCount];
+        for (int i = 0; i < left.AreaCount; i++)
+        {
+            areas[i] = left.GetArea(i);
+        }
+
+        for (int i = 0; i < right.AreaCount; i++)
+        {
+            areas[left.AreaCount + i] = right.GetArea(i);
+        }
+
+        return Operand.Of(areas);
+    }
+
+    // The range operator: the smallest area holding every area of both operands.
+    private static CellArea Bounds(in Operand left, in Operand right)
+    {
+        var bounds = left.GetArea(0);
+        Widen(ref bounds, left);
+        Widen(ref bounds, right);
+        return bounds;
+
+        static void Widen(ref CellArea bounds, in Operand operand)
+        {
+            for (int i = 0; i < operand.AreaCount; i++)
+            {
+                var a = operand.GetArea(i);
+                bounds = new CellArea(Math.Min(bounds.FirstRow, a.FirstRow), Math.Max(bounds.LastRow, a.LastRow),
+                    Math.Min(bounds.FirstColumn, a.FirstColumn), Math.Max(bounds.LastColumn, a.LastColumn));
+            }
+        }
+    }
+
+    // The intersection operator: the cells both operands share, #NULL! when there are none.
+    private static Operand Intersection(in Operand left, in Operand right)
+    {
+        Span<CellArea> found = stackalloc CellArea[16];
+        int count = 0;
+        for (int i = 0; i < left.AreaCount; i++)
+        {
+            var a = left.GetArea(i);
+            for (int j = 0; j < right.AreaCount; j++)
+            {
+                var b = right.GetArea(j);
+                int firstRow = Math.Max(a.FirstRow, b.FirstRow), lastRow = Math.Min(a.LastRow, b.LastRow);
+                int firstColumn = Math.Max(a.FirstColumn, b.FirstColumn), lastColumn = Math.Min(a.LastColumn, b.LastColumn);
+                if (firstRow <= lastRow && firstColumn <= lastColumn && count < found.Length)
+                {
+                    found[count++] = new CellArea(firstRow, lastRow, firstColumn, lastColumn);
+                }
+            }
+        }
+
+        return count switch
+        {
+            0 => Operand.Of(ExcelError.Null),
+            1 => Operand.Of(found[0]),
+            _ => Operand.Of(found[..count].ToArray()),
+        };
+    }
+}

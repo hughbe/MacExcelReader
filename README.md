@@ -227,8 +227,10 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 
 ## Limitations
 
-- **No calculation.** A new formula's cached value is whatever you set with `SetResult`, and Excel keeps it
-  until something the formula depends on changes. Set
+- **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the 2,979 formulas Excel
+  calculated in the samples, 2,762 come out bit for bit. Functions it does not implement yet (RATE, IRR, MIRR, the
+  database and array functions, NOW, RAND), array formulas, tables and links to other documents keep the result
+  Excel saved, and several math, date and TEXT rules still differ (`tests/Data/calc-differences.txt`). Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.
 - **Formulas from pre-release builds.** Of the 1,282 formulas in Microsoft's samples, 1,243 recompile to the

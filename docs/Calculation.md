@@ -2,8 +2,9 @@
 
 The format records each formula's last result, but not how Excel worked it out. This records what Excel 1.00
 calculates, as measured: 347 formulas in `tests/Data/calc-1.00.txt`, each with the exact double Excel stored
-(samples `Calc 1`, `Calc 2` and `Calc 3`; a test checks the file against them). They are a reference for anyone writing a calculator for these files; the library
-itself does not calculate.
+(samples `Calc 1`, `Calc 2` and `Calc 3`; a test checks the file against them). The library's `ExcelCalculator`
+follows these rules; every formula Excel calculated in the samples comes out bit for bit but those listed in
+`tests/Data/calc-differences.txt`, which its test keeps in step.
 
 ## Method
 
@@ -19,15 +20,22 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   shown as 0.3), `100*1.1` is 110.00000000000001 and `1-0.9` 0.09999999999999998, bit for bit what any IEEE double
   arithmetic gives. Excel's floating point runs in the p-code interpreter's own operations (`fadd`, `fmul`, …); it
   does not call the Macintosh's SANE package.
-* `^` is computed as exp(y·ln x): `2^0.5*2^0.5` is 1.9999999999999996, as exp(0.5·ln 2) squared gives, where a
-  correctly rounded power gives 2.0000000000000004. `0^0` and a negative number to a fractional power are #NUM!.
-  `-2^2` is 4 (the minus binds first) and `2^3^2` is 64 (left to right).
+* `^` (`4a.00`) takes a power of ±0.5 as the square root, multiplies out a whole power by repeated squaring, and
+  works out any other as exp(|y|·ln x), a negative x then being #NUM!; a negative power is the reciprocal of the
+  positive one, or 0 where that overflowed. So `2^0.5*2^0.5` is 1.9999999999999996, `SQRT(2)` (one low, below)
+  squared, where a correctly rounded power gives 2.0000000000000004; `(-2)^2` is exactly 4 and `2^-1074` is 0. `0^0`
+  and a negative number to a fractional power are #NUM!. `-2^2` is 4 (the minus binds first) and `2^3^2` is 64 (left
+  to right).
 * No result is outside the normal double range: overflow (`2^1023*2`, `1E308*10`, `EXP(710)`) is #NUM!, and
   underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!.
 * The built-in functions are Excel's own code and are not correctly rounded: `SQRT(2)` is one unit in the last place
   low (`3FF6A09E667F3BCC`), `EXP(1)` one high, `ATAN(1)*4` and `ATAN2(1,1)` two high. Against correctly rounded
   results (`Calc 3`), `LN` and `LOG10` were exact in all 14 cases, `EXP` in 8 of 9, `SQRT` in 3 of 7 (the others
   one low), and `SIN`, `COS`, `TAN`, `ATAN`, `ACOS` and `ASIN` within 2 units for arguments up to 3.
+* `SQRT` (`49.00`) estimates √x to 32 bits in integer arithmetic (a linear guess from the top 16 bits of the
+  mantissa, refined by Newton steps in 16-bit division, the last dividing all of it), then takes one Newton step in
+  doubles, (x/g + g)/2. That gives every `SQRT` the samples hold, the ones a unit low among them.
+* `SIGN` goes by the sign bit (`2f.03`): `SIGN(0)` is 0, but `SIGN(-0)` is −1.
 * `SIN(PI())` is 1.2246402351403E-16 where the double π gives 1.2246467991473532E-16, so the argument is reduced
   with a π more precise than a double; `COS(PI()/2)` is exactly 2^−52 and `TAN(PI()/2)` 16331326887777000. The
   reduction loses accuracy as the argument grows, `SIN(1E5)` 10 units out and `COS(1E8)` 189, and from somewhere
@@ -99,3 +107,18 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 * A formula just entered starts from 0, whatever its cell held.
 * The settings themselves belong to Excel, not to the sheet: a file's maximum iterations, maximum change and
   iteration flag take effect only when it is the first document opened (spec §6).
+
+## Open questions
+
+What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
+
+* `EXP`, `LN`, `LOG10`, the trigonometric functions and `ATAN2` (`49.01`–`49.06`, `4a.05`–`4a.07`), which, like
+  `SQRT`, are built from the interpreter's IEEE operations and constant tables; the calculator still uses correctly
+  rounded ones, a unit or two out, and `TAN(1E8)` is a number where Excel's is #NUM!.
+* `DATE` outside 1904–2040 and before day 1 (`Calc 2`: `DATE(1904,1,0)` is 15824.73…, see [Excel bugs](ExcelBugs.md)),
+  `DAY(-1)`, and how `MOD` works out its remainder (`MOD(100,0.000001)` is 4.5251888174114E-15, not 0).
+* `TEXT` with formats it gives #VALUE! for, numbers too long to show and dates past its limits (the `TEXT` samples).
+* The order `STDEV`, `VAR`, `NPV`, `PV`, `FV` and `PMT` add up in, a unit in the last place out in a few cases.
+* `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
+  implement yet; such formulas keep their saved results.
+* Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.

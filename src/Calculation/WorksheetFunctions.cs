@@ -1,0 +1,976 @@
+using System.Globalization;
+
+namespace MacExcelReader;
+
+/// <summary>
+/// Excel 1.x's worksheet functions, by function number (spec §15.3). A function the calculator does not implement
+/// leaves the formula unsupported, so it keeps its saved result.
+/// </summary>
+internal static class WorksheetFunctions
+{
+    public static bool TryCall(FormulaEvaluator e, int number, ReadOnlySpan<Operand> a, out Operand result)
+    {
+        result = number switch
+        {
+            0 => Count(e, a),
+            1 => If(e, a),
+            2 => Operand.Of(e.ToValue(a[0]) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable }),
+            3 => Operand.Of(e.ToValue(a[0]).Kind == ExcelValueKind.Error),
+            4 => Aggregate(e, a, Sum),
+            5 => Aggregate(e, a, Average),
+            6 => Aggregate(e, a, Min),
+            7 => Aggregate(e, a, Max),
+            8 => RowOrColumn(e, a, row: true),
+            9 => RowOrColumn(e, a, row: false),
+            10 => Operand.Of(ExcelError.NotAvailable),
+            11 => Npv(e, a),
+            12 => Aggregate(e, a, StandardDeviation),
+            13 => Format(e, a, dollar: true),
+            14 => Format(e, a, dollar: false),
+            15 => Math1(e, a, ExcelMath.Sin),
+            16 => Math1(e, a, ExcelMath.Cos),
+            17 => Math1(e, a, ExcelMath.Tan),
+            18 => Math1(e, a, ExcelMath.Atan),
+            19 => Operand.Of(Math.PI),
+            20 => Math1(e, a, ExcelMath.Sqrt),
+            21 => Math1(e, a, ExcelMath.Exp),
+            22 => Math1(e, a, ExcelMath.Ln),
+            23 => Math1(e, a, ExcelMath.Log10),
+            24 => Number1(e, a, Math.Abs),
+            25 => Number1(e, a, Math.Floor),
+            26 => Number1(e, a, Sign),
+            27 => Round(e, a),
+            28 => Lookup(e, a),
+            29 => Index(e, a),
+            30 => Rept(e, a),
+            31 => Mid(e, a),
+            32 => Text1(e, a, t => Operand.Of(t.Length)),
+            33 => Value(e, a),
+            34 => Operand.Of(true),
+            35 => Operand.Of(false),
+            36 => Logical(e, a, and: true),
+            37 => Logical(e, a, and: false),
+            38 => Not(e, a),
+            39 => Mod(e, a),
+            46 => Aggregate(e, a, Variance),
+            48 => TextFunction(e, a),
+            58 or 59 or 60 or 61 => Annuity(e, a, number),
+            62 => Rate(e, a),
+            63 => Mirr(e, a),
+            64 => Irr(e, a),
+            66 => Match(e, a),
+            67 => Date(e, a),
+            68 => Time(e, a),
+            69 or 70 or 71 or 72 => DatePart(e, a, number),
+            73 or 74 or 75 => TimePart(e, a, number),
+            77 => a[0].Kind == OperandKind.Reference ? Operand.Of(a[0].AreaCount) : Operand.Of(ExcelError.Value),
+            78 => Dimension(a[0], rows: true),
+            79 => Dimension(a[0], rows: false),
+            84 => Search(e, a),
+            103 => Type(e, a[0]),
+            177 => Math2(e, a, ExcelMath.Atan2),
+            178 => Math1(e, a, ExcelMath.Asin),
+            179 => Math1(e, a, ExcelMath.Acos),
+            180 => Choose(e, a),
+            181 => TableLookup(e, a, vertical: false),
+            182 => TableLookup(e, a, vertical: true),
+            187 => Operand.Of(a[0].Kind == OperandKind.Reference),
+            _ => Operand.Missing,
+        };
+
+        return result.Kind != OperandKind.Missing;
+    }
+
+    // ---- Arguments ----------------------------------------------------------------------------------------------
+
+    private static bool TryNumber(FormulaEvaluator e, in Operand operand, out double number, out Operand error)
+    {
+        if (FormulaEvaluator.TryNumber(e.ToValue(operand), out number, out var code))
+        {
+            error = default;
+            return true;
+        }
+
+        error = Operand.Of(code);
+        return false;
+    }
+
+    private static bool TryText(FormulaEvaluator e, in Operand operand, out string text, out Operand error)
+    {
+        if (FormulaEvaluator.TryText(e.ToValue(operand), out text, out var code))
+        {
+            error = default;
+            return true;
+        }
+
+        error = Operand.Of(code);
+        return false;
+    }
+
+    private static Operand Result(FormulaEvaluator e, double value)
+    {
+        value = e.Arithmetic.Round(value);
+        return Operand.Of(value);
+    }
+
+    // The values an argument stands for, cell by cell: a reference's cells, an array's elements, or the value itself.
+    private static void Values(FormulaEvaluator e, in Operand operand, List<(ExcelValue Value, bool Direct)> values)
+    {
+        switch (operand.Kind)
+        {
+            case OperandKind.Reference:
+                for (int i = 0; i < operand.AreaCount; i++)
+                {
+                    var area = operand.GetArea(i);
+                    for (int row = area.FirstRow; row <= area.LastRow; row++)
+                    {
+                        for (int column = area.FirstColumn; column <= area.LastColumn; column++)
+                        {
+                            values.Add((e.CellValue(row, column), false));
+                        }
+                    }
+                }
+
+                break;
+            case OperandKind.Array:
+                foreach (var value in operand.Array!)
+                {
+                    values.Add((value, false));
+                }
+
+                break;
+            case OperandKind.Value:
+                values.Add((operand.Value, true));
+                break;
+        }
+    }
+
+    [ThreadStatic]
+    private static List<(ExcelValue Value, bool Direct)>? t_values;
+
+    [ThreadStatic]
+    private static List<double>? t_numbers;
+
+    // The numbers of a SUM-like function's arguments: a number typed as an argument, TRUE or FALSE, or text that reads
+    // as a number counts; in a reference or array only numbers count. An error is the result.
+    private static bool TryNumbers(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, List<double> numbers, out ExcelError error)
+    {
+        var values = t_values ??= [];
+        error = default;
+        numbers.Clear();
+        foreach (var argument in arguments)
+        {
+            values.Clear();
+            Values(e, argument, values);
+            foreach (var (value, direct) in values)
+            {
+                if (value.Kind == ExcelValueKind.Error)
+                {
+                    error = value.Error;
+                    return false;
+                }
+
+                if (value.Kind == ExcelValueKind.Number)
+                {
+                    numbers.Add(value.Number);
+                }
+                else if (direct && value.Kind != ExcelValueKind.Empty)
+                {
+                    if (!FormulaEvaluator.TryNumber(value, out double number, out error))
+                    {
+                        return false;
+                    }
+
+                    numbers.Add(number);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static Operand Aggregate(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, Func<FormulaEvaluator, List<double>, Operand> function)
+    {
+        var numbers = t_numbers ??= [];
+        return TryNumbers(e, arguments, numbers, out var error) ? function(e, numbers) : Operand.Of(error);
+    }
+
+    private static Operand Sum(FormulaEvaluator e, List<double> numbers)
+    {
+        double total = 0;
+        foreach (double number in numbers)
+        {
+            total = e.Arithmetic.Add(total, number);
+        }
+
+        return Operand.Of(total);
+    }
+
+    private static Operand Average(FormulaEvaluator e, List<double> numbers)
+        => numbers.Count == 0 ? Operand.Of(ExcelError.DivideByZero) : Operand.Of(e.Arithmetic.Divide(Sum(e, numbers).Value.Number, numbers.Count));
+
+    private static Operand Min(FormulaEvaluator e, List<double> numbers)
+    {
+        double min = numbers.Count == 0 ? 0 : double.MaxValue;
+        foreach (double number in numbers)
+        {
+            min = Math.Min(min, number);
+        }
+
+        return Operand.Of(min);
+    }
+
+    private static Operand Max(FormulaEvaluator e, List<double> numbers)
+    {
+        double max = numbers.Count == 0 ? 0 : double.MinValue;
+        foreach (double number in numbers)
+        {
+            max = Math.Max(max, number);
+        }
+
+        return Operand.Of(max);
+    }
+
+    private static Operand Variance(FormulaEvaluator e, List<double> numbers)
+    {
+        if (numbers.Count < 2)
+        {
+            return Operand.Of(ExcelError.DivideByZero);
+        }
+
+        double mean = e.Arithmetic.Divide(Sum(e, numbers).Value.Number, numbers.Count), squares = 0;
+        foreach (double number in numbers)
+        {
+            double d = e.Arithmetic.Subtract(number, mean);
+            squares = e.Arithmetic.Add(squares, e.Arithmetic.Multiply(d, d));
+        }
+
+        return Operand.Of(e.Arithmetic.Divide(squares, numbers.Count - 1));
+    }
+
+    private static Operand StandardDeviation(FormulaEvaluator e, List<double> numbers)
+    {
+        var variance = Variance(e, numbers);
+        return variance.IsError ? variance : Operand.Of(ExcelMath.Sqrt(ref e.Arithmetic, variance.Value.Number));
+    }
+
+    // COUNT counts the numbers among its arguments, and TRUE and FALSE typed as arguments (docs/Calculation.md).
+    private static Operand Count(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var values = t_values ??= [];
+        int count = 0;
+        foreach (var argument in arguments)
+        {
+            values.Clear();
+            Values(e, argument, values);
+            foreach (var (value, direct) in values)
+            {
+                if (value.Kind == ExcelValueKind.Number || (direct && value.Kind == ExcelValueKind.Boolean))
+                {
+                    count++;
+                }
+            }
+        }
+
+        return Operand.Of(count);
+    }
+
+    private static Operand Logical(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool and)
+    {
+        var values = t_values ??= [];
+        bool result = and;
+        foreach (var argument in arguments)
+        {
+            values.Clear();
+            Values(e, argument, values);
+            foreach (var (value, direct) in values)
+            {
+                if (value.Kind == ExcelValueKind.Error)
+                {
+                    return Operand.Of(value.Error);
+                }
+
+                if (!direct && value.Kind is not (ExcelValueKind.Number or ExcelValueKind.Boolean))
+                {
+                    continue;
+                }
+
+                if (!FormulaEvaluator.TryBoolean(value, out bool b, out var error))
+                {
+                    return Operand.Of(error);
+                }
+
+                result = and ? result && b : result || b;
+            }
+        }
+
+        return Operand.Of(result);
+    }
+
+    private static Operand Not(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+        => FormulaEvaluator.TryBoolean(e.ToValue(a[0]), out bool b, out var error) ? Operand.Of(!b) : Operand.Of(error);
+
+    // ---- IF and CHOOSE ------------------------------------------------------------------------------------------
+
+    private static Operand If(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(a[0]), out bool condition, out var error))
+        {
+            return Operand.Of(error);
+        }
+
+        if (condition)
+        {
+            return a.Length > 1 && a[1].Kind != OperandKind.Missing ? a[1] : Operand.Of(true);
+        }
+
+        return a.Length > 2 && a[2].Kind != OperandKind.Missing ? a[2] : Operand.Of(false);
+    }
+
+    // CHOOSE truncates its index (docs/Calculation.md).
+    private static Operand Choose(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double index, out var error))
+        {
+            return error;
+        }
+
+        int i = (int)Math.Truncate(index);
+        return i >= 1 && i < a.Length ? a[i] : Operand.Of(ExcelError.Value);
+    }
+
+    // ---- Numbers ------------------------------------------------------------------------------------------------
+
+    private delegate double MathFunction(ref ExcelArithmetic arithmetic, double x);
+
+    private delegate double MathFunction2(ref ExcelArithmetic arithmetic, double x, double y);
+
+    private static Operand Math1(FormulaEvaluator e, ReadOnlySpan<Operand> a, MathFunction function)
+    {
+        if (!TryNumber(e, a[0], out double x, out var error))
+        {
+            return error;
+        }
+
+        var arithmetic = default(ExcelArithmetic);
+        double result = function(ref arithmetic, x);
+        return arithmetic.Failed ? Operand.Of(arithmetic.Error) : Operand.Of(result);
+    }
+
+    private static Operand Math2(FormulaEvaluator e, ReadOnlySpan<Operand> a, MathFunction2 function)
+    {
+        if (!TryNumber(e, a[0], out double x, out var error) || !TryNumber(e, a[1], out double y, out error))
+        {
+            return error;
+        }
+
+        var arithmetic = default(ExcelArithmetic);
+        double result = function(ref arithmetic, x, y);
+        return arithmetic.Failed ? Operand.Of(arithmetic.Error) : Operand.Of(result);
+    }
+
+    private static Operand Number1(FormulaEvaluator e, ReadOnlySpan<Operand> a, Func<double, double> function)
+        => TryNumber(e, a[0], out double x, out var error) ? Operand.Of(function(x)) : error;
+
+    // SIGN goes by the sign bit (2f.03): 0 is 0, but negative zero (=SIGN(-0)) is -1.
+    private static double Sign(double x) => x == 0 && !double.IsNegative(x) ? 0 : double.IsNegative(x) ? -1 : 1;
+
+    /// <summary>
+    /// ROUND: half away from zero on the decimal value, Excel's 14-digit conversion of the number, so digits past it are
+    /// lost first; a fractional count of digits is truncated (docs/Calculation.md).
+    /// </summary>
+    private static Operand Round(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double x, out var error) || !TryNumber(e, a[1], out double places, out error))
+        {
+            return error;
+        }
+
+        return Operand.Of(RoundDecimal(x, (int)Math.Truncate(places)));
+    }
+
+    internal static double RoundDecimal(double x, int places)
+    {
+        if (x == 0 || double.IsNaN(x))
+        {
+            return x;
+        }
+
+        // The number as its 14 significant digits.
+        var digits = decimal.Parse(x.ToString("E13", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (places >= 0)
+        {
+            return (double)decimal.Round(digits, Math.Min(places, 28), MidpointRounding.AwayFromZero);
+        }
+
+        decimal scale = 1;
+        for (int i = 0; i < -places && i < 28; i++)
+        {
+            scale *= 10;
+        }
+
+        return (double)(decimal.Round(digits / scale, 0, MidpointRounding.AwayFromZero) * scale);
+    }
+
+    /// <summary>
+    /// MOD takes the sign of the divisor; a quotient of 2^27 or more is #NUM! (docs/Calculation.md, <c>MOD Limit</c>).
+    /// </summary>
+    private static Operand Mod(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double x, out var error) || !TryNumber(e, a[1], out double y, out error))
+        {
+            return error;
+        }
+
+        if (y == 0)
+        {
+            return Operand.Of(ExcelError.DivideByZero);
+        }
+
+        double quotient = Math.Floor(x / y);
+        if (Math.Abs(quotient) >= 1 << 27)
+        {
+            return Operand.Of(ExcelError.Number);
+        }
+
+        return Result(e, x - y * quotient);
+    }
+
+    // ---- Text ---------------------------------------------------------------------------------------------------
+
+    private static Operand Text1(FormulaEvaluator e, ReadOnlySpan<Operand> a, Func<string, Operand> function)
+        => TryText(e, a[0], out string text, out var error) ? function(text) : error;
+
+    // REPT: at most 255 characters (docs/Calculation.md).
+    private static Operand Rept(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string text, out var error) || !TryNumber(e, a[1], out double times, out error))
+        {
+            return error;
+        }
+
+        int n = (int)Math.Truncate(times);
+        if (n < 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (text.Length == 0 || n == 0)
+        {
+            return Operand.Of(string.Empty);
+        }
+
+        int length = Math.Min(255, text.Length * Math.Min(n, 256));
+        return Operand.Of(string.Create(length, text, (span, t) =>
+        {
+            for (int i = 0; i < span.Length; i++)
+            {
+                span[i] = t[i % t.Length];
+            }
+        }));
+    }
+
+    // MID from position 0 or with a negative length is #VALUE!; past the end it is empty (docs/Calculation.md).
+    private static Operand Mid(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string text, out var error) || !TryNumber(e, a[1], out double start, out error) || !TryNumber(e, a[2], out double count, out error))
+        {
+            return error;
+        }
+
+        int s = (int)Math.Truncate(start), n = (int)Math.Truncate(count);
+        if (s < 1 || n < 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        return s > text.Length ? Operand.Of(string.Empty) : Operand.Of(text.Substring(s - 1, Math.Min(n, text.Length - s + 1)));
+    }
+
+    private static Operand Value(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var value = e.ToValue(a[0]);
+        return value.Kind switch
+        {
+            ExcelValueKind.Number => Operand.Of(value),
+            ExcelValueKind.Error => Operand.Of(value),
+            ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, out double number) => Operand.Of(number),
+            ExcelValueKind.Empty => Operand.Of(0.0),
+            _ => Operand.Of(ExcelError.Value),
+        };
+    }
+
+    // SEARCH: where one text first appears in another from a position, without regard to case (docs/Calculation.md).
+    private static Operand Search(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryText(e, a[0], out string find, out var error) || !TryText(e, a[1], out string within, out error))
+        {
+            return error;
+        }
+
+        double start = 1;
+        if (a.Length > 2 && a[2].Kind != OperandKind.Missing && !TryNumber(e, a[2], out start, out error))
+        {
+            return error;
+        }
+
+        int s = (int)Math.Truncate(start);
+        if (s < 1 || s > within.Length + 1)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int found = ExcelText.IndexOf(within, find, s - 1);
+        return found < 0 ? Operand.Of(ExcelError.Value) : Operand.Of(found + 1);
+    }
+
+    // TEXT: the number in the format given as text (spec §7).
+    private static Operand TextFunction(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var value = e.ToValue(a[0]);
+        if (!TryText(e, a[1], out string formatText, out var error))
+        {
+            return error;
+        }
+
+        if (!FormulaEvaluator.TryNumber(value, out double number, out var code))
+        {
+            return value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
+        }
+
+        ExcelNumberFormat format;
+        try
+        {
+            format = ExcelNumberFormat.Parse(formatText, e.Version);
+        }
+        catch (FormatException)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        return Operand.Of(format.Format(number));
+    }
+
+    // FIXED and DOLLAR: the number rounded to so many decimals and shown with commas, DOLLAR's with a dollar sign and a
+    // negative in parentheses (docs/Calculation.md).
+    private static Operand Format(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool dollar)
+    {
+        if (!TryNumber(e, a[0], out double number, out var error))
+        {
+            return error;
+        }
+
+        double decimals = 2;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing && !TryNumber(e, a[1], out decimals, out error))
+        {
+            return error;
+        }
+
+        int places = Math.Clamp((int)Math.Truncate(decimals), -127, 127);
+        string body = places > 0 ? "#,##0." + new string('0', places) : "#,##0";
+        string text = dollar ? $"${body};(${body})" : body;
+        var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100);
+        return Operand.Of(format.Format(RoundDecimal(number, places)));
+    }
+
+    // ---- References ---------------------------------------------------------------------------------------------
+
+    private static Operand RowOrColumn(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool row)
+    {
+        if (a.Length == 0 || a[0].Kind == OperandKind.Missing)
+        {
+            return Operand.Of((row ? e.Cell.Row : e.Cell.Column) + 1);
+        }
+
+        if (a[0].Kind != OperandKind.Reference)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var area = a[0].GetArea(0);
+        return Operand.Of((row ? area.FirstRow : area.FirstColumn) + 1);
+    }
+
+    private static Operand Dimension(in Operand operand, bool rows) => operand.Kind switch
+    {
+        OperandKind.Reference => Operand.Of(rows ? operand.GetArea(0).Rows : operand.GetArea(0).Columns),
+        OperandKind.Array => Operand.Of(operand.Array!.GetLength(rows ? 0 : 1)),
+        _ => Operand.Of(1),
+    };
+
+    private static Operand Type(FormulaEvaluator e, in Operand operand)
+    {
+        var value = e.ToValue(operand);
+        return Operand.Of(operand.Kind == OperandKind.Array ? 64 : value.Kind switch
+        {
+            ExcelValueKind.Text => 2,
+            ExcelValueKind.Boolean => 4,
+            ExcelValueKind.Error => 16,
+            _ => 1,
+        });
+    }
+
+    // A grid of values: a reference's first area, an array, or a single value.
+    private readonly struct Grid(FormulaEvaluator e, Operand operand)
+    {
+        public int Rows => operand.Kind switch
+        {
+            OperandKind.Reference => operand.GetArea(0).Rows,
+            OperandKind.Array => operand.Array!.GetLength(0),
+            _ => 1,
+        };
+
+        public int Columns => operand.Kind switch
+        {
+            OperandKind.Reference => operand.GetArea(0).Columns,
+            OperandKind.Array => operand.Array!.GetLength(1),
+            _ => 1,
+        };
+
+        public ExcelValue this[int row, int column] => operand.Kind switch
+        {
+            OperandKind.Reference => e.CellValue(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column),
+            OperandKind.Array => operand.Array![row, column],
+            _ => e.ToValue(operand),
+        };
+
+        public bool IsReference => operand.Kind == OperandKind.Reference;
+
+        public Operand Cell(int row, int column) => IsReference
+            ? Operand.Of(CellArea.Of(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column))
+            : Operand.Of(this[row, column]);
+    }
+
+    // INDEX: the cell or element at a row and column, counting from 1; outside its array #REF! (docs/Calculation.md).
+    private static Operand Index(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var grid = new Grid(e, a[0]);
+        double row = 0, column = 0;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing && !TryNumber(e, a[1], out row, out var error))
+        {
+            return error;
+        }
+
+        if (a.Length > 2 && a[2].Kind != OperandKind.Missing && !TryNumber(e, a[2], out column, out error))
+        {
+            return error;
+        }
+
+        int r = (int)Math.Truncate(row), c = (int)Math.Truncate(column);
+        if (grid.Rows == 1 && a.Length == 2)
+        {
+            (r, c) = (1, r);
+        }
+        else if (c == 0 && grid.Columns == 1)
+        {
+            c = 1;
+        }
+
+        if (r < 1 || c < 1 || r > grid.Rows || c > grid.Columns)
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        return grid.Cell(r - 1, c - 1);
+    }
+
+    // The position of the last value not greater than the one looked up in a sorted vector, as LOOKUP, VLOOKUP and
+    // HLOOKUP and MATCH's type 1 find it; -1 if every value is greater.
+    private static int FindSorted(Grid grid, bool down, ExcelValue value)
+    {
+        int count = down ? grid.Rows : grid.Columns;
+        int found = -1;
+        for (int i = 0; i < count; i++)
+        {
+            var candidate = down ? grid[i, 0] : grid[0, i];
+            if (candidate.IsEmpty)
+            {
+                continue;
+            }
+
+            if (FormulaEvaluator.CompareValues(candidate, value) > 0)
+            {
+                break;
+            }
+
+            found = i;
+        }
+
+        return found;
+    }
+
+    private static Operand Lookup(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var value = e.ToValue(a[0]);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        var vector = new Grid(e, a[1]);
+        if (a.Length == 2)
+        {
+            // An array form: look in the first column (or row, when it is wider than tall) and return from the last.
+            bool down = vector.Rows >= vector.Columns;
+            int i = FindSorted(vector, down, value);
+            return i < 0 ? Operand.Of(ExcelError.NotAvailable) : down ? vector.Cell(i, vector.Columns - 1) : vector.Cell(vector.Rows - 1, i);
+        }
+
+        bool vertical = vector.Columns == 1;
+        int found = FindSorted(vector, vertical, value);
+        if (found < 0)
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
+        var result = new Grid(e, a[2]);
+        return result.Columns == 1 ? (found < result.Rows ? result.Cell(found, 0) : Operand.Of(ExcelError.Reference))
+            : (found < result.Columns ? result.Cell(0, found) : Operand.Of(ExcelError.Reference));
+    }
+
+    private static Operand TableLookup(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool vertical)
+    {
+        var value = e.ToValue(a[0]);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        if (!TryNumber(e, a[2], out double index, out var error))
+        {
+            return error;
+        }
+
+        var table = new Grid(e, a[1]);
+        int n = (int)Math.Truncate(index);
+        if (n < 1 || n > (vertical ? table.Columns : table.Rows))
+        {
+            return Operand.Of(n < 1 ? ExcelError.Value : ExcelError.Reference);
+        }
+
+        int found = FindSorted(table, vertical, value);
+        return found < 0 ? Operand.Of(ExcelError.NotAvailable) : vertical ? table.Cell(found, n - 1) : table.Cell(n - 1, found);
+    }
+
+    // MATCH: type 1 the last value not greater, 0 the first equal (ignoring case), -1 the last not smaller.
+    private static Operand Match(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var value = e.ToValue(a[0]);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        double type = 1;
+        if (a.Length > 2 && a[2].Kind != OperandKind.Missing && !TryNumber(e, a[2], out type, out var error))
+        {
+            return error;
+        }
+
+        var grid = new Grid(e, a[1]);
+        bool down = grid.Columns == 1;
+        int count = down ? grid.Rows : grid.Columns;
+        int found = -1;
+        for (int i = 0; i < count; i++)
+        {
+            var candidate = down ? grid[i, 0] : grid[0, i];
+            if (candidate.IsEmpty)
+            {
+                continue;
+            }
+
+            int order = FormulaEvaluator.CompareValues(candidate, value);
+            if (type == 0)
+            {
+                if (order == 0)
+                {
+                    found = i;
+                    break;
+                }
+            }
+            else if (type > 0 ? order <= 0 : order >= 0)
+            {
+                found = i;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return found < 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
+    }
+
+    // ---- Dates --------------------------------------------------------------------------------------------------
+
+    private static Operand Date(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double y, out var error) || !TryNumber(e, a[1], out double m, out error) || !TryNumber(e, a[2], out double d, out error))
+        {
+            return error;
+        }
+
+        return ExcelDates.TryDate(y, m, d, out double serial) ? Operand.Of(serial) : Operand.Of(ExcelError.Number);
+    }
+
+    // TIME wraps past a day; a negative time is #NUM! (docs/Calculation.md).
+    private static Operand Time(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double h, out var error) || !TryNumber(e, a[1], out double m, out error) || !TryNumber(e, a[2], out double s, out error))
+        {
+            return error;
+        }
+
+        double seconds = Math.Truncate(h) * 3600 + Math.Truncate(m) * 60 + Math.Truncate(s);
+        if (seconds < 0)
+        {
+            return Operand.Of(ExcelError.Number);
+        }
+
+        return Operand.Of(seconds % 86400 / 86400);
+    }
+
+    private static Operand DatePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    {
+        if (!TryNumber(e, a[0], out double serial, out var error))
+        {
+            return error;
+        }
+
+        if (serial < 0 || serial >= ExcelDates.Serial(ExcelDates.LastYear, 12, 31) + 1)
+        {
+            return Operand.Of(ExcelError.Number);
+        }
+
+        // Day 0, 1 January 1904, is a Friday (6).
+        var date = ExcelDates.ToDate(serial);
+        return Operand.Of(number switch
+        {
+            69 => date.Day,
+            70 => date.Month,
+            71 => date.Year,
+            _ => (int)date.DayOfWeek + 1,
+        });
+    }
+
+    private static Operand TimePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    {
+        if (!TryNumber(e, a[0], out double serial, out var error))
+        {
+            return error;
+        }
+
+        if (serial < 0)
+        {
+            return Operand.Of(ExcelError.Number);
+        }
+
+        int seconds = ExcelDates.Seconds(serial);
+        return Operand.Of(number switch
+        {
+            73 => seconds / 3600,
+            74 => seconds / 60 % 60,
+            _ => seconds % 60,
+        });
+    }
+
+    // ---- Finance ------------------------------------------------------------------------------------------------
+
+    private static Operand Npv(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        if (!TryNumber(e, a[0], out double rate, out var error))
+        {
+            return error;
+        }
+
+        var numbers = t_numbers ??= [];
+        if (!TryNumbers(e, a[1..], numbers, out var code))
+        {
+            return Operand.Of(code);
+        }
+
+        double total = 0, factor = 1;
+        foreach (double value in numbers)
+        {
+            factor = e.Arithmetic.Multiply(factor, 1 + rate);
+            total = e.Arithmetic.Add(total, e.Arithmetic.Divide(value, factor));
+        }
+
+        return Operand.Of(total);
+    }
+
+    // PV, FV, NPER and PMT, from the annuity equation pv(1+r)^n + pmt(1+r·type)((1+r)^n − 1)/r + fv = 0.
+    private static Operand Annuity(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    {
+        Span<double> x = stackalloc double[5];
+        for (int i = 0; i < 5; i++)
+        {
+            x[i] = 0;
+            if (i < a.Length && a[i].Kind != OperandKind.Missing && !TryNumber(e, a[i], out x[i], out var error))
+            {
+                return error;
+            }
+        }
+
+        double rate = x[0], type = x[4] != 0 ? 1 : 0;
+        switch (number)
+        {
+            case 58:
+            {
+                var (n, pmt, fv) = (x[1], x[2], x[3]);
+                if (rate == 0)
+                {
+                    return Operand.Of(-(pmt * n + fv));
+                }
+
+                double g = Math.Pow(1 + rate, n);
+                return Result(e, -(fv + pmt * (1 + rate * type) * (g - 1) / rate) / g);
+            }
+
+            case 59:
+            {
+                var (n, pmt, pv) = (x[1], x[2], x[3]);
+                if (rate == 0)
+                {
+                    return Operand.Of(-(pv + pmt * n));
+                }
+
+                double g = Math.Pow(1 + rate, n);
+                return Result(e, -(pv * g + pmt * (1 + rate * type) * (g - 1) / rate));
+            }
+
+            case 60:
+            {
+                var (pmt, pv, fv) = (x[1], x[2], x[3]);
+                if (rate == 0)
+                {
+                    return pmt == 0 ? Operand.Of(ExcelError.DivideByZero) : Operand.Of(-(pv + fv) / pmt);
+                }
+
+                double k = pmt * (1 + rate * type) / rate;
+                double ratio = (k - fv) / (k + pv);
+                return ratio <= 0 ? Operand.Of(ExcelError.Number) : Result(e, Math.Log(ratio) / Math.Log(1 + rate));
+            }
+
+            default:
+            {
+                var (n, pv, fv) = (x[1], x[2], x[3]);
+                if (rate == 0)
+                {
+                    return n == 0 ? Operand.Of(ExcelError.DivideByZero) : Operand.Of(-(pv + fv) / n);
+                }
+
+                double g = Math.Pow(1 + rate, n);
+                return Result(e, -(fv + pv * g) * rate / ((1 + rate * type) * (g - 1)));
+            }
+        }
+    }
+
+    // RATE and IRR are found by iteration; neither is implemented yet, as Excel's own method decides which cases it
+    // finds (docs/Calculation.md).
+    private static Operand Rate(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+
+    private static Operand Irr(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+
+    private static Operand Mirr(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+}
