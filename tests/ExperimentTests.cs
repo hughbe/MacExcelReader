@@ -554,16 +554,16 @@ public class ExperimentTests
     }
 
     [Theory]
-    [InlineData("PROFIT CHART")]
-    [InlineData("CLOCK.CH")]
-    public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string name)
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string path)
     {
-        // The margins either side of the chart area add up to the window's drawing size (spec §16.5, §16.6).
-        var document = ChartDocument.Load(SamplePath(name));
+        // Each margin is half what the chart area leaves of the window's drawing size, rounded down, so an odd twip
+        // left over goes above and left of the chart area (spec §16.5, §16.6). Excel draws the chart area's foot the top
+        // margin up from the drawing's foot, which the Geneva 9 windows' screens show (docs/Display.md).
+        var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        var (top, left) = chart.DrawingMargins;
-        Assert.InRange(document.ChartHeight - (2 * top + chart.ChartArea.Box.Height), -1, 1);
-        Assert.InRange(document.ChartWidth - (2 * left + chart.ChartArea.Box.Width), -1, 1);
+        Assert.Equal(((document.ChartHeight - chart.ChartArea.Box.Height) / 2, (document.ChartWidth - chart.ChartArea.Box.Width) / 2),
+            ((int)chart.DrawingMargins.Top, (int)chart.DrawingMargins.Left));
     }
 
     [Fact]

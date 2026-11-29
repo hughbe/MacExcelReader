@@ -553,8 +553,8 @@ public static class ChartRenderer
     {
         // Chart coordinates are the chart area's, inside the drawing's margins.
         private readonly int _left = chart.DrawingMargins.Left;
-        // The chart area's foot stands the top margin up from the drawing's: the margins are taken as equal (inferred
-        // from windows whose drawing leaves an odd number of twips).
+        // The chart area's foot stands the top margin up from the drawing's, so an odd twip the drawing leaves is above
+        // the chart area (the Geneva 9 windows' screens).
         private readonly int _bottom = chart.DrawingMargins.Top;
 
         public void Paint()

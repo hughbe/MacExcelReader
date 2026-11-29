@@ -657,8 +657,10 @@ coordinate becomes x × (window width − 16) / drawing width, and down, (drawin
 drawing height, both truncated, where the window's size is words 3 and 2 of the chart's window block. A length
 mapped on its own (`32.02`) is truncated the same way, so where Excel draws a line by its length rather than to its
 end, the end can fall a pixel short of the mapped point. The chart's drawing coordinates are the chart area's plus
-the margins (spec §16.5), its foot standing the top margin up from the drawing's even where the drawing leaves an
-odd twip below it **(inferred: windows sized so show it)**.
+the margins (spec §16.5), its foot standing the top margin up from the drawing's. Each margin is half what the chart
+area leaves, rounded down, so where that is odd the spare twip lies above the chart area, not below it: with it
+below, 39 of the windows captured from Excel 1.00, 1.03 and 1.5 differ, the `Draw Geneva 9 Window` charts, sized for
+it, among them.
 
 **Lines.** Every line is QuickDraw's: a one-pixel pen run from the top end down a scanline at a time, each row a
 slab whose edges start half a pixel in and half the slope along and step by the slope, 16.16 fixed point with the
