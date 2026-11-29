@@ -36,6 +36,22 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   mantissa, refined by Newton steps in 16-bit division, the last dividing all of it), then takes one Newton step in
   doubles, (x/g + g)/2. That gives every `SQRT` the samples hold, the ones a unit low among them.
 * `SIGN` goes by the sign bit (`2f.03`): `SIGN(0)` is 0, but `SIGN(-0)` is −1.
+* `LN` (`49.01`) is Cody and Waite's: x = f·2ⁿ with f in [√½, √2), ln f = z + z·w·A(w)/B(w) for z = 2(f − 1)/(f + 1),
+  w = z², worked out with extra precision (z again from f and z split into their leading bits and the rest) and
+  n·ln 2 added in two parts, 0.693359375 and −2.1219444005469058E−4. `LOG10` is `LN` times log₁₀ e (`2f.02`).
+* `EXP` (`49.02`) is Cody and Waite's too: n the nearest whole number to x/ln 2 (halves away from zero), g = x − n·ln 2
+  with ln 2 in the same two parts, then (½ + g·P/(Q − g·P))·2ⁿ⁺¹ with w = g². Above 709.78… it overflows (#NUM!),
+  below −708.39… it is 0, and below 2⁻⁵⁴ it is 1.
+* `SIN`, `COS` and `TAN` (`49.03`–`49.05`) all go through a tangent: the argument (halved for `SIN` and `COS`) less
+  the nearest multiple q of π/2, with π/2 in two parts, 1.5707855224609375 and 1.0804333959119231E−5, which is the
+  "more precise π"; its tangent t from (r + r·w·A(w))/(1 + w·B(w)), and −1/t for an odd q. `SIN` is 2/(t + 1/t),
+  `COS` 1 − 2/(1 + 1/t²) and `TAN` t, so a reduced argument of 2²⁶ or more is #NUM!: `TAN` from 2²⁶, `SIN` and
+  `COS` from 2²⁷. Below 2⁻²⁸ `SIN` is x and `COS` 1.
+* `ATAN` (`49.06`) is Cody and Waite's: past 1 it takes 1/|x|, past 2 − √3 it reduces again, then a rational
+  approximation and π/6, π/2 or π/3 added back. `ATAN2(x,y)` (`4a.05`) is atan(y/x), plus π when x is negative (−π
+  when y is too), ±π/2 on the y axis and #DIV/0! at the origin. `ASIN` (`4a.08`) is atan(x/√((2 − (1 − x))(1 − x)))
+  with Excel's `SQRT`, ±π/2 at ±1; `ACOS` is π/2 less it. These give every one of the 138 math results in
+  `calc-1.00.txt` bit for bit.
 * `SIN(PI())` is 1.2246402351403E-16 where the double π gives 1.2246467991473532E-16, so the argument is reduced
   with a π more precise than a double; `COS(PI()/2)` is exactly 2^−52 and `TAN(PI()/2)` 16331326887777000. The
   reduction loses accuracy as the argument grows, `SIN(1E5)` 10 units out and `COS(1E8)` 189, and from somewhere
@@ -112,9 +128,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* `EXP`, `LN`, `LOG10`, the trigonometric functions and `ATAN2` (`49.01`–`49.06`, `4a.05`–`4a.07`), which, like
-  `SQRT`, are built from the interpreter's IEEE operations and constant tables; the calculator still uses correctly
-  rounded ones, a unit or two out, and `TAN(1E8)` is a number where Excel's is #NUM!.
 * `DATE` outside 1904–2040 and before day 1 (`Calc 2`: `DATE(1904,1,0)` is 15824.73…, see [Excel bugs](ExcelBugs.md)),
   `DAY(-1)`, and how `MOD` works out its remainder (`MOD(100,0.000001)` is 4.5251888174114E-15, not 0).
 * `TEXT` with formats it gives #VALUE! for, numbers too long to show and dates past its limits (the `TEXT` samples).
