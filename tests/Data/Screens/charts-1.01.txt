@@ -1,0 +1,4 @@
+# The French Excel 1.01's chart windows, captured from MAME's Mac Plus under System 3.2 (Excel 1.04's disk) by `dumper excel-test run --excel 1.01`: sample (1.01's save of the 1.00 sample of the same name; the captured window is a second save of it, the same but for bytes left over from memory), window title, and the pixels the renderer draws differently with that System's fonts (docs/Display.md).
+Draw Labels Format Currency 1.01	Test:Draw Labels Format Curren saved	0
+Draw Arrow 1.01	Test:Draw Arrow saved	0
+Draw Labels Format Percent 1.01	Test:Draw Labels Format Percen saved	0

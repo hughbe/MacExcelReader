@@ -555,6 +555,20 @@ public class ExperimentTests
 
     [Theory]
     [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartSetHeader_EndsWithAByteFromMemoryAnd0x11(string path)
+    {
+        // The chart-set header's last word is 0xXX11: a byte left over from memory, never 0 in Excel's saves (the same
+        // chart saved by 1.00, 1.03 and 1.04 has 0x7D, 0x76 and 0x7C), then 0x11, and before it the number of charts
+        // (spec §16.6).
+        var document = ChartDocument.Load(SampleFile(path));
+        var header = document.RawChartSetHeader;
+        Assert.Equal(0x11, header[7]);
+        Assert.NotEqual(0, header[6]);
+        Assert.Equal(document.Charts.Count, (header[4] << 8) | header[5]);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
     public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string path)
     {
         // Each margin is half what the chart area leaves of the window's drawing size, rounded down, so an odd twip
@@ -1699,6 +1713,40 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    // The French Excel 1.01's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.01.txt), drawn as 1.01
+    // draws them, with its own currency format (#,##0 $) and vertical text a W wide.
+    public static TheoryData<string> ChartScreens101() => new(File.ReadLines(ChartScreenIndex101).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex101 => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-1.01.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens101))]
+    public void ChartRendering_MatchesExcel101sScreen(string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex101).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel101);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
     // Excel 1.03's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.03.txt), drawn as 1.03 draws
     // them with that System's fonts, which MACEXCEL_PROGRAM_1_03 (the 1.03 Program disk) holds.
     public static TheoryData<string> ChartScreens103() => new(File.ReadLines(ChartScreenIndex103).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
@@ -1783,6 +1831,25 @@ public class ExperimentTests
 
     // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
     private static readonly Lazy<Rendering.MacFontSet?> System15Fonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5"));
+
+    // Where a sample came from: the 1.00 sample it is a later release's save of ("Draw Clock 1.04", or itself), the
+    // release that saved it, as the library lays it out, and whether it was drawn under System 3.2 (every later
+    // release's save of a 1.00 sample, the French 1.01's included, which ran under Excel 1.04's System).
+    private static (string Original, ExcelVersion Version, bool UnderSystem32) SampleOrigin(string path)
+    {
+        string folder = path[..path.IndexOf('/')], release = folder["Excel ".Length..];
+        var version = release switch
+        {
+            "1.01" => ExcelVersion.Excel101,
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" or "1.06" => ExcelVersion.Excel104,
+            "1.5" => ExcelVersion.Excel150,
+            _ => ExcelVersion.Excel100,
+        };
+        string file = Path.GetFileName(path), suffix = " " + release;
+        bool copy = release != "1.00" && (release == "1.03" ? file.EndsWith(suffix, StringComparison.Ordinal) : IsCopyOf100Sample(path, suffix));
+        return copy ? (file[..^suffix.Length], version, true) : (file, version, release is "1.03" or "1.5");
+    }
 
     // Whether a sample is a later release's save of the Excel 1.00 sample of the same name less the suffix.
     private static bool IsCopyOf100Sample(string path, string suffix)
@@ -2221,10 +2288,13 @@ public class ExperimentTests
         // With an overlay, Excel first works out whether it shares each axis (37.34) and both charts then plot on the
         // range of their data together (37.2f).
         var document = ChartDocument.Load(SampleFile(path));
-        // Excel 1.03's saves of the 1.00 samples ("… 1.03") have the same room as the 1.00 charts they were.
+        // A later release's save of a 1.00 sample has the same room as the 1.00 chart it was, or under System 3.2 as
+        // 1.03's save of it.
         string file = Path.GetFileName(path);
-        string original = file.EndsWith(" 1.03", StringComparison.Ordinal) ? file[..^5] : IsCopyOf100Sample(path, " 1.5") ? file[..^4] : file;
-        int labelSpaces = s_scaleLabelSpaces.GetValueOrDefault(file, s_scaleLabelSpaces.GetValueOrDefault(original, 10));
+        var origin = SampleOrigin(path);
+        int labelSpaces = s_scaleLabelSpaces.TryGetValue(file, out int spaces) ? spaces
+            : origin.UnderSystem32 && s_scaleLabelSpaces.TryGetValue(origin.Original + " 1.03", out spaces) ? spaces
+            : s_scaleLabelSpaces.GetValueOrDefault(origin.Original, 10);
         var saved = Scales(document);
         document.UpdateAutomaticScales(labelSpaces);
         Assert.Equal(saved, Scales(document));
@@ -2258,25 +2328,18 @@ public class ExperimentTests
             return;
         }
 
-        // Excel 1.03's and 1.5's saves of the 1.00 samples ("… 1.03", "… 1.5") were drawn under System 3.2, with its fonts.
-        var version = ExcelVersion.Excel100;
-        if (path.EndsWith(" 1.03", StringComparison.Ordinal))
+        // The later releases' saves of the 1.00 samples ("… 1.01" to "… 1.5") were drawn under System 3.2, with its
+        // fonts: 1.03's from its own disk, the others' from Excel 1.04's.
+        var origin = SampleOrigin(path);
+        var version = origin.Version;
+        if (origin.UnderSystem32)
         {
-            if (System103Fonts.Value is not { } fonts103)
+            if ((path.StartsWith("Excel 1.03/", StringComparison.Ordinal) ? System103Fonts : System15Fonts).Value is not { } system32)
             {
                 return;
             }
 
-            (fonts, version) = (fonts103, ExcelVersion.Excel103);
-        }
-        else if (IsCopyOf100Sample(path, " 1.5"))
-        {
-            if (System15Fonts.Value is not { } fonts15)
-            {
-                return;
-            }
-
-            (fonts, version) = (fonts15, ExcelVersion.Excel150);
+            fonts = system32;
         }
 
         var document = ChartDocument.Load(SampleFile(path));
@@ -2323,7 +2386,7 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
-            && (path.StartsWith("Excel 1.03", StringComparison.Ordinal) || path.StartsWith("Excel 1.5", StringComparison.Ordinal))
+            && !path.StartsWith("Excel 1.00/", StringComparison.Ordinal)
             && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
     }));
 
@@ -2341,7 +2404,7 @@ public class ExperimentTests
 
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        var layout = document.LayOut(chart, fonts, path.StartsWith("Excel 1.5", StringComparison.Ordinal) ? ExcelVersion.Excel150 : ExcelVersion.Excel103);
+        var layout = document.LayOut(chart, fonts, SampleOrigin(path).Version);
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
         Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
         Assert.Equal(chart.ChartArea.Box, layout.ChartArea);

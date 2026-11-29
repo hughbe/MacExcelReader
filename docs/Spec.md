@@ -163,10 +163,10 @@ file records with the function count (§5).
 | Release | Format versions it writes | Functions | What changed |
 |---------|--------------------------|-----------|--------------|
 | 1.00 (September 1985) | 17 | 0–207 | — |
-| 1.01 | 17 | 0–207 | Adds a one-byte extra header (§5) and drops the extra function names (§14), keeping the function-count flag in state word `0x01C` instead (§5, §6). Takes the argument separator and other characters from the system's international settings (§15.4), and moves its words into resources so that it can be translated: function names (§15.3), the built-in names of a new sheet (§11), built-in number formats and format letters (§7), and the workspace file's name (Appendix B). Its code asks for a string by number: below `0x2000` the `STR` resource with that ID, from `0x2000` up item number − `0x2000`, counting from 0, of `STR#` 256. Function table and tokens identical to 1.00's. |
+| 1.01 | 17 | 0–207 | Adds a one-byte extra header (§5) and drops the extra function names (§14), keeping the function-count flag in state word `0x01C` instead (§5, §6). Takes the argument separator and other characters from the system's international settings (§15.4), and moves its words into resources so that it can be translated: function names (§15.3), the built-in names of a new sheet (§11), built-in number formats and format letters (§7), and the workspace file's name (Appendix B). Its code asks for a string by number: below `0x2000` the `STR` resource with that ID, from `0x2000` up item number − `0x2000`, counting from 0, of `STR#` 256. Function table and tokens identical to 1.00's. Its saves of 148 of the 1.00 samples hold what 1.00's did, with its own five names added (§11; the `… 1.01` samples). |
 | 1.03 | 17 | 0–207 | Writes a zero-length name for an external entry that refers to the document itself (§8), and makes its in-memory external entries 16 bytes (§8). Function table and tokens identical to 1.01's. |
-| 1.04 | 17 | 0–208 | Adds CHANGE.LINK (208, a command with up to two text arguments) and a third argument to OPEN, matching the Read Only box its Open dialog gains (Appendix A). Its Save writes the function count as one more than the highest function number a formula uses (§5): 209 for a sheet calling CHANGE.LINK, and 208 for one that calls nothing newer even when the file it opened said 209 (`Changes 1.04`, `No New Functions 1.04` samples). It keeps a document's file reference between saves and flushes the volume after saving, which does not change the bytes written. Embedded code differs from 1.03's only in the import word (§2.3). Compiler and tokens identical to 1.03's. |
-| 1.06 (December 1987) | 17 | 0–208 | Writes the same files as 1.04, with byte-identical embedded code, so its files cannot be told from 1.04's (§2.3); compiler, function table and tokens unchanged (`Changes 1.06` and `No New Functions 1.06` samples). Its other changes are inside the application: a `SIZE` resource for MultiFinder, one routine for all its checks for pending events, and no longer reserving master pointers around Open. |
+| 1.04 | 17 | 0–208 | Adds CHANGE.LINK (208, a command with up to two text arguments) and a third argument to OPEN, matching the Read Only box its Open dialog gains (Appendix A). Its Save writes the function count as one more than the highest function number a formula uses (§5): 209 for a sheet calling CHANGE.LINK, and 208 for one that calls nothing newer even when the file it opened said 209 (`Changes 1.04`, `No New Functions 1.04` samples). It keeps a document's file reference between saves and flushes the volume after saving, which does not change the bytes written. Embedded code differs from 1.03's only in the import word (§2.3). Compiler and tokens identical to 1.03's. Its saves of 148 of the 1.00 samples are 1.03's but for that code and bytes left over from memory (the `… 1.04` samples). |
+| 1.06 (December 1987) | 17 | 0–208 | Writes the same files as 1.04, with byte-identical embedded code, so its files cannot be told from 1.04's (§2.3): its saves of 148 of the 1.00 samples are 1.04's byte for byte for every chart, and for the sheets but for a few bytes left over from memory (the `… 1.06` samples); compiler, function table and tokens unchanged (`Changes 1.06` and `No New Functions 1.06` samples). Its other changes are inside the application: a `SIZE` resource for MultiFinder, one routine for all its checks for pending events, and no longer reserving master pointers around Open. |
 | 1.5 (May 1988) | 17, or 18 when needed | 0–291 | Adds functions 209–291 (tokens `0x39`, `0x3A` for 256 and up, §15.2). Changes the argument rules of eleven more functions (Appendix A; OPEN's had changed in 1.04). Marks charts with more than 102 categories as chart version 1, which earlier releases refuse (§16.2). Adds frozen panes and gridline colours to windows (§13) and text sections, scaling by trailing commas, `@` and colours to number formats (§7). |
 
 The format version is header word 2 (§4). Excel 1.00's Open accepts only version 17, and so do
@@ -574,9 +574,10 @@ Excel 1.00's and 1.5's SYLK exports of `Format Compiler` and `Format Compiler 1.
 
 Built-in formats are not stored in documents; they live in the application's `FRMT` 256 resource in the same
 descriptor-plus-body form. Total formats are capped at 64. The 19 built-ins, by index, in Excel 1.00. A file
-stores only the index, so a translated Excel shows its own built-ins: the French 1.01's 10 and 18 put the day
-first (`d/m/yy`), and its currency formats 5 and 6 put the symbol after the number and show negatives with a
-minus sign. From 1.01 the format compiler also takes the section separator and the format letters from a table
+stores only the index, so a translated Excel shows its own built-ins. The French 1.01's `FRMT` 256 has 1.00's
+descriptors and all but four of its bodies: 5 and 6 are `#,##0 $;-#,##0 $` and `#,##0.00 $;-#,##0.00 $`, the
+currency token after a space and a minus sign for negatives, and 10 and 18 are `d/m/yy` and `d/m/yy h:mm`. The
+currency token shows the System's symbol: `$` under an English System. From 1.01 the format compiler also takes the section separator and the format letters from a table
 of characters, so a translated Excel reads and shows its own
 letters for the same tokens.
 
@@ -2026,8 +2027,9 @@ record, and "reverse order" lives in that record's flags instead of bit 5 above.
 
 ### 16.6 Chart-set header and trailer
 
-The 8-byte chart-set header is three words from memory (two pointers and the number of charts) and the word
-`0x0011`. Open skips it.
+The 8-byte chart-set header is three words from memory (two pointers and the number of charts), then a byte left
+over from memory (`0x6B` to `0x7E` in the samples; the same chart saved three times gave `0x7D`, `0x76` and `0x7C`)
+and the byte `0x11`. Open skips it.
 
 After the last chart:
 

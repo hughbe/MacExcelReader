@@ -34,7 +34,14 @@ public static class ExcelValueFormatter
     /// need the document that defines them; without it, or past its last format, the number is shown as General.
     /// </summary>
     public static string Format(double value, int formatIndex, ExcelDocument? document = null)
-        => FindFormat(formatIndex, document)?.Format(value) ?? FormatGeneral(value);
+        => Format(value, formatIndex, document, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Formats a number with a format index as a given release shows it: the French 1.01 (<see cref="ExcelVersion.Excel101"/>)
+    /// has its own built-in currency and date formats.
+    /// </summary>
+    public static string Format(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
+        => FindFormat(formatIndex, document, version)?.Format(value) ?? FormatGeneral(value);
 
     /// <summary>
     /// Formats a number as <see cref="Format(double, int, ExcelDocument?)"/> does into <paramref name="destination"/>
@@ -100,10 +107,10 @@ public static class ExcelValueFormatter
         }
     }
 
-    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document)
+    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document, ExcelVersion version = ExcelVersion.Excel100)
         => formatIndex < 0 ? null
-            : document is not null ? document.GetNumberFormat(formatIndex)
-            : formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.BuiltIn[formatIndex] : null;
+            : document is not null ? document.GetNumberFormat(formatIndex, version)
+            : formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.GetBuiltIn(version)[formatIndex] : null;
 
     /// <summary>
     /// Formats a number the way the General format does when Excel turns a number into text (as <c>""&amp;A1</c>
@@ -648,7 +655,7 @@ public static class ExcelValueFormatter
             case ExcelValueKind.Number:
             {
                 double number = value.Number;
-                var format = document.GetNumberFormat(numberFormat);
+                var format = document.GetNumberFormat(numberFormat, version);
                 string text;
                 int tail = -1;
                 if (format is null && numberFormat != 0)

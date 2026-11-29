@@ -715,7 +715,7 @@ public static class ChartRenderer
             };
             if (vertical)
             {
-                // As wide as an M, or a W from 1.03 on (33.1b in 1.00, 31.1b in 1.03, 33.1d in 1.5).
+                // As wide as an M, or a W from 1.01 on (33.1b in 1.00 and 1.01, 31.1b in 1.03, 33.1d in 1.5).
                 int column = font.MeasureText(_engine.VerticalColumnCharacter, bold);
                 int x = alignment switch
                 {
@@ -893,7 +893,7 @@ public static class ChartRenderer
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
-                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource);
+                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource, version);
                 if (chart.IsBar)
                 {
                     DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, style);
@@ -929,7 +929,7 @@ public static class ChartRenderer
                 int format = _engine.NumberLabelFormatFor(xAxis: true);
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number, document.NumberFormatSource);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number, document.NumberFormatSource, version);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -1474,7 +1474,7 @@ public static class ChartRenderer
         private string ValueLabel(double value, ChartText template, ChartSeries series)
         {
             Span<char> number = stackalloc char[256];
-            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number, document.NumberFormatSource);
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number, document.NumberFormatSource, version);
             return number[..length].ToString();
         }
 

@@ -138,7 +138,9 @@ returns null outside the grid instead.
 `ExcelValueFormatter` formats values the way Excel shows them, through the tokens of their number format. Pass the
 document so it can use the sheet's own formats (index 19 and up). `GetNumberFormat` finds a cell's format as Excel
 opens it, renumbering indices from a file that counts other than 19 built-in formats (`GetOpenedFormatIndex`), and
-gives null for an index past the document's formats, whose number Excel shows blank:
+gives null for an index past the document's formats, whose number Excel shows blank. The French Excel 1.01, the only
+1.01, has its own built-in currency and date formats; pass `ExcelVersion.Excel101` to `GetNumberFormat`,
+`ExcelValueFormatter.Format` or the renderers to show a file as it does:
 
 ```csharp
 string shown = ExcelValueFormatter.FormatCell(cell, document); // "1/1/84", "$1,000 ", "22-17-023"…
@@ -146,6 +148,8 @@ string drawn = ExcelValueFormatter.FormatCell(cell, document, column: 2); // fit
 ExcelNumberFormat format = document.GetNumberFormat(cell.NumberFormat)!;
 string text = format.ToText();                                 // "00-00-000", as the Format Number dialog shows it
 string fmt = ExcelNumberFormat.BuiltIn[10].ToText();         // "m/d/yy"
+string fr = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[5].ToText(); // "#,##0 $;-#,##0 $", the French 1.01's
+string euros = ExcelValueFormatter.Format(-2, 5, document, ExcelVersion.Excel101); // "-2 $"
 DateTime date = ExcelValueFormatter.ToDateTime(29220);        // 1984-01-01
 double serial = ExcelValueFormatter.ToSerial(DateTime.Today);
 ```

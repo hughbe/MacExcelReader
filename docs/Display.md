@@ -637,9 +637,9 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    axis's, or a bar chart's category axis's) is laid out in a fifth of the chart area's width and takes its box's
    width and 20 twips off the left; one below it, in half the width, takes its box's height and 20 twips off the
    bottom. Vertical text swaps the widths, and stacks its characters, each a line high, in columns an M wide with an
-   n between them (`33.1e`); from Excel 1.03 on the columns are a W wide, for the layout and for drawing (`31.1e`
-   and `31.1b` in 1.03, `33.20` and `33.1d` in 1.5), a pixel more in Geneva 10 (`Draw Arrow 1.03`, `Area Drop
-   Lines`).
+   n between them (`33.1e`); from Excel 1.01 on the columns are a W wide, for the layout and for drawing (`33.1e`
+   and `33.1b` in the French 1.01, `31.1e` and `31.1b` in 1.03, `33.20` and `33.1d` in 1.5), a pixel more in
+   Geneva 10 (`Draw Arrow 1.01`, `Draw Arrow 1.03`, `Area Drop Lines`).
 7. **The provisional plot area** is what is left: Excel counts the tick labels that fit against it (`37.0a`, below),
    works out the scales, and takes the labels' room off it (`37.0e`) to leave the plot area.
 
@@ -828,6 +828,14 @@ exploded slices, legends in every position, data labels, titles, axis titles, Ge
 dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight, minor ticks, medium and thick
 lines, borders, gridlines, drop and hi-lo lines, bordered and shadowed legends, stacked columns' and lines' labels, `CLOCK.CH`, and charts Excel
 made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
+
+**The French Excel 1.01** draws charts as 1.00 does, with its column of vertical text a W wide (above) and its own
+built-in formats (spec §7): its currency formats put the symbol, from the System's international settings, after
+the number and show negatives with a minus sign (`4 $`, `-2 $` under an English System), so labels in them are
+wider than 1.00's (`Draw Labels Format Currency 1.01`, and the category labels of `Draw Arrow 1.01`, which wrap
+`175,000 $` to `175,0` and `00 $`). Its saves of the 1.00 samples lay out as it saved them, and its windows match
+pixel for pixel (`tests/Data/Screens/charts-1.01.txt`). Excel 1.04 and 1.06 write every 1.00 sample's chart as 1.03
+does, but for bytes left over from memory, and lay them out the same.
 
 **Excel 1.03** draws charts the same way, with two differences. A new font descriptor gets the default font Excel
 reads from its resources at start-up (`02.00`, `0d.10` in 1.03), Geneva 10, where 1.00's `0f.10` sets Geneva 9, so

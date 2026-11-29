@@ -274,6 +274,23 @@ public class FormattingTests
     }
 
     [Theory]
+    [InlineData(5, "#,##0 $;-#,##0 $", -1234.5, "-1,235 $")]
+    [InlineData(6, "#,##0.00 $;-#,##0.00 $", 3, "3.00 $")]
+    [InlineData(10, "d/m/yy", 32000, "12/8/91")]
+    [InlineData(18, "d/m/yy h:mm", 32000.5, "12/8/91 12:00")]
+    public void FrenchBuiltInFormats_AreTheFrench101s(int index, string text, double value, string expected)
+    {
+        // The French Excel 1.01's FRMT 256: the currency symbol after the number and a minus sign, the day first. The
+        // others are 1.00's (spec §7); the symbol is the System's ($ under an English one, `Draw Labels Format
+        // Currency 1.01`).
+        var format = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[index];
+        Assert.Equal(text, format.ToText());
+        Assert.Equal(expected, format.Format(value));
+        var french = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101);
+        Assert.Equal([5, 6, 10, 18], Enumerable.Range(0, ExcelNumberFormat.BuiltInCount).Where(i => !french[i].Equals(ExcelNumberFormat.BuiltIn[i])));
+    }
+
+    [Theory]
     [InlineData("WEST GERMANY", "00-00-000", 1234.5, "00-01-235")]
     [InlineData("INSTRUMENT DATA", "### ##0.00", 1234.5, "1 234.50")]
     [InlineData("SURVEY", "0.0\" N\";0.0\" S\";0", -12.25, "12.3 S")]

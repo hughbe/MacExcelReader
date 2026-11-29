@@ -74,11 +74,31 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         Create("0000000D0D0D01", "0F022F0B022F19022013023A16"),
     ];
 
+    // The French Excel 1.01's FRMT 256: 1.00's, but for the currency formats 5 and 6 (#,##0 $;-#,##0 $, the symbol
+    // after the number) and the dates 10 and 18 (d/m/yy, d/m/yy h:mm). The descriptors are 1.00's.
+    private static readonly ExcelNumberFormat[] s_builtIn101 =
+    [
+        .. s_builtIn[..5],
+        Create("0C00000E0C0C00", "03040000070403060102202203040000022D0704030601022022"),
+        Create("0F0000110F0F00", "03040202070403060105060202202203040202022D0704030601050602022022"),
+        .. s_builtIn[7..10],
+        Create("00000007070701", "0B022F0F022F19"),
+        .. s_builtIn[11..18],
+        Create("0000000D0D0D01", "0B022F0F022F19022013023A16"),
+    ];
+
     /// <summary>
     /// Gets Excel's 19 built-in formats, by index, as Excel 1.00's <c>FRMT</c> 256 resource holds them. Files store
     /// only the index (spec §7).
     /// </summary>
     public static IReadOnlyList<ExcelNumberFormat> BuiltIn => s_builtIn;
+
+    /// <summary>
+    /// Gets the built-in formats a release shows a file's format indices in: the French 1.01's own
+    /// (<see cref="ExcelVersion.Excel101"/>), or for every other release <see cref="BuiltIn"/> (spec §7).
+    /// </summary>
+    public static IReadOnlyList<ExcelNumberFormat> GetBuiltIn(ExcelVersion version)
+        => version == ExcelVersion.Excel101 ? s_builtIn101 : s_builtIn;
 
     /// <summary>
     /// Compiles format text, such as <c>#,##0.00;(#,##0.00)</c>, as the given release's Format Number command does

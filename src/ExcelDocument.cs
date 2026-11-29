@@ -167,13 +167,19 @@ public sealed class ExcelDocument
     /// Gets the number format a cell's format index refers to: one of the built-in formats, or one of
     /// <see cref="NumberFormats"/> from 19 on. Returns null for an index past the last format.
     /// </summary>
-    public ExcelNumberFormat? GetNumberFormat(int index)
+    public ExcelNumberFormat? GetNumberFormat(int index) => GetNumberFormat(index, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Gets the number format a cell's format index refers to as a given release shows it: the French 1.01 has its own
+    /// built-in formats (<see cref="ExcelNumberFormat.GetBuiltIn"/>).
+    /// </summary>
+    public ExcelNumberFormat? GetNumberFormat(int index, ExcelVersion version)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         index = GetOpenedFormatIndex(index);
         if (index < ExcelNumberFormat.BuiltIn.Count)
         {
-            return ExcelNumberFormat.BuiltIn[index];
+            return ExcelNumberFormat.GetBuiltIn(version)[index];
         }
 
         index -= ExcelNumberFormat.BuiltIn.Count;

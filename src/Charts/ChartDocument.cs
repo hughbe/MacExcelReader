@@ -31,9 +31,14 @@ public sealed class ChartDocument
     /// <summary>Gets or sets the embedded p-code segment (empty for documents created here).</summary>
     public ReadOnlyMemory<byte> CodeSegment { get; set; }
 
-    // The 8-byte chart-set header: two pointers left over from memory, the number of charts (written from Charts) and
-    // 0x0011. Open skips it; it is kept so that a document writes back byte for byte (spec §16.6).
+    // The 8-byte chart-set header: two pointers left over from memory, the number of charts (written from Charts), a
+    // byte left over from memory and 0x11. Open skips it; it is kept so that a document writes back byte for byte
+    // (spec §16.6).
     private byte[] _chartSetHeader = [0, 0, 0, 0, 0, 1, 0, 0x11];
+
+    /// <summary>Gets the 8-byte chart-set header as read, for diagnostics: words left over from memory, the number of
+    /// charts, and the byte <c>0x11</c> (spec §16.6).</summary>
+    public ReadOnlySpan<byte> RawChartSetHeader => _chartSetHeader;
 
     /// <summary>
     /// Gets the charts in file order: when there is an overlay chart it comes first, then the main chart.
