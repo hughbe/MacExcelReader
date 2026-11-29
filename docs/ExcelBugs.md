@@ -92,7 +92,8 @@ plain width back afterwards only for numbers. After a bold TRUE, FALSE or error,
 in the same redraw of the window is fitted as if it were bold: in a 34-pixel Geneva 10 column 0.486 shows as
 `0.5` instead of `0.49`, and −1626.9319535358 in an 87-pixel one as `-1626.932` instead of `-1626.93195`. The
 next redraw starts with the plain width again, so the same cell can show differently depending on what was
-drawn before it ([Display](Display.md); `Render Random` samples).
+drawn before it ([Display](Display.md); `Render Random` samples). Excel 1.03 fixed it: it puts the plain width
+back after a boolean or error as well.
 
 ## A file cut short before its print section crashes Excel 1.03
 

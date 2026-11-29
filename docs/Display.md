@@ -157,7 +157,9 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
   whatever its alignment, every General number drawn later in the same redraw divides by the bold width (8 in
   Geneva 10, not 7) and may show a digit fewer. Excel draws a window's cells a row at a time, left to right,
   including the nearest cell beyond each edge only where its text runs into view; text is laid out without the
-  global, so bold text does not do this (`Render Random` samples; see Excel bugs). A negative number that rounds to nothing there loses its sign: Excel
+  global, so bold text does not do this (`Render Random` samples; see Excel bugs). Excel 1.03 fixed this: its
+  counterpart, `17.0e`, ends that path by putting the plain width back too (`bra $15FC` where 1.00's `19.0e`
+  branches past the restore), and `Render Random 02` and `08` match 1.03's screen without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
   writes the `-`, finds the digits gone and writes `0` over it. So −123 shows as `0` in a 12- or 15-pixel column
   (*W* = 0), where 123 shows as nothing (see Excel bugs), and a tiny negative number such as −0.0000478 shows as
   `0` with room for no digits at all, never in scientific form.
@@ -304,7 +306,19 @@ Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF
 `2AE`) puts the thumb (value − minimum) × travel ÷ (maximum − minimum) pixels along its travel, the bar's length less
 three times its width (both arrows and the thumb), rounding up only when the remainder is more than half the
 divisor (`46A`), and starts it one arrow in from the bar's end: (column × travel + 127) ÷ 255 for the horizontal
-thumb. The vertical thumb's 17 captured positions follow from this and the values above.
+thumb. The vertical thumb's 17 captured positions follow from this and the values above. Excel 1.03 sets the bars
+the same way, and its captured windows scrolled to rows 2 to 16383 match.
+
+Excel 1.5 runs the bars only over the part of the sheet in use. Each bar's value is its panes' top row or left
+column (`18.01` in 1.5 reads them from window record offsets 186 + 2 × pane and 194 + pane), and `18.0c` in 1.5
+sets the vertical bar's maximum to the larger of the last row in use (state word `0x014` − 1) and 19, and the
+horizontal bar's to the larger of the last column in use (`0x274` − 1) and 7, with the frozen row or column as the
+minimum when the panes are frozen. The Control Manager holds a value past the maximum at the maximum, so a window
+scrolled past the sheet's data shows its thumb at the end (`Render Row 200 1.5`, `Render Scrolled Data 1.5`).
+
+Under System 3.2, the windows of Excel 1.03 and 1.5 have the zoom box described under charts below; their sheet
+windows otherwise draw as above, and 18 captured from each release match (`tests/Data/Screens/sheets-1.03.txt`,
+`sheets-1.5.txt`).
 
 ## Printing and Print Preview
 

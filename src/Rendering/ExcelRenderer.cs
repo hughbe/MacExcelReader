@@ -122,7 +122,8 @@ public static class ExcelRenderer
         DrawWindow(document, window, font, view, options);
         if (options.Frame)
         {
-            DrawFrame(bitmap, width, height, options.Title ?? "Worksheet", fonts.GetFont(0, 12) ?? font);
+            // Excel 1.03 and 1.5's windows, under System 3.2, have a zoom box.
+            DrawFrame(bitmap, width, height, options.Title ?? "Worksheet", fonts.GetFont(0, 12) ?? font, zoomBox: options.Version >= ExcelVersion.Excel103);
         }
 
         return bitmap;
@@ -220,7 +221,19 @@ public static class ExcelRenderer
             view.Fill(down + 1, 0, down + 3, h - 15, false);
         }
 
-        DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0);
+        // Excel 1.5's scroll bars take the pane's top row or left column as their value (18.01 in 1.5) and run to the
+        // sheet's last row or column in use, state words 0x014 and 0x274 less 1, but at least to row 19 and column 7
+        // (18.0c in 1.5). 1.00's and 1.03's run to the sheet's end.
+        Func<int, int, int> rowThumb = (row, travel) => VerticalThumbOffset(row, travel);
+        Func<int, int, int> columnThumb = (column, travel) => HorizontalThumbOffset(column, travel);
+        if (options.Version >= ExcelVersion.Excel150)
+        {
+            var state = document.State;
+            rowThumb = (row, travel) => UsedThumbOffset(row, Math.Max(state.GridRows - 1, 19), travel);
+            columnThumb = (column, travel) => UsedThumbOffset(column, Math.Max(state.GridColumns - 1, 7), travel);
+        }
+
+        DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0, rowThumb, columnThumb);
     }
 
     // Whether a redraw has gone over to the bold digit width (19.0e): Excel 1.00 starts each redraw with the plain one.
@@ -244,29 +257,29 @@ public static class ExcelRenderer
     // The System's scroll bars on the window's right and bottom edges. An unsplit bar starts with Excel's black split
     // box, 4 pixels long; a split one is in two parts, each with an arrow at both ends, the first ending at the
     // split and the second starting 4 pixels after it.
-    private static void DrawScrollBars(ExcelWindow window, View view, int across, int down)
+    private static void DrawScrollBars(ExcelWindow window, View view, int across, int down, Func<int, int, int> rowThumb, Func<int, int, int> columnThumb)
     {
         int w = view.Width, h = view.Height;
         view.Fill(w - 15, -1, w + 1, h - 14, true);
         if (across > 0)
         {
-            VerticalBar(view, -1, across, window.TopRow);
-            VerticalBar(view, across + 4, h - 14, window.TopRowLowerPanes);
+            VerticalBar(view, -1, across, window.TopRow, rowThumb);
+            VerticalBar(view, across + 4, h - 14, window.TopRowLowerPanes, rowThumb);
         }
         else
         {
-            VerticalBar(view, 4, h - 14, window.TopRow);
+            VerticalBar(view, 4, h - 14, window.TopRow, rowThumb);
         }
 
         view.Fill(-1, h - 15, w - 14, h + 1, true);
         if (down > 0)
         {
-            HorizontalBar(view, -1, down, window.LeftColumn);
-            HorizontalBar(view, down + 4, w - 14, window.LeftColumnRightPanes);
+            HorizontalBar(view, -1, down, window.LeftColumn, columnThumb);
+            HorizontalBar(view, down + 4, w - 14, window.LeftColumnRightPanes, columnThumb);
         }
         else
         {
-            HorizontalBar(view, 4, w - 14, window.LeftColumn);
+            HorizontalBar(view, 4, w - 14, window.LeftColumn, columnThumb);
         }
 
         view.Art(s_growBox, w - 15, h - 15);
@@ -274,25 +287,25 @@ public static class ExcelRenderer
 
     // A vertical scroll bar from top to bottom, its border included: the up arrow, a light grey track with the
     // thumb, and the down arrow.
-    private static void VerticalBar(View view, int top, int bottom, int topRow)
+    private static void VerticalBar(View view, int top, int bottom, int topRow, Func<int, int, int> thumb)
     {
         int x = view.Width - 15;
         view.Fill(x + 1, top + 1, x + 15, bottom - 1, false);
         view.Pattern(x + 1, top + 16, x + 15, bottom - 16, LightGray);
         view.Art(s_upArrow, x, top);
-        int offset = VerticalThumbOffset(topRow, bottom - top - 48);
+        int offset = thumb(topRow, bottom - top - 48);
         Thumb(view, x + 1, top + 16 + offset, x + 15, top + 32 + offset);
         view.Art(s_downArrow, x, bottom - 16);
     }
 
     // A horizontal scroll bar from left to right, the same on its side.
-    private static void HorizontalBar(View view, int left, int right, int leftColumn)
+    private static void HorizontalBar(View view, int left, int right, int leftColumn, Func<int, int, int> thumb)
     {
         int y = view.Height - 15;
         view.Fill(left + 1, y + 1, right - 1, y + 15, false);
         view.Pattern(left + 16, y + 1, right - 16, y + 15, LightGray);
         view.Art(s_leftArrow, left, y);
-        int offset = HorizontalThumbOffset(leftColumn, right - left - 48);
+        int offset = thumb(leftColumn, right - left - 48);
         Thumb(view, left + 16 + offset, y + 1, left + 32 + offset, y + 15);
         view.Art(s_rightArrow, right - 16, y);
     }
@@ -600,7 +613,8 @@ public static class ExcelRenderer
             // Excel 1.00 lays a bold value out with the bold digit width and puts the plain one back for numbers but
             // not for TRUE, FALSE and errors, so after a bold one of those the rest of the redraw divides by the bold
             // width (19.0e; docs/Display.md). Text is laid out without it.
-            if (bold && (visible || clipLeft < clipRight) && CellWords.Type(word1) == ExcelCellType.BooleanOrError)
+            if (bold && (visible || clipLeft < clipRight) && CellWords.Type(word1) == ExcelCellType.BooleanOrError
+                && _options.Version < ExcelVersion.Excel103)
             {
                 _digits.Bold = true;
             }
@@ -764,6 +778,9 @@ public static class ExcelRenderer
     /// scrolled to <paramref name="leftColumn"/>: the Control Manager's position for the column out of 255.
     /// </summary>
     public static int HorizontalThumbOffset(int leftColumn, int travel) => ThumbOffset(Math.Clamp(leftColumn, 0, 255), 255, travel);
+
+    // Excel 1.5's thumb: the row or column out of the maximum, which the Control Manager clamps the value to.
+    private static int UsedThumbOffset(int value, int max, int travel) => ThumbOffset(Math.Clamp(value, 0, max), max, travel);
 
     // The System's scroll bar (CDEF 1) places the thumb value × travel ÷ max pixels along its travel, rounding up only
     // when the remainder is more than half of max.

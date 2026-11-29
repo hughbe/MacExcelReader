@@ -1678,6 +1678,52 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    // Excel 1.03's and 1.5's sheet windows captured under System 3.2 (tests/Data/Screens/sheets-1.03.txt and
+    // sheets-1.5.txt), drawn as each release draws them with that System's fonts: a zoom box, no bold digit width
+    // carried over in 1.03 and later, and 1.5's scroll bars running to the sheet's last row and column in use.
+    public static TheoryData<string, string> SheetScreensLater()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in new[] { "1.03", "1.5" })
+        {
+            foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt")).Where(l => !l.StartsWith('#')))
+            {
+                data.Add(release, line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SheetScreensLater))]
+    public void Rendering_MatchesLaterReleasesScreens(string release, string name)
+    {
+        if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
+        {
+            return;
+        }
+
+        string index = Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt");
+        var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var version = release == "1.03" ? ExcelVersion.Excel103 : ExcelVersion.Excel150;
+        var actual = Rendering.ExcelRenderer.Render(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1], Version = version });
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
+    }
+
     private static readonly Lazy<Rendering.MacFontSet?> System103Fonts = new(() => HfsSystemFonts("MACEXCEL_PROGRAM_1_03"));
 
     // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
