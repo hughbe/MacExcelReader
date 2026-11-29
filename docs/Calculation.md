@@ -189,6 +189,27 @@ The macro sheet has to be open: Excel 1.00 names a document from another disk wi
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
 `DocumentResolver` gives.
 
+## Command macros
+
+`ExcelMacroRunner` runs a command macro the way a function macro runs (above), with commands that change the
+documents. `!A1` references in the macro are to the active document. Checked in Excel 1.00 (`Command Macros`, with
+its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Command Macros Input`):
+
+* `SELECT(cells, active cell)` selects cells on the active document; the active cell is the first of the selection
+  unless given. `ACTIVE.CELL()` and `SELECTION()` are references to them.
+* `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
+  style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
+  (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
+  (`=$C$2*2`). Other text is read as a typed entry: a number (`12.5`), TRUE or FALSE, a date, given the m/d/yy
+  format (`1/2/84`), or else text. A number or logical value is entered as it is.
+* `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
+  formula text or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
+* `CLEAR(3)` clears the selection's formulas and values and keeps its formats. `CALCULATE.NOW()` recalculates.
+* `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
+
+Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
+the same results whenever the saved results were up to date.
+
 ## Tables
 
 A table (the TABLE command, spec §12.6) works out one formula again and again with other values in its input cells.
@@ -316,7 +337,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Function macros that use commands or other macro functions than ARGUMENT, RESULT, RETURN, GOTO, HALT,
-  SET.VALUE, CALLER, OFFSET, ABSREF, RELREF, DEREF, GET.FORMULA and GET.NAME; a call to one keeps its saved result.
+* Macro functions and commands beyond those above (GET.CELL, GET.DOCUMENT, COPY, PASTE, INSERT and the rest): a
+  function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

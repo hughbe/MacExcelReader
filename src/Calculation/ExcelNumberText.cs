@@ -10,16 +10,26 @@ internal static class ExcelNumberText
 {
     private static readonly string[] s_months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-    public static bool TryParse(string text, out double value)
+    public static bool TryParse(string text, out double value) => TryParse(text, out value, out _);
+
+    // The same, saying whether the text was a date or time rather than a number.
+    public static bool TryParse(string text, out double value, out bool date)
     {
         var span = text.AsSpan().Trim(' ');
         value = 0;
+        date = false;
         if (span.IsEmpty)
         {
             return false;
         }
 
-        return TryParseNumber(span, out value) || TryParseDateTime(span, out value);
+        if (TryParseNumber(span, out value))
+        {
+            return true;
+        }
+
+        date = TryParseDateTime(span, out value);
+        return date;
     }
 
     // A number: a sign, a dollar sign, then what Excel's scanner reads (11.0d): digits with commas between them, a

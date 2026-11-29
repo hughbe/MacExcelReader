@@ -2326,6 +2326,51 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void CommandMacro_ChangesTheSheetAsExcelDid()
+    {
+        // Excel 1.00 ran Fill (tests/Data/command-macros.txt) on the worksheet in tests/Data/Command Macros Input: SELECT
+        // and FORMULA with R1C1 text and typed values, a refused A1 formula, a GOTO loop, a nested macro, DEFINE.NAME,
+        // CLEAR and DELETE.NAME. The runner, given the same two files, leaves the sheet as Excel saved it.
+        var macros = Load("Excel 1.00/Command Macros/CM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Command Macros Input")));
+        var excel = Load("Excel 1.00/Command Macros/Command Macros");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Fill"));
+        Assert.Equal(new ExcelCellAddress(1, 4), runner.ActiveCell);
+
+        var addresses = new HashSet<ExcelCellAddress>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add(new ExcelCellAddress(cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add(new ExcelCellAddress(cell.Row, cell.Column));
+        }
+
+        foreach (var address in addresses)
+        {
+            // B4 is the list's =1, which Excel did not recalculate: it only recalculates what a change touches.
+            if (address == new ExcelCellAddress(3, 1))
+            {
+                continue;
+            }
+
+            var ours = sheet.Cells.Find(address);
+            var theirs = excel.Cells.Find(address);
+            Assert.Equal(theirs?.Value ?? ExcelValue.Empty, ours?.Value ?? ExcelValue.Empty);
+            Assert.Equal(theirs?.Formula?.ToText(excel), ours?.Formula?.ToText(sheet));
+            Assert.Equal(theirs?.NumberFormat ?? 0, ours?.NumberFormat ?? 0);
+        }
+
+        Assert.Equal("$D$1", sheet.Names.Single(n => n.Name == "Total").GetDefinitionText(sheet));
+        Assert.True(sheet.Names.Single(n => n.Name == "Rate").Definition.IsEmpty);
+        Assert.Equal("=C2+1", sheet.Cells["C3"].Formula!.ToText(sheet));
+        Assert.False(sheet.Cells.Find(ExcelCellAddress.Parse("H2"))?.HasValue ?? false); // =$C$2*2 is A1 text, which FORMULA refuses
+    }
+
+    [Fact]
     public void Tables_AreWorkedOutAsExcelDid()
     {
         // Four tables the TABLE command made in Excel 1.00 (tests/Data/tables-1.00.txt): a column input, a row input,

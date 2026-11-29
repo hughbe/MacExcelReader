@@ -35,6 +35,9 @@
     <Content Include="Data\Extra Header Long">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="Data\Command Macros Input">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Data\Function Names 1.00 Patched">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

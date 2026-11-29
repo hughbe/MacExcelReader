@@ -32,6 +32,9 @@ internal sealed class MacroRun(MacroArgument[] arguments)
     // The cell whose formula called the macro (CALLER).
     public CellArea Caller { get; init; }
 
+    // For a command macro, the documents, selection and active cell it works on.
+    public CommandSession? Session { get; init; }
+
     public ExcelCellAddress? Jump { get; set; }
 }
 
@@ -707,7 +710,7 @@ internal sealed class FormulaEvaluator
             return;
         }
 
-        if (number is 53 or 54 or 55 or 83 or 120 or 171 or 194 && _calculator.CurrentRun is { } run)
+        if (_calculator.CurrentRun is { } run && (number is 53 or 54 or 55 or 83 or 120 or 171 or 194 || (run.Session is not null && CommandSession.Handles(number))))
         {
             _count = start + argumentCount;
             var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
@@ -768,7 +771,7 @@ internal sealed class FormulaEvaluator
         }
 
         var caller = new CellArea(Cell.Row, Cell.Row, Cell.Column, Cell.Column) { Source = Current };
-        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, out var returned, out int resultType))
+        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, _calculator.CurrentRun?.Session, out var returned, out int resultType))
         {
             Unsupported();
             return;
@@ -882,6 +885,8 @@ internal sealed class FormulaEvaluator
                 return Operand.Of(true);
             case 120:
                 return Operand.Of(run.Caller);
+            case not (53 or 54 or 55 or 83 or 120 or 171 or 194):
+                return run.Session!.Command(this, number, a);
             case 194:
             {
                 // SET.VALUE(cells, values): the macro sheet's cells take the values, each the matching element.

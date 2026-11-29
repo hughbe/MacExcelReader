@@ -381,6 +381,15 @@ RESULT, RETURN and GOTO, each formula's result kept in its cell (in the calculat
 call. When you add a linked document's names yourself (`new ExcelExternalDocument("Macros") { Names = { … } }`), list
 them in name order, as Excel looks them up by it.
 
+`ExcelMacroRunner` runs a command macro on documents in memory, changing them as Excel would: `!A1` references in
+the macro are to `ActiveDocument`, `FORMULA` reads R1C1 text, and each change recalculates the document.
+
+```csharp
+var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };
+bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
+Console.WriteLine(runner.ActiveCell);
+```
+
 ```csharp
 var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)
 if (calculator.TryEvaluate(ExcelCellAddress.Parse("B27"), out ExcelValue value)) { … }

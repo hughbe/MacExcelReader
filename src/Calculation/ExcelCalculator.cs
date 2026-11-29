@@ -185,6 +185,12 @@ public sealed class ExcelCalculator
         }
 
         string name = entries[index - 1].Name;
+        if (name == "\0" && CurrentRun?.Session?.Active is { } active)
+        {
+            // While a command macro runs, the active sheet is the document it is working on.
+            return active;
+        }
+
         if (name.Length == 0 || name == "\0")
         {
             return this;
@@ -223,7 +229,7 @@ public sealed class ExcelCalculator
     /// run with its value, converted to RESULT's type; GOTO carries on from another cell; past the last row it is #N/A.
     /// False for a formula the calculator cannot work out.
     /// </summary>
-    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, out Operand returned, out int resultType)
+    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, CommandSession? session, out Operand returned, out int resultType)
     {
         returned = default;
         resultType = 7;
@@ -232,7 +238,7 @@ public sealed class ExcelCalculator
             return false;
         }
 
-        var run = new MacroRun(arguments) { Caller = caller };
+        var run = new MacroRun(arguments) { Caller = caller, Session = session };
         _runs.Push(run);
         try
         {

@@ -81,7 +81,7 @@ public class CalculatorTests
                 }
                 else
                 {
-                    differ.Add($"{folder}/{Path.GetFileName(path)}\t{address}");
+                    differ.Add($"{path.Replace('\\', '/')}\t{address}");
                 }
             }
         }
