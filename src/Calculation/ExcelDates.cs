@@ -1,54 +1,161 @@
 namespace MacExcelReader;
 
 /// <summary>
-/// Excel 1.x's serial dates: days from 1 January 1904 (0) to 31 December 2040, the fraction the time of day
-/// (docs/Calculation.md).
+/// Excel 1.x's serial dates: days from 1 January 1904 (0), the fraction the time of day (docs/Calculation.md). Excel
+/// converts between serials and dates through the Macintosh's seconds since 1904 and the ROM's Date2Secs and
+/// Secs2Date, whose 16- and 32-bit arithmetic decides what a date out of range comes to.
 /// </summary>
 internal static class ExcelDates
 {
-    private static readonly DateOnly s_epoch = new(1904, 1, 1);
-
     public const int FirstYear = 1904;
     public const int LastYear = 2040;
 
-    public static double Serial(int year, int month, int day) => new DateOnly(year, month, day).DayNumber - s_epoch.DayNumber;
+    private const int SecondsPerDay = 86400;
+
+    // Days from 1 January 1904 to a date in range, as Date2Secs counts them.
+    public static double Serial(int year, int month, int day) => ToSeconds(year, month, day) / SecondsPerDay;
 
     /// <summary>
-    /// DATE's rule: a two-digit year adds 1900, and a month or day past the end rolls over into the next; a date
-    /// outside 1904–2040 is #NUM!.
+    /// DATE (<c>2f.0e</c>, <c>11.20</c> in 1.00): a year below 1904 has 1900 added, months past December or before
+    /// January move the year by whole years (truncating, so month 0 stays 0), and a year outside 1904–2040 is #NUM!.
+    /// A day past 28 is counted on from the 1st. The ROM works out the seconds since 1904 in 16-bit days and 32 bits,
+    /// so day 0 or a negative day, or month 0, gives a date far away (docs/ExcelBugs.md).
     /// </summary>
     public static bool TryDate(double year, double month, double day, out double serial)
     {
-        serial = 0;
-        int y = (int)Math.Truncate(year), m = (int)Math.Truncate(month), d = (int)Math.Truncate(day);
-        if (y < 100)
+        int y = ToInteger(year), m = ToInteger(month), d = ToInteger(day);
+        if (y < FirstYear)
         {
             y += 1900;
         }
 
-        // Months roll into years, then days past the end of the month into the months after it.
-        y += Math.DivRem(m - 1, 12, out int monthIndex);
-        if (monthIndex < 0)
+        y += (m - 1) / 12;
+        m = (m - 1) % 12 + 1;
+        if (y is < FirstYear or > LastYear)
         {
-            monthIndex += 12;
-            y--;
+            serial = 0;
+            return false;
         }
 
-        if (y is < FirstYear or > LastYear)
+        int extraDays = 0;
+        if (d > 28)
+        {
+            extraDays = d - 1;
+            d = 1;
+        }
+
+        serial = FromSeconds(ToSeconds(y, m, d), extraDays);
+        return true;
+    }
+
+    /// <summary>
+    /// TIME (<c>2f.0f</c>): a negative part is #NUM!; seconds carry into minutes and minutes into hours, and the hours
+    /// wrap at 24.
+    /// </summary>
+    public static bool TryTime(double hours, double minutes, double seconds, out double serial)
+    {
+        serial = 0;
+        int h = (int)Math.Truncate(hours), m = (int)Math.Truncate(minutes), s = (int)Math.Truncate(seconds);
+        if (h < 0 || m < 0 || s < 0)
         {
             return false;
         }
 
-        serial = Serial(y, monthIndex + 1, 1) + d - 1;
-        return serial >= 0 && serial <= Serial(LastYear, 12, 31);
+        m += s / 60;
+        s %= 60;
+        h += m / 60;
+        m %= 60;
+        if (h < 0 || m < 0)
+        {
+            return false;
+        }
+
+        serial = FromSeconds(ToSeconds(FirstYear, 1, 1) + (uint)((h % 24 * 60 + m) * 60 + s), 0);
+        return true;
     }
 
-    public static DateOnly ToDate(double serial) => s_epoch.AddDays((int)Math.Floor(serial));
-
-    // The time of day in whole seconds, rounded to the nearest second, as HOUR, MINUTE and SECOND take it.
-    public static int Seconds(double serial)
+    // Date2Secs (Mac Plus ROM 0x170CA): the day count is a 16-bit word, the seconds 32 bits, both wrapping.
+    private static uint ToSeconds(int year, int month, int day)
     {
-        double fraction = serial - Math.Floor(serial);
-        return (int)Math.Round(fraction * 86400, MidpointRounding.AwayFromZero) % 86400;
+        ushort days = (ushort)(day - 1 + (int)((((uint)(ushort)(year - FirstYear) * 1461) + 3) >> 2));
+        int m = (short)(month - 1);
+        if (m > 1)
+        {
+            m -= 2;
+            days += (ushort)((year & 3) == 0 ? 60 : 59);
+        }
+
+        // The months before this one, from 3917·m + 52 >> 7 in 16 bits (31 for February).
+        days += (ushort)((ushort)((ushort)((uint)(ushort)m * 3917) + 52) >> 7);
+        return (uint)(days * 43200u * 2);
+    }
+
+    // Excel's conversion of the seconds to days and a fraction (11.20): seconds past 2^31 are taken as 24,855 days on,
+    // and the days are a 16-bit word.
+    private static double FromSeconds(uint seconds, int extraDays)
+    {
+        int remaining = (int)seconds;
+        int days = extraDays;
+        if (remaining < 0)
+        {
+            remaining = unchecked(remaining - 0x7FFFD280);
+            days += 24855;
+            if (remaining < 0)
+            {
+                remaining -= SecondsPerDay;
+                days++;
+            }
+        }
+
+        int whole = remaining / SecondsPerDay;
+        days += whole;
+        remaining -= whole * SecondsPerDay;
+        return (ushort)days + remaining / (double)SecondsPerDay;
+    }
+
+    // A date and time from a serial (09.1b): the serial to the nearest second, then Secs2Date. A count of seconds that
+    // does not fit, or is -1, is not a date.
+    public static bool TryParts(double serial, out DateParts parts)
+    {
+        parts = default;
+        double seconds = Math.Abs((serial + BitConverter.UInt64BitsToDouble(0x3ED845C8A0CE5129)) * SecondsPerDay);
+        if (!(seconds < 4294967296.0) || (uint)seconds == uint.MaxValue)
+        {
+            return false;
+        }
+
+        parts = FromSecondsSince1904((uint)seconds);
+        return true;
+    }
+
+    // The interpreter's conversion of a number to a whole number: its magnitude, truncated, so -1 is 1
+    // (DATE(1984,1,-1) is 1 January 1984, DAY(-1) is 1) (inferred).
+    private static int ToInteger(double value) => (int)Math.Min(Math.Truncate(Math.Abs(value)), int.MaxValue);
+
+    // Secs2Date (Mac Plus ROM 0x17052).
+    private static DateParts FromSecondsSince1904(uint seconds)
+    {
+        uint days = (seconds >> 1) / 43200;
+        uint secondOfDay = ((seconds >> 1) % 43200 << 1) | (seconds & 1);
+        uint fours = days * 4;
+        uint yearIndex = fours / 1461;
+        int dayOfYear = (int)(fours % 1461) >> 2;
+        int leapEnd = (yearIndex & 3) == 0 ? 60 : 59;
+        int firstMonth = 1;
+        if (dayOfYear >= leapEnd)
+        {
+            firstMonth = 3;
+            dayOfYear -= leapEnd;
+        }
+
+        int scaled = (dayOfYear << 7) + 71;
+        int month = scaled / 3919 + firstMonth;
+        int day = (scaled % 3919 >> 7) + 1;
+        return new DateParts(
+            (int)yearIndex + FirstYear, month, day,
+            (int)(secondOfDay / 3600), (int)(secondOfDay % 3600 / 60), (int)(secondOfDay % 60),
+            (int)((days + 5) % 7) + 1);
     }
 }
+
+internal readonly record struct DateParts(int Year, int Month, int Day, int Hour, int Minute, int Second, int Weekday);

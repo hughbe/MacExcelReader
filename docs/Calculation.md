@@ -61,16 +61,32 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   1.01 and `ROUND(2.675,2)` 2.68, though neither is exactly representable. A fractional count of digits is
   truncated: `ROUND(15,-1.5)` is 20. The decimal value is Excel's 14-digit conversion, so digits past it are lost
   first: `ROUND(1E15+0.5,0)` is 1E15. `INT` rounds down (`INT(-2.7)` is −3).
-* `MOD` takes the sign of the divisor: `MOD(-7,3)` is 2 and `MOD(7,-3)` −2. A quotient of 2²⁷ or more is #NUM!:
+* `MOD` (`2f.05`) works out f = ⌊x/y⌋, splits y into its leading 26 bits yh and the rest yl so that f·yh is exact,
+  and gives (x − f·yh) − f·yl: so `MOD(100,0.000001)` is 4.5251888174114E−15, not 0. It takes the sign of the
+  divisor: `MOD(-7,3)` is 2 and `MOD(7,-3)` −2. A quotient of 2²⁷ or more is #NUM!:
   `MOD(134217727,1)` is 0 and `MOD(134217728,1)` #NUM!, `MOD(100,0.000001)` works and `MOD(100,0.0000001)` does
   not, and so do `MOD(1E20,7)`, `MOD(1E10,3)` and `MOD(1E15+1,7)` (`MOD Limit`).
+* `PV`, `FV`, `PMT` and `NPER` (`2f.08`–`2f.0c`) work out g = (1 + rate)ⁿ with the power operator and
+  k = (g − 1)/rate, times (1 + rate) for payments at the start; then PV = −(k·pmt + fv)/g, FV = −(pv·g + k·pmt),
+  PMT = −(pv·g + fv)/k and NPER = ln((c − fv·rate)/(c + pv·rate))/ln(1 + rate) with c = pmt, times (1 + rate) at the
+  start. `NPV` (`4a.03`, `42.00`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor built up by repeated
+  multiplication. `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
+  negative; `STDEV` is its square root.
 * `RATE` without a guess finds 0.0428 for `RATE(10,-100,800)` but gives #NUM! for `RATE(360,-599.55,100000)`,
   whose answer is about 0.005: it does not converge over that many periods.
 
 ## Dates and times
 
 * Serial numbers are days from 1 January 1904 (0), up to 31 December 2040: `DATE(2040,1,1)` is 49674 and
-  `DATE(2041,1,1)` and `DATE(1903,12,31)` are #NUM!. A two-digit year adds 1900.
+  `DATE(2041,1,1)` and `DATE(1903,12,31)` are #NUM!. `DATE` (`2f.0e`, `11.20`) adds 1900 to any year below 1904,
+  moves the year by (month − 1)/12 truncated (so month 0 stays 0), and counts a day past 28 on from the 1st; it then
+  asks the Macintosh ROM's Date2Secs for the seconds since 1904, which counts the days in a 16-bit word and the
+  seconds in 32 bits, both wrapping, and turns the seconds back into days, taking a count past 2³¹ as 24,855 days on.
+  That is where its odd dates come from ([Excel bugs](ExcelBugs.md)). `TIME` (`2f.0f`) is #NUM! for any negative
+  part, carries seconds into minutes and minutes into hours, and wraps the hours at 24.
+* `DAY`, `MONTH`, `YEAR`, `WEEKDAY`, `HOUR`, `MINUTE` and `SECOND` (`09.1b`, `2f.10`) add half a second to the
+  serial, convert it to seconds and split them with the ROM's Secs2Date. The interpreter's conversion of a number to
+  a whole number drops its sign, so `DAY(-1)` is 1 and `DATE(1984,1,-1)` 1 January 1984 **(inferred)**.
 * A month or day past the end rolls over (`DATE(1984,13,1)` is 1 January 1985, `DATE(1984,2,30)` 1 March 1984).
 * `TIME(25,0,0)` wraps to 1:00; a negative time is #NUM!. `HOUR`, `MINUTE` and `SECOND` round the time to the
   nearest second first, so 0.999995 (23:59:59.57) is 0, 0 and 0, and half a second is 1 second.
@@ -129,10 +145,12 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* `DATE` outside 1904–2040 and before day 1 (`Calc 2`: `DATE(1904,1,0)` is 15824.73…, see [Excel bugs](ExcelBugs.md)),
-  `DAY(-1)`, and how `MOD` works out its remainder (`MOD(100,0.000001)` is 4.5251888174114E-15, not 0).
 * `TEXT` with formats it gives #VALUE! for, numbers too long to show and dates past its limits (the `TEXT` samples).
-* The order `STDEV`, `VAR`, `NPV`, `PV`, `FV` and `PMT` add up in, a unit in the last place out in a few cases.
 * `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
   implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
+* An intersection with no cells inside a memory-area token: Excel 1.03's recalculation of `=A1 B1` gave #VALUE!
+  (`Recalculated`), where the compiler marks such an area #NULL! (spec §15.2).
+* Excel's own conversion of number text to a double (`str2num`): `=123456789012350000` is `437B69B4BA630F35` in
+  Excel, `437B69B4BA631043` (the nearest double) in the library's formula parser.
+* Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

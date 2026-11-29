@@ -61,8 +61,7 @@ internal static class WorksheetFunctions
             66 => Match(e, a),
             67 => Date(e, a),
             68 => Time(e, a),
-            69 or 70 or 71 or 72 => DatePart(e, a, number),
-            73 or 74 or 75 => TimePart(e, a, number),
+            >= 69 and <= 75 => DatePart(e, a, number),
             77 => a[0].Kind == OperandKind.Reference ? Operand.Of(a[0].AreaCount) : Operand.Of(ExcelError.Value),
             78 => Dimension(a[0], rows: true),
             79 => Dimension(a[0], rows: false),
@@ -231,6 +230,10 @@ internal static class WorksheetFunctions
         return Operand.Of(max);
     }
 
+    /// <summary>
+    /// VAR (<c>42.08</c>): Σx and Σx² added up value by value, then (Σx² − (Σx)²/n)/(n − 1), 0 if that comes out
+    /// negative; fewer than two values is #DIV/0!.
+    /// </summary>
     private static Operand Variance(FormulaEvaluator e, List<double> numbers)
     {
         if (numbers.Count < 2)
@@ -238,16 +241,19 @@ internal static class WorksheetFunctions
             return Operand.Of(ExcelError.DivideByZero);
         }
 
-        double mean = e.Arithmetic.Divide(Sum(e, numbers).Value.Number, numbers.Count), squares = 0;
+        ref var arithmetic = ref e.Arithmetic;
+        double sum = 0, squares = 0;
         foreach (double number in numbers)
         {
-            double d = e.Arithmetic.Subtract(number, mean);
-            squares = e.Arithmetic.Add(squares, e.Arithmetic.Multiply(d, d));
+            sum = arithmetic.Add(sum, number);
+            squares = arithmetic.Add(arithmetic.Multiply(number, number), squares);
         }
 
-        return Operand.Of(e.Arithmetic.Divide(squares, numbers.Count - 1));
+        double spread = arithmetic.Add(-arithmetic.Divide(arithmetic.Multiply(sum, sum), numbers.Count), squares);
+        return Operand.Of(arithmetic.Divide(spread < 0 ? 0 : spread, numbers.Count - 1));
     }
 
+    // STDEV is Excel's square root of VAR (42.07).
     private static Operand StandardDeviation(FormulaEvaluator e, List<double> numbers)
     {
         var variance = Variance(e, numbers);
@@ -413,7 +419,9 @@ internal static class WorksheetFunctions
     }
 
     /// <summary>
-    /// MOD takes the sign of the divisor; a quotient of 2^27 or more is #NUM! (docs/Calculation.md, <c>MOD Limit</c>).
+    /// MOD (<c>2f.05</c>): x − f·y for f = ⌊x/y⌋, with y split into its leading 26 bits yh and the rest yl so that f·yh
+    /// is exact, (x − f·yh) − f·yl; so it takes the sign of the divisor, and |f| of 2^27 or more is #NUM!
+    /// (docs/Calculation.md, <c>MOD Limit</c>).
     /// </summary>
     private static Operand Mod(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -422,18 +430,21 @@ internal static class WorksheetFunctions
             return error;
         }
 
-        if (y == 0)
+        double quotient = e.Arithmetic.Divide(x, y);
+        if (e.Arithmetic.Failed)
         {
-            return Operand.Of(ExcelError.DivideByZero);
+            return Operand.Of(e.Arithmetic.Error);
         }
 
-        double quotient = Math.Floor(x / y);
-        if (Math.Abs(quotient) >= 1 << 27)
+        double f = Math.Floor(quotient);
+        if (Math.Abs(f) >= 134217728)
         {
             return Operand.Of(ExcelError.Number);
         }
 
-        return Result(e, x - y * quotient);
+        double yh = BitConverter.UInt64BitsToDouble(BitConverter.DoubleToUInt64Bits(y) & ~0x7FFFFFFUL);
+        double yl = y - yh;
+        return Result(e, x - f * yh - f * yl);
     }
 
     // ---- Text ---------------------------------------------------------------------------------------------------
@@ -813,7 +824,7 @@ internal static class WorksheetFunctions
         return ExcelDates.TryDate(y, m, d, out double serial) ? Operand.Of(serial) : Operand.Of(ExcelError.Number);
     }
 
-    // TIME wraps past a day; a negative time is #NUM! (docs/Calculation.md).
+    // TIME: a negative part is #NUM!; the parts carry and the hours wrap at 24 (docs/Calculation.md).
     private static Operand Time(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
         if (!TryNumber(e, a[0], out double h, out var error) || !TryNumber(e, a[1], out double m, out error) || !TryNumber(e, a[2], out double s, out error))
@@ -821,15 +832,11 @@ internal static class WorksheetFunctions
             return error;
         }
 
-        double seconds = Math.Truncate(h) * 3600 + Math.Truncate(m) * 60 + Math.Truncate(s);
-        if (seconds < 0)
-        {
-            return Operand.Of(ExcelError.Number);
-        }
-
-        return Operand.Of(seconds % 86400 / 86400);
+        return ExcelDates.TryTime(h, m, s, out double serial) ? Operand.Of(serial) : Operand.Of(ExcelError.Number);
     }
 
+    // DAY, MONTH, YEAR, WEEKDAY, HOUR, MINUTE and SECOND: the serial to the nearest second, split as the Macintosh
+    // splits seconds since 1904 (09.1b, 2f.10); Sunday is weekday 1.
     private static Operand DatePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
     {
         if (!TryNumber(e, a[0], out double serial, out var error))
@@ -837,45 +844,29 @@ internal static class WorksheetFunctions
             return error;
         }
 
-        if (serial < 0 || serial >= ExcelDates.Serial(ExcelDates.LastYear, 12, 31) + 1)
+        if (!ExcelDates.TryParts(serial, out var parts))
         {
             return Operand.Of(ExcelError.Number);
         }
 
-        // Day 0, 1 January 1904, is a Friday (6).
-        var date = ExcelDates.ToDate(serial);
         return Operand.Of(number switch
         {
-            69 => date.Day,
-            70 => date.Month,
-            71 => date.Year,
-            _ => (int)date.DayOfWeek + 1,
-        });
-    }
-
-    private static Operand TimePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
-    {
-        if (!TryNumber(e, a[0], out double serial, out var error))
-        {
-            return error;
-        }
-
-        if (serial < 0)
-        {
-            return Operand.Of(ExcelError.Number);
-        }
-
-        int seconds = ExcelDates.Seconds(serial);
-        return Operand.Of(number switch
-        {
-            73 => seconds / 3600,
-            74 => seconds / 60 % 60,
-            _ => seconds % 60,
+            69 => parts.Day,
+            70 => parts.Month,
+            71 => parts.Year,
+            72 => parts.Weekday,
+            73 => parts.Hour,
+            74 => parts.Minute,
+            _ => parts.Second,
         });
     }
 
     // ---- Finance ------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// NPV (<c>4a.03</c>, <c>42.00</c>, <c>42.01</c>): the first value as it is, each later one divided by a factor
+    /// multiplied up by g = 1 + rate, the sum then divided by g once: (v₁ + v₂/g + v₃/g² + …)/g.
+    /// </summary>
     private static Operand Npv(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
         if (!TryNumber(e, a[0], out double rate, out var error))
@@ -889,82 +880,85 @@ internal static class WorksheetFunctions
             return Operand.Of(code);
         }
 
-        double total = 0, factor = 1;
-        foreach (double value in numbers)
+        if (numbers.Count == 0)
         {
-            factor = e.Arithmetic.Multiply(factor, 1 + rate);
-            total = e.Arithmetic.Add(total, e.Arithmetic.Divide(value, factor));
+            return Operand.Of(ExcelError.Value);
         }
 
-        return Operand.Of(total);
+        ref var arithmetic = ref e.Arithmetic;
+        double g = arithmetic.Add(1, rate), factor = 1, total = numbers[0];
+        for (int i = 1; i < numbers.Count; i++)
+        {
+            factor = arithmetic.Multiply(factor, g);
+            total = arithmetic.Add(arithmetic.Divide(numbers[i], factor), total);
+        }
+
+        return Settle(e, arithmetic.Divide(total, g));
     }
 
-    // PV, FV, NPER and PMT, from the annuity equation pv(1+r)^n + pmt(1+r·type)((1+r)^n − 1)/r + fv = 0.
+    /// <summary>
+    /// PV, FV, NPER and PMT (<c>2f.08</c>–<c>2f.0c</c>), in Excel's order of operations: g = (1 + rate)^nper by the power
+    /// operator, k = (g − 1)/rate, times (1 + rate) for payments at the start (type ≠ 0); then PV = −(k·pmt + fv)/g,
+    /// FV = −(pv·g + k·pmt), PMT = −(pv·g + fv)/k and NPER = ln((c − fv·rate)/(c + pv·rate))/ln(1 + rate) with
+    /// c = pmt, times (1 + rate) for type ≠ 0. At a rate of 0, PV and FV are −(nper·pmt + the other) and PMT and NPER
+    /// −(pv + fv) over the other.
+    /// </summary>
     private static Operand Annuity(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
     {
         Span<double> x = stackalloc double[5];
-        for (int i = 0; i < 5; i++)
+        x.Clear();
+        for (int i = 0; i < Math.Min(5, a.Length); i++)
         {
-            x[i] = 0;
-            if (i < a.Length && a[i].Kind != OperandKind.Missing && !TryNumber(e, a[i], out x[i], out var error))
+            if (a[i].Kind != OperandKind.Missing && !TryNumber(e, a[i], out x[i], out var error))
             {
                 return error;
             }
         }
 
-        double rate = x[0], type = x[4] != 0 ? 1 : 0;
-        switch (number)
+        ref var arithmetic = ref e.Arithmetic;
+        bool hasFourth = a.Length >= 4, start = a.Length >= 5 && x[4] != 0;
+        double rate = x[0];
+        if (rate == 0)
         {
-            case 58:
+            // PV and FV: -(nper·pmt + fv or pv); PMT and NPER: -(pv + fv)/(nper or pmt).
+            double sum = number is 58 or 59 ? arithmetic.Multiply(x[1], x[2]) : x[2];
+            if (hasFourth)
             {
-                var (n, pmt, fv) = (x[1], x[2], x[3]);
-                if (rate == 0)
-                {
-                    return Operand.Of(-(pmt * n + fv));
-                }
-
-                double g = Math.Pow(1 + rate, n);
-                return Result(e, -(fv + pmt * (1 + rate * type) * (g - 1) / rate) / g);
+                sum = arithmetic.Add(sum, x[3]);
             }
 
-            case 59:
-            {
-                var (n, pmt, pv) = (x[1], x[2], x[3]);
-                if (rate == 0)
-                {
-                    return Operand.Of(-(pv + pmt * n));
-                }
-
-                double g = Math.Pow(1 + rate, n);
-                return Result(e, -(pv * g + pmt * (1 + rate * type) * (g - 1) / rate));
-            }
-
-            case 60:
-            {
-                var (pmt, pv, fv) = (x[1], x[2], x[3]);
-                if (rate == 0)
-                {
-                    return pmt == 0 ? Operand.Of(ExcelError.DivideByZero) : Operand.Of(-(pv + fv) / pmt);
-                }
-
-                double k = pmt * (1 + rate * type) / rate;
-                double ratio = (k - fv) / (k + pv);
-                return ratio <= 0 ? Operand.Of(ExcelError.Number) : Result(e, Math.Log(ratio) / Math.Log(1 + rate));
-            }
-
-            default:
-            {
-                var (n, pv, fv) = (x[1], x[2], x[3]);
-                if (rate == 0)
-                {
-                    return n == 0 ? Operand.Of(ExcelError.DivideByZero) : Operand.Of(-(pv + fv) / n);
-                }
-
-                double g = Math.Pow(1 + rate, n);
-                return Result(e, -(fv + pv * g) * rate / ((1 + rate * type) * (g - 1)));
-            }
+            return Settle(e, -(number is 58 or 59 ? sum : arithmetic.Divide(sum, x[1])));
         }
+
+        double onePlus = arithmetic.Add(rate, 1);
+        if (number == 60)
+        {
+            double c = start ? arithmetic.Multiply(onePlus, x[1]) : x[1];
+            double lnRate = ExcelMath.Ln(ref arithmetic, onePlus);
+            double denominator = arithmetic.Add(arithmetic.Multiply(x[2], rate), c);
+            double numerator = hasFourth ? arithmetic.Add(-arithmetic.Multiply(x[3], rate), c) : c;
+            return Settle(e, arithmetic.Divide(ExcelMath.Ln(ref arithmetic, arithmetic.Divide(numerator, denominator)), lnRate));
+        }
+
+        double g = arithmetic.Power(onePlus, x[1]);
+        double k = arithmetic.Divide(arithmetic.Subtract(g, 1), rate);
+        if (start)
+        {
+            k = arithmetic.Multiply(k, onePlus);
+        }
+
+        double result = number switch
+        {
+            58 => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(k, x[2]), x[3]) : arithmetic.Multiply(k, x[2]), g),
+            59 => hasFourth ? arithmetic.Add(arithmetic.Multiply(x[3], g), arithmetic.Multiply(k, x[2])) : arithmetic.Multiply(k, x[2]),
+            _ => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(x[2], g), x[3]) : arithmetic.Multiply(x[2], g), k),
+        };
+        return Settle(e, -result);
     }
+
+    // A result, or the error the formula's arithmetic flagged.
+    private static Operand Settle(FormulaEvaluator e, double value)
+        => e.Arithmetic.Failed ? Operand.Of(e.Arithmetic.Error) : Operand.Of(value);
 
     // RATE and IRR are found by iteration; neither is implemented yet, as Excel's own method decides which cases it
     // finds (docs/Calculation.md).
