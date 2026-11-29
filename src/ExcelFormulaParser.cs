@@ -1285,6 +1285,12 @@ internal static class ExcelFormulaParser
                     throw new ExcelFormulaSyntaxException($"{function.Name} has no dialog-box form", name.Position);
                 }
 
+                // Excel's compiler takes a chart-only function only in a chart's series formula, which this never compiles.
+                if (function.IsChartOnly)
+                {
+                    throw new ExcelFormulaSyntaxException($"{function.Name} is only for a chart's series formulas", name.Position);
+                }
+
                 if (function.IsVolatile)
                 {
                     _isVolatile = true;

@@ -303,7 +303,8 @@ document.SetArrayFormula(ExcelRange.Parse("C1:C5"), "{=B1:B5*2}");
 ```
 
 Pass the document whenever the formula uses names or external references; otherwise `null` is fine.
-Invalid text raises `ExcelFormulaSyntaxException`, whose `Position` is the zero-based offset of the problem.
+Invalid text raises `ExcelFormulaSyntaxException`, whose `Position` is the zero-based offset of the problem. So does
+SERIES (`IsChartOnly`), which Excel compiles only in a chart's series formulas, never in a sheet's cells.
 
 Name definitions store their indices inside the tokens, so they have their own entry point. They can also be
 unions without parentheses (`=$A$1,$C$3`) and array constants:

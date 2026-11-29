@@ -21,6 +21,18 @@ public class FormulaParserTests
         Assert.Equal(chartOnly, (function.TableFlags & 0x02) != 0);
     }
 
+    [Theory]
+    [InlineData("=SERIES(\"a\",R1C1,R1C2,1)")]
+    [InlineData("=SERIES(,,,1)")]
+    [InlineData("=IF(A1,SERIES(\"a\",A1,B1,1))")]
+    public void ChartOnlyFunctions_AreRefusedOutsideCharts(string text)
+    {
+        // Excel's compiler takes SERIES only in a chart's series formula: 1.00's FORMULA would not enter it in a
+        // macro-sheet cell (Empty Arguments sample, spec §15.3). Every formula the parser compiles is a sheet's.
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text, ExcelDocument.CreateMacroSheet()));
+    }
+
     public static TheoryData<string> Sheets => AllSheets();
 
     /// <summary>
@@ -103,6 +115,22 @@ public class FormulaParserTests
         foreach (var token in FormulaTokens.Enumerate(formula.Expression))
         {
             if (token.Code == FormulaTokens.MemoryArea && formula.Fixups.Length >= 2 && formula.Fixups[0] == 0 && formula.Fixups[1] == 0)
+            {
+                return true;
+            }
+        }
+
+        // A chart-only function (SERIES): the library wrote the "Formulas … Sheet 5" samples from tokens, and Excel kept
+        // them, but its compiler takes SERIES only in a chart.
+        foreach (var token in FormulaTokens.Enumerate(formula.Expression))
+        {
+            int number = token.Code switch
+            {
+                0x21 => formula.Expression[token.Offset + 1],
+                0x22 => formula.Expression[token.Offset + 2],
+                _ => -1,
+            };
+            if (number >= 0 && ExcelFunctions.Get(number) is { IsChartOnly: true })
             {
                 return true;
             }
