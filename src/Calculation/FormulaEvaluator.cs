@@ -1516,7 +1516,9 @@ internal sealed class FormulaEvaluator
             return ExcelValue.FromError(error);
         }
 
-        return a.Length + b.Length > 255 ? ExcelValue.FromError(ExcelError.Value) : string.Concat(a, b);
+        // Text is at most 255 characters: a longer join is cut short (`Joins and Times 1.00`).
+        string joined = string.Concat(a, b);
+        return joined.Length > 255 ? joined[..255] : joined;
     }
 
     // Comparisons return the first error; otherwise numbers sort before text and text before TRUE and FALSE

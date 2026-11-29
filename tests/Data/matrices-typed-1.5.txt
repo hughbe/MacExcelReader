@@ -1,0 +1,47 @@
+# Matrix formulas typed by Excel 1.5 (sheet --type), so the save holds Excel's own compilation (Matrices Typed 1.5).
+value F1 1
+value G1 2
+value F2 3
+value G2 4
+value F4 2
+value G4 0
+value H4 1
+value F5 1
+value G5 3
+value H5 2
+value F6 1
+value G6 1
+value H6 1
+value F8 1
+value G8 2
+value F9 2
+value G9 4
+value F11 1
+value G11 a
+value F12 3
+value G12 4
+value G4 1
+value G6 0
+value H6 0
+recalc 1
+## Matrices typed
+=MDETERM(F1:G2)
+=MDETERM(F4:H6)
+=INDEX(MINVERSE(F1:G2),1,1)
+=INDEX(MINVERSE(F1:G2),2,2)
+=INDEX(MINVERSE(F4:H6),2,3)
+=INDEX(MMULT(F1:G2,F1:G2),2,2)
+=SUM(MMULT(F1:G2,F1:G2))
+=SUM(MINVERSE(F1:G2))
+=MMULT(F1:G2,F1:G2)
+=MINVERSE(F1:G2)
+=MDETERM(F8:G9)
+=SUM(MINVERSE(F8:G9))
+=MDETERM(F11:G12)
+=SUM(TRANSPOSE(F1:G2))
+=INDEX(MINVERSE({4,7;2,6}),1,2)
+=MDETERM({1,2,3;4,5,6;7,8,10})
+=INDEX(MINVERSE({1,2,3;4,5,6;7,8,10}),3,3)
+=MDETERM({0.3,0.7,0.1;0.2,0.9,0.4;0.5,0.6,0.8})
+=INDEX(MINVERSE({0.3,0.7,0.1;0.2,0.9,0.4;0.5,0.6,0.8}),2,1)
+=INDEX(MMULT({0.3,0.7,0.1;0.2,0.9,0.4},{0.5;0.6;0.8}),2,1)

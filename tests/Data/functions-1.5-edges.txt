@@ -1,0 +1,92 @@
+# Edge cases recalculated by Excel 1.5 on opening (Functions 1.5 Edges). After building, the library gave P1:P19 the
+# built-in formats 0-18 and P20 a new 0.000, Q1:Q5 the alignments General, Left, Center, Right and Fill, R1 Right,
+# and column S width 0.
+recalc 1
+value P1 1.5
+value P2 1.5
+value P3 1.5
+value P4 1.5
+value P5 1.5
+value P6 1.5
+value P7 1.5
+value P8 1.5
+value P9 1.5
+value P10 1.5
+value P11 1.5
+value P12 1.5
+value P13 1.5
+value P14 1.5
+value P15 1.5
+value P16 1.5
+value P17 1.5
+value P18 1.5
+value P19 1.5
+value P20 1.5
+value Q1 t
+value Q2 t
+value Q3 t
+value Q4 t
+value Q5 t
+value R1 1.5
+## Edges
+=LOG(10,-2)
+=LOG(0,10)
+=LOG(-1,10)
+=LOG(1,10)
+=LOG(10,10)
+=LOG(1E-300,10)
+=LOG(10,1E-300)
+=DATEVALUE("2/6/2040")
+=DATEVALUE("2/7/2040")
+=DATEVALUE("1/1/2040")
+=DATEVALUE("12/31/2039")
+=DATEVALUE("1/1/1904")
+=DATEVALUE("12/31/1903")
+=DATEVALUE("Feb 6, 2040")
+=DATEVALUE("2/30/84")
+=DATEVALUE("Jan 2, 84")
+=DATEVALUE("Jan 2 1984")
+=DATEVALUE("January 2, 1984")
+=DATEVALUE("Jan-84")
+=TIMEVALUE("23:59")
+=TIMEVALUE("24:00")
+=TIMEVALUE("0:00")
+=TIMEVALUE("12:60")
+=TIMEVALUE("13:30:59.5")
+=TIMEVALUE("12 AM")
+=TIMEVALUE("12:00 AM")
+=TIMEVALUE("13:30 PM")
+=TIMEVALUE("1:30:00 AM")
+=TIMEVALUE("9:05:61")
+=LEN(REPLACE(REPT("a",200),1,0,REPT("b",100)))
+=LEN(SUBSTITUTE(REPT("a",200),"a","bb"))
+=LEN(REPT("a",200)&REPT("b",100))
+=CELL("format",P1)
+=CELL("format",P2)
+=CELL("format",P3)
+=CELL("format",P4)
+=CELL("format",P5)
+=CELL("format",P6)
+=CELL("format",P7)
+=CELL("format",P8)
+=CELL("format",P9)
+=CELL("format",P10)
+=CELL("format",P11)
+=CELL("format",P12)
+=CELL("format",P13)
+=CELL("format",P14)
+=CELL("format",P15)
+=CELL("format",P16)
+=CELL("format",P17)
+=CELL("format",P18)
+=CELL("format",P19)
+=CELL("format",P20)
+=CELL("prefix",Q1)
+=CELL("prefix",Q2)
+=CELL("prefix",Q3)
+=CELL("prefix",Q4)
+=CELL("prefix",Q5)
+=CELL("prefix",R1)
+=CELL("width",S1)
+=CELL("type",Q1)
+=CELL("contents",P1)

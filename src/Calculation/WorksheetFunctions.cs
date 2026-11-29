@@ -72,6 +72,36 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Isnumber => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Number),
             FunctionNumber.Islogical => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Boolean),
             FunctionNumber.Isblank => Operand.Of(FirstCellValue(e, a[0]).Kind == ExcelValueKind.Empty),
+            FunctionNumber.Left or FunctionNumber.Right => LeftOrRight(e, a, left: number == FunctionNumber.Left),
+            FunctionNumber.Find => Find(e, a),
+            FunctionNumber.Replace => Replace(e, a),
+            FunctionNumber.Substitute => Substitute(e, a),
+            FunctionNumber.Code => Text1(e, a, Code),
+            FunctionNumber.Char => Char(e, a),
+            FunctionNumber.Upper or FunctionNumber.Lower => Text1(e, a, t => ChangeCase(t, upper: number == FunctionNumber.Upper)),
+            FunctionNumber.Proper => Text1(e, a, Proper),
+            FunctionNumber.Trim => Text1(e, a, Trim),
+            FunctionNumber.Clean => Text1(e, a, Clean),
+            FunctionNumber.Exact => Exact(e, a),
+            FunctionNumber.T => T(e, a[0]),
+            FunctionNumber.N => N(e, a[0]),
+            FunctionNumber.Datevalue or FunctionNumber.Timevalue => DateOrTimeValue(e, a, date: number == FunctionNumber.Datevalue),
+            FunctionNumber.Log => Log(e, a),
+            FunctionNumber.Trunc => Number1(e, a, Math.Truncate),
+            FunctionNumber.Fact => Fact(e, a),
+            FunctionNumber.Mdeterm => Mdeterm(e, a),
+            FunctionNumber.Minverse => Minverse(e, a),
+            FunctionNumber.Mmult => Mmult(e, a),
+            FunctionNumber.Sln => Sln(e, a),
+            FunctionNumber.Syd => Syd(e, a),
+            FunctionNumber.Ddb => Ddb(e, a),
+            FunctionNumber.Ipmt or FunctionNumber.Ppmt => InterestOrPrincipal(e, a, interest: number == FunctionNumber.Ipmt),
+            FunctionNumber.Product => Aggregate(e, a, Product),
+            FunctionNumber.Counta => CountAll(e, a),
+            FunctionNumber.Stdevp => Aggregate(e, a, PopulationStandardDeviation),
+            FunctionNumber.Varp => Aggregate(e, a, PopulationVariance),
+            FunctionNumber.Dproduct or FunctionNumber.Dcounta or FunctionNumber.Dstdevp or FunctionNumber.Dvarp => Database(e, a, number),
+            FunctionNumber.Cell => Cell(e, a),
             FunctionNumber.GetCell => GetCell(e, a),
             FunctionNumber.GetDocument => GetDocument(e, a),
             FunctionNumber.GetWindow => GetWindow(e, a),
@@ -747,6 +777,12 @@ internal static partial class WorksheetFunctions
     // INDEX: the cell or element at a row and column, counting from 1; outside its array #REF! (docs/Calculation.md).
     private static Operand Index(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
+        if (a[0].IsError)
+        {
+            // An error in place of the array is the result (INDEX(MINVERSE(singular),2,3) is #NUM!, Excel 1.5).
+            return a[0];
+        }
+
         var grid = new Grid(e, a[0]);
         double row = 0, column = 0;
         if (a.Length > 1 && a[1].Kind != OperandKind.Missing && !TryNumber(e, a[1], out row, out var error))

@@ -767,6 +767,13 @@ public sealed class ExcelDocument
     /// </summary>
     internal void UpdateExtent()
     {
+        // Cells untouched since reading keep the table Excel saved them in, whatever size the rules below would give
+        // (Excel 1.5 saved `Functions 1.5 Edges` without the column a CELL formula refers to).
+        if (Cells.IsUntouched)
+        {
+            return;
+        }
+
         int rows = Cells.ColumnCount == 0 ? 0 : Cells.RowCount;
         int columns = rows == 0 ? 0 : Cells.ColumnCount;
 

@@ -60,7 +60,12 @@ public class CalculatorTests
             // Linked documents are the samples of the same name in the same folder (Microsoft's samples link to each
             // other: QUARTER TEMPLATE to GREAT BRITAIN and the rest, BREAKEVEN to CASHBUDGET, INVOICE TEMPLATE to
             // INVENTORY).
-            var calculator = new ExcelCalculator(document, VersionOf(folder)) { DocumentResolver = name => LinkedSample(path, name) };
+            // The clock reads the day the Excel 1.5 samples were saved, for DATEVALUE of a date with no year.
+            var calculator = new ExcelCalculator(document, VersionOf(folder))
+            {
+                DocumentResolver = name => LinkedSample(path, name),
+                TimeProvider = new SampleDay(),
+            };
             foreach (var cell in document.Cells.NonEmptyCells)
             {
                 if (document.Cells[cell.Row, cell.Column].Formula is not { } formula
@@ -89,6 +94,13 @@ public class CalculatorTests
         Assert.Empty(differ.Except(known));
         Assert.Empty(known.Except(differ));
         Assert.True(same > 2700, $"{same} formulas match");
+    }
+
+    private sealed class SampleDay : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     private static bool Same(ExcelValue a, ExcelValue b) => a.Kind == b.Kind && (a.Kind == ExcelValueKind.Number

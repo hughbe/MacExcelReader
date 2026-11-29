@@ -28,8 +28,34 @@ internal static class ExcelNumberText
             return true;
         }
 
-        date = TryParseDateTime(span, out value);
+        date = TryParseDateTime(span, DateTime.Today.Year, out value);
         return date;
+    }
+
+    /// <summary>
+    /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
+    /// is in <paramref name="year"/>.
+    /// </summary>
+    public static bool TryParseDateValue(string text, int year, out double serial)
+    {
+        var span = text.AsSpan().Trim(' ');
+        serial = 0;
+        return !span.IsEmpty && TryParseDateTime(span, year, out serial);
+    }
+
+    // mmm d, yyyy (or yy).
+    private static bool TryParseWrittenDate(ReadOnlySpan<char> span, out double serial)
+    {
+        serial = 0;
+        int space = span.IndexOf(' ');
+        int comma = span.IndexOf(',');
+        if (space <= 0 || comma <= space || !TryMonth(span[..space], out int month)
+            || !TryInt(span[(space + 1)..comma], out int day) || !TryInt(span[(comma + 1)..], out int year))
+        {
+            return false;
+        }
+
+        return TryDate(year, month, day, out serial);
     }
 
     // A number: a sign, a dollar sign, then what Excel's scanner reads (11.0d): digits with commas between them, a
@@ -72,12 +98,13 @@ internal static class ExcelNumberText
         return true;
     }
 
-    // A date (m/d/yy, d-mmm-yy, d-mmm, mmm-yy), a time (h:mm, h:mm:ss, with AM or PM), or a date and a time.
-    private static bool TryParseDateTime(ReadOnlySpan<char> span, out double value)
+    // A date (m/d/yy, d-mmm-yy, d-mmm, mmm-yy, mmm d, yyyy), a time (h:mm, h:mm:ss, h with AM or PM), or a date and a
+    // time.
+    private static bool TryParseDateTime(ReadOnlySpan<char> span, int defaultYear, out double value)
     {
         value = 0;
         int space = span.IndexOf(' ');
-        if (space > 0 && TryParseDate(span[..space], out double date))
+        if (space > 0 && TryParseDate(span[..space], defaultYear, out double date))
         {
             if (!TryParseTime(span[(space + 1)..].TrimStart(' '), out double time))
             {
@@ -88,10 +115,10 @@ internal static class ExcelNumberText
             return true;
         }
 
-        return TryParseDate(span, out value) || TryParseTime(span, out value);
+        return TryParseDate(span, defaultYear, out value) || TryParseTime(span, out value) || TryParseWrittenDate(span, out value);
     }
 
-    private static bool TryParseDate(ReadOnlySpan<char> span, out double serial)
+    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out double serial)
     {
         serial = 0;
         Span<Range> parts = stackalloc Range[4];
@@ -102,7 +129,7 @@ internal static class ExcelNumberText
             return false;
         }
 
-        int year = DateTime.Today.Year, month, day;
+        int year = defaultYear, month, day;
         if (separator == '/')
         {
             if (!TryInt(span[parts[0]], out month) || !TryInt(span[parts[1]], out day) || (count == 3 && !TryInt(span[parts[2]], out year)))
@@ -125,12 +152,25 @@ internal static class ExcelNumberText
             return false;
         }
 
+        return TryDate(year, month, day, out serial);
+    }
+
+    private static bool TryDate(int year, int month, int day, out double serial)
+    {
+        serial = 0;
         if (year < 100)
         {
             year += 1900;
         }
 
         if (month is < 1 or > 12 || day < 1 || year is < 1904 or > 2040 || day > DateTime.DaysInMonth(year, month))
+        {
+            return false;
+        }
+
+        // The Macintosh's date routines count seconds from 1904 in 32 bits, which ends on 6 February 2040 (Display.md):
+        // a later date is refused (`Joins and Times 1.00`).
+        if (new DateTime(year, month, day) > new DateTime(2040, 2, 6))
         {
             return false;
         }
@@ -150,15 +190,13 @@ internal static class ExcelNumberText
             hourOffset = hourOffset == 0 ? -1 : hourOffset;
         }
 
+        // h:mm, h:mm:ss in whole seconds, or with AM or PM an hour alone (`12 AM`); 24:00 and 13:30:59.5 are refused
+        // (`Joins and Times 1.00`, `Functions 1.5 Edges`).
         Span<Range> parts = stackalloc Range[4];
         int count = span.Split(parts, ':');
-        if (count is < 2 or > 3 || !TryInt(span[parts[0]], out int hour) || !TryInt(span[parts[1]], out int minute))
-        {
-            return false;
-        }
-
-        double second = 0;
-        if (count == 3 && !double.TryParse(span[parts[2]], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out second))
+        int minute = 0, second = 0;
+        if (count is < 1 or > 3 || (count == 1 && hourOffset == 0) || !TryInt(span[parts[0]], out int hour)
+            || (count > 1 && !TryInt(span[parts[1]], out minute)) || (count == 3 && !TryInt(span[parts[2]], out second)))
         {
             return false;
         }
@@ -173,12 +211,12 @@ internal static class ExcelNumberText
             hour = hour % 12 + (hourOffset > 0 ? 12 : 0);
         }
 
-        if (minute > 59 || second >= 60)
+        if (hour > 23 || minute > 59 || second > 59)
         {
             return false;
         }
 
-        time = (hour * 3600 + minute * 60 + second) / 86400;
+        time = (hour * 3600 + minute * 60 + second) / 86400.0;
         return true;
     }
 

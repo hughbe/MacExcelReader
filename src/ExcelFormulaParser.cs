@@ -1588,9 +1588,12 @@ internal static class ExcelFormulaParser
         private static Context OperatorContext(Context parent)
             => Context.Operator with { InArrayArgument = parent.Kind == ContextKind.Operator ? parent.InArrayArgument : AcceptsArrays(parent) };
 
+        // An argument that accepts arrays and nothing else (MDETERM, MINVERSE and MMULT's, 0x40) takes a reference in
+        // array class wherever it is: Excel 1.5 compiles =MDETERM(F1:G2) as 65 … 41 E5 (`Matrices Typed 1.5`).
         private readonly int OperandClass(Context context) => InArrayFormula(context, context.Kind switch
         {
             ContextKind.DefinitionTop or ContextKind.Range or ContextKind.MacroTarget => ReferenceClass,
+            ContextKind.Argument or ContextKind.IfArgument when (context.Accepts & ~ExcelValueTypes.EmptyMeansOmitted) == ExcelValueTypes.Array => ArrayClass,
             ContextKind.Argument or ContextKind.IfArgument => (context.Accepts & ExcelValueTypes.Reference) != 0 ? ReferenceClass : ValueClass,
             _ => ValueClass,
         });

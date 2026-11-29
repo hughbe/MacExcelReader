@@ -1497,6 +1497,11 @@ FORMULA alike; `formulas-1.5`, Excel 1.5). The macro sheets of the 1.00 disk (`C
 1.00's compiler gives value class there, so those tokens were compiled by another build than the one that saved
 them; a reader decompiles both the same way.
 
+An argument that accepts arrays and nothing else (type `0x40`: MDETERM, MINVERSE and MMULT, Excel 1.5) takes a
+reference in array class wherever it is: Excel 1.5 compiles `=MDETERM(F1:G2)` as `65 … 41 E5` and
+`=INDEX(MINVERSE(F1:G2),1,1)` with the area in array class too, where TRANSPOSE's argument (`0x47`) keeps value
+class (`Matrices Typed 1.5`, typed into Excel).
+
 **Array formulas and name definitions.** In a name definition, operands of operators and arguments that accept
 arrays (type bit `0x40`) take array class where the rules above give value class. In the shared expression of
 an array formula (§12.6), arguments that accept arrays do too, and operands of operators only where the
@@ -2435,6 +2440,9 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
+* Which references grow a worksheet's table (§6.1): Excel 1.5 saved `Functions 1.5 Edges`, whose `=CELL("width",S1)`
+  refers to S1 in a hidden column, with 18 columns, not covering S **(unknown)**: whether information functions'
+  references, hidden columns or Excel 1.5 itself make the difference.
 
 ---
 

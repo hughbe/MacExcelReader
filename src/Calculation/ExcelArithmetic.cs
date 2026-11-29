@@ -16,7 +16,10 @@ internal struct ExcelArithmetic
     // The error the flags stand for: #DIV/0! when a division by zero was flagged, otherwise #NUM! (4a.00's ending).
     public readonly ExcelError Error => DivideByZero ? ExcelError.DivideByZero : ExcelError.Number;
 
-    public double Add(double a, double b) => double.IsFinite(a) && double.IsFinite(b) ? Round(a + b) : AddUnpacked(a, b);
+    public double Add(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && !IsZero(a) && !IsZero(b) ? Round(a + b) : AddUnpacked(a, b);
+
+    // Excel's floating point takes a number whose exponent field is 0 as zero: ±0, and the denormals it never makes.
+    private static bool IsZero(double x) => (BitConverter.DoubleToInt64Bits(x) & 0x7FF0_0000_0000_0000L) == 0;
 
     /// <summary>
     /// The interpreter's negation (CODE 1 <c>0x22fe</c> in 1.00): it flips the sign bit unless the top 16 bits are 0,
@@ -29,10 +32,16 @@ internal struct ExcelArithmetic
     /// </summary>
     public static int Sign(double x) => Math.Sign((short)(BitConverter.DoubleToInt64Bits(x) >> 48));
 
-    public double Subtract(double a, double b) => double.IsFinite(a) && double.IsFinite(b) ? Round(a - b) : AddUnpacked(a, -b);
+    public double Subtract(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && !IsZero(a) && !IsZero(b) ? Round(a - b) : AddUnpacked(a, -b);
 
     public double Multiply(double a, double b)
     {
+        if (IsZero(a) || IsZero(b))
+        {
+            // A zero operand gives +0, whatever the signs (0x20fe).
+            return 0;
+        }
+
         if (double.IsFinite(a) && double.IsFinite(b))
         {
             return Round(a * b);
@@ -46,9 +55,15 @@ internal struct ExcelArithmetic
 
     public double Divide(double a, double b)
     {
-        if (b == 0)
+        if (IsZero(b))
         {
             DivideByZero = true;
+            return 0;
+        }
+
+        if (IsZero(a))
+        {
+            // A zero dividend gives +0 (0x2222).
             return 0;
         }
 
@@ -98,9 +113,9 @@ internal struct ExcelArithmetic
         return BitConverter.Int64BitsToDouble(fraction | ((long)exponent << 52) | (negative ? long.MinValue : 0));
     }
 
-    // fadd (CODE 1 0x1f5a; fsub flips the second operand's sign first): the larger in magnitude is the result as it is
-    // when the other is 0 or 55 or more binary places smaller, so an infinity or NaN plus a number it dwarfs comes back
-    // unchanged; otherwise the two are added and packed.
+    // fadd (CODE 1 0x1f5a; fsub flips the second operand's sign first): the larger in magnitude (the first of two the
+    // same) is the result as it is when the other is 0 or 55 or more binary places smaller, so an infinity or NaN plus
+    // a number it dwarfs comes back unchanged, and −0 + 0 is −0; otherwise the two are added and packed.
     private double AddUnpacked(double a, double b)
     {
         if ((BitConverter.DoubleToInt64Bits(b) & long.MaxValue) > (BitConverter.DoubleToInt64Bits(a) & long.MaxValue))

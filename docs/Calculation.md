@@ -28,6 +28,9 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   to right).
 * No result is outside the normal double range: overflow (`2^1023*2`, `1E308*10`, `EXP(710)`) is #NUM!, and
   underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!.
+* A product with a zero operand, or a quotient with a zero dividend, is +0 whatever the signs (CODE 1 `0x20fe`,
+  `0x2222` in 1.00), and a sum with a zero operand is the other one, the first when both are zero, so `-0+0` is −0:
+  `IPMT(0,1,3,1000)` is 0, not −0 (`Functions 1.5 Math`).
 * Excel never makes an infinity or a NaN, but it calculates with one a file holds (spec §12.1) by reading the
   exponent field `0x7FF` as a number, so +∞ is 2¹⁰²⁴ and a NaN (1 + its fraction)·2¹⁰²⁴. Each operation checks the
   range only as it packs its result (CODE 1 `0x2096` in 1.00): a result with that exponent or more is #NUM!, so
@@ -123,7 +126,14 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 
 ## Text and conversion
 
-* Text is at most 255 characters: `REPT("x",300)` gives 255.
+* Text is at most 255 characters, and longer is cut short: `REPT("x",300)` gives 255, and so do a join
+  (`LEN(REPT("a",200)&REPT("b",100))`, Excel 1.00 and 1.5) and REPLACE and SUBSTITUTE (`Joins and Times`,
+  `Functions 1.5 Edges`).
+* Typed dates and times (FORMULA's typed values, `VALUE`, `DATEVALUE` and `TIMEVALUE`) are m/d/yy, d-mmm-yy,
+  d-mmm (in the clock's year), mmm-yy, mmm d, yyyy (`Jan 2, 1984`), and h:mm or h:mm:ss in whole seconds, or an
+  hour alone with AM or PM (`12 AM`), with or without a date before them. Hours run to 23 (`24:00` is refused), and
+  dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
+  1.00; `Functions 1.5 Info` and `Edges`, Excel 1.5).
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
   `" 12 "`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
@@ -400,6 +410,57 @@ out too (`Database 01`–`04`, `Database Headers`).
   as a value (`Recalculated`). An intersection of more than one cell beside neither the formula's row nor its column
   is #VALUE! as a value, and `SUM` adds its cells (`Calc Intersections`, the same in 1.00 and 1.03).
 
+## Excel 1.5's worksheet functions
+
+Checked in Excel 1.5 (`Functions 1.5 Text`, `Info`, `Math`, `Stats` and `Edges`, `Matrices Typed 1.5`, recalculated
+on opening, and `IS Functions`):
+
+* `LEFT` and `RIGHT` take n characters (1 left out, truncated), all of them past the end; a negative n is #VALUE!.
+  `FIND` matches case and accents exactly (unlike `SEARCH`), from a start (1 left out) between 1 and the length + 1,
+  where empty text is found; anything else, or text not found, is #VALUE!. `REPLACE(old, start, n, new)` replaces n
+  characters from start, appending past the end; a start below 1 or a negative n is #VALUE!. `SUBSTITUTE` replaces
+  each occurrence left to right without overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th
+  (truncated, below 1 #VALUE!), matching case; empty old text changes nothing. `EXACT` compares exactly.
+* `CODE` is the first character's Mac Roman code (`é` is 142; empty text is #VALUE!) and `CHAR(n)` its character
+  for n from 1 to 255, truncated. `UPPER` and `LOWER` change accented letters too. `PROPER` capitalises a letter
+  after anything but a letter, digits included (`2Nd`, `O'Neil`). `TRIM` removes spaces before and after and makes
+  each run of them one, leaving tabs; `CLEAN` removes the codes below 32 and keeps DEL.
+* `T` gives text as it is and anything else empty text, `N` a number as it is, TRUE 1 and anything else 0; both pass
+  an error, and take a reference's first cell. `DATEVALUE` gives a typed date's day and `TIMEVALUE` its fraction of a
+  day (Text and conversion, above).
+* `LOG(x)` is `LOG10`; `LOG(x, base)` is LN x / LN base, so `LOG(1000,10)` is one unit low; x or base not above 0 is
+  #NUM! (x first), and a base of 0 or 1 #DIV/0!. `TRUNC` keeps the sign of zero (`TRUNC(-0.5)` is −0). `FACT(n)`
+  multiplies n × (n − 1) × … × 2 in that order (`FACT(25)` one unit below the product taken upwards), #NUM! for a
+  negative n or past 170.
+* `MDETERM`, `MINVERSE` and `MMULT` (`4b.00` in 1.5) take areas or arrays of numbers only; anything else, a single
+  number included, is #VALUE!, and so is a matrix of the wrong shape. The determinant comes from Gaussian elimination
+  (`4b.01`): for each column the row below with a strictly larger magnitude is swapped in from that column on, then
+  each lower row with a non-zero element there takes f = element / pivot and adds −(pivot row × f) to its later
+  columns; the diagonal is multiplied from the top left and negated after an odd number of swaps. So
+  `MDETERM({2,1,1;1,3,2;1,0,0})` is −0.9999999999999998. `MINVERSE` reduces the matrix with the identity beside it
+  the same way and solves each column from the bottom row up (`4b.02`); a singular matrix divides by zero there,
+  #NUM!. `MMULT` adds each row-by-column product in turn. A flag raised on the way makes any of them #NUM!.
+* `SLN` is (cost − salvage) / life. `SYD` and `DDB` (`2f.19`, `2f.1a` in 1.5) need a salvage of at least 0, a life
+  above 0 and a period above 0 up to the life, or are #NUM! (`2f.18`). `SYD` is (cost − salvage) × ((life + 1) −
+  period) / ((life + 1) × life / 2). `DDB`'s book value is cost × (1 − 2/life)^(period − 1) (cost while period − 1
+  is not above 0), and it gives the book value times the rate, or the book value less the salvage when that is no
+  more, 0 when negative; fractional periods work (`DDB(1000,100,5,2.5)` is 185.90320061796).
+* `IPMT(rate, period, periods, pv, fv, type)` (`2f.1b`) is FV of PMT's payment and pv over period − 1 periods (period
+  − 2 with payments at the start, 0 in the first period then), times the rate; a period below 1, or past periods + 1,
+  is #NUM!. `PPMT` (`2f.1c`) is the payment less IPMT ([Excel bugs](ExcelBugs.md): Excel takes an earlier payment in
+  the first period with payments at the start).
+* `PRODUCT`, `STDEVP` and `VARP` take numbers as `SUM` does; `PRODUCT` of none is 0, `VARP` is `VAR`'s sums over n,
+  and `STDEVP` its square root; no numbers is #DIV/0!. `COUNTA` counts every value but an empty cell, errors and
+  empty text included. `DPRODUCT`, `DCOUNTA`, `DSTDEVP` and `DVARP` work as the other database functions; `DCOUNTA`
+  counts the field's values of any kind, and with no field it is 0.
+* `CELL(type, reference)` reports the reference's first cell, or the window's active cell: `address` (`$D$1`),
+  `col`, `row`, `contents` (0 when empty), `protect` (1 locked), `type` (`b` empty, `l` text, `v` otherwise),
+  `width` in whole characters as `GET.CELL(16)`, `prefix` (for text `'`, `^` centred, `"` right, `\` fill; nothing
+  for other values), and `format`: `G` for General, `D1` d-mmm-yy, `D2` d-mmm, `D3` mmm-yy, `D4` m/d/yy (with or
+  without h:mm), `D6` h:mm:ss AM/PM, `D7` h:mm AM/PM, `D8` h:mm:ss, `D9` h:mm, or else P (a percentage), S
+  (scientific), C (currency) or F with the first section's decimal places (`#,##0` F0, `0.000` F3). `filename`,
+  `color`, `parentheses` and anything else are #VALUE!.
+
 ## Comparisons and logic
 
 * Text compares without regard to case (`"a"="A"`) or accents, letter by letter as names do (spec §11): `"é"="E"`,
@@ -454,8 +515,8 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's other new worksheet functions (LEFT, RIGHT, PROPER, MMULT, MINVERSE, DDB and the rest),
-  its menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands not above
+* Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
+  not above
   (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.

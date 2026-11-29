@@ -244,3 +244,12 @@ recalculates a sheet row by row, so a function above a criteria name `="Qty"` th
 name. It then takes the column as computed criteria, and `>5` under it matches nothing (`Database 03`, B98 and B99).
 Placed below the name, the function finds it (`Database Headers`). The library always reads the name's new result.
 
+## PPMT takes an earlier payment (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, November 2026 (`Functions 1.5 Math`).
+
+PPMT (`2f.1c` in 1.5) is the payment less IPMT, and reads the payment from a global that IPMT (`2f.1b`) fills when it
+works out PMT. In the first period with payments at the start, IPMT returns 0 before working the payment out, so PPMT
+takes whatever payment an earlier formula left there: `=PPMT(0.1,1,3,1000,0,1)` gave −432.33, the payment of the
+`PPMT(0.1,3,3,1000,100)` worked out just before it, not −365.56. The calculator gives the payment.
+

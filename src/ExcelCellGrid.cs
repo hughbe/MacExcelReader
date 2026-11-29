@@ -414,6 +414,32 @@ public sealed class ExcelCellGrid
         ColumnCount = columns;
     }
 
+    /// <summary>Gets whether the grid is as it was read: no cell created and the size unchanged.</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, nameof(_source))]
+    internal bool IsUntouched
+    {
+        get
+        {
+            if (_source is null || _rowCount != _sourceRows || ColumnCount != _sourceColumns)
+            {
+                return false;
+            }
+
+            if (_rows is not null)
+            {
+                foreach (var row in _rows)
+                {
+                    if (row is not null)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+    }
+
     /// <summary>Records where the file's cell data ends (the windows' start), so it can be copied whole.</summary>
     internal void SetSourceDataEnd(int end) => _dataEnd = end;
 
@@ -425,20 +451,9 @@ public sealed class ExcelCellGrid
     internal bool TryGetSourceSections(int rows, int columns, out ReadOnlySpan<byte> table, out ReadOnlySpan<byte> data)
     {
         table = data = default;
-        if (_source is null || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns || _rowCount != _sourceRows)
+        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns)
         {
             return false;
-        }
-
-        if (_rows is not null)
-        {
-            foreach (var row in _rows)
-            {
-                if (row is not null)
-                {
-                    return false;
-                }
-            }
         }
 
         table = _source.AsSpan(_tableStart, rows * columns * EntrySize);

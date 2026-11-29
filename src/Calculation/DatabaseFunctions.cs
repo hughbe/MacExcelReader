@@ -52,6 +52,11 @@ internal static partial class WorksheetFunctions
                 return fieldError;
             }
         }
+        else if (number == FunctionNumber.Dcounta)
+        {
+            // With no field DCOUNTA counts nothing (Functions 1.5 Stats).
+            return Operand.Of(0.0);
+        }
         else if (number != FunctionNumber.Dcount)
         {
             return Operand.Of(ExcelError.Value);
@@ -81,7 +86,7 @@ internal static partial class WorksheetFunctions
 
         // Its own list: a computed criterion's formula may use the shared one.
         var numbers = new List<double>();
-        int records = 0;
+        int records = 0, values = 0;
         for (int row = database.FirstRow + 1; row <= database.LastRow; row++)
         {
             if (!Matches(e, database, criteria, compiled, columns, row))
@@ -96,6 +101,13 @@ internal static partial class WorksheetFunctions
             }
 
             var value = e.CellValue(database, row, database.FirstColumn + field);
+            if (number == FunctionNumber.Dcounta)
+            {
+                // DCOUNTA counts every value: numbers, text and the rest.
+                values += value.IsEmpty ? 0 : 1;
+                continue;
+            }
+
             if (value.Kind == ExcelValueKind.Number)
             {
                 numbers.Add(value.Number);
@@ -114,6 +126,10 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Dmin => Min(e, numbers),
             FunctionNumber.Dmax => Max(e, numbers),
             FunctionNumber.Dstdev => StandardDeviation(e, numbers),
+            FunctionNumber.Dcounta => Operand.Of((double)values),
+            FunctionNumber.Dproduct => Product(e, numbers),
+            FunctionNumber.Dstdevp => PopulationStandardDeviation(e, numbers),
+            FunctionNumber.Dvarp => PopulationVariance(e, numbers),
             _ => Variance(e, numbers),
         };
     }
