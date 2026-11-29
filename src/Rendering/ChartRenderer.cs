@@ -759,13 +759,14 @@ public static class ChartRenderer
 
         // A line of text (33.09), on a rectangle erased from a pixel left of it to its end and from its ascent to a pixel
         // below its descent (33.0a), unless the text's box is filled solid or white.
-        // Italic text erases half its ascent further right.
+        // Italic text erases half its ascent further right, and Excel 1.5 an eighth of the line height more (33.0a).
         private void TextLine(LabelFont style, int x, int baseline, ReadOnlySpan<char> line, bool erase = true)
         {
             var (font, bold, italic) = style;
             if (erase)
             {
-                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold) + style.ItalicExtra, baseline + font.Descent + 1, false);
+                int extra = version >= ExcelVersion.Excel150 ? (font.Ascent + font.Descent + font.Leading) / 8 : 0;
+                canvas.Fill(x - 1, baseline - font.Ascent, x + font.MeasureText(line, bold) + style.ItalicExtra + extra, baseline + font.Descent + 1, false);
             }
 
             canvas.Text(font, x, baseline, line, bold, italic);

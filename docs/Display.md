@@ -776,8 +776,10 @@ way). With Geneva 18's taller labels `Font Codes H4` fits 4 to 7 value labels wh
 **Excel 1.5** has the same automatic title font and zoom box. It saves the category count as a word over header
 bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from the series, as Excel does when it
 draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
-has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). Of 105
-of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 91 match
+has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). And
+it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
+(`33.0a`: a pixel for Geneva 9, two for Chicago 12). Of 105
+of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 100 match
 pixel for pixel.
 
 ## Open questions
@@ -787,9 +789,11 @@ pixel for pixel.
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions
   and its scatter X labels (`Area Drop Lines`, `Scatter`, perhaps the same System 3.2 font metrics), and 1.5's
   automatic titles and axis titles (`BREAK CHART`, `Chart 102 Categories`).
-* What Excel 1.5 draws a pixel or so differently in the other 17 charts (`charts-1.5.txt`): it clears a data
-  label's or legend entry's box a pixel wider (`Draw Labels Column Negative`, `Draw Legend Border Fill`, 16 pixels
-  each), and moves single pixels of labels on log scales, stacked labels and formatted labels.
+* Why Excel 1.5 erases behind data and tick labels in the System font at its default size (font 0, size 0) a pixel
+  less than the rule above gives for Chicago 12, though it erases two pixels for a legend in Chicago 12: the five
+  charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and `Scientific`,
+  16 pixels each; `Draw Scale Log`, `Draw Log Point Below Axis`, a few) match with one pixel instead. `33.24`
+  fills the font information `33.0a` reads; how it does so for size 0 is to be read.
 * Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
   paper, and a TTY printer's text pages (`6d.07`).
 * How Excel 1.03 and 1.5 lay out and preview a page.
