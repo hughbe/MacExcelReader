@@ -274,7 +274,7 @@ internal sealed class FormulaEvaluator
                     if ((flags & 0x10) != 0)
                     {
                         CallClass = 2;
-                        Call(4, 1);
+                        Call(FunctionNumber.Sum, 1);
                     }
 
                     // IF works out only the branch its condition takes, as Excel's jumps do (spec §15.2): the other
@@ -361,16 +361,16 @@ internal sealed class FormulaEvaluator
                 {
                     int number = expression[p] + (token.Code == 0x39 ? 256 : 0);
                     CallClass = token.RawCode >> 5 & 3;
-                    Call(number, ExcelFunctions.Get(number)?.MinArguments ?? 0);
+                    Call((FunctionNumber)number, ExcelFunctions.Get(number)?.MinArguments ?? 0);
                     ApplyClass(token.RawCode);
                     break;
                 }
 
                 case 0x22 or 0x3A:
                 {
-                    int number = expression[p + 1] + (token.Code == 0x3A ? 256 : 0);
+                    var number = (FunctionNumber)(expression[p + 1] + (token.Code == 0x3A ? 256 : 0));
                     int count = expression[p] & 0x7F;
-                    if (number is 1 or 180 && branches > 0)
+                    if (number is FunctionNumber.If or FunctionNumber.Choose && branches > 0)
                     {
                         // The branches an IF skipped stand in as missing arguments, which it never reads.
                         int start = branchBases[--branches];
@@ -696,7 +696,7 @@ internal sealed class FormulaEvaluator
     }
 
     // Calls a function on the top operands, which it reads in place, and leaves its result in their stead.
-    private void Call(int number, int argumentCount)
+    private void Call(FunctionNumber number, int argumentCount)
     {
         if (!Require(argumentCount))
         {
@@ -704,13 +704,13 @@ internal sealed class FormulaEvaluator
         }
 
         int start = _count - argumentCount;
-        if (number == 255)
+        if (number == FunctionNumber.UserDefined)
         {
             CallFunctionMacro(start, argumentCount);
             return;
         }
 
-        if (_calculator.CurrentRun is { } run && (number is 53 or 54 or 55 or 83 or 120 or 171 or 194 || (run.Session is not null && CommandSession.Handles(number))))
+        if (_calculator.CurrentRun is { } run && (IsMacroControl(number) || (run.Session is not null && CommandSession.Handles(number))))
         {
             _count = start + argumentCount;
             var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
@@ -819,11 +819,16 @@ internal sealed class FormulaEvaluator
     /// converted to its type (7, a number, text or a logical value, unless given; a missing one is #N/A); RESULT (171)
     /// sets the type of the result; RETURN (55) ends the run with its value; GOTO (53) carries on from a cell.
     /// </summary>
-    private Operand MacroControl(MacroRun run, int number, ReadOnlySpan<Operand> a)
+    // The functions that steer a macro's run and read or set its state, rather than work out a value.
+    private static bool IsMacroControl(FunctionNumber number)
+        => number is FunctionNumber.Goto or FunctionNumber.Halt or FunctionNumber.Return or FunctionNumber.Argument
+            or FunctionNumber.Caller or FunctionNumber.Result or FunctionNumber.SetValue;
+
+    private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> a)
     {
         switch (number)
         {
-            case 83:
+            case FunctionNumber.Argument:
             {
                 if (a.Length == 0 || !TryText(ToValue(a[0]), out string name, out _))
                 {
@@ -869,25 +874,25 @@ internal sealed class FormulaEvaluator
                 return Operand.Of(true);
             }
 
-            case 171:
+            case FunctionNumber.Result:
                 if (a.Length > 0 && a[0].Kind != OperandKind.Missing && TryNumber(ToValue(a[0]), out double resultType, out _))
                 {
                     run.ResultType = (int)resultType;
                 }
 
                 return Operand.Of(true);
-            case 55:
+            case FunctionNumber.Return:
                 run.Returned = a.Length > 0 && a[0].Kind != OperandKind.Missing ? WithSource(a[0], _calculator) : Operand.Of(true);
                 return Operand.Of(true);
-            case 54:
+            case FunctionNumber.Halt:
                 // HALT ends the run; the call is #N/A.
                 run.Halted = true;
                 return Operand.Of(true);
-            case 120:
+            case FunctionNumber.Caller:
                 return Operand.Of(run.Caller);
-            case not (53 or 54 or 55 or 83 or 120 or 171 or 194):
+            case var command when !IsMacroControl(command):
                 return run.Session!.Command(this, number, a);
-            case 194:
+            case FunctionNumber.SetValue:
             {
                 // SET.VALUE(cells, values): the macro sheet's cells take the values, each the matching element.
                 if (a.Length < 2 || a[0].Kind != OperandKind.Reference || (a[0].GetArea(0).Source ?? _calculator) != _calculator)

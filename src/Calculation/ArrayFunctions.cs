@@ -1,3 +1,5 @@
+using MacExcelReader.Internal;
+
 namespace MacExcelReader;
 
 // The functions that return arrays: TRANSPOSE and the regressions LINEST, TREND, LOGEST and GROWTH (docs/Calculation.md).
@@ -36,9 +38,9 @@ internal static partial class WorksheetFunctions
     /// TREND gives x·m + b and GROWTH b·mˣ for each new x, each element #NUM! on its own overflow. A plain value where
     /// a range or array belongs is #VALUE!, a union #REF!, and x values of another shape #REF!.
     /// </summary>
-    private static Operand Regression(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    private static Operand Regression(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
     {
-        bool logarithmic = number >= 51;
+        bool logarithmic = number is FunctionNumber.Logest or FunctionNumber.Growth;
         if (!TryRegressionValues(e, a[0], out var ys, out int yRows, out int yColumns, out var error))
         {
             return error;
@@ -100,7 +102,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Number);
         }
 
-        if (number is 49 or 51)
+        if (number is FunctionNumber.Linest or FunctionNumber.Logest)
         {
             return Operand.Of(new ExcelValue[,] { { m, b } });
         }

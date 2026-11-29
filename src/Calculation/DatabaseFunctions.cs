@@ -29,7 +29,7 @@ internal static partial class WorksheetFunctions
     /// must all match. The field's numbers in the matching records are then counted, added and so on as COUNT, SUM,
     /// AVERAGE, MIN, MAX, STDEV and VAR do; an error among them is the result, except for DCOUNT.
     /// </summary>
-    private static Operand Database(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    private static Operand Database(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
     {
         if (a[0].Kind != OperandKind.Reference || a[0].AreaCount != 1 || a[2].Kind != OperandKind.Reference || a[2].AreaCount != 1)
         {
@@ -52,7 +52,7 @@ internal static partial class WorksheetFunctions
                 return fieldError;
             }
         }
-        else if (number != 40)
+        else if (number != FunctionNumber.Dcount)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -100,7 +100,7 @@ internal static partial class WorksheetFunctions
             {
                 numbers.Add(value.Number);
             }
-            else if (value.Kind == ExcelValueKind.Error && number != 40)
+            else if (value.Kind == ExcelValueKind.Error && number != FunctionNumber.Dcount)
             {
                 return Operand.Of(value.Error);
             }
@@ -108,12 +108,12 @@ internal static partial class WorksheetFunctions
 
         return number switch
         {
-            40 => Operand.Of(field < 0 ? records : numbers.Count),
-            41 => Sum(e, numbers),
-            42 => Average(e, numbers),
-            43 => Min(e, numbers),
-            44 => Max(e, numbers),
-            45 => StandardDeviation(e, numbers),
+            FunctionNumber.Dcount => Operand.Of(field < 0 ? records : numbers.Count),
+            FunctionNumber.Dsum => Sum(e, numbers),
+            FunctionNumber.Daverage => Average(e, numbers),
+            FunctionNumber.Dmin => Min(e, numbers),
+            FunctionNumber.Dmax => Max(e, numbers),
+            FunctionNumber.Dstdev => StandardDeviation(e, numbers),
             _ => Variance(e, numbers),
         };
     }

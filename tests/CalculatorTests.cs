@@ -604,12 +604,13 @@ public class CalculatorTests
     }
 
     [Theory]
-    [InlineData(0.0, "0000000000000000")]
-    [InlineData(-0.0, "0000000000000000")]
-    [InlineData(1.5, "BFF8000000000000")]
-    [InlineData(-2.0, "4000000000000000")]
-    public void UnaryMinus_NeverGivesNegativeZero(double operand, string bits)
+    [InlineData("0", "0000000000000000")]
+    [InlineData("-0", "0000000000000000")]                         // as text: xUnit takes 0.0 and -0.0 as the same
+    [InlineData("1.5", "BFF8000000000000")]
+    [InlineData("-2", "4000000000000000")]
+    public void UnaryMinus_NeverGivesNegativeZero(string text, string bits)
     {
+        double operand = double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
         // Excel's negation flips the sign only when the top 16 bits are not 0 (CODE 1 0x22fe in 1.00).
         var document = ExcelDocument.CreateWorksheet();
         document.Cells["A1"].SetNumber(operand);

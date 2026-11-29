@@ -1,3 +1,4 @@
+using MacExcelReader.Internal;
 using System.Globalization;
 
 namespace MacExcelReader;
@@ -8,83 +9,83 @@ namespace MacExcelReader;
 /// </summary>
 internal static partial class WorksheetFunctions
 {
-    public static bool TryCall(FormulaEvaluator e, int number, ReadOnlySpan<Operand> a, out Operand result)
+    public static bool TryCall(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> a, out Operand result)
     {
         result = number switch
         {
-            0 => Count(e, a),
-            1 => If(e, a),
-            2 => Operand.Of(e.ToValue(a[0]) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable }),
-            3 => Operand.Of(e.ToValue(a[0]).Kind == ExcelValueKind.Error),
-            4 => Aggregate(e, a, Sum),
-            5 => Aggregate(e, a, Average),
-            6 => Aggregate(e, a, Min),
-            7 => Aggregate(e, a, Max),
-            8 => RowOrColumn(e, a, row: true),
-            9 => RowOrColumn(e, a, row: false),
-            10 => Operand.Of(ExcelError.NotAvailable),
-            11 => Npv(e, a),
-            12 => Aggregate(e, a, StandardDeviation),
-            13 => Format(e, a, dollar: true),
-            14 => Format(e, a, dollar: false),
-            15 => Math1(e, a, ExcelMath.Sin),
-            16 => Math1(e, a, ExcelMath.Cos),
-            17 => Math1(e, a, ExcelMath.Tan),
-            18 => Math1(e, a, ExcelMath.Atan),
-            19 => Operand.Of(Math.PI),
-            20 => Math1(e, a, ExcelMath.Sqrt),
-            21 => Math1(e, a, ExcelMath.Exp),
-            22 => Math1(e, a, ExcelMath.Ln),
-            23 => Math1(e, a, ExcelMath.Log10),
-            24 => Number1(e, a, Math.Abs),
-            25 => Number1(e, a, Math.Floor),
-            26 => Number1(e, a, Sign),
-            27 => Round(e, a),
-            28 => Lookup(e, a),
-            29 => Index(e, a),
-            30 => Rept(e, a),
-            31 => Mid(e, a),
-            32 => Text1(e, a, t => Operand.Of(t.Length)),
-            33 => Value(e, a),
-            34 => Operand.Of(true),
-            35 => Operand.Of(false),
-            36 => Logical(e, a, and: true),
-            37 => Logical(e, a, and: false),
-            38 => Not(e, a),
-            39 => Mod(e, a),
-            40 or 41 or 42 or 43 or 44 or 45 or 47 => Database(e, a, number),
-            49 or 50 or 51 or 52 => Regression(e, a, number),
-            65 => Operand.Of((ushort)e.NextRandom() / 65536.0),
-            80 => Offset(e, a),
-            81 => AbsRef(e, a),
-            82 => RelRef(a),
-            146 => Operand.Of(e.ToValue(a[0])),
-            188 => GetFormula(e, a[0]),
-            189 => GetName(e, a[0]),
-            76 => Operand.Of(ExcelDates.Now(e.LocalNow)),
-            46 => Aggregate(e, a, Variance),
-            48 => TextFunction(e, a),
-            58 or 59 or 60 or 61 => Annuity(e, a, number),
-            62 => Rate(e, a),
-            63 => Mirr(e, a),
-            64 => Irr(e, a),
-            66 => Match(e, a),
-            67 => Date(e, a),
-            68 => Time(e, a),
-            >= 69 and <= 75 => DatePart(e, a, number),
-            77 => a[0].Kind == OperandKind.Reference ? Operand.Of(a[0].AreaCount) : Operand.Of(ExcelError.Value),
-            78 => Dimension(a[0], rows: true),
-            79 => Dimension(a[0], rows: false),
-            84 => Search(e, a),
-            98 => Transpose(e, a[0]),
-            103 => Type(e, a[0]),
-            177 => Math2(e, a, ExcelMath.Atan2),
-            178 => Math1(e, a, ExcelMath.Asin),
-            179 => Math1(e, a, ExcelMath.Acos),
-            180 => Choose(e, a),
-            181 => TableLookup(e, a, vertical: false),
-            182 => TableLookup(e, a, vertical: true),
-            187 => Operand.Of(a[0].Kind == OperandKind.Reference),
+            FunctionNumber.Count => Count(e, a),
+            FunctionNumber.If => If(e, a),
+            FunctionNumber.Isna => Operand.Of(e.ToValue(a[0]) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable }),
+            FunctionNumber.Iserror => Operand.Of(e.ToValue(a[0]).Kind == ExcelValueKind.Error),
+            FunctionNumber.Sum => Aggregate(e, a, Sum),
+            FunctionNumber.Average => Aggregate(e, a, Average),
+            FunctionNumber.Min => Aggregate(e, a, Min),
+            FunctionNumber.Max => Aggregate(e, a, Max),
+            FunctionNumber.Row => RowOrColumn(e, a, row: true),
+            FunctionNumber.Column => RowOrColumn(e, a, row: false),
+            FunctionNumber.Na => Operand.Of(ExcelError.NotAvailable),
+            FunctionNumber.Npv => Npv(e, a),
+            FunctionNumber.Stdev => Aggregate(e, a, StandardDeviation),
+            FunctionNumber.Dollar => Format(e, a, dollar: true),
+            FunctionNumber.Fixed => Format(e, a, dollar: false),
+            FunctionNumber.Sin => Math1(e, a, ExcelMath.Sin),
+            FunctionNumber.Cos => Math1(e, a, ExcelMath.Cos),
+            FunctionNumber.Tan => Math1(e, a, ExcelMath.Tan),
+            FunctionNumber.Atan => Math1(e, a, ExcelMath.Atan),
+            FunctionNumber.Pi => Operand.Of(Math.PI),
+            FunctionNumber.Sqrt => Math1(e, a, ExcelMath.Sqrt),
+            FunctionNumber.Exp => Math1(e, a, ExcelMath.Exp),
+            FunctionNumber.Ln => Math1(e, a, ExcelMath.Ln),
+            FunctionNumber.Log10 => Math1(e, a, ExcelMath.Log10),
+            FunctionNumber.Abs => Number1(e, a, Math.Abs),
+            FunctionNumber.Int => Number1(e, a, Math.Floor),
+            FunctionNumber.Sign => Number1(e, a, Sign),
+            FunctionNumber.Round => Round(e, a),
+            FunctionNumber.Lookup => Lookup(e, a),
+            FunctionNumber.Index => Index(e, a),
+            FunctionNumber.Rept => Rept(e, a),
+            FunctionNumber.Mid => Mid(e, a),
+            FunctionNumber.Len => Text1(e, a, t => Operand.Of(t.Length)),
+            FunctionNumber.Value => Value(e, a),
+            FunctionNumber.True => Operand.Of(true),
+            FunctionNumber.False => Operand.Of(false),
+            FunctionNumber.And => Logical(e, a, and: true),
+            FunctionNumber.Or => Logical(e, a, and: false),
+            FunctionNumber.Not => Not(e, a),
+            FunctionNumber.Mod => Mod(e, a),
+            FunctionNumber.Dcount or FunctionNumber.Dsum or FunctionNumber.Daverage or FunctionNumber.Dmin or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar => Database(e, a, number),
+            FunctionNumber.Linest or FunctionNumber.Trend or FunctionNumber.Logest or FunctionNumber.Growth => Regression(e, a, number),
+            FunctionNumber.Rand => Operand.Of((ushort)e.NextRandom() / 65536.0),
+            FunctionNumber.Offset => Offset(e, a),
+            FunctionNumber.Absref => AbsRef(e, a),
+            FunctionNumber.Relref => RelRef(a),
+            FunctionNumber.Deref => Operand.Of(e.ToValue(a[0])),
+            FunctionNumber.GetFormula => GetFormula(e, a[0]),
+            FunctionNumber.GetName => GetName(e, a[0]),
+            FunctionNumber.Now => Operand.Of(ExcelDates.Now(e.LocalNow)),
+            FunctionNumber.Var => Aggregate(e, a, Variance),
+            FunctionNumber.Text => TextFunction(e, a),
+            FunctionNumber.Pv or FunctionNumber.Fv or FunctionNumber.Nper or FunctionNumber.Pmt => Annuity(e, a, number),
+            FunctionNumber.Rate => Rate(e, a),
+            FunctionNumber.Mirr => Mirr(e, a),
+            FunctionNumber.Irr => Irr(e, a),
+            FunctionNumber.Match => Match(e, a),
+            FunctionNumber.Date => Date(e, a),
+            FunctionNumber.Time => Time(e, a),
+            FunctionNumber.Day or FunctionNumber.Month or FunctionNumber.Year or FunctionNumber.Weekday or FunctionNumber.Hour or FunctionNumber.Minute or FunctionNumber.Second => DatePart(e, a, number),
+            FunctionNumber.Areas => a[0].Kind == OperandKind.Reference ? Operand.Of(a[0].AreaCount) : Operand.Of(ExcelError.Value),
+            FunctionNumber.Rows => Dimension(a[0], rows: true),
+            FunctionNumber.Columns => Dimension(a[0], rows: false),
+            FunctionNumber.Search => Search(e, a),
+            FunctionNumber.Transpose => Transpose(e, a[0]),
+            FunctionNumber.Type => Type(e, a[0]),
+            FunctionNumber.Atan2 => Math2(e, a, ExcelMath.Atan2),
+            FunctionNumber.Asin => Math1(e, a, ExcelMath.Asin),
+            FunctionNumber.Acos => Math1(e, a, ExcelMath.Acos),
+            FunctionNumber.Choose => Choose(e, a),
+            FunctionNumber.Hlookup => TableLookup(e, a, vertical: false),
+            FunctionNumber.Vlookup => TableLookup(e, a, vertical: true),
+            FunctionNumber.Isref => Operand.Of(a[0].Kind == OperandKind.Reference),
             _ => Operand.Missing,
         };
 
@@ -901,7 +902,7 @@ internal static partial class WorksheetFunctions
 
     // DAY, MONTH, YEAR, WEEKDAY, HOUR, MINUTE and SECOND: the serial to the nearest second, split as the Macintosh
     // splits seconds since 1904 (09.1b, 2f.10); Sunday is weekday 1.
-    private static Operand DatePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    private static Operand DatePart(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
     {
         if (!TryNumber(e, a[0], out double serial, out var error))
         {
@@ -915,12 +916,12 @@ internal static partial class WorksheetFunctions
 
         return Operand.Of(number switch
         {
-            69 => parts.Day,
-            70 => parts.Month,
-            71 => parts.Year,
-            72 => parts.Weekday,
-            73 => parts.Hour,
-            74 => parts.Minute,
+            FunctionNumber.Day => parts.Day,
+            FunctionNumber.Month => parts.Month,
+            FunctionNumber.Year => parts.Year,
+            FunctionNumber.Weekday => parts.Weekday,
+            FunctionNumber.Hour => parts.Hour,
+            FunctionNumber.Minute => parts.Minute,
             _ => parts.Second,
         });
     }
@@ -976,7 +977,7 @@ internal static partial class WorksheetFunctions
     /// c = pmt, times (1 + rate) for type ≠ 0. At a rate of 0, PV and FV are −(nper·pmt + the other) and PMT and NPER
     /// −(pv + fv) over the other.
     /// </summary>
-    private static Operand Annuity(FormulaEvaluator e, ReadOnlySpan<Operand> a, int number)
+    private static Operand Annuity(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
     {
         Span<double> x = stackalloc double[5];
         x.Clear();
@@ -991,24 +992,24 @@ internal static partial class WorksheetFunctions
         return Settle(e, AnnuityValue(ref e.Arithmetic, number, x, hasFourth: a.Length >= 4, start: a.Length >= 5 && x[4] != 0));
     }
 
-    // PV (58), FV (59), NPER (60) or PMT (61) of rate, nper or pmt and the rest, as Annuity describes.
-    private static double AnnuityValue(ref ExcelArithmetic arithmetic, int number, ReadOnlySpan<double> x, bool hasFourth, bool start)
+    // PV, FV, NPER or PMT of rate, nper or pmt and the rest, as Annuity describes.
+    private static double AnnuityValue(ref ExcelArithmetic arithmetic, FunctionNumber number, ReadOnlySpan<double> x, bool hasFourth, bool start)
     {
         double rate = x[0];
         if (rate == 0)
         {
             // PV and FV: -(nper·pmt + fv or pv); PMT and NPER: -(pv + fv)/(nper or pmt).
-            double sum = number is 58 or 59 ? arithmetic.Multiply(x[1], x[2]) : x[2];
+            double sum = number is FunctionNumber.Pv or FunctionNumber.Fv ? arithmetic.Multiply(x[1], x[2]) : x[2];
             if (hasFourth)
             {
                 sum = arithmetic.Add(sum, x[3]);
             }
 
-            return ExcelArithmetic.Negate(number is 58 or 59 ? sum : arithmetic.Divide(sum, x[1]));
+            return ExcelArithmetic.Negate(number is FunctionNumber.Pv or FunctionNumber.Fv ? sum : arithmetic.Divide(sum, x[1]));
         }
 
         double onePlus = arithmetic.Add(rate, 1);
-        if (number == 60)
+        if (number == FunctionNumber.Nper)
         {
             double c = start ? arithmetic.Multiply(onePlus, x[1]) : x[1];
             double lnRate = ExcelMath.Ln(ref arithmetic, onePlus);
@@ -1026,8 +1027,8 @@ internal static partial class WorksheetFunctions
 
         double result = number switch
         {
-            58 => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(k, x[2]), x[3]) : arithmetic.Multiply(k, x[2]), g),
-            59 => hasFourth ? arithmetic.Add(arithmetic.Multiply(x[3], g), arithmetic.Multiply(k, x[2])) : arithmetic.Multiply(k, x[2]),
+            FunctionNumber.Pv => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(k, x[2]), x[3]) : arithmetic.Multiply(k, x[2]), g),
+            FunctionNumber.Fv => hasFourth ? arithmetic.Add(arithmetic.Multiply(x[3], g), arithmetic.Multiply(k, x[2])) : arithmetic.Multiply(k, x[2]),
             _ => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(x[2], g), x[3]) : arithmetic.Multiply(x[2], g), k),
         };
         return ExcelArithmetic.Negate(result);
@@ -1076,7 +1077,7 @@ internal static partial class WorksheetFunctions
         return FindRate(e, guess, static (ref ExcelArithmetic arithmetic, double rate, ref RateProblem problem) =>
         {
             problem.Arguments[0] = rate;
-            return arithmetic.Subtract(AnnuityValue(ref arithmetic, 59, problem.Arguments, hasFourth: true, problem.Start), problem.Target);
+            return arithmetic.Subtract(AnnuityValue(ref arithmetic, FunctionNumber.Fv, problem.Arguments, hasFourth: true, problem.Start), problem.Target);
         }, new RateProblem(x, fv, start, null));
     }
 

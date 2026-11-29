@@ -1983,7 +1983,7 @@ internal static class ExcelFormulaParser
             }
 
             // Excel compiles SUM with exactly one argument to a SUM attribute instead of a function token.
-            if (number == 4 && count == 1 && !dialog)
+            if (number == (int)FunctionNumber.Sum && count == 1 && !dialog)
             {
                 Expression.Add(0x19);
                 Expression.Add(0x10);
@@ -2020,7 +2020,7 @@ internal static class ExcelFormulaParser
         // that older releases can read it (spec §15.4).
         private readonly bool WritesOldForm(int number, int count, ExcelFunction function)
             => _version >= ExcelVersion.Excel150
-                && number is 57 or 117 or 118 or 155 or 192 or 195 or 196
+                && (FunctionNumber)number is FunctionNumber.Formula or FunctionNumber.Activate or FunctionNumber.Close or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.FormulaArray or FunctionNumber.FormulaFill
                 && count == function.MinArguments;
 
         // IF(condition, true[, false]): condition, a jump over the true branch, the true branch and a skip past the

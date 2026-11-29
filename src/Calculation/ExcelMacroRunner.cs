@@ -114,22 +114,28 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
 
     public ExcelCalculator? Active => Runner.ActiveDocument is { } document ? Runner.CalculatorFor(document) : null;
 
-    public static bool Handles(int number) => number is 57 or 85 or 86 or 87 or 90 or 91 or 92 or 93 or 94 or 95 or 96 or 97 or 99 or 100 or 102 or 104 or 107 or 136 or 145 or 149 or 169 or 170 or 186;
+    public static bool Handles(FunctionNumber number) => number is
+            FunctionNumber.Formula or FunctionNumber.FormatNumber or FunctionNumber.Alignment or FunctionNumber.Style or
+            FunctionNumber.Clear or FunctionNumber.EditDelete or FunctionNumber.Insert or FunctionNumber.Cut or
+            FunctionNumber.Copy or FunctionNumber.Paste or FunctionNumber.FillRight or FunctionNumber.FillDown or
+            FunctionNumber.Error or FunctionNumber.Select or FunctionNumber.DefineName or FunctionNumber.Echo or
+            FunctionNumber.DeleteName or FunctionNumber.CalculateNow or FunctionNumber.Run or FunctionNumber.Message or
+            FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
     /// </summary>
-    public Operand Command(FormulaEvaluator e, int number, ReadOnlySpan<Operand> a)
+    public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> a)
     {
         var active = Active;
         switch (number)
         {
-            case 99 or 104 or 149 or 186:
+            case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Message or FunctionNumber.Beep:
                 // ERROR, ECHO, MESSAGE and BEEP change nothing in the documents.
                 return Operand.Of(true);
-            case 169:
+            case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
-            case 170:
+            case FunctionNumber.Selection:
             {
                 if (active is null)
                 {
@@ -146,35 +152,35 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                 return Operand.Of(areas);
             }
 
-            case 100:
+            case FunctionNumber.Select:
                 return Select(a, active);
-            case 57:
+            case FunctionNumber.Formula:
                 return Formula(e, a, active);
-            case 102:
+            case FunctionNumber.DefineName:
                 return DefineName(e, a, active);
-            case 107:
+            case FunctionNumber.DeleteName:
                 return DeleteName(e, a, active);
-            case 90:
+            case FunctionNumber.Clear:
                 return Clear(e, a, active);
-            case 96 or 97:
-                return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == 97));
-            case 93 or 94:
+            case FunctionNumber.FillRight or FunctionNumber.FillDown:
+                return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == FunctionNumber.FillDown));
+            case FunctionNumber.Cut or FunctionNumber.Copy:
                 if (active is null)
                 {
                     return Operand.Missing;
                 }
 
-                Runner.Clipboard = (active.Document, Runner.Selection[0], number == 93);
+                Runner.Clipboard = (active.Document, Runner.Selection[0], number == FunctionNumber.Cut);
                 return Operand.Of(true);
-            case 95:
+            case FunctionNumber.Paste:
                 return Paste(active);
-            case 91 or 92:
-                return InsertOrDelete(e, a, active, insert: number == 92);
-            case 85:
+            case FunctionNumber.EditDelete or FunctionNumber.Insert:
+                return InsertOrDelete(e, a, active, insert: number == FunctionNumber.Insert);
+            case FunctionNumber.FormatNumber:
                 return Format(e, a, active, (cell, value) => cell.NumberFormat = FormatIndex(active!.Document, value), text: true);
-            case 86:
+            case FunctionNumber.Alignment:
                 return Format(e, a, active, (cell, value) => cell.Alignment = (ExcelAlignment)((int)value.Number - 1), text: false);
-            case 87:
+            case FunctionNumber.Style:
             {
                 // STYLE(bold, italic).
                 if (active is null || a.Length == 0)
@@ -192,7 +198,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                 return Operand.Of(true);
             }
 
-            case 136:
+            case FunctionNumber.CalculateNow:
                 Recalculate(active);
                 return Operand.Of(true);
             default:

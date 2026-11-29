@@ -1,3 +1,5 @@
+using MacExcelReader.Internal;
+
 namespace MacExcelReader;
 
 /// <summary>
@@ -461,7 +463,7 @@ public static class ExcelFunctions
         }
 
         // Excel 1.04 already gave OPEN its third argument (its function table, spec §2.1).
-        return version >= ExcelVersion.Excel104 && number == 106 ? s_excel15Rules[106] : function;
+        return version >= ExcelVersion.Excel104 && number == (int)FunctionNumber.Open ? s_excel15Rules[(int)FunctionNumber.Open] : function;
     }
 
     /// <summary>
