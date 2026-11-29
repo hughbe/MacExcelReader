@@ -1231,6 +1231,9 @@ is higher.
    707), header `&f` and footer `Page &p` (or all three strings absent in `MATRIX`), and `TPrint` versions 2
    (1.00) and 3 (1.5).
 
+   How Excel prints with these settings, and its defaults for a document with no print record, are in
+   [Display](Display.md), "Printing and Print Preview".
+
 The file ends after this section.
 
 ---

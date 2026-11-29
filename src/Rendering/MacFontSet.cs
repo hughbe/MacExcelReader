@@ -55,8 +55,7 @@ public sealed class MacFontSet
 
     /// <summary>
     /// Gets a font as QuickDraw draws it: the bitmap of that size, or for a size with no bitmap one scaled from the
-    /// next larger size of the family, or from the largest if none is larger (docs/Display.md). Returns null for a
-    /// family the System lacks.
+    /// bitmap the Font Manager picks for it (docs/Display.md). Returns null for a family the System lacks.
     /// </summary>
     public MacBitmapFont? GetFont(int family, int size)
     {
@@ -74,30 +73,44 @@ public sealed class MacFontSet
         {
             if (!_scaled.TryGetValue((family, size), out var scaled))
             {
-                MacBitmapFont? larger = null, largest = null;
-                foreach (var candidate in _fonts.Values)
-                {
-                    if (candidate.Family != family)
-                    {
-                        continue;
-                    }
-
-                    if (candidate.Size > size && (larger is null || candidate.Size < larger.Size))
-                    {
-                        larger = candidate;
-                    }
-
-                    if (largest is null || candidate.Size > largest.Size)
-                    {
-                        largest = candidate;
-                    }
-                }
-
-                scaled = (larger ?? largest)?.Scale(size);
+                scaled = FindBitmap(family, size)?.Scale(size);
                 _scaled[(family, size)] = scaled;
             }
 
             return scaled;
         }
+    }
+
+    /// <summary>
+    /// Finds the bitmap the Mac Plus ROM's Font Manager draws a size of a family from (<c>FMSwapFont</c>): the size
+    /// itself, then twice it (below 64), then half of it (when even), then the sizes above it up to 127, then those
+    /// below it. Returns null for a family the System lacks.
+    /// </summary>
+    internal MacBitmapFont? FindBitmap(int family, int size)
+    {
+        if (_fonts.TryGetValue((family, size), out var font)
+            || (size < 64 && _fonts.TryGetValue((family, 2 * size), out font))
+            || (size % 2 == 0 && _fonts.TryGetValue((family, size / 2), out font)))
+        {
+            return font;
+        }
+
+        for (int s = size + 1; s < 128; s++)
+        {
+            if (_fonts.TryGetValue((family, s), out font))
+            {
+                return font;
+            }
+        }
+
+        for (int s = Math.Min(size, 128) - 1; s > 0; s--)
+        {
+            if (_fonts.TryGetValue((family, s), out font))
+            {
+                return font;
+            }
+        }
+
+        return null;
     }
 }

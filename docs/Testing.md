@@ -343,6 +343,13 @@ dotnet run --project dumper -- excel-test run Render.dsk --capture "Render:R Bas
 MACEXCEL_SYSTEM=~/Excel/Data.img dotnet test --filter Rendering_MatchesExcelsScreen
 ```
 
+Print Preview works the same way: `preview.txt` names each preview page captured (`--click Preview --capture-modal
+"Preview: Page 1=Print Basic.png" --memory`), with the sample Excel saved, the page, the title `&f` printed and the
+Mac's clock at the time, and `tests/Data/Pictures` holds Excel's picture of each page, cut out of the memory dump.
+`ExperimentTests.PagePicture_IsExcels` compares the pictures byte for byte (no fonts needed) and
+`PrintPreview_MatchesExcelsScreen` the windows pixel for pixel. A dump can hold an earlier page's picture too, left
+in freed memory, so check which one is the page's.
+
 Charts work the same way: `charts.txt` names each chart Excel saved after drawing it (the `Draw` samples), its
 window's title and how many pixels the renderer still draws differently, and
 `ExperimentTests.ChartRendering_MatchesExcelsScreen` checks that count. Charts open as `Volume:Name saved`; the
@@ -462,6 +469,7 @@ window, so they differ from the renderer where it lies.
 | Nov 2026 | 1.00 | General numbers in columns 6 to 136 pixels wide (eight sheets), and 24 sheets of random values, number formats, alignments, styles and column widths from fixed seeds, each window captured; each differing cell matched against candidate texts drawn by `ExcelRenderer` | General's width is right, but a bold TRUE, FALSE or error leaves the bold digit width behind for the rest of the redraw (Excel bugs). Also: fills repeat (run − 2) ÷ the text's width, not − 3; text runs over hidden columns even when they hold a value; a heading letter wider than its column starts at its left edge; and a tiny negative number with room for no digits shows `0`. All eight width sheets and 19 of the random ones now match pixel for pixel; the other five differ only in `*` fills, an open question ([Display](Display.md); the `Render General` and `Render Random` samples) |
 | Nov 2026 | 1.00 | Sheets with manual page breaks (SET.PAGE.BREAK), one and two each way, without gridlines and in Geneva 12; then the same kind of sheet printed with the Print dialog's Preview box ticked (`--click Preview`, `--capture-modal`) | Excel draws each break over its gridline in a pattern black but for one pixel in eight, with or without gridlines, and `ExcelRenderer` now matches all four windows ([Display](Display.md); the `Render Page Break` samples). Print Preview works under MAME once the boot disk has the `Imagewriter` driver: a "Preview: Page 1" window with the page drawn small, its header and footer, and Next and Cancel buttons. Nothing draws it yet |
 | Nov 2026 | 1.00 | The System's scroll bar control (`CDEF` 1 on Excel 1.00's Data disk) disassembled | The thumb's position is (value − minimum) × travel ÷ (maximum − minimum), rounded up only past half, with the travel the bar's length less three times its width: the rule `ExcelRenderer` already followed, so the vertical thumb is no longer inferred ([Display](Display.md)) |
+| Nov 2026 | 1.00 | 17 sheets printed with Preview (`--click Preview`, `--capture-modal` page by page, `--memory`): values, styles, alignments and borders, header and footer codes, margins that are not whole dots, gridlines or headings alone, several pages, manual breaks with hidden and wide columns, three-digit rows, text running on, formulas shown, Geneva 12 and 14 and Monaco 9; 27 pages captured, each page's picture cut out of the Mac's memory | Excel records each page as a QuickDraw picture in the printer's dots and draws it shrunk to a third; `ExcelPrintPreview` records the same pictures byte for byte and draws all 27 windows pixel for pixel. Along the way: the Font Manager draws a size with no bitmap from twice it, half it, the next larger or the next smaller size, in that order; margins round to the nearest dot, halves to even; text running on widens the printed columns; long text is recorded in pieces of 48 characters by the System's StdText patch ([Display](Display.md); the `Print` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

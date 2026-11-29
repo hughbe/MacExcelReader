@@ -158,30 +158,38 @@ public sealed class MacBitmapFont
     private MacBitmapFont? _source;
     private int _numer;
 
-    // Draws text in a scaled size as QuickDraw's DrText does when the Font Manager asks for stretching (Mac Plus ROM;
-    // DrawText.a in Apple's QuickDraw source). DrText draws the text at the bitmap's size, from the pen, into a buffer
-    // as tall as the font's rectangle and as wide as the text plus 32 pixels of slop for bold and italic; maps that
-    // rectangle to the new size with MapRect; and copies the buffer into the mapped rectangle with StretchBits, which
-    // ORs together the source rows, and the source columns, that fall into one destination row or column.
+    // Draws text in a scaled size as QuickDraw's DrText does when the Font Manager asks for stretching.
     private int DrawScaled(MacBitmapFont source, MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic,
         int clipLeft, int clipTop, int clipRight, int clipBottom)
+        => source.DrawStretched(target, x, baseline, text, bold, italic, _numer, _numer, clipLeft, clipTop, clipRight, clipBottom);
+
+    /// <summary>
+    /// Draws text in this font stretched by <paramref name="numerH"/> ÷ 256 across and <paramref name="numerV"/> ÷ 256
+    /// down, as QuickDraw's DrText does when the Font Manager's scale is not 1 (Mac Plus ROM; DrawText.a in Apple's
+    /// QuickDraw source), and returns the pen's advance. DrText draws the text at this size, from the pen, into a buffer
+    /// as tall as the font's rectangle and as wide as the text plus 32 pixels of slop for bold and italic; maps that
+    /// rectangle to the new size with MapRect; and copies the buffer into the mapped rectangle with StretchBits, which
+    /// ORs together the source rows, and the source columns, that fall into one destination row or column.
+    /// </summary>
+    internal int DrawStretched(MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int numerH, int numerV,
+        int clipLeft, int clipTop, int clipRight, int clipBottom)
     {
-        // StdTxMeas: the bitmap's widths, a pixel more each for bold, added up unscaled.
-        int unscaled = source.MeasureText(text, bold);
-        int advance = MacFontScale.Width(unscaled, _numer);
-        int srcWidth = unscaled + 32, srcHeight = source.Height;
-        int srcTop = baseline - source.Ascent;
+        // StdTxMeas: this font's widths, a pixel more each for bold, added up unscaled.
+        int unscaled = MeasureText(text, bold);
+        int advance = MacFontScale.Width(unscaled, numerH);
+        int srcWidth = unscaled + 32, srcHeight = Height;
+        int srcTop = baseline - Ascent;
 
         // MapRect moves each edge's distance from the pen by numer ÷ 256, rounded to the nearest pixel.
-        int dstLeft = x, dstRight = x + MacFontScale.Round(srcWidth, _numer);
-        int dstTop = baseline + MacFontScale.Round(srcTop - baseline, _numer);
-        int dstBottom = baseline + MacFontScale.Round(srcTop + srcHeight - baseline, _numer);
+        int dstLeft = x, dstRight = x + MacFontScale.Round(srcWidth, numerH);
+        int dstTop = baseline + MacFontScale.Round(srcTop - baseline, numerV);
+        int dstBottom = baseline + MacFontScale.Round(srcTop + srcHeight - baseline, numerV);
         int dstWidth = dstRight - dstLeft, dstHeight = dstBottom - dstTop;
 
         // StretchBits draws only inside the destination rectangle, the clip rectangle and the target.
         int minLeft = Math.Max(Math.Max(clipLeft, 0), dstLeft), minRight = Math.Min(Math.Min(clipRight, target.Width), dstRight);
         int minTop = Math.Max(Math.Max(clipTop, 0), dstTop), minBottom = Math.Min(Math.Min(clipBottom, target.Height), dstBottom);
-        if (minLeft >= minRight || minTop >= minBottom)
+        if (minLeft >= minRight || minTop >= minBottom || dstWidth <= 0 || dstHeight <= 0)
         {
             return advance;
         }
@@ -189,7 +197,7 @@ public sealed class MacBitmapFont
         // The buffer, with column 0 at the pen: pixels kerned left of the pen are not copied.
         const int margin = 64;
         var buffer = new MonoBitmap(srcWidth + margin, srcHeight);
-        source.DrawText(buffer, margin, source.Ascent, text, bold, italic);
+        DrawText(buffer, margin, Ascent, text, bold, italic);
 
         // Horizontally StretchBits picks a routine from FixRatio's fraction of the smaller width over the larger
         // (SetupStretch). The general ones step a 16-bit error term, starting at half the fraction, by the fraction:

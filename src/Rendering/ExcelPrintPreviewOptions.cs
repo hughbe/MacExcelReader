@@ -1,0 +1,26 @@
+namespace MacExcelReader.Rendering;
+
+/// <summary>
+/// Options for <see cref="ExcelPrintPreview"/>: what a page's header and footer print, and which window's settings
+/// the page takes.
+/// </summary>
+public sealed record ExcelPrintPreviewOptions
+{
+    /// <summary>
+    /// Gets the window's title, which the header and footer code <c>&amp;f</c> prints. Excel 1.00 puts the volume in
+    /// front of the name of a file on another disk (<c>Data:Sales</c>). Defaults to <c>Worksheet1</c>, or
+    /// <c>Macro1</c> for a macro sheet.
+    /// </summary>
+    public string? Title { get; init; }
+
+    /// <summary>
+    /// Gets the time the page is printed at, which the codes <c>&amp;d</c> and <c>&amp;t</c> print. Defaults to now.
+    /// </summary>
+    public DateTime? Time { get; init; }
+
+    /// <summary>
+    /// Gets which of the document's windows to print from: its row-heading width and whether it shows formulas
+    /// change the page. Defaults to the first, the front window.
+    /// </summary>
+    public int Window { get; init; }
+}

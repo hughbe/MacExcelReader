@@ -199,6 +199,27 @@ var chart = ChartDocument.Load("Sales Chart");
 File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
 ```
 
+`ExcelPrintPreview` splits a worksheet or macro sheet into printed pages and draws them as Excel 1.00's Print
+Preview does, with the sheet's print settings (or Page Setup's defaults and the ImageWriter's US Letter page when
+it has none):
+
+```csharp
+foreach (ExcelPrintPage page in ExcelPrintPreview.GetPages(document))
+{
+    // page.Number, page.FirstRow..LastRow, page.FirstColumn..LastColumn, from 0, in the order Excel prints them
+}
+
+var options = new ExcelPrintPreviewOptions { Title = "Data:Expenses", Time = new DateTime(1986, 5, 1, 9, 30, 0) };
+byte[] pict = ExcelPrintPreview.GetPagePicture(document, page: 1, options);     // a version 1 QuickDraw picture
+MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options); // the "Preview: Page 1" window
+```
+
+`Title` is what the header and footer's `&f` prints (Excel puts the volume in front of a file on another disk) and
+`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it, in the printer's dots, the same
+byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
+the page shrunk onto its sheet of paper and the Next and Cancel buttons. Print areas and print titles are not
+applied.
+
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 
 ## Formulas

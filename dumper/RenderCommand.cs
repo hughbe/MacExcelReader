@@ -35,6 +35,15 @@ sealed class RenderSettings : FileSettings
     [Description("The window's content size in pixels, instead of the size it was saved with.")]
     public string? Size { get; init; }
 
+    [CommandOption("--preview <PAGE>")]
+    [Description("Draw Excel 1.00's Print Preview window for this page (from 1) instead of the sheet's window, " +
+        "with --title as the title the header's &f prints. --pages lists the pages.")]
+    public int? Preview { get; init; }
+
+    [CommandOption("--pages")]
+    [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
+    public bool Pages { get; init; }
+
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
     public int Scale { get; init; } = 1;
@@ -44,6 +53,17 @@ sealed class RenderCommand : Command<RenderSettings>
 {
     public override int Execute(CommandContext context, RenderSettings settings, CancellationToken cancellationToken)
     {
+        if (settings.Pages)
+        {
+            var sheet = ExcelDocument.Load(settings.Input);
+            foreach (var page in ExcelPrintPreview.GetPages(sheet, settings.Window))
+            {
+                AnsiConsole.WriteLine($"Page {page.Number}: rows {page.FirstRow + 1}–{page.LastRow + 1}, columns {page.FirstColumn + 1}–{page.LastColumn + 1}");
+            }
+
+            return 0;
+        }
+
         string? system = settings.System ?? Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
         if (system is null)
         {
@@ -62,6 +82,16 @@ sealed class RenderCommand : Command<RenderSettings>
         }
 
         var document = ExcelDocument.Load(settings.Input);
+        if (settings.Preview is { } preview)
+        {
+            bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
+            {
+                Window = settings.Window,
+                Title = settings.Title ?? Path.GetFileName(settings.Input),
+            });
+            return Write(bitmap, settings);
+        }
+
         var options = new ExcelRenderOptions
         {
             Window = settings.Window,

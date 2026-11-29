@@ -54,7 +54,10 @@ The library targets .NET 9 and has no dependencies.
   window in about 0.2 ms whatever the sheet's size. `ChartRenderer` draws a chart's window the same way: axes,
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 107 chart windows
-  captured from Excel 1.00 pixel for pixel.
+  captured from Excel 1.00 pixel for pixel. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
+  does and draws its Print Preview window: header and footer codes, margins, headings, gridlines, manual breaks and
+  text running on. Each page's QuickDraw picture is the same byte for byte as the one Excel records, and the
+  window matches 27 preview pages captured from Excel 1.00 pixel for pixel.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
@@ -204,6 +207,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
 | `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
+| `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or Excel 1.00's Print Preview window for page N, as a PNG |
 | `dump <file>` | Everything: header, settings, column widths, external references, names, windows, page breaks, print setup and cells |
 | `workspace <file>` | A workspace ("Resume Excel", type XLIN) file: settings and the windows it reopens |
 | `layout <file>` | Where each part of the file lies: header, code segments, state block and all eight sections |

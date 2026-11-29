@@ -2,8 +2,8 @@
 
 The [format specification](Spec.md) describes what a file holds. This describes how Excel shows it on screen: how a
 value is turned into text in its number format, how that text is fitted into its cell and row, and how the window
-round the cells is drawn, and how a chart's automatic axis scales are worked out. It uses the spec's conventions and cites code the same way (`segment.procedure`, spec
-Background), and `ExcelValueFormatter`, `ExcelRenderer` and `ChartScale.SetAutomaticValues` follow it.
+round the cells is drawn, how a sheet is split into printed pages and drawn in Print Preview, and how a chart's automatic axis scales are worked out. It uses the spec's conventions and cites code the same way (`segment.procedure`, spec
+Background), and `ExcelValueFormatter`, `ExcelRenderer`, `ExcelPrintPreview` and `ChartScale.SetAutomaticValues` follow it.
 
 Drawing also follows the Macintosh's own code: the Mac Plus ROM (checksum `4D1F8172`) that the screens
 were captured under, cited by ROM offset, with Apple's 1985 QuickDraw source (`DrawText.a`, `Stretch.a`), and
@@ -111,8 +111,10 @@ Data disk has bitmaps of Chicago 12, New York 10, 12, 20 and 24, Geneva 9, 10, 1
 Monaco 9.
 
 Excel also allows any other size. The Font Manager draws one the System has no bitmap for (`RealFont` false) from
-the next larger bitmap of the family, or from the largest if none is larger: Geneva 11 from Geneva 12, Geneva 16
-from Geneva 18, Monaco 12 from Monaco 9. It returns the scale as numer ÷ denom with denom 256 and numer
+another bitmap of the family, looking first for twice the size (below 64), then half of it (when it is even), then
+the sizes above it up to 127, then those below it (`FMSwapFont`, ROM `0xED24`–`0xEE7C`): Geneva 11 from Geneva 12,
+Geneva 7 from Geneva 14, Geneva 16 from Geneva 18, Geneva 28 from Geneva 14, Monaco 12 from Monaco 9. It returns
+the scale as numer ÷ denom with denom 256 and numer
 `FixRatio`(size, bitmap size) shifted right 8 bits, so not exactly size ÷ bitmap size: Geneva 11 is 234/256 of
 Geneva 12, not 11/12 (`FMSwapFont` in the Mac Plus ROM, at ROM offset `0xED7C`; `FixRatio`, at `0x1593A`, rounds
 down). The widths stay the bitmap's whole pixels, a pixel more each for bold, and `TextWidth` adds them up before
@@ -293,6 +295,104 @@ Each division rounds down; row 16383 gives 17982. The System's scroll bar (`CDEF
 three times its width (both arrows and the thumb), rounding up only when the remainder is more than half the
 divisor (`46A`), and starts it one arrow in from the bar's end: (column × travel + 127) ÷ 255 for the horizontal
 thumb. The vertical thumb's 17 captured positions follow from this and the values above.
+
+## Printing and Print Preview
+
+Excel prints a sheet a page at a time, drawing each page into the printer's port with the same pane-drawing code it
+draws windows with (`09.02`), on a window state built for the page (`51.21`). With Print's Preview box ticked it
+draws each page into an invisible window instead, recording it as a QuickDraw picture (`51.1f`, `OpenPicture`
+framed by the print record's page rectangle), and shows the picture shrunk in the "Preview: Page *n*" window
+(`51.22`, `51.25`). `ExcelPrintPreview` follows this section: `GetPages`, `GetPagePicture`, which gives the picture
+byte for byte as Excel 1.00 records it (checked against pictures cut out of the Mac's memory, docs/Testing.md), and
+`Render`, which draws the window.
+
+**Settings.** The print record (spec §14) gives the page and paper rectangles in the printer's dots, the margins,
+the header and footer and whether headings and gridlines print. A sheet with none prints with Page Setup's
+defaults: header `&f`, footer `Page &p`, margins 0.75, 0.75, 1 and 1 inch, headings and gridlines on, and the
+ImageWriter driver's own record: US Letter at 80 dots per inch across and 72 down, page (0, 0, 752, 640) on paper
+(−36, −20, 756, 660).
+
+**Where things go** (`51.3d`, `51.14`). The paper's resolution is its size over its size in 1/120 inch (the record's
+`iPageH` and `iPageV`): 80 × 72 for the ImageWriter. Each margin is inches × that resolution, rounded to the
+nearest dot (halves to even: 0.30625 inch is 24 dots across, 0.3125 is 22 down) and at least 0, and the
+**printable rectangle** is the paper less the margins, within the page: (36, 40, 684, 600) by default. The header
+and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page, (0, 40, 720, 600)
+whatever the margins.
+
+**Pages** (`51.18`–`51.1c`). Excel prints from row 1 and column A to the last row and column with a value, a border
+or Fill alignment (`51.19`), and on past that column as far as any text runs: unless it is right aligned, a text
+needs its width and 2 pixels (centred text half of that and its column's width) from its own column on, so a long
+text in column C prints columns A–G even when C is the last column with anything in it. The columns go into bands:
+a band ends at a manual column break, at its last column, or where the row headings' width, the band's columns and
+the next column would be wider than the printable rectangle (a column wider than that gets a band of its own).
+Down each band the rows go into pages of (printable height ÷ row height) rows less one for the headings' row (48
+rows of Geneva 10 by default), a manual row break ending a page early. Pages are numbered down each band, then
+across. A sheet with nothing in it prints nothing.
+
+**A page** (`51.21`, `09.02`, `09.03`, `09.0c`), in the order Excel draws it, in the standard font:
+
+1. The header, in a band as tall as the font's ascent + descent + 1 at the top of the header area.
+2. The cells' rectangle sits one dot inside the printable rectangle's top left corner, as wide as the row headings
+   (the window's heading width) and the page's columns and as tall as the headings' row and the page's rows. When
+   gridlines or headings print, it is framed with a one-pixel line one dot outside its top and left edges.
+3. With headings, in `patOr` and bold: a line down the headings' right edge, a line under the column headings and
+   under each row, each row's number centred ((left + right of the strip − width) ÷ 2, rounded down), then a line
+   under the column headings across the columns, and each column's letter centred in its column less its right
+   gridline, ((width − 1 − letter's width) ÷ 2 in), and a line down that gridline, the row's height − 2 long.
+4. With gridlines, in grey (`patOr`): a line along each row's bottom and down each column's right edge, from the
+   gridline before the cells. A hidden first column moves their start back to the visible column before it, and a
+   hidden last column moves their end on to the one after it.
+5. Each cell's borders in black, a column at a time down the page: left, right, top and bottom, each through the
+   gridline pixels as on screen.
+6. The cells, a row at a time, as on screen (this document's "Drawing cells"), with the nearest cell beyond the page
+   on each side drawn when its text runs onto the page. Instead of clearing the stretch under a text, Excel rubs out
+   with white lines the vertical gridlines it covers: each gridline from the text's start up to its end or the
+   stretch's last gridline, going on from where the row's last rubbing out stopped (`19.06`). A Fill, or a text at
+   least its column's width − 2 wide, is clipped to its row (`19.08`) from the nearest cell on the page with a value
+   on its left (from that cell's right edge) to the nearest on its right, on the page or past it (to the pixel before
+   it), or else to the cells' edges, whatever the alignment; hidden columns let it through, and on the right a Fill
+   passes only blank Fill cells. With formulas shown every cell prints its formula from 2 pixels into its doubled
+   column, clipped to that column.
+7. The frame again, and the footer in a band at the foot of the header area.
+
+**The header and footer** (`51.2b`–`51.2e`). The text is in sections, starting centred: `&L`, `&C` and `&R` end the
+section so far and start one aligned left, centred or right, plain again; `&B` and `&I` make the whole section bold
+or italic; `&P` is the page number, `&F` the window's title (with its volume, `Data:Sales`, for a file on another
+disk), `&D` the date (`IUDateString`, short: `11/28/26`), `&T` the time (`IUTimeString` without seconds: `9:29 PM`),
+and `&&` an `&`; any other letter after `&` is dropped, and an `&` at the end is printed. Each section is drawn in the
+band, clipped to it, 2 pixels in from its left or right edge or centred ((band's width − text's width) ÷ 2), on a
+baseline one ascent below the band's top.
+
+**What the picture records.** QuickDraw records each drawing call against what it last recorded: the clip region when
+it changed, then for text the font, face, mode and size, and for a line or frame the pen's mode and pattern, when
+they changed; a line in its short form when both distances fit a signed byte and in its "from" form when it starts
+where the last line ended; text with a horizontal, vertical or both step from where the last text started when each
+fits an unsigned byte; a frame of the last rectangle as "same". The System on Excel 1.00's Data disk patches
+`StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
+where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
+
+**The Preview window** (`51.3b`, `51.25`). The window fills the screen below the menu bar, its contents at
+(0, 38)–(512, 342). Its scale is the smallest whole number from 2 that fits the paper, shrunk, in 512 × 306 pixels,
+at most 7: 3 for US Letter. The paper's top left corner is put at the window's local (0, 0) and the window's origin
+moved to centre it ((paper's width ÷ scale − 512) ÷ 2 across, (paper's height ÷ scale − 306) ÷ 2 down, each
+rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
+bigger all round, and its shadow; frames the paper, draws a two-pixel shadow along its right edge from 2 pixels
+below its top and along its foot from 2 pixels in, and whitens it inside. Next, the default button, is 50 × 20
+pixels, 15 to the right of the paper and its top 80 above the paper's foot, with the System's bold outline (a
+rounded rectangle 4 pixels outside it with corners 16 across, drawn with a 3-pixel pen); Cancel is 30 pixels below
+it. The System's push button (`CDEF` 0) is a white rounded rectangle with corners 10 across, its title centred in
+Chicago 12. The screen's rounded corners stay black at its foot.
+
+**Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
+rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
+edge times the destination's size over the frame's, rounded to the nearest (halves away from the edge), so lines
+stay a pixel wide; each clip with `MapRect`. Text goes to `StdText` with the destination's size as numer and the
+frame's as denom. The System's patch draws nothing for a size of 8 or less that the scale shrinks to half or less
+across, and splits long text as above. The Font Manager looks for the text size times numer.h ÷ denom.h, rounded
+(halves up), and finds a bitmap for it as for any size with no bitmap (above): for Geneva 10 at 214/640 it looks
+for 3 and draws from Geneva 9. The scale it returns, across and down separately, is `FixMul`(`FixRatio`(numer,
+denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
+as for any scaled size (above), with each direction's own scale.
 
 ## Automatic axis scales
 
@@ -646,3 +746,10 @@ made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
   its scatter X labels, and 1.5's automatic titles and axis titles (`Area Drop Lines`, `Scatter`, `BREAK CHART`,
   `Chart 102 Categories`).
 * How Excel 1.03 and 1.5 draw charts, which no capture has yet.
+* What a print area (`Print_Area`) or print titles (`Print_Titles`) change on a printed page: the code prints each
+  of a print area's ranges in turn and adds the titles' rows and columns as panes of their own (`51.18`, `51.21`),
+  but no sample has either, and `ExcelPrintPreview` ignores them.
+* Print Preview's other states: clicking the page shows it at full size (`51.3b` with scale 1, scrolled with the
+  mouse, `51.23`), which `ExcelPrintPreview` does not draw, and other printers and paper, which no capture has: a
+  scale other than 3, a different page and paper, and a TTY printer's text pages (`6d.07`).
+* How Excel 1.03 and 1.5 lay out and preview a page.

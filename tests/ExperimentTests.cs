@@ -1496,6 +1496,88 @@ public class ExperimentTests
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
     }
 
+    // Excel 1.00's Print Preview windows (tests/Data/Screens/preview.txt): each capture with the sample Excel saved, the
+    // page, the window title &f printed and the Mac's clock at the time; tests/Data/Pictures holds the page as Excel
+    // recorded it, cut out of the Mac's memory (docs/Display.md, "Printing").
+    public static TheoryData<string> PreviewScreens() => new(File.ReadLines(PreviewIndex).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string PreviewIndex => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview.txt");
+
+    private static (ExcelDocument Document, int Page, Rendering.ExcelPrintPreviewOptions Options) PreviewSample(string name)
+    {
+        var fields = File.ReadLines(PreviewIndex).First(l => l.Split('\t')[0] == name).Split('\t');
+        var options = new Rendering.ExcelPrintPreviewOptions
+        {
+            Title = fields[3],
+            Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
+        };
+        return (Load(fields[1]), int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), options);
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreens))]
+    public void PagePicture_IsExcels(string name)
+    {
+        // The library records the page byte for byte as Excel 1.00 did: the same drawing calls in the same order,
+        // and QuickDraw's choice of opcodes for them.
+        var (document, page, options) = PreviewSample(name);
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", name + ".pict"));
+        Assert.Equal(expected, Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+    }
+
+    [Theory]
+    [MemberData(nameof(PreviewScreens))]
+    public void PrintPreview_MatchesExcelsScreen(string name)
+    {
+        // Needs Excel's fonts: MACEXCEL_SYSTEM names Excel 1.00's Data disk image or a System file's resource fork.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var (document, page, options) = PreviewSample(name);
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
+    }
+
+    [Theory]
+    [InlineData("Print Basic", "0-11 A-F")]
+    [InlineData("Print Pages", "0-47 A-G, 48-69 A-G, 0-47 H-J, 48-69 H-J")]
+    [InlineData("Print Breaks", "0-6 A-B, 7-19 A-B, 0-6 C-F, 7-19 C-F")]
+    [InlineData("Print Rows", "0-47 A-D, 48-95 A-D, 96-109 A-D")]
+    [InlineData("Print Wide", "0-0 A-A, 0-0 B-B, 0-0 C-C")]
+    [InlineData("Print Extent", "0-3 A-G")]
+    [InlineData("Print Extent2", "0-4 A-F")]
+    [InlineData("Print Geneva 14", "0-2 A-C")]
+    public void Pages_AreExcels(string name, string expected)
+    {
+        // Down each band of columns, then across (51.18-51.1b); a manual break ends a band or a page; the rows per page
+        // are the printable height in rows less the headings' row; text running on widens the columns printed (51.19).
+        static string Column(int c) => ((char)('A' + c)).ToString();
+        var pages = Rendering.ExcelPrintPreview.GetPages(Load(name));
+        Assert.Equal(expected, string.Join(", ", pages.Select(p => $"{p.FirstRow}-{p.LastRow} {Column(p.FirstColumn)}-{Column(p.LastColumn)}")));
+        Assert.Equal(Enumerable.Range(1, pages.Count), pages.Select(p => p.Number));
+    }
+
+    [Fact]
+    public void Pages_EmptySheetHasNone()
+    {
+        Assert.Empty(Rendering.ExcelPrintPreview.GetPages(ExcelDocument.CreateWorksheet()));
+    }
+
     [Theory]
     [InlineData("Draw Excel Pie Labels")]
     [InlineData("Draw Excel Area Labels")]

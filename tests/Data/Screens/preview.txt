@@ -1,0 +1,30 @@
+# Excel 1.00's Print Preview windows, captured from MAME's Mac Plus by `dumper excel-test run --click Preview
+# --capture-modal`: capture, sample, page, the window title &f prints, and the Mac's clock (&d, &t) at the capture.
+# tests/Data/Pictures holds the page's QuickDraw picture as Excel recorded it, cut out of the Mac's memory (--memory).
+Print Basic	Print Basic	1	Print:Print Basic	2026-11-29T00:12:57
+Print Breaks 1	Print Breaks	1	Print:Print Breaks	2026-11-29T00:14:12
+Print Breaks 2	Print Breaks	2	Print:Print Breaks	2026-11-29T00:14:17
+Print Breaks 3	Print Breaks	3	Print:Print Breaks	2026-11-29T00:14:22
+Print Breaks 4	Print Breaks	4	Print:Print Breaks	2026-11-29T00:14:27
+Print Extent	Print Extent	1	Print:Print Extent	2026-11-29T00:14:27
+Print Extent2	Print Extent2	1	Print:Print Extent2	2026-11-29T00:14:38
+Print Formulas	Print Formulas	1	Print:Print Formulas	2026-11-29T00:14:15
+Print Formulas2	Print Formulas2	1	Print:Print Formulas2	2026-11-29T00:15:01
+Print Geneva 12	Print Geneva 12	1	Print:Print Geneva 12	2026-11-29T00:14:41
+Print Geneva 14	Print Geneva 14	1	Print:Print Geneva 14	2026-11-29T00:14:48
+Print Grid	Print Grid	1	Print:Print Grid	2026-11-29T00:13:19
+Print Header	Print Header	1	Print:Print Header	2026-11-29T00:13:08
+Print Heads	Print Heads	1	Print:Print Heads	2026-11-29T00:13:32
+Print Margins	Print Margins	1	Print:Print Margins	2026-11-29T00:13:21
+Print Monaco 9	Print Monaco 9	1	Print:Print Monaco 9	2026-11-29T00:14:53
+Print Pages 1	Print Pages	1	Print:Print Pages	2026-11-29T00:13:44
+Print Pages 2	Print Pages	2	Print:Print Pages	2026-11-29T00:13:49
+Print Pages 3	Print Pages	3	Print:Print Pages	2026-11-29T00:13:54
+Print Pages 4	Print Pages	4	Print:Print Pages	2026-11-29T00:13:59
+Print Rows 1	Print Rows	1	Print:Print Rows	2026-11-29T00:13:33
+Print Rows 2	Print Rows	2	Print:Print Rows	2026-11-29T00:13:38
+Print Rows 3	Print Rows	3	Print:Print Rows	2026-11-29T00:13:43
+Print Runs	Print Runs	1	Print:Print Runs	2026-11-29T00:13:10
+Print Wide 1	Print Wide	1	Print:Print Wide	2026-11-29T00:13:54
+Print Wide 2	Print Wide	2	Print:Print Wide	2026-11-29T00:13:59
+Print Wide 3	Print Wide	3	Print:Print Wide	2026-11-29T00:14:04
