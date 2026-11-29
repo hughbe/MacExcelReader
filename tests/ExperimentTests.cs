@@ -1674,9 +1674,22 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
-    private static readonly Lazy<Rendering.MacFontSet?> System103Fonts = new(() =>
+    private static readonly Lazy<Rendering.MacFontSet?> System103Fonts = new(() => HfsSystemFonts("MACEXCEL_PROGRAM_1_03"));
+
+    // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
+    private static readonly Lazy<Rendering.MacFontSet?> System15Fonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5"));
+
+    // Whether a sample is a later release's save of the Excel 1.00 sample of the same name less the suffix.
+    private static bool IsCopyOf100Sample(string path, string suffix)
     {
-        string? path = Environment.GetEnvironmentVariable("MACEXCEL_PROGRAM_1_03");
+        string file = Path.GetFileName(path);
+        return file.EndsWith(suffix, StringComparison.Ordinal)
+            && File.Exists(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel 1.00", file[..^suffix.Length]));
+    }
+
+    private static Rendering.MacFontSet? HfsSystemFonts(string variable)
+    {
+        string? path = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
             return null;
@@ -1684,7 +1697,41 @@ public class ExperimentTests
 
         var system = HfsImage.Read(File.ReadAllBytes(path)).FirstOrDefault(f => f.File.Type == "ZSYS" && f.File.Name == "System");
         return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource);
-    });
+    }
+
+    // Excel 1.5's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.5.txt), with the pixels the
+    // renderer still draws differently: 1.5 draws some area, pie and label details its own way (docs/Display.md).
+    public static TheoryData<string> ChartScreens15() => new(File.ReadLines(ChartScreenIndex15).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndex15 => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-1.5.txt");
+
+    [Theory]
+    [MemberData(nameof(ChartScreens15))]
+    public void ChartRendering_MatchesExcel15sScreen(string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndex15).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.Render(ChartDocument.Load(TestData.SamplePath(name)), fonts, title: fields[1], version: ExcelVersion.Excel150);
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                if (expected[x, y] != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
 
     private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() =>
     {
@@ -2032,7 +2079,7 @@ public class ExperimentTests
     {
         // Excel 1.03 under System 3.2 fits 4 to 7 New York 12 labels where 1.00 fits 8 to 10 (docs/Display.md, open
         // questions).
-        ["Font Codes H4 1.03"] = 7,
+        ["Font Codes H4 1.03"] = 7, ["Font Codes H4 1.5"] = 7,
         // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
         ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
         ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,
@@ -2068,7 +2115,8 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         // Excel 1.03's saves of the 1.00 samples ("… 1.03") have the same room as the 1.00 charts they were.
         string file = Path.GetFileName(path);
-        int labelSpaces = s_scaleLabelSpaces.GetValueOrDefault(file, s_scaleLabelSpaces.GetValueOrDefault(file.EndsWith(" 1.03", StringComparison.Ordinal) ? file[..^5] : file, 10));
+        string original = file.EndsWith(" 1.03", StringComparison.Ordinal) ? file[..^5] : IsCopyOf100Sample(path, " 1.5") ? file[..^4] : file;
+        int labelSpaces = s_scaleLabelSpaces.GetValueOrDefault(file, s_scaleLabelSpaces.GetValueOrDefault(original, 10));
         var saved = Scales(document);
         document.UpdateAutomaticScales(labelSpaces);
         Assert.Equal(saved, Scales(document));
@@ -2103,9 +2151,9 @@ public class ExperimentTests
         }
 
         // Excel 1.03's saves of the 1.00 samples ("… 1.03") were drawn under System 3.2, with its fonts; how it measures
-        // New York 12 there is an open question (docs/Display.md), so Font Codes H4 is left out.
+        // New York 12 there is an open question (docs/Display.md), so Font Codes H4 is left out, as is its 1.5 save.
         var version = ExcelVersion.Excel100;
-        if (path.EndsWith("Font Codes H4 1.03", StringComparison.Ordinal))
+        if (path.EndsWith("Font Codes H4 1.03", StringComparison.Ordinal) || path.EndsWith("Font Codes H4 1.5", StringComparison.Ordinal))
         {
             return;
         }
@@ -2118,6 +2166,15 @@ public class ExperimentTests
             }
 
             (fonts, version) = (fonts103, ExcelVersion.Excel103);
+        }
+        else if (IsCopyOf100Sample(path, " 1.5"))
+        {
+            if (System15Fonts.Value is not { } fonts15)
+            {
+                return;
+            }
+
+            (fonts, version) = (fonts15, ExcelVersion.Excel150);
         }
 
         var document = ChartDocument.Load(SampleFile(path));

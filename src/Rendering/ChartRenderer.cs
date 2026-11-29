@@ -930,7 +930,7 @@ public static class ChartRenderer
                 return;
             }
 
-            int categories = Math.Max(1, (int)chart.CategoryCount);
+            int categories = Math.Max(1, _engine.CategoryCount());
             int step = Math.Max(1, (int)chart.CategoriesBetweenTickLabels);
             for (int i = 0; i < categories; i += step)
             {
@@ -1061,7 +1061,7 @@ public static class ChartRenderer
             bool bar = chart.IsBar;
             var plot = chart.PlotArea.Box;
             var all = document.GetSeries(chart);
-            int categories = Math.Max(1, (int)chart.CategoryCount);
+            int categories = Math.Max(1, _engine.CategoryCount());
             bool between = chart.ValueAxisCrossesBetweenCategories;
             int spans = TickCount(value: false);
             int start = bar ? plot.Top : plot.Left, length = bar ? plot.Height : plot.Width;
@@ -1253,7 +1253,7 @@ public static class ChartRenderer
             }
 
             var all = document.GetSeries(chart);
-            int categories = Math.Max(1, (int)chart.CategoryCount);
+            int categories = Math.Max(1, _engine.CategoryCount());
             var scale = chart.ValueScale;
             var below = new double[categories];
             ClipToSeries();
@@ -1687,7 +1687,7 @@ public static class ChartRenderer
             // 53.00: each series' lines, with a drop line from each point as it goes; then the hi-lo lines (53.01);
             // then every series' markers (53.03).
             ClipToSeries();
-            int categories = Math.Max(1, (int)chart.CategoryCount);
+            int categories = Math.Max(1, _engine.CategoryCount());
             var all = document.GetSeries(chart);
             bool single = all.Count == 1;
             for (int s = 0; s < all.Count; s++)
@@ -2127,7 +2127,7 @@ public static class ChartRenderer
                 return x.MajorUnit <= 0 || x.Maximum <= x.Minimum ? 0 : (int)Math.Round((x.Maximum - x.Minimum) / x.MajorUnit);
             }
 
-            int categories = Math.Max(1, (int)chart.CategoryCount);
+            int categories = Math.Max(1, _engine.CategoryCount());
             return chart.ValueAxisCrossesBetweenCategories ? categories : Math.Max(1, categories - 1);
         }
 

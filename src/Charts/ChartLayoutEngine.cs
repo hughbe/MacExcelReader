@@ -610,8 +610,9 @@ internal sealed class ChartLayoutEngine
         }
     }
 
-    // The number of categories: as Excel last counted them, or the most points of any series (37.13).
-    private int CategoryCount()
+    // The number of categories: as Excel 1.00 or 1.03 last counted them, or else, as in a chart Excel 1.5 saved
+    // (which writes the count as a word, leaving byte 4 0), the most points of any series (37.13).
+    internal int CategoryCount()
     {
         if (_chart.CategoryCount > 0)
         {
