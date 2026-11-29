@@ -193,14 +193,26 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         // An error where the function table's argument type takes none is the command's result; it is not carried out
-        // (FORMULA of an error leaves the cell as it was).
+        // (FORMULA of an error leaves the cell as it was), whether given or read through a reference the argument takes
+        // as a value (`Open Commands`: FORMULA of a cell holding #REF!).
         if (ExcelFunctions.Get((int)number, Runner.Version) is { } function)
         {
             for (int i = 0; i < arguments.Length; i++)
             {
-                if (arguments[i].IsError && (function.GetArgumentType(i) & ExcelValueTypes.Error) == 0)
+                var type = function.GetArgumentType(i);
+                if (type.HasFlag(ExcelValueTypes.Error))
+                {
+                    continue;
+                }
+
+                if (arguments[i].IsError)
                 {
                     return arguments[i];
+                }
+
+                if (arguments[i].Kind == OperandKind.Reference && !type.HasFlag(ExcelValueTypes.Reference) && e.ToValue(arguments[i]) is { Kind: ExcelValueKind.Error } error)
+                {
+                    return Operand.Of(error);
                 }
             }
         }
@@ -407,25 +419,22 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
-    // A value entered as FORMULA enters it: text read as typed, a date shown m/d/yy.
+    // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in.
     private static void Enter(ExcelCell cell, ExcelValue value)
     {
-        bool date = false;
-        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, out date) : value);
-        if (date)
+        int format = 0;
+        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, out format) : value);
+        if (format != 0)
         {
-            cell.NumberFormat = DateFormat;
+            cell.NumberFormat = format;
         }
     }
 
-    // The built-in format m/d/yy.
-    private const int DateFormat = 10;
-
-    // Text typed into a cell or a dialog: TRUE or FALSE, an error value (`Sort`: FORMULA("#N/A")), a number or date
-    // (shown m/d/yy), or else the text.
-    private static ExcelValue TypedValue(string text, out bool date)
+    // Text typed into a cell or a dialog: TRUE or FALSE, an error value (`Sort`: FORMULA("#N/A")), a number, a date or
+    // a time with the built-in format of the form it was typed in (`Typed Formats`), or else the text.
+    private static ExcelValue TypedValue(string text, out int format)
     {
-        date = false;
+        format = 0;
         if (BooleanText.TryParse(text, out bool logical))
         {
             return logical;
@@ -436,7 +445,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return ExcelValue.FromError(error);
         }
 
-        return ExcelNumberText.TryParse(text, out double number, out date) ? number : text;
+        return ExcelNumberText.TryParse(text, out double number, out format) ? number : text;
     }
 
     // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the same in name order.

@@ -58,18 +58,25 @@ internal sealed partial class CommandSession
     // The width COLUMN.WIDTH gives with none: the standard 10 characters.
     private const double StandardColumnWidth = 10;
 
-    // BORDER(outline, left, right, top, bottom): each selected cell gets the edges asked for, and with outline those on
-    // the outside of its range (`Format Commands`: D2:D3 outlined are LRT and LRB).
+    // BORDER(outline, left, right, top, bottom): each selected cell's edges set by TRUE and cleared by FALSE, one left
+    // out staying as it was, and with outline TRUE the edges on the outside of its range set (`Format Commands`: D2:D3
+    // outlined are LRT and LRB; `Open Commands`: LRTB then BORDER(FALSE,FALSE,FALSE,TRUE) is TB, and outline FALSE and
+    // BORDER() change nothing). Outline with an outside edge given FALSE is not carried out.
     private Operand Border(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (outlineArgument, leftArgument, rightArgument, topArgument, bottomArgument) = arguments;
-        if (active is null || arguments.Length == 0)
+        if (active is null)
         {
             return Operand.Missing;
         }
 
-        bool outline = Logical(e, outlineArgument) ?? false, left = Logical(e, leftArgument) ?? false, right = Logical(e, rightArgument) ?? false;
-        bool top = Logical(e, topArgument) ?? false, bottom = Logical(e, bottomArgument) ?? false;
+        bool outline = Logical(e, outlineArgument) ?? false;
+        bool? left = Logical(e, leftArgument), right = Logical(e, rightArgument), top = Logical(e, topArgument), bottom = Logical(e, bottomArgument);
+        if (outline && (left is false || right is false || top is false || bottom is false))
+        {
+            return Operand.Missing;
+        }
+
         var document = active.Document;
         foreach (var range in Runner.Selection)
         {
@@ -78,10 +85,10 @@ internal sealed partial class CommandSession
                 for (int column = range.FirstColumn; column <= range.LastColumn; column++)
                 {
                     var cell = document.Cells[row, column];
-                    cell.LeftBorder = left || (outline && column == range.FirstColumn);
-                    cell.RightBorder = right || (outline && column == range.LastColumn);
-                    cell.TopBorder = top || (outline && row == range.FirstRow);
-                    cell.BottomBorder = bottom || (outline && row == range.LastRow);
+                    cell.LeftBorder = left ?? (cell.LeftBorder || outline && column == range.FirstColumn);
+                    cell.RightBorder = right ?? (cell.RightBorder || outline && column == range.LastColumn);
+                    cell.TopBorder = top ?? (cell.TopBorder || outline && row == range.FirstRow);
+                    cell.BottomBorder = bottom ?? (cell.BottomBorder || outline && row == range.LastRow);
                 }
             }
         }
@@ -253,10 +260,10 @@ internal sealed partial class CommandSession
     // DATA.SERIES(rows or columns, type, date unit, step, stop): each row (or column) of the selection continued from
     // its first cell, adding the step (linear) or multiplying by it (growth), each value entered as typed, until one
     // would pass the stop (`Format Commands`: 1, 3, 5, 7, 9 and 2, 6, 18, 54 stopping before 162). A date series
-    // (`Edge Commands`) steps in days, in weekdays (skipping Saturdays and Sundays), or in months or years counted from
-    // the first date as DATE counts them (1/31/84 by months: 3/2/84, 3/31/84, 5/1/84), each taking the first cell's
-    // number format. A first cell that is not a number, and a date series by weekdays, months or years from a fraction
-    // or by a step that is not a whole number above 0, are not carried out.
+    // (`Edge Commands`, `Open Commands`) steps in days, in weekdays, or in months or years counted from the first date,
+    // each taking the first cell's number format and keeping its time of day. A first cell that is not a number, a
+    // series by weekdays by a fraction of a step, and one by months or years by a fraction below 0, are not carried
+    // out.
     private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (inArgument, typeArgument, unitArgument, stepArgument, stopArgument) = arguments;
@@ -301,7 +308,7 @@ internal sealed partial class CommandSession
 
             double value = first.Number;
             bool calendar = type == SeriesType.Date && unit != DateUnit.Day;
-            if (calendar && (step < 1 || step != Math.Truncate(step) || value != Math.Truncate(value) || !ExcelDates.TryParts(value, out _)))
+            if (calendar && (unit == DateUnit.Weekday ? step != Math.Truncate(step) : step < 0 && step != Math.Truncate(step)))
             {
                 return Operand.Missing;
             }
@@ -313,7 +320,7 @@ internal sealed partial class CommandSession
                 {
                     value = type == SeriesType.Growth ? arithmetic.Multiply(value, step) : arithmetic.Add(value, step);
                 }
-                else if (!TryNextDate(first.Number, value, unit, (int)step, i, out value))
+                else if (!TryNextDate(first.Number, value, unit, (int)step, step, i, out value))
                 {
                     return Operand.Missing;
                 }
@@ -342,79 +349,91 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // The i-th date of a series by weekdays (from the last), months or years (from the first).
-    private static bool TryNextDate(double first, double last, DateUnit unit, int step, int i, out double next)
+    // The i-th date of a series. By weekdays, from the last: the step in days, and two more for each weekend it passes
+    // (Saturday 2/4/84 on one is Tuesday 2/7; Monday back one is Friday). By months or years, from the first: the step
+    // times i, truncated, added to its month or year, a day past the month's end running on into the next (1/31/84 on
+    // one month is 3/2/84, back two 12/1/83; 2/29/84 on a year is 3/1/85), the time of day kept.
+    private static bool TryNextDate(double first, double last, DateUnit unit, int step, double rawStep, int i, out double next)
     {
         next = last;
         if (unit == DateUnit.Weekday)
         {
-            for (int n = 0; n < step; n++)
-            {
-                do
-                {
-                    next++;
-                }
-                while (Weekday(next) is Saturday or Sunday);
-            }
-
+            int weekday = (Weekday(last) + DaysPerWeek - Monday) % DaysPerWeek;
+            next = last + step + WeekendDays * Math.Floor((weekday + step) / (double)Weekdays);
             return true;
         }
 
-        if (!ExcelDates.TryParts(first, out var parts))
+        double day = Math.Floor(first);
+        if (!ExcelDates.TryParts(day, out var parts))
         {
             return false;
         }
 
-        return unit == DateUnit.Month
-            ? ExcelDates.TryDate(parts.Year, parts.Month + (double)i * step, parts.Day, out next)
-            : ExcelDates.TryDate(parts.Year + (double)i * step, parts.Month, parts.Day, out next);
+        int months = (int)Math.Truncate(i * rawStep) * (unit == DateUnit.Year ? MonthsPerYear : 1);
+        int total = parts.Year * MonthsPerYear + parts.Month - 1 + months;
+        int year = Math.DivRem(total, MonthsPerYear, out int month);
+        if (month < 0)
+        {
+            year--;
+            month += MonthsPerYear;
+        }
+
+        if (year is < FirstYear or > LastYear)
+        {
+            return false;
+        }
+
+        next = ExcelDates.Serial(year, month + 1, 1) + (parts.Day - 1) + (first - day);
+        return true;
     }
 
+    // Weeks, and the years DATA.SERIES can step to: those Excel's dates reach.
+    private const int DaysPerWeek = 7, Weekdays = 5, WeekendDays = 2, MonthsPerYear = 12, FirstYear = 1904, LastYear = 2040;
+
     // The day of the week of a serial, 0 Sunday: day 0, 1 January 1904, was a Friday.
-    private const int Sunday = 0, Saturday = 6, FirstDayWeekday = 5;
+    private const int Monday = 1, FirstDayWeekday = 5;
 
-    private static int Weekday(double serial) => (int)((Math.Floor(serial) + FirstDayWeekday) % 7);
+    private static int Weekday(double serial) => (int)((Math.Floor(serial) + FirstDayWeekday) % DaysPerWeek);
 
-    // CREATE.NAMES(top row, left column, bottom row, right column): names each column of the selection after the text
-    // in its top (or bottom) row, for the cells below (or above) it, and each row after its left (or right) column's
-    // text (`Format Commands`: Alpha =$P$2, Gamma =$T$1).
+    // CREATE.NAMES(top row, left column): names each column of the selection after the text in its top row, for the
+    // cells below it, and each row after its left column's text, for the cells right of it; with both, the corner's
+    // text names all the cells below and right of it. A label that is not text names nothing (`Format Commands`: Alpha
+    // =$P$2, Gamma =$T$1; `Open Commands`: Corner2 =$Q$7:$R$8, numbers in P1:P2 skipped). Excel 1.00 takes no bottom
+    // row or right column.
     private Operand CreateNames(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        var (topArgument, leftArgument, bottomArgument, rightArgument) = arguments;
+        var (topArgument, leftArgument) = arguments;
         if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
         bool top = Logical(e, topArgument) ?? false, left = Logical(e, leftArgument) ?? false;
-        bool bottom = Logical(e, bottomArgument) ?? false, right = Logical(e, rightArgument) ?? false;
         var range = Runner.Selection[0];
-        int firstRow = range.FirstRow + (top ? 1 : 0), lastRow = range.LastRow - (bottom ? 1 : 0);
-        int firstColumn = range.FirstColumn + (left ? 1 : 0), lastColumn = range.LastColumn - (right ? 1 : 0);
-        if (firstRow > lastRow || firstColumn > lastColumn)
+        int firstRow = range.FirstRow + (top ? 1 : 0), firstColumn = range.FirstColumn + (left ? 1 : 0);
+        if (firstRow > range.LastRow || firstColumn > range.LastColumn)
         {
             return Operand.Missing;
         }
 
-        foreach (var (labelRow, isRow) in new[] { (top ? range.FirstRow : -1, true), (bottom ? range.LastRow : -1, true) })
+        if (top && left && !NameFromLabel(active, range.FirstRow, range.FirstColumn, new CellArea(firstRow, range.LastRow, firstColumn, range.LastColumn)))
         {
-            for (int column = firstColumn; labelRow >= 0 && column <= lastColumn; column++)
+            return Operand.Missing;
+        }
+
+        for (int column = firstColumn; top && column <= range.LastColumn; column++)
+        {
+            if (!NameFromLabel(active, range.FirstRow, column, new CellArea(firstRow, range.LastRow, column, column)))
             {
-                if (!NameFromLabel(active, labelRow, column, new CellArea(firstRow, lastRow, column, column)))
-                {
-                    return Operand.Missing;
-                }
+                return Operand.Missing;
             }
         }
 
-        foreach (int labelColumn in new[] { left ? range.FirstColumn : -1, right ? range.LastColumn : -1 })
+        for (int row = firstRow; left && row <= range.LastRow; row++)
         {
-            for (int row = firstRow; labelColumn >= 0 && row <= lastRow; row++)
+            if (!NameFromLabel(active, row, range.FirstColumn, new CellArea(row, row, firstColumn, range.LastColumn)))
             {
-                if (!NameFromLabel(active, row, labelColumn, new CellArea(row, row, firstColumn, lastColumn)))
-                {
-                    return Operand.Missing;
-                }
+                return Operand.Missing;
             }
         }
 
@@ -422,12 +441,13 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // Defines the name a label cell holds as an area; false for a label that is not text or not a name.
+    // Defines the name a label cell holds as an area, nothing for a label that is not text; false for text that is not
+    // a name, which no experiment has shown.
     private bool NameFromLabel(ExcelCalculator active, int row, int column, CellArea area)
     {
         if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Text } label)
         {
-            return false;
+            return true;
         }
 
         var document = active.Document;

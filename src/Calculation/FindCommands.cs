@@ -71,21 +71,16 @@ internal sealed partial class CommandSession
     /// finds an empty cell. Looking at formulas, a cell's text is its formula (A1 style) or its constant as typed
     /// (123.5 formatted 0.00 is <c>123.5</c>), leaving out hidden formulas on a protected document; looking at values,
     /// it is the value as displayed (<c>123.50</c>), leaving out hidden columns. TRUE when found, FALSE, changing
-    /// nothing, when not (`Edge Commands`). A selection of several ranges is not carried out.
+    /// nothing, when not (`Edge Commands`). A selection of several ranges is searched range by range (`Open Commands`).
     /// </summary>
     private Operand Find(ExcelCalculator active, FormulaSearch search)
     {
-        if (Runner.Selection.Count != 1)
-        {
-            return Operand.Missing;
-        }
-
         var document = active.Document;
-        var selection = Runner.Selection[0];
-        bool inSelection = selection.First != selection.Last;
-        var region = inSelection
+        var selection = Runner.Selection;
+        bool inSelection = selection.Count > 1 || selection[0].First != selection[0].Last;
+        IReadOnlyList<ExcelRange> areas = inSelection
             ? selection
-            : new ExcelRange(0, 0, Math.Max(0, document.Cells.RowCount - 1), Math.Max(0, document.Cells.ColumnCount - 1));
+            : [new ExcelRange(0, 0, Math.Max(0, document.Cells.RowCount - 1), Math.Max(0, document.Cells.ColumnCount - 1))];
         string pattern = search.Text.Length > MaxFindText ? search.Text[..MaxFindText] : search.Text;
         bool empty = pattern.Length == 0;
         if (!empty && search.Part)
@@ -93,20 +88,36 @@ internal sealed partial class CommandSession
             pattern = "*" + pattern + "*";
         }
 
-        int height = region.LastRow - region.FirstRow + 1, width = region.LastColumn - region.FirstColumn + 1;
-        int count = height * width;
-        int across = search.ByColumns ? height : width;
-        var cell = Runner.ActiveCell;
-        bool inside = cell.Row >= region.FirstRow && cell.Row <= region.LastRow && cell.Column >= region.FirstColumn && cell.Column <= region.LastColumn;
-        int start = inside
-            ? search.ByColumns ? (cell.Column - region.FirstColumn) * height + cell.Row - region.FirstRow : (cell.Row - region.FirstRow) * width + cell.Column - region.FirstColumn
-            : search.Backward ? 0 : count - 1;
+        // Every cell of the areas in turn, each area along its rows (or down its columns), and where the active cell is.
+        var cells = new List<ExcelCellAddress>();
+        int start = -1;
+        foreach (var area in areas)
+        {
+            int height = area.LastRow - area.FirstRow + 1, width = area.LastColumn - area.FirstColumn + 1;
+            for (int n = 0; n < height * width; n++)
+            {
+                var address = search.ByColumns
+                    ? new ExcelCellAddress(area.FirstRow + n % height, area.FirstColumn + n / height)
+                    : new ExcelCellAddress(area.FirstRow + n / width, area.FirstColumn + n % width);
+                if (start < 0 && address == Runner.ActiveCell)
+                {
+                    start = cells.Count;
+                }
+
+                cells.Add(address);
+            }
+        }
+
+        int count = cells.Count;
+        if (start < 0)
+        {
+            start = search.Backward ? 0 : count - 1;
+        }
+
         int step = search.Backward ? -1 : 1;
         for (int n = 1; n <= count; n++)
         {
-            int index = ((start + n * step) % count + count) % count;
-            int row = region.FirstRow + (search.ByColumns ? index % across : index / across);
-            int column = region.FirstColumn + (search.ByColumns ? index / across : index % across);
+            var (row, column) = cells[((start + n * step) % count + count) % count];
             if (FindText(document, row, column, search.Values) is not { } text
                 || (empty ? text.Length != 0 : text.Length == 0 || !WorksheetFunctions.WildcardMatch(text, pattern, prefix: false)))
             {

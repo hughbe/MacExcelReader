@@ -295,7 +295,10 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
   (`=$C$2*2`). Other text is read as a typed entry: a number (`12.5`), TRUE or FALSE, an error value (`#N/A`, `Sort`
-  samples), a date, given the m/d/yy format (`1/2/84`), or else text. A number or logical value is entered as it is.
+  samples), a date or time, or else text. A number or logical value is entered as it is. A date or time gets the
+  built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` d-mmm-yy, `1-Jan`
+  d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when typed with it (`12:00 PM`); a date
+  with a time, in any of these forms, m/d/yy h:mm. A written date's (`Jan 31, 1984`) is **(unknown)**.
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
 * `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
@@ -303,7 +306,8 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
 * A command given an error where the function table's argument type takes none (spec §15.3) gives that error and is
-  not carried out: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was.
+  not carried out: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was, and so does `FORMULA(G5)` with G5
+  holding `#REF!`, a reference the argument takes as its value (`Open Commands`).
 
 The editing commands were checked the same way (`Editing Commands`: the macro sheet `EM saved`, its `Edit1` run on
 `tests/Data/Editing Fill Input` to give `Editing Fill` and its `Edit2` on `Editing Insert Input` to give
@@ -364,8 +368,11 @@ macro sheet is in `tests/Data/format-commands.txt`):
 * `COLUMN.WIDTH(width, columns)` sets the columns of the reference, or of the selection, to the width in characters,
   10 with none given, as spec §6 (`0x042`) stores it; a protected document, or a width over 765 pixels, refuses it
   (`07.1e` in 1.00).
-* `BORDER(outline, left, right, top, bottom)` gives each selected cell the edges asked for, and with outline the
-  edges on the outside of its range: D2:D3 outlined are left, right and top, and left, right and bottom.
+* `BORDER(outline, left, right, top, bottom)` sets each selected cell's edges given TRUE and clears those given
+  FALSE, an edge left out staying as it was, and with outline TRUE sets the edges on the outside of its range:
+  D2:D3 outlined are left, right and top, and left, right and bottom; a cell with all four then given
+  `BORDER(FALSE,FALSE,FALSE,TRUE)` keeps top and bottom. Outline FALSE, and `BORDER()`, change nothing (`Open
+  Commands`).
   `CELL.PROTECTION(locked, hidden)` sets the two flags, one left out staying as it was.
 * `FONT(name, size)` sets the standard font, the metrics Excel caches from it and every column's width rescaled to
   it, as spec §6 (`0x042`, `0x244`–`0x254`) describes (`07.1a` and `09.1c` in 1.00). Twelve fonts and sizes were
@@ -376,10 +383,12 @@ macro sheet is in `tests/Data/format-commands.txt`):
   or constants, 3 the values, a formula's result entered as typed (`=A5*3` showing 3 pastes the integer 3) and a
   constant as it is stored, 4 the formats alone; formulas and values keep the target's formats. An empty copied cell
   empties its target. Operation 2 to 5 adds, subtracts, multiplies or divides the number it lands on by the pasted
-  one, entered as typed (10 added to 1 is the integer 11); pasting formulas, a copied formula becomes part of a new
-  one (`=A8+1` added to 3 one column right is `=3+(D8+1)`). On an empty target the copied cell is pasted as with no
-  operation (a stored 5 stays a stored number), and text on either side leaves the target as it was (`Edge
-  Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
+  one, entered as typed (10 added to 1 is the integer 11). A formula on either side makes a new formula, each formula
+  in parentheses: a copied one when pasting formulas or everything (`=A8+1` added to 3 one column right is
+  `=3+(D8+1)`), and the target's (`=1+1` with 5 added is `=(1+1)+5`). On an empty target the copied cell is pasted as
+  with no operation (a stored 5 stays a stored number); an empty copied cell, text on either side, and TRUE, FALSE
+  or an error landed on leave the target's value. Pasting everything takes the copied cells' formats, an empty one's
+  included (`Edge Commands`, `Open Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
   pastes blanks too. `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
@@ -388,12 +397,17 @@ macro sheet is in `tests/Data/format-commands.txt`):
   from its first cell, adding the step (type 1) or multiplying by it (type 2), each value entered as typed, until
   one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
   leaves the fifth cell as it was; 2.5 with step −1 and stop 0 gives 2.5, 1.5, 0.5. Type 3 steps dates by the unit:
-  1 days, 2 weekdays (from Tuesday 1/31/84: 2/1, 2/2, 2/3, then Monday 2/6), 3 months and 4 years, which count from
-  the first date as DATE counts them (1/31/84 by months: 3/2/84, 3/31/84, 5/1/84, 5/31/84; 2/29/84 by years: 3/1/85
-  and on to 2/29/88), each date shown as the first is (`Edge Commands`).
-* `CREATE.NAMES(top, left, bottom, right)` names each column after the text in its top (or bottom) row, for the
-  cells below (or above), and each row after its left (or right) column's text: `Alpha` is `=$P$2`, `Gamma`
-  `=$T$1`. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
+  1 days, 2 weekdays, 3 months and 4 years, each date shown as the first is and keeping its time of day (`Edge
+  Commands`, `Open Commands`). A weekday step adds its days and two more for each weekend it passes, from the date
+  before: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then Monday 2/6; back from it, Monday 1/30 then Friday 1/27; from
+  Saturday 2/4/84, Tuesday 2/7. Months and years count from the first date, the step times each place truncated (1.5
+  months: 1, 3, 4, 6), and a day past the month's end runs on into the next: 1/31/84 by months is 3/2/84, 3/31/84,
+  5/1/84, 5/31/84, back by months 12/31/83, 12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of
+  0 repeats the date.
+* `CREATE.NAMES(top, left)` names each column after the text in its top row, for the cells below, and each row after
+  its left column's text, for the cells right of it: `Alpha` is `=$P$2`, `Gamma` `=$T$1`. With both, the corner's
+  text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label that is not text names nothing
+  (`Open Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
 * `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
   Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
   them on every document it has open, and with manual calculation no longer recalculates after a change.
@@ -419,14 +433,17 @@ Input`, a database D1:F8 with criteria H1:H2; the macro sheets are in `tests/Dat
 * `DATA.FIND(TRUE)` looks for the first record that matches the criteria (the database functions' rules, below,
   computed criteria included) below the active cell's row and selects it across the database, the active cell
   keeping its column: from D1 it finds row 3, from E6, itself a match, row 8. From outside the database (A1, H5, or
-  E12 below it) it finds the first match, the active cell in the database's first column. `DATA.FIND.NEXT()` and
+  E12 below it) it finds the first match, and `DATA.FIND.PREV()` the last, the active cell in the database's first
+  column (`Edge Commands`, `Open Commands`). `DATA.FIND.NEXT()` and
   `DATA.FIND.PREV()` move to the next and previous match and give TRUE, or give FALSE and stay at the last or
   first; out of find mode, NEXT finds as DATA.FIND does. With no match DATA.FIND gives FALSE and leaves the
   selection. `DATA.FIND(FALSE)` leaves find mode, the record still selected, and gives TRUE.
 * `EXTRACT(unique)` empties the cells below the names the selected row holds, then copies those fields from each
   matching record in turn into the rows below, constants as they are stored and a formula's result as typed (70
   from `=E3*10`), and selects the names with what it copied (J1:K1 to J1:K5). It empties the cells below even when
-  nothing matches. With unique TRUE, a record whose copied fields all equal those of one already copied is left out.
+  nothing matches, and keeps those cells' formats: a cell formatted bold and `0.00` takes the copied text and stays
+  so. With unique TRUE, a record whose copied fields all equal those of one already copied, text ignoring case (`b`
+  and `B`), is left out.
 * `DATA.DELETE()` deletes the matching records, the database's cells below each moving up, so `Database` shrinks
   from D1:F8 to D1:F4 for four records.
 
@@ -435,8 +452,8 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
 
 * `FORMULA.FIND(text, in, at, by, direction)` finds the next cell (2: the previous) whose text matches, from the
   active cell along rows (2: down columns), wrapping round and coming to the active cell last (`1e.16` in 1.00).
-  In a selection of more than one cell it looks only there and moves the active cell; otherwise it looks over the
-  sheet's grid and selects the cell. At 1 the text matches all of a cell's text, with `?` and `*` as wildcards and
+  In a selection of more than one cell it looks only there, range by range, and moves the active cell; otherwise it
+  looks over the sheet's grid and selects the cell. At 1 the text matches all of a cell's text, with `?` and `*` as wildcards and
   case ignored (the criteria's matching, `4c.1f`); at 2 any cell containing it. Empty text finds an empty cell. In 1
   a cell's text is its formula, A1 style (`=D1&"!"`), or its constant as typed (123.5 formatted `0.00` is
   `123.5`), leaving out hidden formulas on a protected document; in 2 it is the value as displayed (`123.50`),
@@ -447,11 +464,10 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out what no
-experiment has shown: DATA.FIND.PREV from outside the database; a PASTE.SPECIAL operation with an empty copied cell,
-onto a formula, a logical value or an error, or of everything with a copied formula; a date series by weekdays,
-months or years from a fraction or by a step below 1; FORMULA.FIND in a selection of several ranges; and TABLE with
-one argument (Excel bugs). Whether EXTRACT clears formats below the names, and whether PASTE.SPECIAL of everything
-with an operation takes the copied formats, are **(unknown)**: the experiments' cells had none.
+experiment has shown: a PASTE.SPECIAL operation with a copied logical value or error; a weekday series by a fraction
+of a day, or a month or year series by a fraction below 0; BORDER's outline with an outside edge given FALSE;
+CREATE.NAMES of text that is not a name; and TABLE with one argument, which takes a second input from memory (Excel
+bugs).
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.
@@ -535,6 +551,7 @@ out too (`Database 01`–`04`, `Database Headers`).
   `=SUM(D1:E2 F5:G6)`. Recalculation takes a memory area's cells from its stored list, so one stored empty is #VALUE!
   as a value (`Recalculated`). An intersection of more than one cell beside neither the formula's row nor its column
   is #VALUE! as a value, and `SUM` adds its cells (`Calc Intersections`, the same in 1.00 and 1.03).
+* `ROWS` and `COLUMNS` of a reference to more than one area are #REF! (`=ROWS((F1:F2,G3))`, `Typed Formats`).
 
 ## Excel 1.5's worksheet functions
 

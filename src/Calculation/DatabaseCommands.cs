@@ -294,9 +294,8 @@ internal sealed partial class CommandSession
         return Operand.Of(found);
     }
 
-    // Selects the first matching record after (or before) the active cell's row, or the first match from outside the
-    // database; false when the database or criteria will not do, or for PREV from outside it, which no experiment has
-    // shown.
+    // Selects the first matching record after (or before) the active cell's row, or from outside the database the first
+    // match (the last going back, `Open Commands`); false when the database or criteria will not do.
     private bool TryFindRecord(FormulaEvaluator e, ExcelCalculator active, bool forward, out bool found)
     {
         found = false;
@@ -307,12 +306,7 @@ internal sealed partial class CommandSession
 
         var cell = Runner.ActiveCell;
         bool inside = cell.Row >= database.FirstRow && cell.Row <= database.LastRow && cell.Column >= database.FirstColumn && cell.Column <= database.LastColumn;
-        if (!inside && !forward)
-        {
-            return false;
-        }
-
-        int from = inside ? cell.Row : database.FirstRow, column = inside ? cell.Column : database.FirstColumn;
+        int from = inside ? cell.Row : forward ? database.FirstRow : database.LastRow + 1, column = inside ? cell.Column : database.FirstColumn;
         int step = forward ? 1 : -1;
         for (int row = from + step; row > database.FirstRow && row <= database.LastRow; row += step)
         {

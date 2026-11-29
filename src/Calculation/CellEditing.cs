@@ -110,9 +110,10 @@ internal static class CellEditing
     /// <para>
     /// An operation combines what is pasted with a number constant it lands on, the result entered as typed (10 added to
     /// 1 is the integer 11); pasting formulas, a copied formula becomes part of a new one (=A8+1 added to 3, one column
-    /// right, is <c>=3+(D8+1)</c>). On an empty target the copied cell is pasted as without one; text on either side
-    /// leaves the target as it was. False for what the experiments have not shown: an operation with an empty copied
-    /// cell, or onto a formula, a logical value or an error, or everything with a copied formula.
+    /// right, is <c>=3+(D8+1)</c>), and a target formula does too (<c>=(1+1)+5</c>). On an empty target the copied cell
+    /// is pasted as without one; an empty copied cell, text on either side, or TRUE, FALSE or an error landed on leave
+    /// the target's value. Pasting everything takes the copied formats. False for a copied logical value or error,
+    /// which the experiments have not shown.
     /// </para>
     /// </summary>
     public static bool PasteSpecial(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
@@ -185,12 +186,23 @@ internal static class CellEditing
 
         if (source is null || !source.HasValue)
         {
-            if (operation != PasteOperation.None)
+            if (operation == PasteOperation.None)
             {
-                return false;
+                document.Cells.Find(row, column)?.Clear();
+            }
+            else if (part == PastePart.All)
+            {
+                // A blank copied cell leaves the value it lands on, but everything still takes its formats.
+                if (source is null)
+                {
+                    document.Cells.Find(row, column)?.ClearFormats();
+                }
+                else
+                {
+                    document.Cells[row, column].CopyFormatsFrom(source);
+                }
             }
 
-            document.Cells.Find(row, column)?.Clear();
             return true;
         }
 
@@ -228,61 +240,78 @@ internal static class CellEditing
         return true;
     }
 
-    // An operation on a target holding a value (PasteSpecial).
+    // An operation on a target holding a value (PasteSpecial): a number constant combined with the copied number,
+    // and a formula on either side (the target's, or a copied one when pasting formulas or everything) making a new
+    // formula, each formula in parentheses: =(1+1)+5, =3+(D8+1). Text on either side, or a logical value or error
+    // target, leaves the target. Pasting everything takes the copied formats.
     private static bool Combine(ExcelDocument document, ExcelCell target, ExcelCell source, PastePart part, PasteOperation operation, int rows, int columns, ref ExcelArithmetic arithmetic)
     {
-        if (target.Formula is not null || target.Type == ExcelCellType.BooleanOrError)
+        var copiedFormula = part == PastePart.Values ? null : source.Formula;
+        var copied = copiedFormula is null ? source.Formula?.Result ?? source.Value : default;
+        bool targetNumber = target.Type is ExcelCellType.Integer or ExcelCellType.Number;
+        if (!targetNumber && target.Formula is null || copiedFormula is null && copied.Kind == ExcelValueKind.Text)
+        {
+            // Text, TRUE or an error where the operation lands, or copied text: the target's value stays (`Edge Commands`).
+            if (part == PastePart.All)
+            {
+                target.CopyFormatsFrom(source);
+            }
+
+            return true;
+        }
+
+        if (copiedFormula is null && copied.Kind != ExcelValueKind.Number)
         {
             return false;
         }
 
-        var sourceValue = source.Formula is { } formula && part == PastePart.Values ? formula.Result : source.Value;
-        if (target.Type == ExcelCellType.Text || (source.Formula is null || part == PastePart.Values) && sourceValue.Kind == ExcelValueKind.Text)
+        if (target.Formula is not null || copiedFormula is not null)
         {
-            return true;
-        }
-
-        double landed = target.Value.Number;
-        if (source.Formula is { } copied && part != PastePart.Values)
-        {
-            if (part == PastePart.All || ReferenceEditor.Copy(copied, rows, columns) is not { } moved)
+            string left = target.Formula is { } own ? "(" + own.ToText(document)[1..] + ")" : ExcelValueFormatter.FormatGeneral(target.Value.Number);
+            string right;
+            if (copiedFormula is not null)
             {
-                return false;
+                if (ReferenceEditor.Copy(copiedFormula, rows, columns) is not { } moved)
+                {
+                    return false;
+                }
+
+                right = "(" + moved.ToText(document)[1..] + ")";
+            }
+            else
+            {
+                right = ExcelValueFormatter.FormatGeneral(copied.Number);
             }
 
             char sign = operation switch { PasteOperation.Add => '+', PasteOperation.Subtract => '-', PasteOperation.Multiply => '*', _ => '/' };
-            string text = "=" + ExcelValueFormatter.FormatGeneral(landed) + sign + "(" + moved.ToText(document)[1..] + ")";
             try
             {
-                target.SetFormula(ExcelFormula.Parse(text, document));
+                target.SetFormula(ExcelFormula.Parse("=" + left + sign + right, document));
             }
             catch (ExcelFormulaSyntaxException)
             {
                 return false;
             }
+        }
+        else
+        {
+            double landed = target.Value.Number;
+            double result = operation switch
+            {
+                PasteOperation.Add => arithmetic.Add(landed, copied.Number),
+                PasteOperation.Subtract => arithmetic.Subtract(landed, copied.Number),
+                PasteOperation.Multiply => arithmetic.Multiply(landed, copied.Number),
+                _ => arithmetic.Divide(landed, copied.Number),
+            };
+            if (arithmetic.Failed)
+            {
+                arithmetic = default;
+                return false;
+            }
 
-            return true;
+            target.SetValue(result);
         }
 
-        if (sourceValue.Kind != ExcelValueKind.Number)
-        {
-            return false;
-        }
-
-        double result = operation switch
-        {
-            PasteOperation.Add => arithmetic.Add(landed, sourceValue.Number),
-            PasteOperation.Subtract => arithmetic.Subtract(landed, sourceValue.Number),
-            PasteOperation.Multiply => arithmetic.Multiply(landed, sourceValue.Number),
-            _ => arithmetic.Divide(landed, sourceValue.Number),
-        };
-        if (arithmetic.Failed)
-        {
-            arithmetic = default;
-            return false;
-        }
-
-        target.SetValue(result);
         if (part == PastePart.All)
         {
             target.CopyFormatsFrom(source);

@@ -3486,6 +3486,13 @@ public class ExperimentTests
     [InlineData("Dates", "Format Blank Input", "Date Series")]
     [InlineData("Find", "Formula Find Input", "Formula Find")]
     [InlineData("Miss", "Database Input", "Not Found")]
+    [InlineData("Open Commands/RM saved/Prev", "Database Input", "Find Back From Outside")]
+    [InlineData("Open Commands/RM saved/Paste", "Paste Formulas Input", "Paste Onto Formulas")]
+    [InlineData("Open Commands/RM saved/Dates", "Format Blank Input", "Date Series Steps")]
+    [InlineData("Open Commands/RM saved/Areas", "Formula Find Input", "Formula Find Areas")]
+    [InlineData("Open Commands/RM saved/ExtFmt", "Database Input", "Extract Formats")]
+    [InlineData("Open Commands/RM saved/ExtCase", "Extract Case Input", "Extract Unique Case")]
+    [InlineData("Open Commands/RM saved/Border", "Border Names Input", "Border And Names")]
     public void EdgeCommands_DoWhatExcelDid(string macro, string input, string result)
     {
         // Excel 1.00 ran QM's macros (tests/Data/edge-commands.txt), each on its own sheet, each writing what every step
@@ -3493,10 +3500,16 @@ public class ExperimentTests
         // DATA.FIND from outside the database and NEXT out of find mode; EXTRACT of formulas onto filled cells and of
         // unique records; DATA.FIND and DATA.DELETE with a computed criterion; PASTE.SPECIAL's operations on text,
         // blanks and formulas; date series by days, weekdays, months and years; FORMULA.FIND every way; and searches
-        // that find nothing. The runner leaves each sheet, its names, widths and selection as Excel did.
-        var macros = Load("Excel 1.00/Edge Commands/QM saved");
+        // that find nothing. RM's macros (tests/Data/open-commands.txt) did the same for the cases those left open:
+        // DATA.FIND.PREV from outside; PASTE.SPECIAL operations with blanks, onto formulas, logical values and errors,
+        // and of everything with formats; date series from a time, by fractions, back, and from a Saturday;
+        // FORMULA.FIND in three ranges; EXTRACT over formatted cells and of "b" and "B"; BORDER on borders, and
+        // CREATE.NAMES with a corner label. The runner leaves each sheet, its names, widths and selection as Excel did.
+        string folder = macro.Contains('/') ? macro[..macro.LastIndexOf('/')] : "Edge Commands/QM saved";
+        macro = macro[(macro.LastIndexOf('/') + 1)..];
+        var macros = Load("Excel 1.00/" + folder);
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
-        var excel = Load("Excel 1.00/Edge Commands/" + result);
+        var excel = Load($"Excel 1.00/{folder[..folder.IndexOf('/')]}/{result}");
         if (sheet.State.RecalculationState != ExcelRecalculationState.Clean)
         {
             new ExcelCalculator(sheet).Recalculate();
@@ -3582,5 +3595,32 @@ public class ExperimentTests
                 Assert.Equal($"{new ExcelCellAddress(row, column)} {theirs.Result}", $"{new ExcelCellAddress(row, column)} {ours.Result}");
             }
         }
+    }
+
+    [Fact]
+    public void FormulaCommand_GivesTypedDatesAndTimesTheirFormats()
+    {
+        // Excel 1.00 entered each text with FORMULA into E1:E12 of tests/Data/Typed Formats Input (Typed Formats; the
+        // commands are below): a date gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with
+        // AM/PM when typed with it, and a date with a time m/d/yy h:mm. The runner enters each the same.
+        string[] texts = ["1/31/84 12:00", "12:00", "12:00 PM", "12:00:30", "12:00:30 AM", "1-Jan-84", "1-Jan", "Jan-84", "1/31/84", "1/31/84 12:00:30", "1/31/84 3:00 PM", "31-Jan-84 12:00"];
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            macros.Cells[2 * i, 0].SetFormula(ExcelFormula.Parse($"=SELECT(!$E${i + 1})", macros));
+            macros.Cells[2 * i + 1, 0].SetFormula(ExcelFormula.Parse($"=FORMULA(\"{texts[i]}\")", macros));
+        }
+
+        macros.Cells[2 * texts.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Typed Formats Input")));
+        var excel = Load("Excel 1.00/Open Commands/Typed Formats");
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        AssertSameCells(excel, sheet);
     }
 }

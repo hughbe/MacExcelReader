@@ -10,14 +10,26 @@ internal static class ExcelNumberText
 {
     private static readonly string[] s_months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-    public static bool TryParse(string text, out double value) => TryParse(text, out value, out _);
+    public static bool TryParse(string text, out double value) => TryParse(text, out value, out int _);
 
     // The same, saying whether the text was a date or time rather than a number.
     public static bool TryParse(string text, out double value, out bool date)
     {
+        bool parsed = TryParse(text, out value, out int format);
+        date = format != 0;
+        return parsed;
+    }
+
+    /// <summary>
+    /// The same, with the built-in number format a typed entry of that form gets, 0 for a number (`Typed Formats`):
+    /// m/d/yy, d-mmm-yy, d-mmm or mmm-yy as the date was typed; h:mm or h:mm:ss, with AM/PM when typed with it; a date
+    /// with a time m/d/yy h:mm.
+    /// </summary>
+    public static bool TryParse(string text, out double value, out int format)
+    {
         var span = text.AsSpan().Trim(' ');
         value = 0;
-        date = false;
+        format = 0;
         if (span.IsEmpty)
         {
             return false;
@@ -28,9 +40,12 @@ internal static class ExcelNumberText
             return true;
         }
 
-        date = TryParseDateTime(span, DateTime.Today.Year, out value);
-        return date;
+        return TryParseDateTime(span, DateTime.Today.Year, out value, out format);
     }
+
+    // The built-in formats of typed dates and times (spec §7).
+    private const int MonthDayYear = 10, DayMonthYear = 11, DayMonth = 12, MonthYear = 13, HourMinuteAmPm = 14,
+        HourMinuteSecondAmPm = 15, HourMinute = 16, HourMinuteSecond = 17, DateAndTime = 18;
 
     /// <summary>
     /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
@@ -40,7 +55,7 @@ internal static class ExcelNumberText
     {
         var span = text.AsSpan().Trim(' ');
         serial = 0;
-        return !span.IsEmpty && TryParseDateTime(span, year, out serial);
+        return !span.IsEmpty && TryParseDateTime(span, year, out serial, out _);
     }
 
     // mmm d, yyyy (or yy).
@@ -100,13 +115,14 @@ internal static class ExcelNumberText
 
     // A date (m/d/yy, d-mmm-yy, d-mmm, mmm-yy, mmm d, yyyy), a time (h:mm, h:mm:ss, h with AM or PM), or a date and a
     // time.
-    private static bool TryParseDateTime(ReadOnlySpan<char> span, int defaultYear, out double value)
+    private static bool TryParseDateTime(ReadOnlySpan<char> span, int defaultYear, out double value, out int format)
     {
         value = 0;
+        format = DateAndTime;
         int space = span.IndexOf(' ');
-        if (space > 0 && TryParseDate(span[..space], defaultYear, out double date))
+        if (space > 0 && TryParseDate(span[..space], defaultYear, out double date, out _))
         {
-            if (!TryParseTime(span[(space + 1)..].TrimStart(' '), out double time))
+            if (!TryParseTime(span[(space + 1)..].TrimStart(' '), out double time, out _))
             {
                 return false;
             }
@@ -115,12 +131,21 @@ internal static class ExcelNumberText
             return true;
         }
 
-        return TryParseDate(span, defaultYear, out value) || TryParseTime(span, out value) || TryParseWrittenDate(span, out value);
+        if (TryParseDate(span, defaultYear, out value, out format) || TryParseTime(span, out value, out format))
+        {
+            return true;
+        }
+
+        // A written date's format is (unknown): m/d/yy until an experiment shows it.
+        bool written = TryParseWrittenDate(span, out value);
+        format = written ? MonthDayYear : 0;
+        return written;
     }
 
-    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out double serial)
+    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out double serial, out int format)
     {
         serial = 0;
+        format = MonthDayYear;
         Span<Range> parts = stackalloc Range[4];
         char separator = span.Contains('/') ? '/' : '-';
         int count = span.Split(parts, separator);
@@ -130,6 +155,7 @@ internal static class ExcelNumberText
         }
 
         int year = defaultYear, month, day;
+        format = separator == '/' ? MonthDayYear : count == 3 ? DayMonthYear : DayMonth;
         if (separator == '/')
         {
             if (!TryInt(span[parts[0]], out month) || !TryInt(span[parts[1]], out day) || (count == 3 && !TryInt(span[parts[2]], out year)))
@@ -146,6 +172,7 @@ internal static class ExcelNumberText
             }
 
             day = 1;
+            format = MonthYear;
         }
         else if (!TryInt(span[parts[0]], out day) || !TryMonth(span[parts[1]], out month) || (count == 3 && !TryInt(span[parts[2]], out year)))
         {
@@ -179,9 +206,10 @@ internal static class ExcelNumberText
         return true;
     }
 
-    private static bool TryParseTime(ReadOnlySpan<char> span, out double time)
+    private static bool TryParseTime(ReadOnlySpan<char> span, out double time, out int format)
     {
         time = 0;
+        format = HourMinute;
         int hourOffset = 0;
         if (span.EndsWith("AM", StringComparison.OrdinalIgnoreCase) || span.EndsWith("PM", StringComparison.OrdinalIgnoreCase))
         {
@@ -215,6 +243,14 @@ internal static class ExcelNumberText
         {
             return false;
         }
+
+        format = (count == 3, hourOffset != 0) switch
+        {
+            (true, true) => HourMinuteSecondAmPm,
+            (true, false) => HourMinuteSecond,
+            (false, true) => HourMinuteAmPm,
+            _ => HourMinute,
+        };
 
         time = (hour * 3600 + minute * 60 + second) / 86400.0;
         return true;

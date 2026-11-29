@@ -757,8 +757,10 @@ internal static partial class WorksheetFunctions
         return Operand.Of(result);
     }
 
+    // ROWS and COLUMNS: of a reference to several areas #REF! (`Typed Formats`: ROWS((F1:F2,G3))).
     private static Operand Dimension(in Operand operand, bool rows) => operand.Kind switch
     {
+        OperandKind.Reference when operand.AreaCount > 1 => Operand.Of(ExcelError.Reference),
         OperandKind.Reference => Operand.Of(rows ? operand.GetArea(0).Rows : operand.GetArea(0).Columns),
         OperandKind.Array => Operand.Of(operand.Array!.GetLength(rows ? 0 : 1)),
         _ when operand.IsError => operand,
