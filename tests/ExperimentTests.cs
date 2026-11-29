@@ -2274,6 +2274,84 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void RandNow_FollowTheToolboxGeneratorAndTheClock()
+    {
+        // Excel 1.00 recalculated Rand Now 1 and then Rand Now 2 in one session: RAND carries on the Toolbox's
+        // Random from seed 1 (34 calls in the first sheet), its word taken unsigned over 65,536; NOW is whole seconds.
+        int seed = 1;
+        foreach (string name in new[] { "Rand Now 1", "Rand Now 2" })
+        {
+            var document = Load(name);
+            var calculator = new ExcelCalculator(document) { RandomSeed = seed };
+            int checkedCount = 0;
+            for (int row = 0; row < document.Cells.RowCount; row++)
+            {
+                if (document.Cells.Find(row, 1)?.Formula is not { } formula)
+                {
+                    continue;
+                }
+
+                string text = formula.ToText(document);
+                if (text.Contains("NOW", StringComparison.Ordinal))
+                {
+                    if (text == "=NOW()")
+                    {
+                        // The clock set to the second Excel read gives Excel's double.
+                        double serial = formula.Result.Number;
+                        long seconds = (long)Math.Round(serial * 86400);
+                        var clock = new FixedClock(new DateTime(1904, 1, 1).AddSeconds(seconds));
+                        var atThatTime = new ExcelCalculator(document) { TimeProvider = clock };
+                        Assert.True(atThatTime.TryEvaluate(new ExcelCellAddress(row, 1), out var now));
+                        Assert.Equal(BitConverter.DoubleToInt64Bits(serial), BitConverter.DoubleToInt64Bits(now.Number));
+                    }
+
+                    continue;
+                }
+
+                Assert.True(calculator.TryEvaluate(new ExcelCellAddress(row, 1), out var value));
+                Assert.Equal(BitConverter.DoubleToInt64Bits(formula.Result.Number), BitConverter.DoubleToInt64Bits(value.Number));
+                checkedCount++;
+            }
+
+            Assert.Equal(33, checkedCount);
+            seed = calculator.RandomSeed;
+        }
+    }
+
+    private sealed class FixedClock(DateTime local) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(local, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public void Tables_AreWorkedOutAsExcelDid()
+    {
+        // Four tables the TABLE command made in Excel 1.00 (tests/Data/tables-1.00.txt): a column input, a row input,
+        // both, and an input cell holding a formula. Text in an input gives #VALUE! where the formula uses it, a blank
+        // 0, TRUE 1, and a constant where the formula belongs fills its column.
+        var document = Load("Tables");
+        var calculator = new ExcelCalculator(document);
+        int tables = 0;
+        foreach (var entry in document.Cells.NonEmptyCells)
+        {
+            if (entry.GetCell().Formula is not { IsTable: true } formula)
+            {
+                continue;
+            }
+
+            Assert.True(calculator.TryEvaluate(new ExcelCellAddress(entry.Row, entry.Column), out var value));
+            Assert.Equal(formula.Result, value);
+            tables++;
+        }
+
+        Assert.Equal(36 + 12 + 9 + 2, tables);
+        Assert.Equal("txt", document.Cells["G13"].Formula!.Result.Text);
+        Assert.Equal(ExcelError.Value, document.Cells["E13"].Formula!.Result.Error);
+    }
+
+    [Fact]
     public void TextTwoExponents_ExcelRefusesTwoExponentsInTheFirstSection()
     {
         // TEXT(1234.5678,"0E+00 0:0E+00 0") gave #VALUE!; with the two exponents in a later section TEXT crashes Excel

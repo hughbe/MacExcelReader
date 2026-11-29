@@ -367,8 +367,8 @@ A formula that uses a defined name passes the name's 1-based index as a fix-up w
 double Excel gives, a result outside the normal double range is #NUM! or 0, and each function follows Excel's rules,
 its square root one unit low where Excel's is. `TryEvaluate` works out one formula from the values its cells hold now;
 `Recalculate` works out every formula after the cells it depends on and stores the results. Each cell of an array
-formula gets its own element of the result. A formula it cannot work out (a function not implemented yet, a table, a
-link to another document) keeps its saved result.
+formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
+A formula that refers to another document keeps its saved result.
 
 ```csharp
 var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)
@@ -376,6 +376,10 @@ if (calculator.TryEvaluate(ExcelCellAddress.Parse("B27"), out ExcelValue value))
 calculator.TryEvaluate(ExcelFormula.Parse("=2^0.5*2^0.5"), default, out var two); // 1.9999999999999996, as Excel
 int recalculated = calculator.Recalculate();
 ```
+
+`NOW` reads `calculator.TimeProvider` (the system clock unless set; pass a fixed one for repeatable results), and
+`RAND` takes the next number from the Macintosh's generator, whose state is `calculator.RandomSeed`: 1 when Excel
+starts, carried on from document to document in a session. `NextRandom()` advances it as RAND does.
 
 ## Names and external references
 

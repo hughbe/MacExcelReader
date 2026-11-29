@@ -59,6 +59,11 @@ public sealed class ExcelCalculator
     // A formula worked out with its relative rows taken in a record's row (a database function's computed criterion).
     internal bool TryEvaluate(ExcelFormula formula, ExcelCellAddress cell, RecordContext record, out ExcelValue value)
     {
+        if (formula.IsTable)
+        {
+            return TryEvaluateTable(formula, cell, out value);
+        }
+
         // One evaluator for each formula being worked out at once: a formula that refers to another formula works that
         // one out first, on the next.
         if (_depth == _evaluators.Count)
@@ -117,10 +122,115 @@ public sealed class ExcelCalculator
         return count;
     }
 
+    /// <summary>
+    /// Gets or sets the clock NOW reads, in local time as the Macintosh's is. The system clock unless set.
+    /// </summary>
+    public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Gets or sets the state of RAND's generator, the Toolbox's randSeed: each RAND takes the next number in its
+    /// sequence (<see cref="NextRandom"/>). It starts at 1, as QuickDraw sets it when Excel starts, and carries on from
+    /// one document to the next in a session.
+    /// </summary>
+    public int RandomSeed { get; set; } = 1;
+
+    /// <summary>
+    /// Advances the generator as the Macintosh ROM's Random does (Mac Plus <c>0x839C</c>): the seed times 16,807
+    /// modulo 2³¹ − 1, worked out in 16-bit parts, and returns its low 16 bits as a signed number, −32,768 as 0. RAND
+    /// takes those bits unsigned and divides by 65,536, so it runs from 0 up to 1 (docs/Calculation.md).
+    /// </summary>
+    public int NextRandom()
+    {
+        uint seed = (uint)RandomSeed;
+        uint low = 16807u * (seed & 0xFFFF);
+        uint high = 16807u * (seed >> 16) + (low >> 16);
+        uint carry = (high + high) >> 16;
+        uint next = (low & 0xFFFF) - 0x7FFFFFFFu + ((high & 0x7FFF) << 16) + carry;
+        if ((int)next < 0)
+        {
+            next += 0x7FFFFFFF;
+        }
+
+        RandomSeed = (int)next;
+        short word = (short)next;
+        return word == short.MinValue ? 0 : word;
+    }
+
+    // While a table is worked out, its input cells hold the values the table puts in them and every formula is worked
+    // out afresh from them.
+    private sealed class WhatIf(Dictionary<int, ExcelValue> inputs)
+    {
+        public Dictionary<int, ExcelValue> Inputs { get; } = inputs;
+
+        public Dictionary<int, ExcelValue> Results { get; } = [];
+
+        public HashSet<int> InProgress { get; } = [];
+    }
+
+    private WhatIf? _whatIf;
+
+    /// <summary>
+    /// A cell of a table (the TABLE command, spec §12.6): its formula, in the row above the table for a column input,
+    /// the column to its left for a row input, or the corner for both, worked out with each input cell holding the value
+    /// beside the cell (left of its row for the column input, above its column for the row input). Formulas that depend
+    /// on the input follow it; a constant in the formula's place is the result.
+    /// </summary>
+    private bool TryEvaluateTable(ExcelFormula formula, ExcelCellAddress cell, out ExcelValue value)
+    {
+        value = default;
+        var anchor = formula.IsSharedAnchor ? formula : formula.SharedAnchor is { } at ? _document.Cells.Find(at)?.Formula : null;
+        if (anchor?.SharedRange is not { } range || anchor.TableInputs is not var (rowInput, columnInput))
+        {
+            return false;
+        }
+
+        if ((rowInput is not null && anchor.RowInputDeleted) || (columnInput is not null && anchor.ColumnInputDeleted))
+        {
+            value = ExcelValue.FromError(ExcelError.Reference);
+            return true;
+        }
+
+        int formulaRow = rowInput is not null && columnInput is null ? cell.Row : range.FirstRow - 1;
+        int formulaColumn = columnInput is not null && rowInput is null ? cell.Column : range.FirstColumn - 1;
+        var inputs = new Dictionary<int, ExcelValue>();
+        if (rowInput is { } row)
+        {
+            inputs[Key(row)] = GetCellValue(range.FirstRow - 1, cell.Column);
+        }
+
+        if (columnInput is { } column)
+        {
+            inputs[Key(column)] = GetCellValue(cell.Row, range.FirstColumn - 1);
+        }
+
+        var saved = _whatIf;
+        _whatIf = new WhatIf(inputs);
+        try
+        {
+            // An empty formula cell gives 0, as any formula's empty result does.
+            value = GetCellValue(formulaRow, formulaColumn);
+            if (value.IsEmpty)
+            {
+                value = 0;
+            }
+
+            return true;
+        }
+        finally
+        {
+            _whatIf = saved;
+        }
+    }
+
     // The value a cell holds for a formula that refers to it: during a recalculation a formula's new result, worked out
     // first if need be; otherwise what the cell holds.
     internal ExcelValue GetCellValue(int row, int column)
     {
+        if (_whatIf is { } whatIf)
+        {
+            return GetWhatIfValue(whatIf, row, column);
+        }
+
         var cell = _document.Cells.Find(row, column);
         if (cell is null)
         {
@@ -142,6 +252,35 @@ public sealed class ExcelCalculator
         }
 
         return cell.Value;
+    }
+
+    // A cell's value while a table is worked out: an input holds the table's value, and every formula is worked out
+    // afresh, once, from the inputs (a formula in a loop keeps what it holds).
+    private ExcelValue GetWhatIfValue(WhatIf whatIf, int row, int column)
+    {
+        var address = new ExcelCellAddress(row, column);
+        int key = Key(address);
+        if (whatIf.Inputs.TryGetValue(key, out var input) || whatIf.Results.TryGetValue(key, out input))
+        {
+            return input;
+        }
+
+        var cell = _document.Cells.Find(row, column);
+        if (cell?.Formula is not { } formula || !whatIf.InProgress.Add(key))
+        {
+            return cell?.Value ?? ExcelValue.Empty;
+        }
+
+        try
+        {
+            var value = TryEvaluate(formula, address, RecordContext.None, out var result) ? result : cell.Value;
+            whatIf.Results[key] = value;
+            return value;
+        }
+        finally
+        {
+            whatIf.InProgress.Remove(key);
+        }
     }
 
     private bool Compute(ExcelCellAddress address, out ExcelValue value)

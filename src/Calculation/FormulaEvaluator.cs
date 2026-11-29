@@ -564,6 +564,11 @@ internal sealed class FormulaEvaluator
     // A cell's value as a formula sees it.
     public ExcelValue CellValue(int row, int column) => _calculator.GetCellValue(row, column);
 
+    // NOW's clock and RAND's generator are the calculator's.
+    public DateTime LocalNow => _calculator.TimeProvider.GetLocalNow().DateTime;
+
+    public int NextRandom() => _calculator.NextRandom();
+
     // A computed criterion worked out for a record, on another evaluator.
     public bool TryEvaluateForRecord(ExcelFormula formula, ExcelCellAddress cell, in CellArea database, int row, out ExcelValue value)
         => _calculator.TryEvaluate(formula, cell, new RecordContext(row - database.FirstRow - 1, database.FirstColumn, database.LastColumn), out value);

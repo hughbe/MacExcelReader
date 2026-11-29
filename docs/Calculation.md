@@ -131,6 +131,28 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   calculated in the samples. The other five are padded thousands formats with an exponent, whose digit count Excel
   takes from a byte an earlier `TEXT` call left on the stack (Excel bugs); the library takes it as 0.
 
+## NOW and RAND
+
+* `NOW` (`2f.11`) reads the Macintosh's clock, whole seconds since 1904 in local time, and converts them as `DATE`
+  does: it never has a fraction of a second. The calculator reads `TimeProvider`'s local time.
+* `RAND` (`2f.0d`) calls the Toolbox's `Random` (the Mac Plus ROM at `0x839C`): the seed times 16,807 modulo
+  2³¹ − 1, worked out in 16-bit parts, whose low 16 bits are the result, −32,768 taken as 0. Excel takes the word
+  unsigned and divides it by 65,536, so `RAND` runs from 0 up to 1 in steps of 1/65,536. QuickDraw sets the seed to
+  1 when Excel starts, and it carries on from one document to the next: the first `RAND` after starting is
+  0.2564544677734375 (16,807/65,536). The calculator keeps the seed in `RandomSeed` (`Rand Now 1`, `Rand Now 2`).
+
+## Tables
+
+A table (the TABLE command, spec §12.6) works out one formula again and again with other values in its input cells.
+With a column input the formulas are in the row above the table and the values in the column to its left; with a
+row input the formulas are in the column to the left and the values in the row above; with both, the formula is in
+the corner and each cell takes the row input from above its column and the column input from the left of its row.
+Each cell holds its formula's result with the input cells holding those values, and every formula that depends on
+an input, however indirectly, follows it, while `SUM` over an input still leaves out text in it. A blank value is 0
+and TRUE 1; text gives #VALUE! wherever the formula does arithmetic on it. A constant where the formula belongs
+fills its column (`txt`), and an empty one gives 0. An input cell may hold a formula; the table sets it over. A
+deleted input is #REF! (`Tables`, `Table`, `Table Deleted Input`).
+
 ## Arrays
 
 Each cell of an array formula shows its own element of the result, by its place in the range: a result one row or
@@ -242,6 +264,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* `NOW` and `RAND`, tables and links to other documents, whose formulas keep their saved results.
+* Links to other documents, whose formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

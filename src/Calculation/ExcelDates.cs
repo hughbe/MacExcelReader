@@ -97,6 +97,15 @@ internal static class ExcelDates
         return (uint)(days * 43200u * 2);
     }
 
+    /// <summary>
+    /// NOW (<c>2f.11</c>): the Macintosh's clock, whole seconds since 1904 in local time, converted as DATE's are.
+    /// </summary>
+    public static double Now(DateTime local)
+    {
+        double seconds = Math.Floor((local - new DateTime(FirstYear, 1, 1)).TotalSeconds);
+        return FromSeconds((uint)Math.Clamp(seconds, 0, uint.MaxValue), 0);
+    }
+
     // Excel's conversion of the seconds to days and a fraction (11.20): seconds past 2^31 are taken as 24,855 days on,
     // and the days are a 16-bit word.
     private static double FromSeconds(uint seconds, int extraDays)

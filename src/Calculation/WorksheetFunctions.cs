@@ -54,6 +54,8 @@ internal static partial class WorksheetFunctions
             39 => Mod(e, a),
             40 or 41 or 42 or 43 or 44 or 45 or 47 => Database(e, a, number),
             49 or 50 or 51 or 52 => Regression(e, a, number),
+            65 => Operand.Of((ushort)e.NextRandom() / 65536.0),
+            76 => Operand.Of(ExcelDates.Now(e.LocalNow)),
             46 => Aggregate(e, a, Variance),
             48 => TextFunction(e, a),
             58 or 59 or 60 or 61 => Annuity(e, a, number),
