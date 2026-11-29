@@ -184,13 +184,15 @@ word `0x018` is 1 or 2 (§6), or when the formula's own record has a non-zero li
 which puts it on the list of formulas waiting to be recalculated (§12.3; `Dirty` experiment in Excel 1.00). A
 writer that cannot work out the results should set the state word, or `FF FF` at offset 8 of each formula.
 
-## TABLE with one argument takes a second input it was not given (Excel 1.00, 1.03)
+## TABLE with one argument takes a second input it was not given (Excel 1.00 to 1.5)
 
-Seen in Excel 1.03, and read from Excel 1.00's code (`4b.05`). The macro command TABLE copies its arguments
-into a buffer on the stack without clearing it, and treats each slot whose row is not the "missing" marker
-`0x4000` as an input. With one argument, `=TABLE(!Y7)`, the second slot keeps whatever was there before, so
-the table gets a column input it was not given: P1 every time in these tests. Write `=TABLE(!Y7,)` for a table
-with only a row input.
+Seen in Excel 1.00 and 1.03, and read from Excel 1.00's code (`4b.05`); Excel 1.5's (`52.05`) is the same. The
+macro command TABLE copies its arguments into a buffer on the stack without clearing it, and treats each slot whose
+row is not the "missing" marker `0x4000` as an input. With one argument, `=TABLE(!Y7)`, the second slot keeps
+whatever an earlier procedure left there, so the table gets a column input it was not given, or none at all: P1
+every time in Excel 1.03's tests; in Excel 1.00 no table as the first TABLE of a run, and W479 after
+`TABLE(!$Y$7,!$X$5)` (`Table One Argument First`, `Table One Argument After`). Write `=TABLE(!Y7,)` for a table
+with only a row input. `ExcelMacroRunner` does not carry it out.
 
 ## Old fixed-argument tokens in Excel 1.5 (deliberate)
 

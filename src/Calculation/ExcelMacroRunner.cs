@@ -185,7 +185,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument or
             FunctionNumber.Sort or FunctionNumber.DataFind or FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev or
             FunctionNumber.Extract or FunctionNumber.DataDelete or FunctionNumber.FormulaFind or FunctionNumber.FormulaFindNext or
-            FunctionNumber.FormulaFindPrev or FunctionNumber.Table;
+            FunctionNumber.FormulaFindPrev or FunctionNumber.Table or FunctionNumber.FormulaGoto;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -351,6 +351,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return active is null ? Operand.Missing : Find(active, Runner.LastSearch with { Backward = number == FunctionNumber.FormulaFindPrev });
             case FunctionNumber.Table:
                 return Table(arguments, active);
+            case FunctionNumber.FormulaGoto:
+                return FormulaGoto(arguments, active);
             default:
                 return Operand.Missing;
         }

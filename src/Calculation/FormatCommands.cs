@@ -61,7 +61,8 @@ internal sealed partial class CommandSession
     // BORDER(outline, left, right, top, bottom): each selected cell's edges set by TRUE and cleared by FALSE, one left
     // out staying as it was, and with outline TRUE the edges on the outside of its range set (`Format Commands`: D2:D3
     // outlined are LRT and LRB; `Open Commands`: LRTB then BORDER(FALSE,FALSE,FALSE,TRUE) is TB, and outline FALSE and
-    // BORDER() change nothing). Outline with an outside edge given FALSE is not carried out.
+    // BORDER() change nothing). Outline sets the outside edges even where they are given FALSE, which clears the
+    // inside ones (`Last Commands`: D2:E3 with every edge, then BORDER(TRUE,FALSE,FALSE,FALSE,FALSE), LT RT LB RB).
     private Operand Border(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (outlineArgument, leftArgument, rightArgument, topArgument, bottomArgument) = arguments;
@@ -72,11 +73,6 @@ internal sealed partial class CommandSession
 
         bool outline = Logical(e, outlineArgument) ?? false;
         bool? left = Logical(e, leftArgument), right = Logical(e, rightArgument), top = Logical(e, topArgument), bottom = Logical(e, bottomArgument);
-        if (outline && (left is false || right is false || top is false || bottom is false))
-        {
-            return Operand.Missing;
-        }
-
         var document = active.Document;
         foreach (var range in Runner.Selection)
         {
@@ -85,10 +81,10 @@ internal sealed partial class CommandSession
                 for (int column = range.FirstColumn; column <= range.LastColumn; column++)
                 {
                     var cell = document.Cells[row, column];
-                    cell.LeftBorder = left ?? (cell.LeftBorder || outline && column == range.FirstColumn);
-                    cell.RightBorder = right ?? (cell.RightBorder || outline && column == range.LastColumn);
-                    cell.TopBorder = top ?? (cell.TopBorder || outline && row == range.FirstRow);
-                    cell.BottomBorder = bottom ?? (cell.BottomBorder || outline && row == range.LastRow);
+                    cell.LeftBorder = (left ?? cell.LeftBorder) || outline && column == range.FirstColumn;
+                    cell.RightBorder = (right ?? cell.RightBorder) || outline && column == range.LastColumn;
+                    cell.TopBorder = (top ?? cell.TopBorder) || outline && row == range.FirstRow;
+                    cell.BottomBorder = (bottom ?? cell.BottomBorder) || outline && row == range.LastRow;
                 }
             }
         }
@@ -261,9 +257,8 @@ internal sealed partial class CommandSession
     // its first cell, adding the step (linear) or multiplying by it (growth), each value entered as typed, until one
     // would pass the stop (`Format Commands`: 1, 3, 5, 7, 9 and 2, 6, 18, 54 stopping before 162). A date series
     // (`Edge Commands`, `Open Commands`) steps in days, in weekdays, or in months or years counted from the first date,
-    // each taking the first cell's number format and keeping its time of day. A first cell that is not a number, a
-    // series by weekdays by a fraction of a step, and one by months or years by a fraction below 0, are not carried
-    // out.
+    // each taking the first cell's number format and keeping its time of day. A first cell that is not a number is not
+    // carried out.
     private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (inArgument, typeArgument, unitArgument, stepArgument, stopArgument) = arguments;
@@ -308,10 +303,6 @@ internal sealed partial class CommandSession
 
             double value = first.Number;
             bool calendar = type == SeriesType.Date && unit != DateUnit.Day;
-            if (calendar && (unit == DateUnit.Weekday ? step != Math.Truncate(step) : step < 0 && step != Math.Truncate(step)))
-            {
-                return Operand.Missing;
-            }
 
             int format = document.Cells.Find(row, column)?.NumberFormat ?? 0;
             for (int i = 1; i < length; i++)
@@ -320,7 +311,7 @@ internal sealed partial class CommandSession
                 {
                     value = type == SeriesType.Growth ? arithmetic.Multiply(value, step) : arithmetic.Add(value, step);
                 }
-                else if (!TryNextDate(first.Number, value, unit, (int)step, step, i, out value))
+                else if (!TryNextDate(first.Number, unit, step, i, out value))
                 {
                     return Operand.Missing;
                 }
@@ -349,27 +340,35 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // The i-th date of a series. By weekdays, from the last: the step in days, and two more for each weekend it passes
-    // (Saturday 2/4/84 on one is Tuesday 2/7; Monday back one is Friday). By months or years, from the first: the step
-    // times i, truncated, added to its month or year, a day past the month's end running on into the next (1/31/84 on
-    // one month is 3/2/84, back two 12/1/83; 2/29/84 on a year is 3/1/85), the time of day kept.
-    private static bool TryNextDate(double first, double last, DateUnit unit, int step, double rawStep, int i, out double next)
+    // The i-th date of a series by weekdays, months or years, from the first: the step times i, rounded down (1.5: 1,
+    // 3, 4, 6; −0.5: −1, −1, −2, −2), counted in weekdays (the days, and two more for each weekend passed: Saturday
+    // 2/4/84 on one is Tuesday 2/7, Monday back one Friday), or added to the month or year, a day past the month's end
+    // running on into the next (1/31/84 on one month is 3/2/84, back two 12/1/83; 2/29/84 on a year 3/1/85). The time
+    // of day is kept (`Edge Commands`, `Open Commands`, `Last Commands`).
+    private static bool TryNextDate(double first, DateUnit unit, double step, int i, out double next)
     {
-        next = last;
+        next = first;
+        double day = Math.Floor(first);
+        double places = Math.Floor(i * step);
+        if (places is < -MaxSeriesPlaces or > MaxSeriesPlaces)
+        {
+            return false;
+        }
+
+        int k = (int)places;
         if (unit == DateUnit.Weekday)
         {
-            int weekday = (Weekday(last) + DaysPerWeek - Monday) % DaysPerWeek;
-            next = last + step + WeekendDays * Math.Floor((weekday + step) / (double)Weekdays);
+            int weekday = (Weekday(day) + DaysPerWeek - Monday) % DaysPerWeek;
+            next = first + k + WeekendDays * Math.Floor((weekday + k) / (double)Weekdays);
             return true;
         }
 
-        double day = Math.Floor(first);
         if (!ExcelDates.TryParts(day, out var parts))
         {
             return false;
         }
 
-        int months = (int)Math.Truncate(i * rawStep) * (unit == DateUnit.Year ? MonthsPerYear : 1);
+        int months = k * (unit == DateUnit.Year ? MonthsPerYear : 1);
         int total = parts.Year * MonthsPerYear + parts.Month - 1 + months;
         int year = Math.DivRem(total, MonthsPerYear, out int month);
         if (month < 0)
@@ -387,6 +386,9 @@ internal sealed partial class CommandSession
         return true;
     }
 
+    // The most places a date series steps: far past the last date Excel has.
+    private const double MaxSeriesPlaces = 1 << 20;
+
     // Weeks, and the years DATA.SERIES can step to: those Excel's dates reach.
     private const int DaysPerWeek = 7, Weekdays = 5, WeekendDays = 2, MonthsPerYear = 12, FirstYear = 1904, LastYear = 2040;
 
@@ -397,9 +399,8 @@ internal sealed partial class CommandSession
 
     // CREATE.NAMES(top row, left column): names each column of the selection after the text in its top row, for the
     // cells below it, and each row after its left column's text, for the cells right of it; with both, the corner's
-    // text names all the cells below and right of it. A label that is not text names nothing (`Format Commands`: Alpha
-    // =$P$2, Gamma =$T$1; `Open Commands`: Corner2 =$Q$7:$R$8, numbers in P1:P2 skipped). Excel 1.00 takes no bottom
-    // row or right column.
+    // text names all the cells below and right of it (NameFromLabel: `Format Commands`: Alpha =$P$2, Gamma =$T$1;
+    // `Open Commands`: Corner2 =$Q$7:$R$8, numbers in P1:P2 skipped). Excel 1.00 takes no bottom row or right column.
     private Operand CreateNames(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (topArgument, leftArgument) = arguments;
@@ -441,8 +442,9 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // Defines the name a label cell holds as an area, nothing for a label that is not text; false for text that is not
-    // a name, which no experiment has shown.
+    // Defines the name a label cell holds as an area, its spaces made underscores (Total Sales is Total_Sales); a label
+    // that is not text, or not a name (2nd, a-b, _ok, B2, R1C1, TRUE), names nothing (`Last Commands`). False for a
+    // label with letters past ASCII, which no experiment has shown.
     private bool NameFromLabel(ExcelCalculator active, int row, int column, CellArea area)
     {
         if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Text } label)
@@ -450,11 +452,22 @@ internal sealed partial class CommandSession
             return true;
         }
 
+        string text = label.Text!.Replace(' ', '_');
+        if (!System.Text.Ascii.IsValid(text))
+        {
+            return false;
+        }
+
+        if (!IsLabelName(text))
+        {
+            return true;
+        }
+
         var document = active.Document;
-        var name = FindName(document, label.Text!);
+        var name = FindName(document, text);
         if (name is null)
         {
-            name = new ExcelDefinedName(label.Text!);
+            name = new ExcelDefinedName(text);
             document.Names.Add(name);
         }
 
@@ -467,6 +480,26 @@ internal sealed partial class CommandSession
         {
             return false;
         }
+    }
+
+    // Whether text is a name CREATE.NAMES makes: a letter, then letters, digits, periods and underscores, not reading as
+    // a reference or a logical value.
+    private static bool IsLabelName(string text)
+    {
+        if (text.Length == 0 || !char.IsAsciiLetter(text[0]) || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
+        {
+            return false;
+        }
+
+        foreach (char c in text)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // The names SET.DATABASE and SET.CRITERIA define, which every new document has without a definition.

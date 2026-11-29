@@ -372,7 +372,8 @@ macro sheet is in `tests/Data/format-commands.txt`):
   FALSE, an edge left out staying as it was, and with outline TRUE sets the edges on the outside of its range:
   D2:D3 outlined are left, right and top, and left, right and bottom; a cell with all four then given
   `BORDER(FALSE,FALSE,FALSE,TRUE)` keeps top and bottom. Outline FALSE, and `BORDER()`, change nothing (`Open
-  Commands`).
+  Commands`). Outline sets the outside edges even where they are given FALSE, which clears the inside ones: D2:E3
+  with every edge, then `BORDER(TRUE,FALSE,FALSE,FALSE,FALSE)`, keeps only its outline (`Last Commands`).
   `CELL.PROTECTION(locked, hidden)` sets the two flags, one left out staying as it was.
 * `FONT(name, size)` sets the standard font, the metrics Excel caches from it and every column's width rescaled to
   it, as spec §6 (`0x042`, `0x244`–`0x254`) describes (`07.1a` and `09.1c` in 1.00). Twelve fonts and sizes were
@@ -387,8 +388,9 @@ macro sheet is in `tests/Data/format-commands.txt`):
   in parentheses: a copied one when pasting formulas or everything (`=A8+1` added to 3 one column right is
   `=3+(D8+1)`), and the target's (`=1+1` with 5 added is `=(1+1)+5`). On an empty target the copied cell is pasted as
   with no operation (a stored 5 stays a stored number); an empty copied cell, text on either side, and TRUE, FALSE
-  or an error landed on leave the target's value. Pasting everything takes the copied cells' formats, an empty one's
-  included (`Edge Commands`, `Open Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
+  or an error landed on leave the target's value, and so does a copied TRUE, FALSE or error, while a copied formula
+  still combines (`=1>0` added to 5 is `=5+(1>0)`). Pasting everything takes the copied cells' formats, an empty
+  one's included (`Edge Commands`, `Open Commands`, `Last Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
   pastes blanks too. `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
@@ -398,16 +400,18 @@ macro sheet is in `tests/Data/format-commands.txt`):
   one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
   leaves the fifth cell as it was; 2.5 with step −1 and stop 0 gives 2.5, 1.5, 0.5. Type 3 steps dates by the unit:
   1 days, 2 weekdays, 3 months and 4 years, each date shown as the first is and keeping its time of day (`Edge
-  Commands`, `Open Commands`). A weekday step adds its days and two more for each weekend it passes, from the date
-  before: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then Monday 2/6; back from it, Monday 1/30 then Friday 1/27; from
-  Saturday 2/4/84, Tuesday 2/7. Months and years count from the first date, the step times each place truncated (1.5
-  months: 1, 3, 4, 6), and a day past the month's end runs on into the next: 1/31/84 by months is 3/2/84, 3/31/84,
-  5/1/84, 5/31/84, back by months 12/31/83, 12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of
-  0 repeats the date.
+  Commands`, `Open Commands`, `Last Commands`). By days the step is added to the date before; by the others the
+  first date moves by the step times the place, rounded down (1.5: 1, 3, 4, 6; −0.5: −1, −1, −2, −2; 2.7: 2, 5, 8,
+  10). Weekdays count the days and two more for each weekend passed: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then
+  Monday 2/6; back, Monday 1/30 then Friday 1/27; from Saturday 2/4/84, Tuesday 2/7. Months and years run a day past
+  the month's end on into the next: 1/31/84 by months is 3/2/84, 3/31/84, 5/1/84, 5/31/84, back by months 12/31/83,
+  12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of 0 repeats the date.
 * `CREATE.NAMES(top, left)` names each column after the text in its top row, for the cells below, and each row after
   its left column's text, for the cells right of it: `Alpha` is `=$P$2`, `Gamma` `=$T$1`. With both, the corner's
-  text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label that is not text names nothing
-  (`Open Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
+  text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label's spaces become underscores
+  (`Total Sales` names `Total_Sales`); a label that is not text, or not then a name (a letter, then letters,
+  digits, `.` and `_`, not reading as a reference or a logical value: `2nd`, `a-b`, `_ok`, `B2`, `R1C1`, `TRUE`),
+  names nothing (`Open Commands`, `Last Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
 * `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
   Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
   them on every document it has open, and with manual calculation no longer recalculates after a change.
@@ -461,13 +465,19 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   out take the last search's, and `FORMULA.FIND.NEXT()` and `.PREV()` repeat it forward or back.
 * `TABLE(row input, column input)` makes a table (Tables, below) of the selection's cells below its first row and right
   of its first column, with the record spec §12.6 describes.
+* `FORMULA.GOTO(reference)` selects the reference, the first cell of its last area active, and scrolls the window
+  only as far as it must to show that area whole: a target above or left of what shows comes to the top or left
+  edge, one below or right to the last whole row or column; one in view does not scroll (`1e.11` in 1.00, `Last
+  Commands`: Z100 shows rows 82–100 and columns U–Z, Z102 after it rows 84–102, B2 after it rows 2–20 and columns
+  B–G; AB40:AC45 rows 27–45 and columns X–AC; the union D1, F30 makes F30 active and shows rows 12–30). The rows
+  that show are those GET.WINDOW counts, and each scroll moves the window's pattern phase (spec §13) by the pixels
+  scrolled right less those scrolled down. With no argument it does nothing.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
-with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out what no
-experiment has shown: a PASTE.SPECIAL operation with a copied logical value or error; a weekday series by a fraction
-of a day, or a month or year series by a fraction below 0; BORDER's outline with an outside edge given FALSE;
-CREATE.NAMES of text that is not a name; and TABLE with one argument, which takes a second input from memory (Excel
-bugs).
+with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
+argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
+experiment has shown them, CREATE.NAMES of labels with letters past ASCII, or FORMULA.GOTO to text, to another
+document, or in a split or frozen window.
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.
@@ -659,6 +669,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: FORMULA.GOTO, the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
+  not above: the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.

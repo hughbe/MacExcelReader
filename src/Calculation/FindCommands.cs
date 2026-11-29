@@ -207,4 +207,139 @@ internal sealed partial class CommandSession
         input = new ExcelCellAddress(area.FirstRow, area.FirstColumn);
         return true;
     }
+
+    /// <summary>
+    /// FORMULA.GOTO(reference): selects the reference on the active document, the first cell of its last area active,
+    /// and scrolls the window only as far as it must to show that area whole: up or left to put it at the top or left
+    /// edge, down or right to put it on the last whole row or column, the pattern phase following the scroll (spec §13,
+    /// <see cref="Scroll"/>). With none it does nothing (1e.11 in 1.00, `Last Commands`: Z100 shows rows 82–100 and
+    /// columns U–Z, then B2 rows 2–20 and columns B–G). A reference on another document or as text, a window split or
+    /// frozen, and an area larger than the window are not carried out.
+    /// </summary>
+    private Operand FormulaGoto(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (referenceArgument, _) = arguments;
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        if (!referenceArgument.IsGiven())
+        {
+            return Operand.Of(true);
+        }
+
+        if (referenceArgument.Kind != OperandKind.Reference || referenceArgument.GetArea(0).Source != active
+            || active.Document.Windows is not [var window, ..] || window.HorizontalSplit != 0 || window.VerticalSplit != 0 || window.PanesFrozen)
+        {
+            return Operand.Missing;
+        }
+
+        var last = referenceArgument.GetArea(referenceArgument.AreaCount - 1);
+        if (!Scroll(window, active.Document.State, last))
+        {
+            return Operand.Missing;
+        }
+
+        var selection = new ExcelRange[referenceArgument.AreaCount];
+        for (int i = 0; i < selection.Length; i++)
+        {
+            var area = referenceArgument.GetArea(i);
+            selection[i] = new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn);
+        }
+
+        Runner.Selection = selection;
+        Runner.ActiveCell = new ExcelCellAddress(last.FirstRow, last.FirstColumn);
+        Runner.Changed.Add(active.Document);
+        return Operand.Of(true);
+    }
+
+    // The most pixels one scroll moves the pattern phase by (spec §13).
+    private const int MaxScrollPixels = short.MaxValue;
+
+    // Scrolls an unsplit window to show an area whole, and works out the rows and columns it then shows; false for an
+    // area larger than the window. The rows that show are the height less the horizontal scroll bar and the heading
+    // row, the columns from the row headings to the vertical scroll bar, as GET.WINDOW reads them.
+    private static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area)
+    {
+        int rowHeight = state.CachedRowHeight;
+        if (rowHeight == 0)
+        {
+            return false;
+        }
+
+        int height = window.Bottom - window.Top, width = window.Right - window.Left;
+        int pixels = height - WindowGeometry.ScrollBar + WindowGeometry.Frame - (window.DisplayHeadings ? rowHeight : 0);
+        int wholeRows = pixels / rowHeight, shownRows = (pixels + rowHeight - 1) / rowHeight;
+        int x0 = window.DisplayHeadings ? window.RowHeadingWidth : 0, edge = width - WindowGeometry.ScrollBar;
+        if (wholeRows <= 0 || area.Rows > wholeRows || x0 + Widths(state, area.FirstColumn, area.LastColumn) - 1 > edge)
+        {
+            return false;
+        }
+
+        int top = window.TopRow, left = window.LeftColumn;
+        if (area.FirstRow < top)
+        {
+            top = area.FirstRow;
+        }
+        else if (area.LastRow > top + wholeRows - 1)
+        {
+            top = area.LastRow - wholeRows + 1;
+        }
+
+        if (area.FirstColumn < left)
+        {
+            left = area.FirstColumn;
+        }
+        else if (x0 + Widths(state, left, area.LastColumn) - 1 > edge)
+        {
+            left = area.LastColumn;
+            while (left > 0 && x0 + Widths(state, left - 1, area.LastColumn) - 1 <= edge)
+            {
+                left--;
+            }
+        }
+
+        // Scrolling right or up moves the phase on, down or left back, each by its pixels, at most 32,767.
+        int across = left >= window.LeftColumn ? Widths(state, window.LeftColumn, left - 1) : -Widths(state, left, window.LeftColumn - 1);
+        int down = (top - window.TopRow) * rowHeight;
+        int phase = window.GetPatternPhase(0) + Math.Clamp(across, -MaxScrollPixels, MaxScrollPixels) - Math.Clamp(down, -MaxScrollPixels, MaxScrollPixels);
+        window.SetPatternPhase(0, (byte)((phase % PatternPhases + PatternPhases) % PatternPhases));
+
+        window.TopRow = (ushort)top;
+        window.BottomRow = (ushort)Math.Min(top + shownRows - 1, ExcelCellGrid.MaxRows - 1);
+        window.LeftColumn = (byte)left;
+        int x = x0, column = left, right = left, whole = left;
+        while (column < ExcelCellGrid.MaxColumns && x <= edge)
+        {
+            int columnWidth = state.GetColumnWidth(column);
+            if (x + columnWidth - 1 <= edge)
+            {
+                whole = column;
+            }
+
+            right = column;
+            x += columnWidth;
+            column++;
+        }
+
+        window.RightColumn = (byte)right;
+        window.LastWholeColumn = (ushort)whole;
+        return true;
+    }
+
+    // The 8-byte pattern's phases (spec §13).
+    private const int PatternPhases = 8;
+
+    // The widths of columns first to last together; 0 for none.
+    private static int Widths(ExcelSheetState state, int first, int last)
+    {
+        int total = 0;
+        for (int column = first; column <= last; column++)
+        {
+            total += state.GetColumnWidth(column);
+        }
+
+        return total;
+    }
 }

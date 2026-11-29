@@ -112,8 +112,8 @@ internal static class CellEditing
     /// 1 is the integer 11); pasting formulas, a copied formula becomes part of a new one (=A8+1 added to 3, one column
     /// right, is <c>=3+(D8+1)</c>), and a target formula does too (<c>=(1+1)+5</c>). On an empty target the copied cell
     /// is pasted as without one; an empty copied cell, text on either side, or TRUE, FALSE or an error landed on leave
-    /// the target's value. Pasting everything takes the copied formats. False for a copied logical value or error,
-    /// which the experiments have not shown.
+    /// the target's value, and so does a copied logical value or error; a copied formula still combines (<c>=5+(1>0)</c>).
+    /// Pasting everything takes the copied formats.
     /// </para>
     /// </summary>
     public static bool PasteSpecial(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
@@ -249,20 +249,16 @@ internal static class CellEditing
         var copiedFormula = part == PastePart.Values ? null : source.Formula;
         var copied = copiedFormula is null ? source.Formula?.Result ?? source.Value : default;
         bool targetNumber = target.Type is ExcelCellType.Integer or ExcelCellType.Number;
-        if (!targetNumber && target.Formula is null || copiedFormula is null && copied.Kind == ExcelValueKind.Text)
+        if (!targetNumber && target.Formula is null || copiedFormula is null && copied.Kind != ExcelValueKind.Number)
         {
-            // Text, TRUE or an error where the operation lands, or copied text: the target's value stays (`Edge Commands`).
+            // Text, TRUE or an error where the operation lands, or copied text, TRUE, FALSE or an error: the target's
+            // value stays (`Edge Commands`, `Last Commands`).
             if (part == PastePart.All)
             {
                 target.CopyFormatsFrom(source);
             }
 
             return true;
-        }
-
-        if (copiedFormula is null && copied.Kind != ExcelValueKind.Number)
-        {
-            return false;
         }
 
         if (target.Formula is not null || copiedFormula is not null)

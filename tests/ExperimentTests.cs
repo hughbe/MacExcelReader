@@ -3493,6 +3493,17 @@ public class ExperimentTests
     [InlineData("Open Commands/RM saved/ExtFmt", "Database Input", "Extract Formats")]
     [InlineData("Open Commands/RM saved/ExtCase", "Extract Case Input", "Extract Unique Case")]
     [InlineData("Open Commands/RM saved/Border", "Border Names Input", "Border And Names")]
+    [InlineData("Last Commands/LM saved/Paste", "Paste Logical Input", "Paste Logical Values")]
+    [InlineData("Last Commands/LM saved/Dates", "Format Blank Input", "Date Series Fractions")]
+    [InlineData("Last Commands/LM saved/Border", "Format Blank Input", "Border Outline")]
+    [InlineData("Last Commands/LM saved/Names", "Label Names Input", "Names From Labels")]
+    [InlineData("Last Commands/LM saved/Goto1", "Format Blank Input", "Goto Visible")]
+    [InlineData("Last Commands/LM saved/Goto2", "Format Blank Input", "Goto Far")]
+    [InlineData("Last Commands/LM saved/Goto3", "Format Blank Input", "Goto Range")]
+    [InlineData("Last Commands/LM saved/Goto4", "Format Blank Input", "Goto Union")]
+    [InlineData("Last Commands/LM saved/Goto5", "Format Blank Input", "Goto Nothing")]
+    [InlineData("Last Commands/LM saved/Goto6", "Format Blank Input", "Goto Further")]
+    [InlineData("Last Commands/LM saved/Goto7", "Format Blank Input", "Goto Back")]
     public void EdgeCommands_DoWhatExcelDid(string macro, string input, string result)
     {
         // Excel 1.00 ran QM's macros (tests/Data/edge-commands.txt), each on its own sheet, each writing what every step
@@ -3504,7 +3515,10 @@ public class ExperimentTests
         // DATA.FIND.PREV from outside; PASTE.SPECIAL operations with blanks, onto formulas, logical values and errors,
         // and of everything with formats; date series from a time, by fractions, back, and from a Saturday;
         // FORMULA.FIND in three ranges; EXTRACT over formatted cells and of "b" and "B"; BORDER on borders, and
-        // CREATE.NAMES with a corner label. The runner leaves each sheet, its names, widths and selection as Excel did.
+        // CREATE.NAMES with a corner label. LM's (tests/Data/last-commands.txt) finished them: copied TRUE, FALSE and
+        // errors pasted with operations, date series by fractions below 0, BORDER's outline over edges given FALSE,
+        // CREATE.NAMES of labels that are not names, and FORMULA.GOTO near and far, its scroll checked too. The runner
+        // leaves each sheet, its names, widths and selection as Excel did.
         string folder = macro.Contains('/') ? macro[..macro.LastIndexOf('/')] : "Edge Commands/QM saved";
         macro = macro[(macro.LastIndexOf('/') + 1)..];
         var macros = Load("Excel 1.00/" + folder);
@@ -3529,6 +3543,13 @@ public class ExperimentTests
         var window = excel.Windows[0];
         Assert.Equal(window.Selection, runner.Selection);
         Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+        if (result.StartsWith("Goto", StringComparison.Ordinal))
+        {
+            var ours = sheet.Windows[0];
+            Assert.Equal(
+                (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn, window.GetPatternPhase(0)),
+                (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.GetPatternPhase(0)));
+        }
     }
 
     [Fact]
@@ -3622,5 +3643,20 @@ public class ExperimentTests
         var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         AssertSameCells(excel, sheet);
+    }
+
+    [Fact]
+    public void TableWithOneArgument_TakesWhateverWasLeftOnTheStack()
+    {
+        // Excel 1.00's TABLE(!$Y$7) leaves its second input slot as an earlier procedure left it (4b.05; Excel bugs):
+        // as the first TABLE of a run it made no table, and after TABLE(!$Y$7,!$X$5) it took W479 as a column input
+        // (TM saved, tests/Data/last-commands.txt). The runner, which cannot know that slot, does not carry it out.
+        Assert.DoesNotContain(Load("Excel 1.00/Last Commands/Table One Argument First").Cells.NonEmptyCells, e => e.GetCell().Formula is { IsTable: true });
+        var after = Load("Excel 1.00/Last Commands/Table One Argument After");
+        var second = after.Cells["E21"].Formula!;
+        Assert.Equal((ExcelCellAddress.Parse("Y7"), ExcelCellAddress.Parse("W479")), (second.TableInputs!.Value.RowInput!.Value, second.TableInputs.Value.ColumnInput!.Value));
+
+        var runner = new ExcelMacroRunner(Load("Excel 1.00/Last Commands/TM saved")) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        Assert.False(runner.Run("T1"));
     }
 }
