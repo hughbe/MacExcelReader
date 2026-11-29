@@ -326,21 +326,12 @@ internal static class ExcelFormulaParser
 
             var span = _text[start.._position];
             bool digits = !span.ContainsAnyExcept("0123456789");
-            if (digits && span.Length <= 15)
-            {
-                // Up to 15 digits is a whole number a double holds exactly, the value double.TryParse would give.
-                long whole = 0;
-                foreach (char d in span)
-                {
-                    whole = whole * 10 + (d - '0');
-                }
 
-                return Simple(TokenKind.Number, start, span.Length) with { Number = whole, IsDigits = true };
-            }
-
-            // Excel 1.00 takes a constant other than 0 only from 1E-307 up to below 1E+306, however it is written:
-            // =9.99999E305 and =100E-309 compile, =0.1E307 and =9.9E-308 are not formulas (`Constant Edges`).
-            if (!double.TryParse(span, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            // Excel's scanner keeps 14 significant digits and its str2num works the double out its own way, so a
+            // longer number can differ from the nearest double (spec §15.4). Excel 1.00 takes a constant other than 0
+            // only from 1E-307 up to below 1E+306, however it is written: =9.99999E305 and =100E-309 compile,
+            // =0.1E307 and =9.9E-308 are not formulas (`Constant Edges`).
+            if (ExcelDecimal.Scan(span, commas: false, percent: false, out double value) != span.Length
                 || (value == 0 ? !IsZero(span) : value < MinConstant || value >= MaxConstant))
             {
                 throw new ExcelFormulaSyntaxException($"Invalid number '{span}'", start);

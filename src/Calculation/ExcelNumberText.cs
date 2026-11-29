@@ -22,18 +22,14 @@ internal static class ExcelNumberText
         return TryParseNumber(span, out value) || TryParseDateTime(span, out value);
     }
 
-    // A number: a sign, a dollar sign, digits with commas between them, a decimal point, an exponent and a percent sign.
+    // A number: a sign, a dollar sign, then what Excel's scanner reads (11.0d): digits with commas between them, a
+    // decimal point, an exponent and a percent sign, the digits past the 14th dropped and the double worked out by its
+    // str2num.
     private static bool TryParseNumber(ReadOnlySpan<char> span, out double value)
     {
         value = 0;
-        bool percent = span[^1] == '%';
-        if (percent)
-        {
-            span = span[..^1].TrimEnd(' ');
-        }
-
         bool negative = false;
-        if (!span.IsEmpty && span[0] is '+' or '-')
+        if (span[0] is '+' or '-')
         {
             negative = span[0] == '-';
             span = span[1..];
@@ -44,37 +40,18 @@ internal static class ExcelNumberText
             span = span[1..];
         }
 
-        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
+        int end = span.Length;
+        while (end > 0 && span[end - 1] == ' ')
         {
+            end--;
+        }
+
+        span = span[..end];
+        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.')
+            || Internal.ExcelDecimal.Scan(span, commas: true, percent: true, out value) != span.Length)
+        {
+            value = 0;
             return false;
-        }
-
-        Span<char> digits = stackalloc char[Math.Min(span.Length, 256)];
-        int length = 0;
-        foreach (char c in span)
-        {
-            if (c == ',')
-            {
-                continue;
-            }
-
-            if (length == digits.Length)
-            {
-                return false;
-            }
-
-            digits[length++] = c;
-        }
-
-        if (!double.TryParse(digits[..length], NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value)
-            || double.IsInfinity(value))
-        {
-            return false;
-        }
-
-        if (percent)
-        {
-            value /= 100;
         }
 
         if (negative)

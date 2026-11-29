@@ -1380,7 +1380,7 @@ public class ExperimentTests
 
     // Formulas typed into Excel 1.00 as a person would, in A1 text (excel-test run with sheet --type): column A holds
     // each text and column B Excel's compilation of it, or nothing where Excel refused it ("Error in formula").
-    public static TheoryData<string> TypedSamples() => new("Typed Columns", "Typed Rows", "Typed Ranges", "Typed Signs", "Typed Unions");
+    public static TheoryData<string> TypedSamples() => new("Typed Columns", "Typed Numbers", "Typed Rows", "Typed Ranges", "Typed Signs", "Typed Unions");
 
     [Theory]
     [MemberData(nameof(TypedSamples))]
@@ -1410,6 +1410,30 @@ public class ExperimentTests
         }
 
         Assert.True(compiled >= 10);
+    }
+
+    [Fact]
+    public void TypedNumbers_CalculateAsExcelDid()
+    {
+        // Long constants and VALUE of number text typed into Excel 1.00 (tests/Data/typed-numbers.txt): Excel keeps 14
+        // significant digits and works the double out with its own str2num, which can be a unit or more in the last
+        // place from the nearest double (spec §15.4). The calculator gives each result Excel saved, to the bit.
+        var document = Load("Typed Numbers");
+        var calculator = new ExcelCalculator(document);
+        int checkedCount = 0;
+        for (int row = 0; row < document.Cells.RowCount; row++)
+        {
+            if (document.Cells.Find(row, 1)?.Formula is not { } formula)
+            {
+                continue;
+            }
+
+            Assert.True(calculator.TryEvaluate(new ExcelCellAddress(row, 1), out var value));
+            Assert.Equal(formula.Result, value);
+            checkedCount++;
+        }
+
+        Assert.Equal(83, checkedCount);
     }
 
     [Fact]

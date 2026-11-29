@@ -101,7 +101,8 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 
 * Text is at most 255 characters: `REPT("x",300)` gives 255.
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
-  `" 12 "`, dates and times (`VALUE("1/2/84")` is 29221). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
+  `" 12 "`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
+  significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
 * `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses.
@@ -169,6 +170,4 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
   implement yet; such formulas keep their saved results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
-* Excel's own conversion of number text to a double (`str2num`): `=123456789012350000` is `437B69B4BA630F35` in
-  Excel, `437B69B4BA631043` (the nearest double) in the library's formula parser.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

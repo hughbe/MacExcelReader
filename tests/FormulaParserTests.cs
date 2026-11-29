@@ -339,7 +339,7 @@ public class FormulaParserTests
     }
 
     [Theory]
-    [InlineData("=0.12345678901234567", "=0.12345678901235")]
+    [InlineData("=0.12345678901234567", "=0.12345678901234")] // Excel keeps 14 digits of typed text (11.0d)
     [InlineData("=1/3", "=1/3")]
     [InlineData("=0.1", "=0.1")]
     public void NumberConstantsShowFourteenDigits(string text, string expected)

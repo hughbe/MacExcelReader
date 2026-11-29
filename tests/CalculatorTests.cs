@@ -151,8 +151,8 @@ public class CalculatorTests
     public void MeasuredFormulas_GiveExcelsResults(string text, string expected)
     {
         // Each formula of calc-1.00.txt worked out on an empty sheet, against the result Excel 1.00 saved for it. A few
-        // were written from tokens no text compiles to (constants below 1E-307, docs/Calculation.md), and the library
-        // reads 18-digit text as the nearest double where Excel's str2num does not.
+        // were written from tokens no text compiles to (constants below 1E-307, docs/Calculation.md), and
+        // =123456789012350000 is GET.FORMULA's 14 digits of a longer constant written from tokens.
         ExcelFormula formula;
         try
         {

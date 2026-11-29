@@ -1543,7 +1543,9 @@ index         jump       table      choice 1   skip       choice 2   skip       
 
 **Numbers.** Whole numbers 0–65535 are `1E` words; other numbers are `1F` doubles (`=65535` is `1E FF FF`,
 `=65536` a double, `Literals`). A minus sign directly on a number constant is folded into it: `-1` is `1F BF
-F0 00 00 00 00 00 00`, not `1E 00 01 13`. A minus sign on anything else is `13`. Excel 1.00 shows a number
+F0 00 00 00 00 00 00`, not `1E 00 01 13`. A minus sign on anything else is `13`. Excel reads a constant's text to 14 significant digits and drops the
+rest without rounding: `=0.12345678901234567` stores 0.12345678901234 and `=123456789012345678`
+123456789012340000, each the nearest double to those digits (`Typed Numbers`, 75 constants). Excel 1.00 shows a number
 constant as the General format does (§7): at most 14 significant digits, rounded, with a tie at the 14th digit
 rounding down. GET.FORMULA gives `=0.12345678901235` for `=0.12345678901234567`, `=99999999999999` for
 `=99999999999999.5` and `=1.2345678901235E-20` for `=1.2345678901234567E-20`, and SYLK writes the same text. Text with more digits therefore comes back shorter, and entering the shorter text again can give a
