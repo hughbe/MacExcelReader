@@ -512,17 +512,21 @@ public sealed class ChartDocument
     /// <param name="chart">The main chart or the overlay.</param>
     /// <param name="fonts">The System's fonts, in which Excel measures the labels.</param>
     /// <param name="axis">The value axis, or a scatter chart's category (X) axis.</param>
-    public int GetLabelSpaces(Chart chart, Rendering.MacFontSet fonts, ChartAxisKind axis = ChartAxisKind.Value)
-        => new ChartLayoutEngine(this, chart, fonts).GetLabelSpacesFromSaved(axis == ChartAxisKind.Category);
+    /// <param name="version">The release that drew it, which decides an automatic title's font.</param>
+    public int GetLabelSpaces(Chart chart, Rendering.MacFontSet fonts, ChartAxisKind axis = ChartAxisKind.Value, ExcelVersion version = ExcelVersion.Excel100)
+        => new ChartLayoutEngine(this, chart, fonts, version).GetLabelSpacesFromSaved(axis == ChartAxisKind.Category);
 
     /// <summary>
     /// Lays a chart out as Excel 1.00 does when it draws it, from its chart area (or, for a chart Excel has not
     /// drawn, the default 15/16 of the drawing's width by 23/25 of its height): the border, the title, the tick
     /// length, the legend, the axis titles, how many tick labels fit, and the plot area left when the labels have
     /// taken their room. The labels are measured from the scales as they are;
-    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet)"/> works them out. An overlay's own layout is not covered.
+    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. An overlay's own layout is not covered.
     /// </summary>
-    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts) => new ChartLayoutEngine(this, chart, fonts).LayOut();
+    /// <param name="chart">The main or overlay chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="version">The release laying it out: an automatic title is Geneva 10 from 1.03 on, Geneva 9 in 1.00.</param>
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => new ChartLayoutEngine(this, chart, fonts, version).LayOut();
 
     /// <summary>
     /// Gets the size, in twips, of the box Excel 1.00 lays out for an axis's largest tick label (<c>37.09</c>): its
@@ -546,7 +550,8 @@ public sealed class ChartDocument
     /// no series keep their scales.
     /// </summary>
     /// <param name="fonts">The System's fonts, in which Excel measures the labels.</param>
-    public void UpdateAutomaticScales(Rendering.MacFontSet fonts)
+    /// <param name="version">The release drawing the charts, which decides an automatic title's font.</param>
+    public void UpdateAutomaticScales(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
     {
         ArgumentNullException.ThrowIfNull(fonts);
         UpdateSharedScales();
@@ -559,12 +564,12 @@ public sealed class ChartDocument
                 int value, category;
                 if (chart.PlotArea.Box.Height > 0 && chart.PlotArea.Box.Width > 0)
                 {
-                    value = GetLabelSpaces(chart, fonts);
-                    category = chart.XScale is null ? 0 : GetLabelSpaces(chart, fonts, ChartAxisKind.Category);
+                    value = GetLabelSpaces(chart, fonts, version: version);
+                    category = chart.XScale is null ? 0 : GetLabelSpaces(chart, fonts, ChartAxisKind.Category, version);
                 }
                 else
                 {
-                    var layout = LayOut(chart, fonts);
+                    var layout = LayOut(chart, fonts, version);
                     (value, category) = (layout.ValueLabelSpaces, layout.CategoryLabelSpaces);
                 }
 
@@ -578,7 +583,7 @@ public sealed class ChartDocument
     }
 
     /// <summary>
-    /// Works out every automatic scale field of the document's charts as <see cref="UpdateAutomaticScales(Rendering.MacFontSet)"/>
+    /// Works out every automatic scale field of the document's charts as <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/>
     /// does, with the same number of tick labels fitting along every axis: 10 or more gives a linear scale up to 10
     /// intervals, as Excel draws a chart in a window of its usual size.
     /// </summary>

@@ -20,8 +20,13 @@ internal sealed class ChartLayoutEngine
     private readonly LabelFont _categoryFont;
     private readonly bool _scatter;
 
-    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts)
+    // The release laying the chart out: 1.03 gives a new font descriptor the default font it reads from its
+    // resources at start-up, Geneva 10, where 1.00 gives Geneva 9 (0d.10 in 1.03, 0f.10 in 1.00).
+    private readonly ExcelVersion _version;
+
+    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
     {
+        _version = version;
         _document = document;
         _chart = chart;
         _fonts = fonts;
@@ -204,9 +209,9 @@ internal sealed class ChartLayoutEngine
                 return;
             }
 
-            // The automatic title's font is the template text object's, Geneva 9 (37.07, 0f.0d; docs/Display.md).
+            // The automatic title's font is the template text object's (37.07, 0f.0d; docs/Display.md).
             content = series[0].Name;
-            font = title is null ? GetFont(3, 9, bold: false) : GetTextFont(title);
+            font = title is null ? AutomaticTitleFont : GetTextFont(title);
         }
 
         int box = title is null
@@ -934,7 +939,10 @@ internal sealed class ChartLayoutEngine
     private LabelFont GetFont(ChartFont font) => GetFont(font.Family, font.Size, font.Bold) with { Italic = font.Italic };
 
     /// <summary>A text object's font, or the automatic title's (Geneva 9, from Excel's template text object).</summary>
-    internal LabelFont TextFont(ChartText? text) => text is null ? GetFont(3, 9, bold: false) : GetTextFont(text);
+    internal LabelFont TextFont(ChartText? text) => text is null ? AutomaticTitleFont : GetTextFont(text);
+
+    // A new font descriptor's font, which the automatic title keeps: Geneva 9 in 1.00, Geneva 10 from 1.03 on.
+    private LabelFont AutomaticTitleFont => GetFont(3, _version >= ExcelVersion.Excel103 ? 10 : 9, bold: false);
 
     // 33.1d: a text object's box: its lines and widest line, or for vertical text its stacked columns, with a pixel of
     // margin all round and a pixel more each side for a border.

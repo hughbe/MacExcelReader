@@ -789,10 +789,11 @@ public static class ExcelRenderer
     }
 
     // A document window's frame round contents `width` by `height` at (1, 19): a line, the title bar and a shadow.
-    internal static void DrawWindowFrame(MonoBitmap bitmap, int width, int height, string title, MacBitmapFont titleFont)
-        => DrawFrame(bitmap, width, height, title, titleFont);
+    internal static void DrawWindowFrame(MonoBitmap bitmap, int width, int height, string title, MacBitmapFont titleFont, bool zoomBox = false)
+        => DrawFrame(bitmap, width, height, title, titleFont, zoomBox);
 
-    private static void DrawFrame(MonoBitmap bitmap, int width, int height, string title, MacBitmapFont titleFont)
+    // zoomBox: the zoom box Excel 1.03's windows have under System 3.2, at the title bar's right.
+    private static void DrawFrame(MonoBitmap bitmap, int width, int height, string title, MacBitmapFont titleFont, bool zoomBox = false)
     {
         int right = width + 1, bottom = height + 19;
 
@@ -815,6 +816,16 @@ public static class ExcelRenderer
         bitmap.FillRect(8, 3, 21, 16, false);
         bitmap.FillRect(9, 4, 20, 15, true);
         bitmap.FillRect(10, 5, 19, 14, false);
+
+        // The zoom box: an 11-pixel square with a 7-pixel one in its top left corner, both outlines.
+        if (zoomBox)
+        {
+            bitmap.FillRect(right - 20, 3, right - 7, 16, false);
+            bitmap.FillRect(right - 19, 4, right - 8, 15, true);
+            bitmap.FillRect(right - 18, 5, right - 9, 14, false);
+            bitmap.FillRect(right - 19, 4, right - 12, 11, true);
+            bitmap.FillRect(right - 18, 5, right - 13, 10, false);
+        }
 
         int titleWidth = titleFont.MeasureText(title);
         int titleLeft = (right + 1 - titleWidth) / 2;

@@ -1,0 +1,107 @@
+# Excel 1.03's chart windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.03`: sample (Excel 1.03's save of the 1.00 sample of the same name), window title, and the pixels the renderer draws differently with 1.03's System fonts (docs/Display.md "Excel 1.03 and 1.5").
+Draw Library Line 1.03	K001 saved	0
+Draw Library Column 1.03	K002 saved	0
+Draw Library Scatter 1.03	K003 saved	0
+Draw Legend 1.03	K004 saved	0
+Draw Layout Both Titles 1.03	K005 saved	0
+Draw Scale Window 200 1.03	K006 saved	0
+Draw Labels Short 1.03	K007 saved	0
+Draw Layout Legend Right 1.03	K008 saved	0
+Draw Layout Bar Titles 1.03	K009 saved	0
+Draw Scale Stacked Area 1.03	K010 saved	0
+Draw Scale Log 1.03	K011 saved	0
+Draw Library Pie 1.03	K012 saved	0
+Draw Legend Column Names 1.03	K013 saved	0
+Draw Legend Column Three 1.03	K014 saved	0
+Draw Legend Line Names 1.03	K015 saved	0
+Draw Legend Line Corner 1.03	K016 saved	0
+Draw Legend Area Top 1.03	K017 saved	0
+Draw Legend Scatter 1.03	K018 saved	0
+Draw Legend Pie 1.03	K019 saved	0
+Draw Legend Column Categories 1.03	K020 saved	0
+Draw Legend Line Categories 1.03	K021 saved	0
+Draw Legend Column Rows 1.03	K022 saved	0
+Draw Legend Bar 1.03	K023 saved	0
+Draw Legend Line Top 1.03	K024 saved	0
+Draw Log Point Below Axis 1.03	K025 saved	0
+Draw Log 1.03	K026 saved	0
+Draw Stacked Column 1.03	K027 saved	0
+Draw Stacked Column 100 1.03	K028 saved	0
+Draw Stacked Bar Negative 1.03	K029 saved	0
+Draw Overlay Line 1.03	K030 saved	0
+Draw Overlay Hidden Axes 1.03	K031 saved	0
+Draw Pie Exploded All 1.03	K032 saved	0
+Draw Pie Exploded Point 1.03	K033 saved	0
+Draw Gallery Pie 3 1.03	K034 saved	0
+Draw Gallery Column 3 1.03	K035 saved	0
+Draw Excel Pie Percentages 1.03	K037 saved	0
+Draw Excel Pie Percentages 4 1.03	K038 saved	0
+Draw Excel Area Labels 1.03	K039 saved	0
+Draw Excel Column 1.03	K040 saved	0
+Draw Excel Pie Labels 4 1.03	K041 saved	0
+Draw Excel Area Labels 3 1.03	K042 saved	0
+Draw Excel Line 1.03	K043 saved	0
+Draw Labels Column Negative 1.03	K044 saved	0
+Draw Labels Line 1.03	K045 saved	0
+Draw Labels Bar 1.03	K046 saved	0
+Draw Labels Pie Percent 1.03	K047 saved	0
+Draw Labels Pie Categories 1.03	K048 saved	0
+Draw Labels Area 1.03	K049 saved	0
+Draw Labels Column Two Series 1.03	K050 saved	0
+Draw Labels Scatter 1.03	K051 saved	0
+Draw Labels Pie Values 1.03	K052 saved	0
+Draw Geneva 9 Window 01 1.03	K053 saved	0
+Draw Geneva 9 Window 02 1.03	K054 saved	0
+Draw Geneva 9 Window 03 1.03	K055 saved	0
+Draw Geneva 9 Window 04 1.03	K056 saved	0
+Draw Geneva 9 Window 05 1.03	K057 saved	0
+Draw Geneva 9 Window 06 1.03	K058 saved	0
+Draw Geneva 9 Window 07 1.03	K059 saved	0
+Draw Geneva 9 Window 08 1.03	K060 saved	0
+Draw Geneva 9 Window 09 1.03	K061 saved	0
+Draw Geneva 9 Window 10 1.03	K062 saved	0
+Draw Geneva 9 Window 11 1.03	K063 saved	0
+Draw Geneva 9 Window 12 1.03	K064 saved	0
+Draw Arrow 1.03	K065 saved	0
+Draw Arrow Heads 1.03	K066 saved	0
+Draw Arrow Patterns 1.03	K067 saved	0
+Draw Clock 1.03	K068 saved	0
+Draw Overlay Axis 1.03	K069 saved	0
+Draw Point Markers Arrow 1.03	K070 saved	0
+Draw Drop Lines 1.03	K071 saved	0
+Draw Drop Lines Area 1.03	K072 saved	0
+Draw Hi-Lo Lines 1.03	K073 saved	0
+Draw Drop And Hi-Lo Lines 1.03	K074 saved	0
+Draw Drop Lines Stacked Area 1.03	K075 saved	0
+Draw Zero Stacked Area 1.03	K076 saved	0
+Draw Labels General 1.03	K077 saved	0
+Draw Labels General Line 1.03	K078 saved	0
+Draw Pie Percent Thirds 1.03	K079 saved	0
+Draw Pie Percent Small 1.03	K080 saved	0
+Draw Pie Values 1.03	K081 saved	0
+Font Codes H1 1.03	K082 saved	215
+Font Codes H2 1.03	K083 saved	0
+Font Codes H3 1.03	K084 saved	381
+Font Codes H4 1.03	K085 saved	344
+Draw Labels Format Percent 1.03	K086 saved	0
+Draw Labels Format Currency 1.03	K087 saved	0
+Draw Labels Format Axis 1.03	K088 saved	0
+Draw Labels Format Scientific 1.03	K089 saved	0
+Draw Minor Ticks 1.03	K090 saved	0
+Draw Minor Ticks Cross 1.03	K091 saved	0
+Draw Medium Lines 1.03	K092 saved	0
+Draw Thick Lines And Axes 1.03	K093 saved	0
+Draw Thick Column Borders 1.03	K094 saved	0
+Draw Legend Border Fill 1.03	K095 saved	0
+Draw Legend Thick Shadow 1.03	K096 saved	0
+Draw Stacked Column Labels 1.03	K097 saved	0
+Draw Stacked Line Labels 1.03	K098 saved	0
+Draw Thick Gridlines 1.03	K099 saved	0
+Draw Thick Drop Lines 1.03	K100 saved	0
+Draw Medium Hi-Lo Lines 1.03	K101 saved	0
+Draw Medium Drop Lines Area 1.03	K102 saved	0
+Draw Stacked Bar Labels 1.03	K103 saved	0
+Draw Stacked Column One Series 1.03	K104 saved	0
+Draw Chart Area Border 1.03	K105 saved	0
+Draw Chart Area Shadow 1.03	K106 saved	0
+Draw Chart Area Border Shadow 1.03	K107 saved	0

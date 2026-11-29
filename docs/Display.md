@@ -761,14 +761,25 @@ dozen sizes, drop lines, hi-lo lines, free text, arrows of every head and weight
 lines, borders, gridlines, drop and hi-lo lines, bordered and shadowed legends, stacked columns' and lines' labels, `CLOCK.CH`, and charts Excel
 made itself from a sheet (`ChartRenderer`, `tests/Data/Screens/charts.txt`).
 
+**Excel 1.03** draws charts the same way, with two differences. A new font descriptor gets the default font Excel
+reads from its resources at start-up (`02.00`, `0d.10` in 1.03), Geneva 10, where 1.00's `0f.10` sets Geneva 9, so
+a chart titled automatically from its one named series is titled in Geneva 10. And its windows, under System 3.2,
+have a zoom box at the right of the title bar: an 11-pixel square outline with a 7-pixel one in its top left
+corner, 19 pixels in from the frame's right line, with a white pixel either side. Excel 1.03 opened and saved
+each of the 1.00 `Draw` samples, and 103 of the 106 windows captured match `ChartRenderer` with
+`ExcelVersion.Excel103` and System 3.2's fonts pixel for pixel (`tests/Data/Screens/charts-1.03.txt`); the
+other three are below.
+
 ## Open questions
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions,
-  its scatter X labels, and 1.5's automatic titles and axis titles (`Area Drop Lines`, `Scatter`, `BREAK CHART`,
-  `Chart 102 Categories`).
-* How Excel 1.03 and 1.5 draw charts, which no capture has yet.
+* How Excel 1.03 measures New York 12 under System 3.2: in `Font Codes H1`, `H3` and `H4` its value labels sit a
+  pixel off the renderer's, and in `H4` it fits 4 to 7 of them along the value axis where 1.00 fits 8 to 10.
+* Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions
+  and its scatter X labels (`Area Drop Lines`, `Scatter`, perhaps the same System 3.2 font metrics), and 1.5's
+  automatic titles and axis titles (`BREAK CHART`, `Chart 102 Categories`).
+* How Excel 1.5 draws charts, which no capture has yet.
 * Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
   paper, and a TTY printer's text pages (`6d.07`).
 * How Excel 1.03 and 1.5 lay out and preview a page.

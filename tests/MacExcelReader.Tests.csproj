@@ -61,6 +61,7 @@
   <ItemGroup>
     <!-- To read Excel's fonts from a disk image named by MACEXCEL_SYSTEM. -->
     <Compile Include="..\dumper\MfsImage.cs" Link="MfsImage.cs" />
+    <Compile Include="..\dumper\HfsImage.cs" Link="HfsImage.cs" />
     <Compile Include="..\dumper\CommandLint.cs" Link="CommandLint.cs" />
   </ItemGroup>
 

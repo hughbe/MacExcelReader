@@ -18,7 +18,9 @@ public static class ChartRenderer
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="frame">Whether to draw the window's frame and title bar.</param>
     /// <param name="title">The window's title.</param>
-    public static MonoBitmap Render(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null)
+    /// <param name="version">The release that draws it: from 1.03 on, a chart titled automatically is titled in
+    /// Geneva 10 rather than 1.00's Geneva 9, and the window has a zoom box (docs/Display.md).</param>
+    public static MonoBitmap Render(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, ExcelVersion version = ExcelVersion.Excel100)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
@@ -27,16 +29,16 @@ public static class ChartRenderer
         var bitmap = new MonoBitmap(width + (frame ? 3 : 0), height + (frame ? 21 : 0));
         var canvas = new Canvas(bitmap, x0, y0, document, width, height);
         // The main chart, then the overlay over it.
-        new ChartPainter(document, document.MainChart, fonts, canvas).Paint();
+        new ChartPainter(document, document.MainChart, fonts, canvas, version).Paint();
         if (document.OverlayChart is { } overlay && document.GetSeries(overlay).Count > 0)
         {
-            new ChartPainter(document, overlay, fonts, canvas).Paint();
+            new ChartPainter(document, overlay, fonts, canvas, version).Paint();
         }
 
         DrawGrowBox(canvas, width, height);
         if (frame)
         {
-            ExcelRenderer.DrawWindowFrame(bitmap, width, height, title ?? "Chart", fonts.GetFont(0, 12)!);
+            ExcelRenderer.DrawWindowFrame(bitmap, width, height, title ?? "Chart", fonts.GetFont(0, 12)!, zoomBox: version >= ExcelVersion.Excel103);
         }
 
         return bitmap;
@@ -547,7 +549,7 @@ public static class ChartRenderer
     }
 
     // Draws one chart (the main chart or the overlay) into the canvas.
-    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas)
+    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas, ExcelVersion version)
     {
         // Chart coordinates are the chart area's, inside the drawing's margins.
         private readonly int _left = chart.DrawingMargins.Left;
@@ -559,7 +561,7 @@ public static class ChartRenderer
         {
             if (chart.Type == ChartType.Pie)
             {
-                _engine = new ChartLayoutEngine(document, chart, fonts);
+                _engine = new ChartLayoutEngine(document, chart, fonts, version);
                 DrawChartAndPlotAreas();
                 DrawPie();
                 DrawLegend();
@@ -567,7 +569,7 @@ public static class ChartRenderer
                 return;
             }
 
-            _engine = new ChartLayoutEngine(document, chart, fonts);
+            _engine = new ChartLayoutEngine(document, chart, fonts, version);
             DrawChartAndPlotAreas();
             DrawGridlines();
             DrawAxes();

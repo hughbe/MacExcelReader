@@ -44,6 +44,10 @@ sealed class RenderSettings : FileSettings
     [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
     public bool Pages { get; init; }
 
+    [CommandOption("--excel <VERSION>")]
+    [Description("Draw a chart as this release does: 1.0 (the default), 1.03 or 1.5.")]
+    public string Excel { get; init; } = "1.0";
+
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
     public int Scale { get; init; } = 1;
@@ -76,8 +80,9 @@ sealed class RenderCommand : Command<RenderSettings>
         if (Program.IsChart(settings.Input))
         {
             // A chart's window, at the size it was saved.
+            var release = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.03" => ExcelVersion.Excel103, _ => ExcelVersion.Excel100 };
             bitmap = MacExcelReader.Rendering.ChartRenderer.Render(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
-                !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input));
+                !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input), release);
             return Write(bitmap, settings);
         }
 
