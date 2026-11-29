@@ -1,0 +1,93 @@
+# Editing commands run by Excel 1.00 (the Editing Commands folder: EM saved, and Excel's results Editing Fill and Editing
+# Insert; tests/Data/Editing Fill Input and Editing Insert Input are the worksheets as built). Edit1 ran on the first,
+# Edit2 on the second, each with =RUN("'Test:EM saved'!EditN"). The macro sheet:
+external !
+name Edit1 =$C$1 command a
+name Edit2 =$D$1 command b
+cell C1 =SELECT(!$E$1:$E$3)
+cell C2 =FILL.DOWN()
+cell C3 =SELECT(!$F$1:$H$1)
+cell C4 =FILL.RIGHT()
+cell C5 =SELECT(!$I$1)
+cell C6 =COPY()
+cell C7 =SELECT(!$I$3)
+cell C8 =PASTE()
+cell C9 =SELECT(!$J$2)
+cell C10 =FORMULA("=R[-1]C+1")
+cell C11 =COPY()
+cell C12 =SELECT(!$J$1)
+cell C13 =PASTE()
+cell C14 =SELECT(!$K$1)
+cell C15 =FORMULA(5)
+cell C16 =FORMAT.NUMBER("0.00")
+cell C17 =STYLE(TRUE,FALSE)
+cell C18 =ALIGNMENT(3)
+cell C19 =SELECT(!$K$1:$K$3)
+cell C20 =FILL.DOWN()
+cell C21 =SELECT(!$K$3)
+cell C22 =CLEAR(2)
+cell C23 =SELECT(!$K$2)
+cell C24 =CLEAR(1)
+cell C25 =SELECT(!$L$1)
+cell C26 =FORMAT.NUMBER("0.0%")
+cell C27 =FORMULA(0.25)
+cell C28 =SELECT(!$M$1:$M$3)
+cell C29 =CUT()
+cell C30 =SELECT(!$O$5)
+cell C31 =PASTE()
+cell C32 =SELECT(!$D$1:$D$2)
+cell C33 =COPY()
+cell C34 =SELECT(!$P$1)
+cell C35 =PASTE()
+cell C36 =SELECT(!$E$1)
+cell C37 =COPY()
+cell C38 =SELECT(!$Q$1:$Q$3)
+cell C39 =PASTE()
+cell C40 =RETURN()
+cell D1 =SELECT(!$3:$3)
+cell D2 =INSERT()
+cell D3 =SELECT(!$2:$2)
+cell D4 =EDIT.DELETE()
+cell D5 =SELECT(!$E:$E)
+cell D6 =INSERT()
+cell D7 =SELECT(!$D$2:$D$3)
+cell D8 =INSERT(2)
+cell D9 =SELECT(!$I$1)
+cell D10 =EDIT.DELETE(1)
+cell D11 =RETURN()
+## Macros
+=1
+
+# Editing Fill Input:
+# value D1 1
+# value D2 2
+# value D3 3
+# cell E1 =D1*2
+# cell F1 =$D$1+D1
+# cell I1 =D1
+# value M1 7
+# value M2 8
+# value M3 9
+# cell N1 =SUM(M1:M3)
+# cell N2 =M2
+# ## W1
+# =1
+# Editing Insert Input:
+# name Rng =$D$2:$D$4
+# value D1 10
+# value D2 20
+# value D3 30
+# value D4 40
+# value D5 50
+# cell E1 =SUM(D1:D5)
+# cell E2 =D3
+# cell E3 =D5*2
+# cell F1 =$D$4
+# cell F2 =SUM(Rng)
+# cell F3 =D2
+# cell G1 =E2
+# value H1 keep
+# value J1 g
+# cell K1 =J1&"!"
+# ## W2
+# =1

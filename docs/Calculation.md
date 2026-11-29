@@ -204,8 +204,39 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   format (`1/2/84`), or else text. A number or logical value is entered as it is.
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
-* `CLEAR(3)` clears the selection's formulas and values and keeps its formats. `CALCULATE.NOW()` recalculates.
+* `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
+  italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
+  `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
+
+The editing commands were checked the same way (`Editing Commands`: the macro sheet `EM saved`, its `Edit1` run on
+`tests/Data/Editing Fill Input` to give `Editing Fill` and its `Edit2` on `Editing Insert Input` to give
+`Editing Insert`):
+
+* `FILL.DOWN()` copies the selection's top row into each row below it, and `FILL.RIGHT()` its left column across,
+  with the formats. A copied formula's relative references move by as many rows and columns as the cell did
+  (`=$D$1+D1` filled right from F1 is `=$D$1+E1` in G1); absolute ones stay. A reference moved off the sheet is
+  #REF! (`=J1+1` in J2 copied to J1 is `=#REF!+1`).
+* `COPY()` remembers the selection and `PASTE()` copies it, formats and all, into the selection: as many times as
+  fit when the selection is a whole number of copies each way (E1 pasted on Q1:Q3 fills all three), otherwise once
+  at its first cell. Empty cells copy as empty.
+* `CUT()` then `PASTE()` moves the cells to the selection's first cell, leaving the source empty, and every
+  reference to an area inside what was cut moves with it: `=SUM(M1:M3)` and `=M2` become `=SUM(O5:O7)` and `=O6`
+  when M1:M3 is moved to O5. A reference reaching outside what was cut stays.
+* `INSERT()` with whole rows or columns selected inserts that many before the first, and `EDIT.DELETE()` deletes
+  them, moving the cells after them. With cells selected, `INSERT(1)` shifts the cells to their right across and
+  `INSERT(2)` those below down, only in the selection's rows or columns, and `EDIT.DELETE(1)` and `(2)` shift them
+  back. Every reference to cells that move follows them, in formulas and in names: an area grows when cells are
+  inserted inside it (`=SUM(D1:D5)` with a row inserted at 3 is `=SUM(D1:D6)`), shrinks when some of its cells are
+  deleted (`Rng`, `$D$3:$D$5`, with row 2 deleted is `$D$2:$D$4`) and is #REF! when all of them are; a formula in a
+  deleted cell goes with it. With cells shifted, an area that reaches outside the shifted rows or columns does not
+  move.
+* `FORMAT.NUMBER(text)` gives the selection that format: one of the built-in formats when it is one (`0.00`), one
+  the document has, or else a new one added to the document (`0.0%`). `STYLE(bold, italic)` sets or clears the two
+  styles, and `ALIGNMENT(n)` aligns as General, left, center, right or fill for 1 to 5.
+
+The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
+with intersections Excel keeps in memory (spec §15), which it does not yet move.
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.
@@ -337,7 +368,8 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Macro functions and commands beyond those above (GET.CELL, GET.DOCUMENT, COPY, PASTE, INSERT and the rest): a
-  function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
+* Macro functions and commands beyond those above (GET.CELL, GET.DOCUMENT, SORT, the file and window commands and
+  the rest): a function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
+  Nor does the runner yet edit a document holding array formulas or tables.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

@@ -2370,6 +2370,55 @@ public class ExperimentTests
         Assert.False(sheet.Cells.Find(ExcelCellAddress.Parse("H2"))?.HasValue ?? false); // =$C$2*2 is A1 text, which FORMULA refuses
     }
 
+    [Theory]
+    [InlineData("Edit1", "Editing Fill Input", "Editing Fill")]
+    [InlineData("Edit2", "Editing Insert Input", "Editing Insert")]
+    public void EditingCommands_ChangeTheSheetAsExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran Edit1 (FILL.DOWN, FILL.RIGHT, COPY, CUT and PASTE, FORMAT.NUMBER, STYLE, ALIGNMENT, CLEAR) and
+        // Edit2 (INSERT and EDIT.DELETE of rows, a column and shifted cells) on the worksheets in tests/Data
+        // (tests/Data/editing-commands.txt). The runner leaves each sheet as Excel saved it: values, formulas, number
+        // formats, bold and alignment, and the name Rng.
+        var macros = Load("Excel 1.00/Editing Commands/EM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.00/Editing Commands/" + result);
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        static string Show(ExcelDocument document, ExcelCell? cell)
+            => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && cell.Alignment == ExcelAlignment.General)
+                ? string.Empty
+                : $"{cell.Formula?.ToText(document)}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Alignment}";
+
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            // Edit1's sheet keeps the list's =1 in B4, which Excel did not recalculate.
+            if (result == "Editing Fill" && (row, column) == (3, 1))
+            {
+                continue;
+            }
+
+            Assert.Equal(Show(excel, excel.Cells.Find(row, column)), Show(sheet, sheet.Cells.Find(row, column)));
+        }
+
+        Assert.Equal(excel.NumberFormats.Count, sheet.NumberFormats.Count);
+        if (result == "Editing Insert")
+        {
+            Assert.Equal("$D$4:$D$6", sheet.Names.Single(n => n.Name == "Rng").GetDefinitionText(sheet));
+        }
+    }
+
     [Fact]
     public void Tables_AreWorkedOutAsExcelDid()
     {

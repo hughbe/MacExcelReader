@@ -86,6 +86,76 @@ public class MacroRunnerTests
     }
 
     [Fact]
+    public void FillAndPaste_MoveRelativeReferences()
+    {
+        // A1 10; B1 =A1*2 filled down to B3 and right to D1; B1 copied up off the sheet is #REF!.
+        var (runner, sheet) = Build(
+            "=SELECT(!$B$1)", "=FORMULA(\"=RC[-1]*2+R1C1\")",
+            "=SELECT(!$B$1:$B$3)", "=FILL.DOWN()",
+            "=SELECT(!$B$1:$D$1)", "=FILL.RIGHT()",
+            "=SELECT(!$B$2)", "=COPY()", "=SELECT(!$E$1)", "=PASTE()",
+            "=SELECT(!$F$2)", "=FORMULA(\"=R[-1]C+1\")", "=COPY()", "=SELECT(!$F$1)", "=PASTE()",
+            "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("=A2*2+$A$1", sheet.Cells["B2"].Formula!.ToText(sheet));
+        Assert.Equal("=C1*2+$A$1", sheet.Cells["D1"].Formula!.ToText(sheet));
+        Assert.Equal("=D1*2+$A$1", sheet.Cells["E1"].Formula!.ToText(sheet));     // up a row and across three
+        Assert.Equal("=#REF!+1", sheet.Cells["F1"].Formula!.ToText(sheet));       // a reference moved off the sheet
+    }
+
+    [Fact]
+    public void CutAndPaste_CarriesReferencesAlong()
+    {
+        var (runner, sheet) = Build(
+            "=SELECT(!$B$1)", "=FORMULA(\"=SUM(R1C1:R2C1)\")",
+            "=SELECT(!$A$2)", "=FORMULA(5)",
+            "=SELECT(!$A$1:$A$2)", "=CUT()", "=SELECT(!$D$5)", "=PASTE()",
+            "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("=SUM($D$5:$D$6)", sheet.Cells["B1"].Formula!.ToText(sheet));
+        Assert.Equal("15", sheet.Cells["B1"].Value.ToString());
+        Assert.False(sheet.Cells["A1"].HasValue);
+    }
+
+    [Theory]
+    [InlineData("=SELECT(!$2:$2)", "=INSERT()", "=SUM($A$1:$A$4)", "=$A$4")]      // a row inserted inside the range
+    [InlineData("=SELECT(!$2:$2)", "=EDIT.DELETE()", "=SUM($A$1:$A$2)", "=$A$2")] // a row deleted from it
+    [InlineData("=SELECT(!$3:$3)", "=EDIT.DELETE()", "=SUM($A$1:$A$2)", "=#REF!")] // the cell referred to deleted
+    [InlineData("=SELECT(!$A$2)", "=INSERT(2)", "=SUM($A$1:$A$4)", "=$A$4")]      // cells shifted down in column A
+    [InlineData("=SELECT(!$B$2)", "=INSERT(2)", "=SUM($A$1:$A$3)", "=$A$3")]      // in column B: A is left alone
+    public void InsertAndDelete_MoveReferences(string select, string command, string sum, string single)
+    {
+        // A1:A3 1, 2, 3; C1 =SUM(A1:A3); D1 =A3.
+        var (runner, sheet) = Build(
+            "=SELECT(!$A$2)", "=FORMULA(2)", "=SELECT(!$A$3)", "=FORMULA(3)",
+            "=SELECT(!$C$1)", "=FORMULA(\"=SUM(R1C1:R3C1)\")", "=SELECT(!$D$1)", "=FORMULA(\"=R3C1\")",
+            select, command, "=RETURN()");
+        sheet.Cells["A1"].SetNumber(1);
+        Assert.True(runner.Run("Go"));
+        var sumCell = sheet.Cells.NonEmptyCells.Select(c => c.GetCell()).First(c => c.Formula?.ToText(sheet).StartsWith("=SUM", StringComparison.Ordinal) == true);
+        Assert.Equal(sum, sumCell.Formula!.ToText(sheet));
+        Assert.Contains(sheet.Cells.NonEmptyCells, c => c.GetCell().Formula?.ToText(sheet) == single);
+    }
+
+    [Fact]
+    public void Formats_ApplyToTheSelection()
+    {
+        var (runner, sheet) = Build(
+            "=SELECT(!$A$1:$A$2)", "=FORMAT.NUMBER(\"0.00\")", "=STYLE(TRUE,FALSE)", "=ALIGNMENT(3)",
+            "=SELECT(!$B$1)", "=FORMAT.NUMBER(\"0.0%\")",
+            "=SELECT(!$A$2)", "=CLEAR(2)",
+            "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(2, sheet.Cells["A1"].NumberFormat);                         // the built-in 0.00
+        Assert.True(sheet.Cells["A1"].Bold);
+        Assert.Equal(ExcelAlignment.Center, sheet.Cells["A1"].Alignment);
+        Assert.Equal(ExcelNumberFormat.BuiltIn.Count, sheet.Cells["B1"].NumberFormat); // a new format, added
+        Assert.Equal(0, sheet.Cells["A2"].NumberFormat);
+        Assert.False(sheet.Cells["A2"].Bold);
+        Assert.Equal("10", sheet.Cells["A1"].Value.ToString());
+    }
+
+    [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {
         var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=PRINT()", "=FORMULA(\"after\")", "=RETURN()");

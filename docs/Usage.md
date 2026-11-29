@@ -382,7 +382,8 @@ call. When you add a linked document's names yourself (`new ExcelExternalDocumen
 them in name order, as Excel looks them up by it.
 
 `ExcelMacroRunner` runs a command macro on documents in memory, changing them as Excel would: `!A1` references in
-the macro are to `ActiveDocument`, `FORMULA` reads R1C1 text, and each change recalculates the document.
+the macro are to `ActiveDocument`, `FORMULA` reads R1C1 text, FILL, COPY, CUT, PASTE, INSERT and EDIT.DELETE move
+references as Excel does, and each change recalculates the document.
 
 ```csharp
 var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };

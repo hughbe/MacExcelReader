@@ -58,6 +58,9 @@ public sealed class ExcelMacroRunner
     /// <summary>Gets the selected areas of the active document.</summary>
     public IReadOnlyList<ExcelRange> Selection { get; internal set; } = [new ExcelRange(0, 0, 0, 0)];
 
+    // What COPY (or CUT) took, for PASTE.
+    internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
+
     /// <summary>Runs the macro a name on the macro sheet points at.</summary>
     /// <returns>False when the macro uses something the runner does not carry out; what it did before stays done.</returns>
     public bool Run(string macroName)
@@ -111,7 +114,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
 
     public ExcelCalculator? Active => Runner.ActiveDocument is { } document ? Runner.CalculatorFor(document) : null;
 
-    public static bool Handles(int number) => number is 57 or 90 or 99 or 100 or 102 or 104 or 107 or 136 or 145 or 149 or 169 or 170 or 186;
+    public static bool Handles(int number) => number is 57 or 85 or 86 or 87 or 90 or 91 or 92 or 93 or 94 or 95 or 96 or 97 or 99 or 100 or 102 or 104 or 107 or 136 or 145 or 149 or 169 or 170 or 186;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -153,6 +156,42 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
                 return DeleteName(e, a, active);
             case 90:
                 return Clear(e, a, active);
+            case 96 or 97:
+                return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == 97));
+            case 93 or 94:
+                if (active is null)
+                {
+                    return Operand.Missing;
+                }
+
+                Runner.Clipboard = (active.Document, Runner.Selection[0], number == 93);
+                return Operand.Of(true);
+            case 95:
+                return Paste(active);
+            case 91 or 92:
+                return InsertOrDelete(e, a, active, insert: number == 92);
+            case 85:
+                return Format(e, a, active, (cell, value) => cell.NumberFormat = FormatIndex(active!.Document, value), text: true);
+            case 86:
+                return Format(e, a, active, (cell, value) => cell.Alignment = (ExcelAlignment)((int)value.Number - 1), text: false);
+            case 87:
+            {
+                // STYLE(bold, italic).
+                if (active is null || a.Length == 0)
+                {
+                    return Operand.Missing;
+                }
+
+                bool? bold = Logical(e, a, 0), italic = Logical(e, a, 1);
+                foreach (var cell in SelectedCells(active.Document))
+                {
+                    cell.Bold = bold ?? cell.Bold;
+                    cell.Italic = italic ?? cell.Italic;
+                }
+
+                return Operand.Of(true);
+            }
+
             case 136:
                 Recalculate(active);
                 return Operand.Of(true);
@@ -323,10 +362,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
-    // CLEAR(3): the selection's formulas and values go, its formats stay.
+    // CLEAR(type): 1 everything, 2 the formats (the values stay), 3 the formulas and values (the formats stay).
     private Operand Clear(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
     {
-        if (active is null || a.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double type, out _) || type != 3)
+        if (active is null || a.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double type, out _) || type is not (1 or 2 or 3))
         {
             return Operand.Missing;
         }
@@ -337,13 +376,153 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             {
                 for (int column = range.FirstColumn; column <= range.LastColumn; column++)
                 {
-                    active.Document.Cells.Find(row, column)?.Clear();
+                    if (active.Document.Cells.Find(row, column) is not { } cell)
+                    {
+                        continue;
+                    }
+
+                    if (type != 2)
+                    {
+                        cell.Clear();
+                    }
+
+                    if (type != 3)
+                    {
+                        cell.ClearFormats();
+                    }
                 }
             }
         }
 
         Recalculate(active);
         return Operand.Of(true);
+    }
+
+    // A command that edited cells: unsupported when the editor could not, otherwise recalculated.
+    private static Operand Done(ExcelCalculator active, bool done)
+    {
+        if (!done)
+        {
+            return Operand.Missing;
+        }
+
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    // PASTE: what COPY or CUT took, at the selection (see CellEditing.Paste).
+    private Operand Paste(ExcelCalculator? active)
+    {
+        if (active is null || Runner.Clipboard is not var (source, range, cut) || source != active.Document)
+        {
+            return Operand.Missing;
+        }
+
+        bool done = CellEditing.Paste(source, range, Runner.Selection[0], cut);
+        if (cut)
+        {
+            Runner.Clipboard = null;
+        }
+
+        return Done(active, done);
+    }
+
+    // INSERT(shift) and EDIT.DELETE(shift): whole rows or columns, or cells shifted right or down (1 or 2) and left or
+    // up.
+    private Operand InsertOrDelete(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, bool insert)
+    {
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        var range = Runner.Selection[0];
+        bool wholeRows = range.FirstColumn == 0 && range.LastColumn == ExcelCellGrid.MaxColumns - 1;
+        bool wholeColumns = range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1;
+        bool rows;
+        int bandFirst, bandLast;
+        if (wholeRows || wholeColumns)
+        {
+            rows = wholeRows;
+            (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
+        }
+        else if (a.Length > 0 && a[0].Kind != OperandKind.Missing && FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double shift, out _) && shift is 1 or 2)
+        {
+            // 1 shifts the cells beside the selection sideways, 2 those below it up or down.
+            rows = shift == 2;
+            (bandFirst, bandLast) = rows ? (range.FirstColumn, range.LastColumn) : (range.FirstRow, range.LastRow);
+        }
+        else
+        {
+            return Operand.Missing;
+        }
+
+        int at = rows ? range.FirstRow : range.FirstColumn;
+        int count = rows ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
+        return Done(active, CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast));
+    }
+
+    // FORMAT.NUMBER(text) and ALIGNMENT(type) on the selection.
+    private Operand Format(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, Action<ExcelCell, ExcelValue> apply, bool text)
+    {
+        if (active is null || a.Length == 0)
+        {
+            return Operand.Missing;
+        }
+
+        var value = e.ToValue(a[0]);
+        if (text ? value.Kind != ExcelValueKind.Text : !FormulaEvaluator.TryNumber(value, out double number, out _) || number is < 1 or > 5)
+        {
+            return Operand.Missing;
+        }
+
+        foreach (var cell in SelectedCells(active.Document))
+        {
+            apply(cell, value.Kind == ExcelValueKind.Text ? value : ExcelValue.FromNumber(Math.Truncate(value.Kind == ExcelValueKind.Number ? value.Number : 0)));
+        }
+
+        return Operand.Of(true);
+    }
+
+    // The index of a number format: a built-in one, one the document has, or a new one added to it.
+    private static int FormatIndex(ExcelDocument document, ExcelValue text)
+    {
+        var format = ExcelNumberFormat.Parse(text.Text!);
+        var builtIn = ExcelNumberFormat.BuiltIn;
+        for (int i = 0; i < builtIn.Count; i++)
+        {
+            if (builtIn[i].Equals(format))
+            {
+                return i;
+            }
+        }
+
+        for (int i = 0; i < document.NumberFormats.Count; i++)
+        {
+            if (document.NumberFormats[i].Equals(format))
+            {
+                return builtIn.Count + i;
+            }
+        }
+
+        return document.AddNumberFormat(text.Text!);
+    }
+
+    private static bool? Logical(FormulaEvaluator e, ReadOnlySpan<Operand> a, int index)
+        => a.Length > index && a[index].Kind != OperandKind.Missing && FormulaEvaluator.TryBoolean(e.ToValue(a[index]), out bool value, out _) ? value : null;
+
+    private IEnumerable<ExcelCell> SelectedCells(ExcelDocument document)
+    {
+        foreach (var range in Runner.Selection)
+        {
+            for (int row = range.FirstRow; row <= range.LastRow; row++)
+            {
+                for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+                {
+                    yield return document.Cells[row, column];
+                }
+            }
+        }
     }
 
     private static ExcelDefinedName? FindName(ExcelDocument document, string text)

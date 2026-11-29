@@ -191,21 +191,28 @@ internal static partial class WorksheetFunctions
             return Operand.Of("=" + ConstantText(e.ToValue(bound), quoted: true));
         }
 
+        ExcelDefinedName? found = null;
         foreach (var name in calculator.Document.Names)
         {
             if (ExcelText.Equal(name.Name, nameText))
             {
-                var buffer = new TextBuffer(stackalloc char[256]);
-                try
-                {
-                    buffer.Append('=');
-                    FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, calculator.Document);
-                    return Operand.Of(buffer.ToString());
-                }
-                finally
-                {
-                    buffer.Dispose();
-                }
+                found = name;
+                break;
+            }
+        }
+
+        if (found is not null)
+        {
+            var buffer = new TextBuffer(stackalloc char[256]);
+            try
+            {
+                buffer.Append('=');
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, found, calculator.Document);
+                return Operand.Of(buffer.ToString());
+            }
+            finally
+            {
+                buffer.Dispose();
             }
         }
 
