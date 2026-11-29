@@ -380,7 +380,7 @@ table).
 | 0x012 | word | 0 | Iteration enabled (0 / 1) |
 | 0x014 | word | | **Last row** of the grid; see §6.1 |
 | 0x016 | word | 255 | Index of the last column whose width is not zero. Starts at 255; the column-width routine lowers it when the last such column is set to width 0 and raises it when a higher column is given a width. (A column width of 0 is how a column is hidden.) |
-| 0x018 | word | 0 / 1 | Recalculation state: 0 clean, 1 needs recalculation, 2 a pending state the code never lowers to 1. Open loads it as it is and the recalculation driver acts on it, so Excel recalculates a file saved with 1 or 2 as soon as it opens it (`Recalculated` sample). With 0 it keeps the stored results, even after CALCULATE.NOW, until something they depend on changes. The external-link reader checks it before trusting a closed file's stored values; when it marks the sheet for recalculation, 1.01 and later leave a 2 as it is where 1.00 sets 1. |
+| 0x018 | word | 0 / 1 | Recalculation state: 0 clean, 1 needs recalculation, 2 a pending state the code never lowers to 1. Open loads it as it is and the recalculation driver acts on it, so Excel recalculates a file saved with 1 or 2 as soon as it opens it (`Recalculated` sample), and the document counts as changed from then on (GET.DOCUMENT(4) is TRUE, `Macro Get`). With 0 it keeps the stored results, even after CALCULATE.NOW, until something they depend on changes. The external-link reader checks it before trusting a closed file's stored values; when it marks the sheet for recalculation, 1.01 and later leave a 2 as it is where 1.00 sets 1. |
 | 0x01A | word | 0 | Pending-work flag. Excel 1.00 never sets it: a new sheet starts with 0, so only a file can. When it is set, Open's caller runs a range routine over the whole sheet (rows 0–16383, columns 0–255) with operation code `0xD01F` and clears the word. Operation 31 does nothing to a cell; the flag bits make the routine rescan each row, checking for each cell whether its neighbours are empty and whether they are Fill-aligned: what Excel needs to draw text that spills into the next cells. Excel 1.00 works that out as it draws anyway, so the word has no visible effect: sheets with overflowing text and with runs of Fill-aligned cells look the same saved with 0 or 1, and Excel saves them back with 0. |
 | 0x01C | word | 0 | Set to 1 by the formula compiler when a formula uses a function at or above the base function count. It selects which count Save writes at the start of the data area (§5). Cleared for a new sheet. |
 | 0x01E | word | 0 / 1 | **Document protected.** Selects the "Protect Document…" / "Unprotect Document…" menu text and is checked by ~50 editing routines. 1 only in `DB.FORM`. |
@@ -835,6 +835,9 @@ The defined names, then the data of the array constants their definitions contai
 
 **Names.** A sequence of entries in alphabetical order, ending with a `0x00` byte. A name's 1-based position is
 the index `0x23` tokens use, so Save numbers the names in this order.
+
+A name cannot read as a reference in A1 or R1C1 style (`R2`, `r`, `C3`, `R1C1`): Excel 1.5 refuses one as a name to
+set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one.
 
 A name a macro gives a value (FOR's counter, SET.NAME) holds it as a number constant (§15.2): `1E` for a whole
 number from 0 to 65535 worked out from whole numbers, `1F` otherwise, even when whole: a counter stepped by 0.5

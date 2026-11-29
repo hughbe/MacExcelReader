@@ -2514,7 +2514,8 @@ public class ExperimentTests
                 continue;
             }
 
-            Assert.Equal(excelMacros.Cells[target].Value.ToString(), runner.GetMacroValue(target).ToString());
+            string theirs = excelMacros.Cells[target].Value.ToString(), ours = runner.GetMacroValue(target).ToString();
+            Assert.True(theirs == ours, $"{text}: Excel {theirs}, the runner {ours}");
             matched++;
         }
 
@@ -2600,7 +2601,7 @@ public class ExperimentTests
             Same(runner, "AA" + type);
         }
 
-        Assert.Equal([7, 11, 12, 15, 16, 17, 18, 19], unsupported);
+        Assert.Equal([15], unsupported);
     }
 
     [Theory]

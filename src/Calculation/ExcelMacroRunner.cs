@@ -81,6 +81,9 @@ public sealed class ExcelMacroRunner
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
 
+    // The documents the runner's commands have edited, which GET.DOCUMENT(4) reports as changed.
+    internal HashSet<ExcelDocument> Changed { get; } = [];
+
     /// <summary>Runs the macro a name on the macro sheet points at.</summary>
     /// <returns>False when the macro uses something the runner does not carry out; what it did before stays done.</returns>
     public bool Run(string macroName)
@@ -700,7 +703,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // A command that edited cells: unsupported when the editor could not, otherwise recalculated.
-    private static Operand Done(ExcelCalculator active, bool done)
+    private Operand Done(ExcelCalculator active, bool done)
     {
         if (!done)
         {
@@ -888,5 +891,12 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // Excel's automatic calculation after a change.
-    private static void Recalculate(ExcelCalculator? active) => active?.Recalculate();
+    private void Recalculate(ExcelCalculator? active)
+    {
+        if (active is not null)
+        {
+            Runner.Changed.Add(active.Document);
+            active.Recalculate();
+        }
+    }
 }

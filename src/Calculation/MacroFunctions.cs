@@ -536,8 +536,15 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(name);
             case 3:
                 return Operand.Of(document.Kind switch { ExcelDocumentKind.Chart => 2.0, ExcelDocumentKind.MacroSheet => 3.0, _ => 1.0 });
-            case 6:
-                return Operand.Of(state.IsProtected && state.PasswordHash != 0);
+            case 4:
+                // Changed since saved: recalculated on opening, as a sheet whose state asks for it is (`Macro Get`), or
+                // edited by one of the runner's commands; SET.VALUE does not count.
+                return Operand.Of(state.RecalculationState != ExcelRecalculationState.Clean
+                    || (session is not null && session.Runner.Changed.Contains(document)));
+            case 5 or 6 or 8 or 18:
+                // Read-only (a document in memory is not), and three Excel 1.5 always gives FALSE (4e.01): a password,
+                // protected windows, and remote references updating.
+                return Operand.Of(false);
             case 7:
                 return Operand.Of(state.IsProtected);
             case >= 9 and <= 12 when document.Kind != ExcelDocumentKind.Chart:
@@ -592,7 +599,7 @@ internal static partial class WorksheetFunctions
                 return Operand.Of((double)state.StandardFontSize);
             case 23 or 24 or 25 or 26:
                 return Operand.Of(false);
-            case 2 or 4 or 5 or 8 or 13 or 18 or (>= 9 and <= 12):
+            case 2 or 13 or (>= 9 and <= 12):
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
             default:
@@ -602,9 +609,11 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// GET.WINDOW(type, name): of the active window (the runner's first), 1 its title, 2 its number (1, the runner
-    /// knowing one window per document), 3 to 6 its place and size, 8 whether it shows formulas, 9 gridlines, 10 headings, 13 and 14
-    /// its first column and row showing, from the window the document saved. How much of a column or row shows (15,
-    /// 16, a fraction) and the rest are Excel's to know. Any other type is #VALUE!.
+    /// knowing one window per document), 3 to 6 its place and size, 7 hidden (FALSE), 8 whether it shows formulas, 9
+    /// gridlines, 10 headings, 11 zeros (TRUE), 12 the gridline colour, 13 and 14 its first column and row showing, 16
+    /// the last row showing with its fraction, 17 the active pane, 18 and 19 whether it is split, from the window the
+    /// document saved. The last column showing (15) and a split window's panes are not worked out. Any other type is
+    /// #VALUE!.
     /// </summary>
     private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -649,10 +658,44 @@ internal static partial class WorksheetFunctions
                 return Operand.Of((double)(window.Right - window.Left));
             case 6:
                 return Operand.Of(window.Bottom - window.Top + 18.0);
+            case 7:
+                // Hidden and zeros shown: Excel 1.5 always gives FALSE and TRUE (4e.01).
+                return Operand.Of(false);
+            case 11:
+                return Operand.Of(true);
+            case 12:
+                // The gridline colour, 0 for automatic, else its number from 1 (spec §13).
+                return Operand.Of(window.GridlineColor is { } color ? (int)color + 1.0 : 0.0);
+            case 13 or 14 or 16 when window.HorizontalSplit != 0 || window.VerticalSplit != 0:
+                // A split window gives a value for each pane, which the runner does not work out.
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
             case 13:
                 return Operand.Of(window.LeftColumn + 1.0);
             case 14:
                 return Operand.Of(window.TopRow + 1.0);
+            case 16:
+            {
+                // The last row showing, with the fraction of it: the pane's height (the window's less the horizontal
+                // scroll bar, and the heading row when headings show) over the row height, after the top row (4e.01).
+                int height = active.Document.State.CachedRowHeight;
+                if (height == 0)
+                {
+                    e.Unsupported();
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                int pixels = window.Bottom - window.Top - 14 - (window.DisplayHeadings ? height : 0);
+                pixels = Math.Min(pixels, (16384 - window.TopRow) * height);
+                return Operand.Of(window.TopRow + pixels / height + (pixels % height) / (double)height);
+            }
+
+            case 17:
+                return Operand.Of(window.ActivePane + 1.0);
+            case 18:
+                return Operand.Of(window.VerticalSplit != 0);
+            case 19:
+                return Operand.Of(window.HorizontalSplit != 0);
             default:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
@@ -661,8 +704,8 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// GET.WORKSPACE(type): 1 the environment (<c>Macintosh</c>), 2 Excel's version (<c>1.5</c>), 4 whether references
-    /// show R1C1 style. The rest (the screen, memory, the bars showing) are Excel's to know. Any other type is
-    /// #VALUE!.
+    /// show R1C1 style, and what Excel 1.5 always gives for 3, 5 to 12, 15 and 19 (4e.01). The screen's size (13, 14),
+    /// memory (16, 17) and a maths coprocessor (18) are the Mac's to know. Any other type is #VALUE!.
     /// </summary>
     private static Operand GetWorkspace(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -686,6 +729,19 @@ internal static partial class WorksheetFunctions
                 });
             case 4:
                 return Operand.Of(e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
+            case 3 or 10 or 11 or 12:
+                // Fixed decimals, the mode (0, ready, while a macro runs) and the workspace's place: Excel 1.5 gives 0
+                // (4e.01).
+                return Operand.Of(0.0);
+            case 5 or 6 or 7 or 19:
+                // The scroll bars, status bar and formula bar showing, and a mouse: always TRUE.
+                return Operand.Of(true);
+            case 8:
+                return Operand.Of(false);
+            case 9:
+                return Operand.Of(ExcelError.NotAvailable);
+            case 15:
+                return Operand.Of(3.0);
             case >= 3 and <= 19:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);

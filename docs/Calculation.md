@@ -242,27 +242,36 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   rounded (spec §6: 150 pixels is 21, 76 and 78 are 10, under 5 is 0), 17 the row height in pixels, 18 and 19 the
   standard font's name and size, 20 bold, 21 italic, 22 and 23 underline and strike-through (always FALSE). Any
   other type is #VALUE!.
-* `GET.DOCUMENT(type, name)` reports a document, the active one with no name: 1 its name, 2 its folder (`Test`), 3
-  its kind (1 worksheet, 2 chart, 3 macro sheet), 4 whether it has changed since it was saved, 5 whether it is
-  read-only, 6 and 7 whether it has a password and whether its contents are protected, 8 whether its windows are,
-  9 to 12 the first and last rows and columns its cells use, 13 how many windows it has, 14 the calculation mode
-  (1 automatic, 2 automatic except tables, 3 manual), 15 iteration, 16 its most iterations, 17 its largest change,
-  18 whether remote references update, 19 precision as displayed, 20 the 1904 date system (always TRUE), 21 and
-  22 the standard font's name and size, 23 to 26 its bold, italic, underline and strike-through (FALSE). Any other
-  type is #VALUE!.
+* `GET.DOCUMENT(type, name)` reports a document, the active one with no name (`4e.01` in 1.5): 1 its name, 2 its
+  folder (`Test`), 3 its kind (1 worksheet, 2 chart, 3 macro sheet), 4 whether it has changed since it was saved
+  (a sheet saved needing recalculation has, once opened, spec §6; SET.VALUE's values do not count), 5 whether it is
+  read-only, 6 a password and 8 protected windows (always FALSE), 7 whether its contents are protected, 9 to 12
+  the first and last rows and columns its cells use, 13 how many windows it has, 14 the calculation mode (1
+  automatic, 2 automatic except tables, 3 manual), 15 iteration, 16 its most iterations, 17 its largest change, 18
+  remote references updating (always FALSE), 19 precision as displayed, 20 the 1904 date system (always TRUE), 21
+  and 22 the standard font's name and size, 23 to 26 its bold, italic, underline and strike-through (FALSE). Any
+  other type is #VALUE!.
 * `GET.WINDOW(type)` reports the active window: 1 its title, 2 its number, 3 to 6 its place and size (its saved
   content rectangle's left + 1, top − 17, width, and height + 18 for the title bar: `MOVE(30,60)` and
-  `SIZE(300,200)` leave left 29, top 77, right 329, bottom 259), 7 hidden, 8 formulas shown, 9 gridlines, 10
-  headings, 11 zeros, 12 its gridline colour, 13 and 14 its first column and row showing, 15 and 16 how many
-  columns and rows show, fractions of the last included (3.4266666666667), 17 the active pane, 18 and 19 its splits. `GET.WORKSPACE(type)`
-  reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 4 whether references show R1C1 style, and the
-  screen, memory and bars showing for the rest, to 19. Past those, both are #VALUE!.
+  `SIZE(300,200)` leave left 29, top 77, right 329, bottom 259), 7 hidden (always FALSE), 8 formulas shown, 9
+  gridlines, 10 headings, 11 zeros (always TRUE), 12 its gridline colour (0 automatic, else the colour from 1, spec
+  §13), 13 and 14 its first column and row showing, 15 and 16 its last column and row showing with the fraction of
+  them that shows (3.4266666666667). Rows: the pane's height, the window's less the 14 pixels of the horizontal
+  scroll bar and the heading row when headings show, over the row height, after the top row (11.923076923077 for
+  a 200-pixel window). Columns: the widths from the first column added up to the pane's right edge, the last
+  counted with the fraction that shows. A split window gives each of 13 to 16 for every pane. 17 the active pane
+  (from 1), 18 and 19 whether it is split into left and right or upper and lower panes.
+* `GET.WORKSPACE(type)` reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 3 fixed decimals (0), 4 whether
+  references show R1C1 style, 5 to 7 the scroll bars, status bar and formula bar showing (TRUE), 8 remote requests
+  (FALSE), 9 the alternate menu key (#N/A), 10 the mode (0 while a macro runs), 11 and 12 the workspace's place
+  (0), 13 and 14 the screen's size, 15 3, 16 and 17 the memory free and in all, 18 a maths coprocessor, 19 a mouse
+  (TRUE). Past their last types, all three are #VALUE!.
 * `WAIT(time)` pauses until a time; the runner does not wait.
 
 The runner answers GET.CELL whole, and GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE from the document and the
-`Windows` it is told about: their types that only Excel knows (a document's folder, unsaved changes, read-only,
-window protection and remote updates; a window's place, size, headings, zeros, panes and splits; the screen,
-memory and bars) are not carried out.
+`Windows` it is told about, a document it has edited counting as changed and none as read-only. What only the Mac
+knows (a document's folder, the screen, memory and a coprocessor) is not carried out, nor GET.WINDOW's last
+column showing (15) or a split window's panes.
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
@@ -537,5 +546,6 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* GET.WINDOW's columns and rows showing (15, 16), zeros, colour, panes and splits, which the runner does not
-  answer.
+* GET.WINDOW's last column showing (15) in `Macro Get`: 6, where adding up the widths from the code gives 5 (column
+  E is 150 pixels and the window shows A to E whole), while `Macro Open Items` gives 3.4266666666667 as the code
+  does.
