@@ -827,11 +827,14 @@ pixel for pixel.
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Why Excel 1.5 erases behind data and tick labels in the System font at its default size (font 0, size 0) a pixel
-  less than the rule above gives for Chicago 12, though it erases two pixels for a legend in Chicago 12: the five
-  charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and `Scientific`,
-  16 pixels each; `Draw Scale Log`, `Draw Log Point Below Axis`, a few) match with one pixel instead. `33.24`
-  fills the font information `33.0a` reads; how it does so for size 0 is to be read.
+* Which font's information Excel 1.5 erases behind tick and data labels with. `33.0a` widens the erase by an
+  eighth of the line height stored at `28B4`–`28B8`, which only a full `33.24` call sets: `33.24` sets just the
+  text font and returns before `TextSize`, `TextFace` and `GetFontInfo` while the flag at `29CC` is 0, and
+  `31.00` clears that flag around the layout (`37.00`) and `3b.03` around the tick labels' first font call. So those
+  labels are erased with the line height of whichever text last went through a full call, not their own: in the
+  five charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and
+  `Scientific`, `Draw Scale Log`, `Draw Log Point Below Axis`) that gives one pixel where their own Chicago 12
+  would give two. Following the flag through a whole redraw would settle which text that is.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
 * How Excel 1.03 and 1.5 lay out and preview a page.
