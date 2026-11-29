@@ -473,6 +473,14 @@ public sealed class ChartDocument
     public int OpenedVersion => Version is 2 or 3 ? CurrentVersion : Version;
 
     /// <summary>
+    /// Gets or sets the worksheet the series come from, if it is known. A series' number format of 19 or more is one of
+    /// that sheet's user formats, which a chart file does not hold: Excel formats the value labels with it while the
+    /// sheet is open (Excel 1.5's `PROFIT CHART` from `BREAKEVEN`, format 21 `0.0%`). Without it such a format shows as
+    /// General.
+    /// </summary>
+    public ExcelDocument? NumberFormatSource { get; set; }
+
+    /// <summary>
     /// Gets the range of the data an axis of a chart shows, as Excel 1.00 takes it for an automatic scale
     /// (<c>37.16</c>, <c>37.2f</c>): the smallest and largest values; for a stacked chart 0 and the largest total of
     /// a category's values, each counted positive; 0 and 100 for a 100% chart. A scatter chart's category axis takes

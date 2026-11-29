@@ -888,7 +888,7 @@ public static class ChartRenderer
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
-                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text);
+                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource);
                 if (chart.IsBar)
                 {
                     DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, style);
@@ -924,7 +924,7 @@ public static class ChartRenderer
                 int format = _engine.NumberLabelFormat;
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number, document.NumberFormatSource);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -1468,7 +1468,7 @@ public static class ChartRenderer
         private string ValueLabel(double value, ChartText template, ChartSeries series)
         {
             Span<char> number = stackalloc char[256];
-            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number);
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number, document.NumberFormatSource);
             return number[..length].ToString();
         }
 

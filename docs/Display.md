@@ -778,7 +778,9 @@ bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from 
 draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
 has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). And
 it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
-(`33.0a`: a pixel for Geneva 9, two for Chicago 12). Of 105
+(`33.0a`: a pixel for Geneva 9, two for Chicago 12). It lays a legend at the side out 120 twips wider (`5e.04` in
+1.5, `57.04` in 1.00), and takes a value format of 19 or more from the sheet the series come from, when it is open:
+`PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). Of 105
 of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 100 match
 pixel for pixel.
 
@@ -786,9 +788,12 @@ pixel for pixel.
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions
-  and its scatter X labels (`Area Drop Lines`, `Scatter`, perhaps the same System 3.2 font metrics), and 1.5's
-  automatic titles and axis titles (`BREAK CHART`, `Chart 102 Categories`).
+* Why Excel 1.03 and 1.5 give vertical value labels that are fractions in the application font at size 10 (font 1,
+  Geneva 10 under System 3.2) a pixel more room than 1.00's rules (`Area Drop Lines`, `Area Labels`, `Line Log
+  Scale`, `Scatter`, the `Draw Arrow` charts, `PROFIT CHART`). Font 1 at size 9, whole labels and a bar chart's
+  horizontal value labels lay out as saved; every other sample those releases saved lays out as saved too, with an
+  automatic title in Geneva 10, New York drawn in Geneva and 1.5's wider legend (`BREAK CHART`, `Chart 102
+  Categories` included).
 * Why Excel 1.5 erases behind data and tick labels in the System font at its default size (font 0, size 0) a pixel
   less than the rule above gives for Chicago 12, though it erases two pixels for a legend in Chicago 12: the five
   charts left in `charts-1.5.txt` (`Draw Labels Column Negative`, `Draw Labels Format Currency` and `Scientific`,

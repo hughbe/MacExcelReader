@@ -199,6 +199,8 @@ var chart = ChartDocument.Load("Sales Chart");
 File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
 // As Excel 1.03 draws it under System 3.2: an automatic title in Geneva 10, and a zoom box.
 var as103 = ChartRenderer.Render(chart, fonts103, title: "Sales Chart", version: ExcelVersion.Excel103);
+// A series format of 19 or more is a user format of the sheet the series come from: give that sheet to format labels.
+chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");
 ```
 
 `ExcelPrintPreview` splits a worksheet or macro sheet into printed pages and draws them as Excel 1.00's Print
