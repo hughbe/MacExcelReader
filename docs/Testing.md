@@ -137,7 +137,7 @@ external Budget Rate Total      an external document and the names used from it 
 name Total =$B$2                a defined name; add "macro", or "command K" for a command macro with key K
 cell D1 =ARGUMENT("x")          a cell outside columns A and B, such as the macro a name points at
 value D2 >=5                    a constant cell: a number, TRUE or FALSE, or else the text as written
-{=TRANSPOSE(A1:B1)} 2           an array formula over 2 rows
+{=TRANSPOSE(A1:B1)} 2           an array formula over 2 rows of column B (2x3: 2 rows of columns B to D)
 recalc 1                        state word 0x018 (1 marks the sheet as needing recalculation)
 ```
 

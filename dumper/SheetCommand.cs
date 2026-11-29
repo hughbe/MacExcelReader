@@ -115,7 +115,7 @@ sealed class SheetCommand : Command<SheetSettings>
                 {
                     if (rows > 0)
                     {
-                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, 1), line.Formula!, version);
+                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, line.ArrayColumns), line.Formula!, version);
                     }
                     else
                     {
@@ -171,7 +171,7 @@ sealed class SheetCommand : Command<SheetSettings>
                 string expected = reread.Cells[r, 0].TextValue;
                 string actual = formula.ToText(reread);
                 if (!string.Equals(expected.Replace("E+", "E"), actual.Replace("E+", "E"), StringComparison.OrdinalIgnoreCase)
-                    && !(expected.StartsWith('{') && reread.Cells[r - 1, 0].TextValue == expected))
+                    && !(expected.StartsWith('{') && r > 0 && reread.Cells[r - 1, 0].Type == ExcelCellType.Text && reread.Cells[r - 1, 0].TextValue == expected))
                 {
                     mismatches++;
                     AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(Path.GetFileName(path))} row {r + 1}[/]: {Markup.Escape(expected)} decompiles as {Markup.Escape(actual)}");
@@ -207,7 +207,7 @@ sealed class FormulaList
     public ushort? RecalculationState { get; private set; }
     public List<Line> Lines { get; } = [];
 
-    public sealed record Line(string? Heading, string? Formula, int ArrayRows);
+    public sealed record Line(string? Heading, string? Formula, int ArrayRows, int ArrayColumns = 1);
 
     public static FormulaList Load(string path)
     {
@@ -238,7 +238,9 @@ sealed class FormulaList
             {
                 int close = line.LastIndexOf('}');
                 string rest = line[(close + 1)..].Trim();
-                list.Lines.Add(new Line(null, line[1..close], rest.Length == 0 ? 1 : int.Parse(rest)));
+                // "{=F} 3" covers 3 rows of column B; "{=F} 3x2" 3 rows of columns B and C.
+                var size = rest.Split('x');
+                list.Lines.Add(new Line(null, line[1..close], rest.Length == 0 ? 1 : int.Parse(size[0]), size.Length > 1 ? int.Parse(size[1]) : 1));
                 continue;
             }
 
