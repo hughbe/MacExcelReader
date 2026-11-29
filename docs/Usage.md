@@ -392,6 +392,8 @@ var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, Document
 runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
 runner.Alert = (message, type) => true;                          // OK
 runner.Input = (prompt, type, title) => "12";                    // or null for Cancel
+runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT
+runner.Mac.DocumentFolder = name => "Test";
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
 Console.WriteLine(runner.ActiveCell);
 ExcelValue total = runner.GetMacroValue(ExcelCellAddress.Parse("Y1"));   // a macro cell's last result or SET.VALUE

@@ -534,6 +534,8 @@ internal static partial class WorksheetFunctions
         {
             case 1:
                 return Operand.Of(name);
+            case 2 when session?.Runner.Mac.DocumentFolder?.Invoke(name) is { } folder:
+                return Operand.Of(folder);
             case 3:
                 return Operand.Of(document.Kind switch { ExcelDocumentKind.Chart => 2.0, ExcelDocumentKind.MacroSheet => 3.0, _ => 1.0 });
             case 4:
@@ -612,7 +614,7 @@ internal static partial class WorksheetFunctions
     /// knowing one window per document), 3 to 6 its place and size, 7 hidden (FALSE), 8 whether it shows formulas, 9
     /// gridlines, 10 headings, 11 zeros (TRUE), 12 the gridline colour, 13 and 14 its first column and row showing, 16
     /// the last row showing with its fraction, 17 the active pane, 18 and 19 whether it is split, from the window the
-    /// document saved. The last column showing (15) and a split window's panes are not worked out. Any other type is
+    /// document saved, and 15 the last column showing. A split window's panes are not worked out. Any other type is
     /// #VALUE!.
     /// </summary>
     private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
@@ -666,7 +668,7 @@ internal static partial class WorksheetFunctions
             case 12:
                 // The gridline colour, 0 for automatic, else its number from 1 (spec §13).
                 return Operand.Of(window.GridlineColor is { } color ? (int)color + 1.0 : 0.0);
-            case 13 or 14 or 16 when window.HorizontalSplit != 0 || window.VerticalSplit != 0:
+            case 13 or 14 or 15 or 16 when window.HorizontalSplit != 0 || window.VerticalSplit != 0:
                 // A split window gives a value for each pane, which the runner does not work out.
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);
@@ -674,6 +676,31 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(window.LeftColumn + 1.0);
             case 14:
                 return Operand.Of(window.TopRow + 1.0);
+            case 15:
+            {
+                // The last column showing, with the fraction of it: the widths (doubled while formulas show) added up from
+                // the first column, after the row headings, until they pass the pane's right edge, the window's width
+                // less the 15 pixels of the vertical scroll bar; the last counts with the part of it before the edge
+                // (4e.01). Excel takes the widths of the sheet the formula is in, not the window's (Excel bugs).
+                var widths = active.Document.State;
+                int right = window.Right - window.Left - 15;
+                int x = window.DisplayHeadings ? window.RowHeadingWidth : 0, column = window.LeftColumn, width = 0;
+                while (x <= right && column < 256)
+                {
+                    width = widths.GetColumnWidth(column) << (window.DisplayFormulas ? 1 : 0);
+                    x += width;
+                    column++;
+                }
+
+                if (column >= 256 && x <= right)
+                {
+                    return Operand.Of(256.0);
+                }
+
+                column--;
+                return Operand.Of(width == 0 ? column : column + (right - (x - width) + 1) / (double)width);
+            }
+
             case 16:
             {
                 // The last row showing, with the fraction of it: the pane's height (the window's less the horizontal
@@ -705,7 +732,8 @@ internal static partial class WorksheetFunctions
     /// <summary>
     /// GET.WORKSPACE(type): 1 the environment (<c>Macintosh</c>), 2 Excel's version (<c>1.5</c>), 4 whether references
     /// show R1C1 style, and what Excel 1.5 always gives for 3, 5 to 12, 15 and 19 (4e.01). The screen's size (13, 14),
-    /// memory (16, 17) and a maths coprocessor (18) are the Mac's to know. Any other type is #VALUE!.
+    /// memory (16, 17) and a maths coprocessor (18) come from the runner's <see cref="ExcelMacintosh"/>, and are not
+    /// carried out without it. Any other type is #VALUE!.
     /// </summary>
     private static Operand GetWorkspace(FormulaEvaluator e, ReadOnlySpan<Operand> a)
     {
@@ -742,6 +770,16 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(ExcelError.NotAvailable);
             case 15:
                 return Operand.Of(3.0);
+            case 13 when e.Session?.Runner.Mac.ScreenWidth is { } width:
+                return Operand.Of((double)width);
+            case 14 when e.Session?.Runner.Mac.ScreenHeight is { } height:
+                return Operand.Of((double)height);
+            case 16 when e.Session?.Runner.Mac.FreeMemory is { } free:
+                return Operand.Of((double)free);
+            case 17 when e.Session?.Runner.Mac.TotalMemory is { } total:
+                return Operand.Of((double)total);
+            case 18 when e.Session?.Runner.Mac.Coprocessor is { } coprocessor:
+                return Operand.Of(coprocessor);
             case >= 3 and <= 19:
                 e.Unsupported();
                 return Operand.Of(ExcelError.Value);

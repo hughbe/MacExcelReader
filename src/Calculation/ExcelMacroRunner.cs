@@ -78,6 +78,12 @@ public sealed class ExcelMacroRunner
     /// </summary>
     public Func<string, int, string, string?>? Input { get; set; }
 
+    /// <summary>
+    /// Gets what Excel knows of the Macintosh it runs on, for GET.WORKSPACE and GET.DOCUMENT: the screen, memory, a
+    /// coprocessor and documents' folders. Each fact left null is not carried out.
+    /// </summary>
+    public ExcelMacintosh Mac { get; } = new();
+
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
 

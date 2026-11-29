@@ -258,8 +258,9 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   §13), 13 and 14 its first column and row showing, 15 and 16 its last column and row showing with the fraction of
   them that shows (3.4266666666667). Rows: the pane's height, the window's less the 14 pixels of the horizontal
   scroll bar and the heading row when headings show, over the row height, after the top row (11.923076923077 for
-  a 200-pixel window). Columns: the widths from the first column added up to the pane's right edge, the last
-  counted with the fraction that shows. A split window gives each of 13 to 16 for every pane. 17 the active pane
+  a 200-pixel window). Columns: the widths from the first column added up to the pane's right edge, the window's
+  width less the 15 pixels of the vertical scroll bar, the last counted with the fraction that shows (Excel takes
+  the macro sheet's widths here, [Excel bugs](ExcelBugs.md)). A split window gives each of 13 to 16 for every pane. 17 the active pane
   (from 1), 18 and 19 whether it is split into left and right or upper and lower panes.
 * `GET.WORKSPACE(type)` reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 3 fixed decimals (0), 4 whether
   references show R1C1 style, 5 to 7 the scroll bars, status bar and formula bar showing (TRUE), 8 remote requests
@@ -269,9 +270,9 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 * `WAIT(time)` pauses until a time; the runner does not wait.
 
 The runner answers GET.CELL whole, and GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE from the document and the
-`Windows` it is told about, a document it has edited counting as changed and none as read-only. What only the Mac
-knows (a document's folder, the screen, memory and a coprocessor) is not carried out, nor GET.WINDOW's last
-column showing (15) or a split window's panes.
+`Windows` it is told about, a document it has edited counting as changed and none as read-only, and what only the
+Mac knows (a document's folder, the screen, memory and a coprocessor) from the `Mac` the host fills in; a
+fact left out is not carried out, nor is a split window's panes.
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
@@ -546,6 +547,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* GET.WINDOW's last column showing (15) in `Macro Get`: 6, where adding up the widths from the code gives 5 (column
-  E is 150 pixels and the window shows A to E whole), while `Macro Open Items` gives 3.4266666666667 as the code
-  does.

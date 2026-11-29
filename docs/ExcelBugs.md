@@ -253,3 +253,12 @@ works out PMT. In the first period with payments at the start, IPMT returns 0 be
 takes whatever payment an earlier formula left there: `=PPMT(0.1,1,3,1000,0,1)` gave −432.33, the payment of the
 `PPMT(0.1,3,3,1000,100)` worked out just before it, not −365.56. The calculator gives the payment.
 
+## GET.WINDOW counts columns with the wrong sheet's widths (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, November 2026 (`Macro Get`).
+
+GET.WINDOW(15), the last column a window shows (`4e.01` in 1.5), adds up column widths from a global table that
+holds the widths of the document being calculated: the macro sheet whose formula asks, not the window's sheet. With
+column E of the worksheet 150 pixels wide and the macro sheet's columns all 75, a 493-pixel window showing A to E
+whole gave 6, the answer for the macro sheet's widths. The runner uses the window's own sheet and gives 5.
+

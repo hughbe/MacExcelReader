@@ -248,6 +248,36 @@ public class MacroRunnerTests
     }
 
     [Fact]
+    public void Mac_AnswersWhatOnlyTheMacKnows()
+    {
+        // GET.WORKSPACE and GET.DOCUMENT(2) as Excel 1.5 gave them on a Mac Plus (Macro Get), from what the host tells the runner.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$C$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=SET.VALUE(Z1,GET.WORKSPACE(13))", "=SET.VALUE(Z2,GET.WORKSPACE(14))", "=SET.VALUE(Z3,GET.WORKSPACE(16))",
+            "=SET.VALUE(Z4,GET.WORKSPACE(17))", "=SET.VALUE(Z5,GET.WORKSPACE(18))", "=SET.VALUE(Z6,GET.DOCUMENT(2))", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 2].SetFormula(ExcelFormula.Parse(steps[i], macros, ExcelVersion.Excel150));
+        }
+
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        runner.Windows.Add("GW");
+        Assert.False(runner.Run("Go"));                                 // nothing known yet
+
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Mac.FreeMemory = 856;
+        runner.Mac.TotalMemory = 911;
+        runner.Mac.Coprocessor = false;
+        runner.Mac.DocumentFolder = name => name == "GW" ? "Test" : null;
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(["512", "305", "856", "911", "FALSE", "Test"], Enumerable.Range(1, 6).Select(row => runner.GetMacroValue(ExcelCellAddress.Parse("Z" + row)).ToString()));
+    }
+
+    [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {
         var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=PRINT()", "=FORMULA(\"after\")", "=RETURN()");
