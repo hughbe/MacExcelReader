@@ -55,13 +55,22 @@ public sealed class MacFontSet
 
     /// <summary>
     /// Gets a font as QuickDraw draws it: the bitmap of that size, or for a size with no bitmap one scaled from the
-    /// bitmap the Font Manager picks for it (docs/Display.md). Returns null for a family the System lacks.
+    /// bitmap the Font Manager picks for it (docs/Display.md). For a family the System lacks, the Font Manager
+    /// substitutes the application font, Geneva, and failing that the System font, Chicago, at the same size: System
+    /// 3.2 has no New York, so Excel 1.03 and 1.5 draw New York labels in Geneva there. Returns null only when the
+    /// System has none of the three.
     /// </summary>
     public MacBitmapFont? GetFont(int family, int size)
     {
         if (size <= 0)
         {
             return null;
+        }
+
+        if (!HasFamily(family))
+        {
+            return family != ApplicationFont && HasFamily(ApplicationFont) ? GetFont(ApplicationFont, size)
+                : family != SystemFont && HasFamily(SystemFont) ? GetFont(SystemFont, size) : null;
         }
 
         if (_fonts.TryGetValue((family, size), out var font))
@@ -79,6 +88,23 @@ public sealed class MacFontSet
 
             return scaled;
         }
+    }
+
+    // The application font (ApFontID, Geneva) and the System font (Chicago), which the Font Manager falls back on.
+    private const int ApplicationFont = 3, SystemFont = 0;
+
+    // Whether the System has any size of a family.
+    private bool HasFamily(int family)
+    {
+        foreach (var (f, _) in _fonts.Keys)
+        {
+            if (f == family)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -767,29 +767,29 @@ a chart titled automatically from its one named series is titled in Geneva 10. A
 have a zoom box at the right of the title bar: an 11-pixel square outline with a 7-pixel one in its top left
 corner, 19 pixels in from the frame's right line, with a white pixel either side. Excel 1.03 opened and saved
 each of the 1.00 `Draw` samples, and 103 of the 106 windows captured match `ChartRenderer` with
-`ExcelVersion.Excel103` and System 3.2's fonts pixel for pixel (`tests/Data/Screens/charts-1.03.txt`); the
-other three are below.
+`ExcelVersion.Excel103` and System 3.2's fonts pixel for pixel (`tests/Data/Screens/charts-1.03.txt`), and so do
+the other three once the System's missing fonts are substituted: System 3.2 has no New York (its families are
+Chicago, Geneva, Monaco, Times and Helvetica), so the Font Manager draws a New York label in the application font,
+Geneva, at the same size, scaled as usual (`Font Codes H1`, `H3`, `H4`; `MacFontSet.GetFont` substitutes the same
+way). With Geneva 18's taller labels `Font Codes H4` fits 4 to 7 value labels where 1.00 fitted 8 to 10.
 
 **Excel 1.5** has the same automatic title font and zoom box. It saves the category count as a word over header
 bytes 4–5 (spec §16.5), leaving byte 4 0, so the categories are counted from the series, as Excel does when it
 draws. Unlike 1.00 and 1.03, it does not start a column or area chart's automatic patterns two on when the chart
 has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Draw Medium Drop Lines Area`). Of 105
-of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 88 match
+of the 1.00 `Draw` charts opened, saved and captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`), 91 match
 pixel for pixel.
 
 ## Open questions
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* How Excel 1.03 measures New York 12 under System 3.2: in `Font Codes H1`, `H3` and `H4` its value labels sit a
-  pixel off the renderer's, and in `H4` it fits 4 to 7 of them along the value axis where 1.00 fits 8 to 10.
 * Where Excel 1.03 and 1.5 lay a chart out differently from 1.00: a pixel more for 1.03's value labels of fractions
   and its scatter X labels (`Area Drop Lines`, `Scatter`, perhaps the same System 3.2 font metrics), and 1.5's
   automatic titles and axis titles (`BREAK CHART`, `Chart 102 Categories`).
 * What Excel 1.5 draws a pixel or so differently in the other 17 charts (`charts-1.5.txt`): it clears a data
   label's or legend entry's box a pixel wider (`Draw Labels Column Negative`, `Draw Legend Border Fill`, 16 pixels
-  each), and moves single pixels of labels on log scales, stacked labels and formatted labels; the `Font Codes`
-  charts are as in 1.03.
+  each), and moves single pixels of labels on log scales, stacked labels and formatted labels.
 * Print Preview with other printers and paper, which no capture has: a scale other than 3, a different page and
   paper, and a TTY printer's text pages (`6d.07`).
 * How Excel 1.03 and 1.5 lay out and preview a page.

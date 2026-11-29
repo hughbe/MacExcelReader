@@ -87,7 +87,9 @@ public class RenderTests
         Assert.Equal((3, 10, 10, 2), (font.Family, font.Size, font.Ascent, font.Descent));
         Assert.Equal(14, font.MeasureText("ab"));
         Assert.Equal(16, font.MeasureText("ab", bold: true));
-        Assert.Null(BoxFonts().GetFont(4, 9));
+
+        // A family the System lacks is drawn in the application font, Geneva, as the Font Manager substitutes it.
+        Assert.Equal(3, BoxFonts().GetFont(4, 9)!.Family);
     }
 
     [Fact]
@@ -219,8 +221,11 @@ public class RenderTests
     {
         var document = ExcelDocument.CreateWorksheet();
         Assert.Throws<InvalidOperationException>(() => ExcelRenderer.Render(document, BoxFonts(), new ExcelRenderOptions { Window = 1 }));
+
+        // A standard font the System lacks is drawn in Geneva instead.
+        byte[] geneva = ExcelRenderer.Render(document, BoxFonts()).ToPng();
         document.State.StandardFont = 2;
-        Assert.Throws<InvalidOperationException>(() => ExcelRenderer.Render(document, BoxFonts()));
+        Assert.Equal(geneva, ExcelRenderer.Render(document, BoxFonts()).ToPng());
     }
 
     [Fact]

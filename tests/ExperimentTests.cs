@@ -2077,8 +2077,8 @@ public class ExperimentTests
     // The label spaces of the samples saved from windows too small for 10 intervals (Display.md).
     private static readonly Dictionary<string, int> s_scaleLabelSpaces = new()
     {
-        // Excel 1.03 under System 3.2 fits 4 to 7 New York 12 labels where 1.00 fits 8 to 10 (docs/Display.md, open
-        // questions).
+        // Under System 3.2, which has no New York, Excel 1.03 and 1.5 draw the New York 18 labels in Geneva 18 and fit
+        // 4 to 7 of them where 1.00 fits 8 to 10.
         ["Font Codes H4 1.03"] = 7, ["Font Codes H4 1.5"] = 7,
         // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
         ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
@@ -2150,14 +2150,8 @@ public class ExperimentTests
             return;
         }
 
-        // Excel 1.03's saves of the 1.00 samples ("… 1.03") were drawn under System 3.2, with its fonts; how it measures
-        // New York 12 there is an open question (docs/Display.md), so Font Codes H4 is left out, as is its 1.5 save.
+        // Excel 1.03's and 1.5's saves of the 1.00 samples ("… 1.03", "… 1.5") were drawn under System 3.2, with its fonts.
         var version = ExcelVersion.Excel100;
-        if (path.EndsWith("Font Codes H4 1.03", StringComparison.Ordinal) || path.EndsWith("Font Codes H4 1.5", StringComparison.Ordinal))
-        {
-            return;
-        }
-
         if (path.EndsWith(" 1.03", StringComparison.Ordinal))
         {
             if (System103Fonts.Value is not { } fonts103)

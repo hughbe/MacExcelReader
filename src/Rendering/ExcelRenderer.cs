@@ -85,10 +85,11 @@ public static class ExcelRenderer
     /// Draws one of a document's windows.
     /// </summary>
     /// <param name="document">The worksheet or macro sheet.</param>
-    /// <param name="fonts">The System's fonts, which must include the sheet's standard font family.</param>
+    /// <param name="fonts">The System's fonts. A standard font family they lack is drawn in Geneva, as the Font Manager
+    /// substitutes it.</param>
     /// <param name="options">What to draw; by default the front window, framed.</param>
-    /// <exception cref="InvalidOperationException">The document has no such window, or the fonts lack the sheet's
-    /// standard font family.</exception>
+    /// <exception cref="InvalidOperationException">The document has no such window, or the fonts have neither the
+    /// sheet's standard font family nor Geneva nor Chicago.</exception>
     public static MonoBitmap Render(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);

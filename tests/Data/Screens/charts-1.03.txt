@@ -79,10 +79,10 @@ Draw Labels General Line 1.03	K078 saved	0
 Draw Pie Percent Thirds 1.03	K079 saved	0
 Draw Pie Percent Small 1.03	K080 saved	0
 Draw Pie Values 1.03	K081 saved	0
-Font Codes H1 1.03	K082 saved	215
+Font Codes H1 1.03	K082 saved	0
 Font Codes H2 1.03	K083 saved	0
-Font Codes H3 1.03	K084 saved	381
-Font Codes H4 1.03	K085 saved	344
+Font Codes H3 1.03	K084 saved	0
+Font Codes H4 1.03	K085 saved	0
 Draw Labels Format Percent 1.03	K086 saved	0
 Draw Labels Format Currency 1.03	K087 saved	0
 Draw Labels Format Axis 1.03	K088 saved	0
