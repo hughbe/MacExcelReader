@@ -2565,8 +2565,9 @@ public class ExperimentTests
             Same(runner, "Y" + row);
         }
 
-        // The loops, from the first FOR to MOVE. Excel left r and r2, set to 1.5 and 10 inside their loops, at their
-        // #N/A (Z2, Z3, Z8, Z9), an open question (docs/Calculation.md); t kept 2, and each loop ended at its NEXT.
+        // The loops, from the first FOR to MOVE. Excel refuses r and r2 as names to set, reading them as references, so
+        // their FOR starts no loop, the body runs once and the names stay #N/A; s counts 1 to 3, and t, set to 2 each
+        // time, runs until its BREAK.
         macros = Load(folder + "OM saved");
         macros.Cells[Row(macros, "=MOVE("), 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         foreach (string counter in new[] { "Z1", "Z4", "Z7", "Z10" })
@@ -2576,7 +2577,7 @@ public class ExperimentTests
 
         runner = Runner(macros);
         Assert.True(runner.Run(new ExcelCellAddress(Row(macros, "=FOR(\"r\""), 2)));
-        foreach (string cell in new[] { "Z1", "Z4", "Z5", "Z6", "Z7", "Z10", "Z11" })
+        foreach (string cell in new[] { "Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7", "Z8", "Z9", "Z10", "Z11" })
         {
             Same(runner, cell);
         }

@@ -233,6 +233,20 @@ public class MacroRunnerTests
         Assert.True(macros.FindName("Gone")!.Definition.IsEmpty);
     }
 
+    [Theory]
+    [InlineData("r")]                                               // R1C1: the current row
+    [InlineData("r2")]                                              // A1: cell R2, and R1C1: row 2
+    [InlineData("C3")]
+    [InlineData("R1C1")]
+    [InlineData("AB12")]
+    public void SetName_RefusesANameThatReadsAsAReference(string name)
+    {
+        var (runner, _) = Build($"=SET.VALUE(Z1,ISERROR(SET.NAME(\"{name}\",5)))", "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("TRUE", runner.GetMacroValue(ExcelCellAddress.Parse("Z1")).ToString());
+        Assert.Null(runner.MacroSheet.FindName(name));
+    }
+
     [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {

@@ -203,7 +203,8 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
 * `SET.NAME(name, value)` defines a name on the macro sheet and gives TRUE: a reference as an absolute one
   (`=R1C25:R2C25` for `Y1:Y2`), one on another document as an external reference to it (`='Test:IW'!R1C5` for
   `!$E$1`), and any other value as that value, worked out at the time (`Y1+Y2` is `=7`), numbers to their last
-  digit. With no value the name is deleted, so formulas using it are #NAME?. A function macro that sets a name sees
+  digit. With no value the name is deleted, so formulas using it are #NAME?. A name that reads as a reference (`r`,
+  `r2`) is refused: an error, and the name stays as it was (Excel 1.5, `Macro Open Items`). A function macro that sets a name sees
   it at once (`SET.NAME("sn7",v*2)` then `RETURN(sn7+1)` gives 11 for 5). `STEP()` shows Excel's single-step dialog
   and changes nothing.
 
@@ -216,8 +217,11 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 * `FOR(counter, start, end, step)` runs the cells down to its `NEXT()` while the counter has not passed `end`, NEXT
   adding `step` (1 if left out; down for a negative one, by halves for 0.5). A loop that starts past its end is
   skipped. The counter is a name on the macro sheet holding its value (spec §11), so it ends a step past `end`
-  (6 after 1 to 5), and NEXT reads it back: SET.NAME of it to 2 inside 1 to 3 makes the loop go on from there, and
-  to 10 ends it. A loop whose start and step are whole numbers ends when its counter is not (SET.NAME of 1.5).
+  (6 after 1 to 5), and NEXT reads it back (`67.09` in 1.5): a counter defined as one whole number (`1E`) or one
+  double (`1F`) takes the step in place, and anything else ends the loop, so SET.NAME of it to 2 inside 1 to 3 makes
+  the loop go on from there. A name that reads as a reference, in A1 or R1C1 style (`r`, `r2`, `C3`), cannot be a
+  counter: Excel refuses it (`15.08`), no loop starts, the run goes on into the body once, and its NEXT is an
+  error. A NEXT or BREAK with no loop is an error, and the run goes on.
   `WHILE(test)` runs to its `NEXT()` while the test is TRUE, skipping when it starts FALSE. `BREAK()` leaves the
   innermost loop, carrying on after its NEXT. Loops nest; a NEXT is matched to its FOR or WHILE down the column.
 * `REFTEXT(reference, a1)` gives a reference's first area as absolute text, R1C1 style (`R1C25:R2C25`) unless `a1`
@@ -533,7 +537,5 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   (SORT, the file and window commands and the rest): a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* Why Excel 1.5 left a FOR counter that SET.NAME had set to 10 or 1.5 as it was before the FOR, #N/A, where the
-  runner leaves the value SET.NAME gave it; one set to 2 kept it (`Macro Loops`, `Macro Open Items`).
 * GET.WINDOW's columns and rows showing (15, 16), zeros, colour, panes and splits, which the runner does not
   answer.

@@ -915,10 +915,10 @@ internal sealed class FormulaEvaluator
                 return Next(run);
             case FunctionNumber.Break:
             {
-                // BREAK leaves the innermost loop: the run carries on after its NEXT.
+                // BREAK leaves the innermost loop: the run carries on after its NEXT. With none it is an error.
                 if (run.Loops.Count == 0)
                 {
-                    return Operand.Missing;
+                    return Operand.Of(ExcelError.Value);
                 }
 
                 var loop = run.Loops[^1];
@@ -984,6 +984,13 @@ internal sealed class FormulaEvaluator
         }
 
         bool whole = start == Math.Floor(start) && step == Math.Floor(step);
+        if (ReadsAsReference(counter))
+        {
+            // Excel refuses a name that reads as a reference (r, r2): no loop starts, and the run goes on to the next
+            // cell, so the body runs once and its NEXT is an error too (`Macro Loops`, `Macro Open Items`).
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (!SetCounter(counter, start, whole))
         {
             return Operand.Missing;
@@ -1034,7 +1041,8 @@ internal sealed class FormulaEvaluator
     {
         if (run.Loops.Count == 0)
         {
-            return Operand.Missing;
+            // A NEXT with no loop is an error, and the run goes on.
+            return Operand.Of(ExcelError.Value);
         }
 
         var loop = run.Loops[^1];
@@ -1069,6 +1077,71 @@ internal sealed class FormulaEvaluator
         }
 
         return Operand.Of(true);
+    }
+
+    // Whether a name reads as a reference, which Excel 1.5 refuses as a name to set (15.08 there): a cell in A1 style
+    // (R2) or rows, columns or a cell in R1C1 style (R, R2, C3, R1C1, R[-1]C).
+    internal static bool ReadsAsReference(string name)
+    {
+        var span = name.AsSpan();
+        int letters = 0;
+        while (letters < span.Length && char.IsAsciiLetter(span[letters]))
+        {
+            letters++;
+        }
+
+        if (letters is 1 or 2 && letters < span.Length && Digits(span[letters..]) is > 0 and <= 16384
+            && (letters == 1 || char.ToUpperInvariant(span[0]) < 'I' || (char.ToUpperInvariant(span[0]) == 'I' && char.ToUpperInvariant(span[1]) <= 'V')))
+        {
+            return true;
+        }
+
+        int i = 0;
+        bool any = Part(span, 'R', ref i);
+        any |= Part(span, 'C', ref i);
+        return any && i == span.Length;
+
+        static int Digits(ReadOnlySpan<char> s)
+        {
+            foreach (char c in s)
+            {
+                if (!char.IsAsciiDigit(c))
+                {
+                    return -1;
+                }
+            }
+
+            return s.Length <= 5 ? int.Parse(s, System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+        }
+
+        static bool Part(ReadOnlySpan<char> s, char letter, ref int i)
+        {
+            if (i >= s.Length || char.ToUpperInvariant(s[i]) != letter)
+            {
+                return false;
+            }
+
+            i++;
+            if (i < s.Length && s[i] == '[')
+            {
+                int close = s[i..].IndexOf(']');
+                if (close < 0)
+                {
+                    return false;
+                }
+
+                i += close + 1;
+            }
+            else
+            {
+                while (i < s.Length && char.IsAsciiDigit(s[i]))
+                {
+                    i++;
+                }
+            }
+
+            return true;
+        }
     }
 
     // FOR's counter is a name on the macro sheet holding its value: an integer while start and step are whole numbers,
@@ -1172,6 +1245,12 @@ internal sealed class FormulaEvaluator
         if (a.Length == 0 || !TryText(ToValue(a[0]), out string text, out _))
         {
             return Operand.Missing;
+        }
+
+        if (ReadsAsReference(text))
+        {
+            // A name that reads as a reference is refused, and the name is left as it was.
+            return Operand.Of(ExcelError.Value);
         }
 
         bool given = a.Length > 1 && a[1].Kind != OperandKind.Missing;
