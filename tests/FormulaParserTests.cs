@@ -70,6 +70,13 @@ public class FormulaParserTests
                 {
                     return true;
                 }
+
+                // A constant with more digits than Excel's 14 that rounds to a whole number in them, which reads back
+                // as an integer (1E): the library wrote "Calc Math" from 15-digit text (SQRT(1.00000000000001)).
+                if (value != Math.Round(value) && ExcelValueFormatter.FormatGeneral(value) is var text && !text.Contains('.') && !text.Contains('E'))
+                {
+                    return true;
+                }
             }
         }
 

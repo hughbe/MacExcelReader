@@ -51,7 +51,8 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   approximation and π/6, π/2 or π/3 added back. `ATAN2(x,y)` (`4a.05`) is atan(y/x), plus π when x is negative (−π
   when y is too), ±π/2 on the y axis and #DIV/0! at the origin. `ASIN` (`4a.08`) is atan(x/√((2 − (1 − x))(1 − x)))
   with Excel's `SQRT`, ±π/2 at ±1; `ACOS` is π/2 less it. These give every one of the 138 math results in
-  `calc-1.00.txt` bit for bit.
+  `calc-1.00.txt` bit for bit, and all 877 of `calc-math-1.00.txt` (the `Calc Math` samples): each function over
+  wide ranges of arguments, near multiples of π/2 and the limits, and powers whole, fractional and half.
 * `SIN(PI())` is 1.2246402351403E-16 where the double π gives 1.2246467991473532E-16, so the argument is reduced
   with a π more precise than a double; `COS(PI()/2)` is exactly 2^−52 and `TAN(PI()/2)` 16331326887777000. The
   reduction loses accuracy as the argument grows, `SIN(1E5)` 10 units out and `COS(1E8)` 189, and from somewhere
