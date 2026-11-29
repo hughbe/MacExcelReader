@@ -13,19 +13,20 @@ internal static partial class WorksheetFunctions
     /// OFFSET(reference, rows, columns): the reference moved by whole rows and columns (truncated); a cell past the
     /// sheet's edge is #REF!.
     /// </summary>
-    private static Operand Offset(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Offset(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (a[0].Kind != OperandKind.Reference || a[0].AreaCount != 1)
+        var (reference, rowsArgument, columnsArgument) = arguments;
+        if (reference.Kind != OperandKind.Reference || reference.AreaCount != 1)
         {
-            return a[0].IsError ? a[0] : Operand.Of(ExcelError.Value);
+            return reference.IsError ? reference : Operand.Of(ExcelError.Value);
         }
 
-        if (!TryNumber(e, a[1], out double rows, out var error) || !TryNumber(e, a[2], out double columns, out error))
+        if (!TryNumber(e, rowsArgument, out double rows, out var error) || !TryNumber(e, columnsArgument, out double columns, out error))
         {
             return error;
         }
 
-        var area = a[0].GetArea(0);
+        var area = reference.GetArea(0);
         double firstRow = area.FirstRow + Math.Truncate(rows), lastRow = area.LastRow + Math.Truncate(rows);
         double firstColumn = area.FirstColumn + Math.Truncate(columns), lastColumn = area.LastColumn + Math.Truncate(columns);
         if (firstRow < 0 || lastRow > MaxRow || firstColumn < 0 || lastColumn > MaxColumn)
@@ -37,19 +38,20 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>ABSREF(text, reference): R1C1 text (<c>R[1]C:R[2]C</c>) read relative to the reference's first cell.</summary>
-    private static Operand AbsRef(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand AbsRef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string text, out var error))
+        var (textArgument, reference) = arguments;
+        if (!TryText(e, textArgument, out string text, out var error))
         {
             return error;
         }
 
-        if (a[1].Kind != OperandKind.Reference)
+        if (reference.Kind != OperandKind.Reference)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        var origin = a[1].GetArea(0);
+        var origin = reference.GetArea(0);
         var parts = text.Split(':');
         if (parts.Length > 2 || !TryR1C1Cell(parts[0], origin, out int firstRow, out int firstColumn))
         {
@@ -116,15 +118,15 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>RELREF(reference, relative to): the reference as R1C1 text relative to the other's first cell.</summary>
-    private static Operand RelRef(ReadOnlySpan<Operand> a)
+    private static Operand RelRef(in Operand reference, in Operand relativeTo)
     {
-        if (a[0].Kind != OperandKind.Reference || a[1].Kind != OperandKind.Reference)
+        if (reference.Kind != OperandKind.Reference || relativeTo.Kind != OperandKind.Reference)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        var area = a[0].GetArea(0);
-        var origin = a[1].GetArea(0);
+        var area = reference.GetArea(0);
+        var origin = relativeTo.GetArea(0);
         string Cell(int row, int column)
             => (row == origin.FirstRow ? "R" : $"R[{row - origin.FirstRow}]") + (column == origin.FirstColumn ? "C" : $"C[{column - origin.FirstColumn}]");
         return Operand.Of(area.IsCell ? Cell(area.FirstRow, area.FirstColumn) : Cell(area.FirstRow, area.FirstColumn) + ":" + Cell(area.LastRow, area.LastColumn));
@@ -232,19 +234,20 @@ internal static partial class WorksheetFunctions
     /// <paramref name="a"/>[1] is TRUE (<c>$Y$1:$Y$2</c>), with its document's name in front when it is on another
     /// (<c>LW!R1C5</c>).
     /// </summary>
-    private static Operand RefText(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand RefText(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (a[0].Kind != OperandKind.Reference)
+        var (reference, style) = arguments;
+        if (reference.Kind != OperandKind.Reference)
         {
-            return a[0].IsError ? a[0] : Operand.Of(ExcelError.Value);
+            return reference.IsError ? reference : Operand.Of(ExcelError.Value);
         }
 
-        if (!TryStyle(e, a, defaultA1: false, out bool a1, out var error))
+        if (!TryStyle(e, style, defaultA1: false, out bool a1, out var error))
         {
             return error;
         }
 
-        var area = a[0].GetArea(0);
+        var area = reference.GetArea(0);
         string text = a1 ? AbsoluteA1(area) : AbsoluteR1C1(area);
         if ((area.Source ?? e.Calculator) != e.Calculator)
         {
@@ -265,9 +268,10 @@ internal static partial class WorksheetFunctions
     /// <paramref name="a"/>[1] is TRUE, on another document when the text names one (<c>LW!R1C5</c>); #REF! for text
     /// that names none.
     /// </summary>
-    private static Operand TextRef(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand TextRef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string text, out var error) || !TryStyle(e, a, defaultA1: false, out bool a1, out error))
+        var (textArgument, style) = arguments;
+        if (!TryText(e, textArgument, out string text, out var error) || !TryStyle(e, style, defaultA1: false, out bool a1, out error))
         {
             return error;
         }
@@ -280,9 +284,10 @@ internal static partial class WorksheetFunctions
     /// FALSE; a range gives its cell in the formula's row or column, as a value always does. #REF! for text that names
     /// no reference.
     /// </summary>
-    private static Operand Indirect(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Indirect(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string text, out var error) || !TryStyle(e, a, defaultA1: true, out bool a1, out error))
+        var (textArgument, style) = arguments;
+        if (!TryText(e, textArgument, out string text, out var error) || !TryStyle(e, style, defaultA1: true, out bool a1, out error))
         {
             return error;
         }
@@ -294,17 +299,18 @@ internal static partial class WorksheetFunctions
     /// GET.DEF(definition, document): the name whose definition, as R1C1 text, is the text (the <c>=</c> may be left
     /// out: <c>R1C25</c>, <c>5</c>), on the macro sheet or the document named; #NAME? when no name has it.
     /// </summary>
-    private static Operand GetDef(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand GetDef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string text, out var error))
+        var (definitionArgument, documentArgument, typeArgument) = arguments;
+        if (!TryText(e, definitionArgument, out string text, out var error))
         {
             return error;
         }
 
         var document = e.Calculator.Document;
-        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        if (documentArgument.IsGiven())
         {
-            if (!TryText(e, a[1], out string documentName, out error))
+            if (!TryText(e, documentArgument, out string documentName, out error))
             {
                 return error;
             }
@@ -317,7 +323,7 @@ internal static partial class WorksheetFunctions
             document = named.Document;
         }
 
-        if (a.Length > 2 && a[2].Kind != OperandKind.Missing)
+        if (typeArgument.IsGiven())
         {
             // Which names to look at: 1 those shown, 2 hidden ones, 3 all. The library does not yet read which are hidden.
             e.Unsupported();
@@ -360,22 +366,23 @@ internal static partial class WorksheetFunctions
     /// 17 the row height in pixels, 18 and 19 the standard font's name and size, 20 bold, 21 italic, 22 and 23
     /// underline and strike-through (none in Excel 1.x). Any other type is #VALUE!.
     /// </summary>
-    private static Operand GetCell(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand GetCell(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        var (typeArgument, reference) = arguments;
+        if (!TryNumber(e, typeArgument, out double typeNumber, out var error))
         {
             return error;
         }
 
         CellArea area;
-        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        if (reference.IsGiven())
         {
-            if (a[1].Kind != OperandKind.Reference)
+            if (reference.Kind != OperandKind.Reference)
             {
-                return a[1].IsError ? a[1] : Operand.Of(ExcelError.Value);
+                return reference.IsError ? reference : Operand.Of(ExcelError.Value);
             }
 
-            area = a[1].GetArea(0);
+            area = reference.GetArea(0);
         }
         else if (e.Session is { Active: { } active } session)
         {
@@ -482,9 +489,10 @@ internal static partial class WorksheetFunctions
     /// whether its windows are protected and whether remote references update (2, 4, 5, 8, 18) are Excel's to know.
     /// Any other type is #VALUE!.
     /// </summary>
-    private static Operand GetDocument(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand GetDocument(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        var (typeArgument, nameArgument) = arguments;
+        if (!TryNumber(e, typeArgument, out double typeNumber, out var error))
         {
             return error;
         }
@@ -492,9 +500,9 @@ internal static partial class WorksheetFunctions
         ExcelCalculator? source;
         string? name;
         var session = e.Session;
-        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        if (nameArgument.IsGiven())
         {
-            if (!TryText(e, a[1], out string text, out error))
+            if (!TryText(e, nameArgument, out string text, out error))
             {
                 return error;
             }
@@ -617,9 +625,10 @@ internal static partial class WorksheetFunctions
     /// document saved, and 15 the last column showing; 13 to 16 give a value for each pane of a split window. Any other
     /// type is #VALUE!.
     /// </summary>
-    private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand GetWindow(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        var (typeArgument, nameArgument) = arguments;
+        if (!TryNumber(e, typeArgument, out double typeNumber, out var error))
         {
             return error;
         }
@@ -630,7 +639,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0 || (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0 || (nameArgument.IsGiven())
             || active.Document.Windows.Count == 0)
         {
             e.Unsupported();
@@ -762,9 +771,14 @@ internal static partial class WorksheetFunctions
     /// memory (16, 17) and a maths coprocessor (18) come from the runner's <see cref="ExcelMacintosh"/>, and are not
     /// carried out without it. Any other type is #VALUE!.
     /// </summary>
-    private static Operand GetWorkspace(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand GetWorkspace(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double typeNumber, out var error))
+        if (arguments is not [var typeArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryNumber(e, typeArgument, out double typeNumber, out var error))
         {
             return error;
         }
@@ -848,16 +862,16 @@ internal static partial class WorksheetFunctions
     }
 
     // The a1 argument of REFTEXT, TEXTREF and INDIRECT: TRUE for A1 style, FALSE for R1C1.
-    private static bool TryStyle(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool defaultA1, out bool a1, out Operand error)
+    private static bool TryStyle(FormulaEvaluator e, in Operand style, bool defaultA1, out bool a1, out Operand error)
     {
         a1 = defaultA1;
         error = default;
-        if (a.Length < 2 || a[1].Kind == OperandKind.Missing)
+        if (!style.IsGiven())
         {
             return true;
         }
 
-        if (!FormulaEvaluator.TryBoolean(e.ToValue(a[1]), out a1, out var code))
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(style), out a1, out var code))
         {
             error = Operand.Of(code);
             return false;

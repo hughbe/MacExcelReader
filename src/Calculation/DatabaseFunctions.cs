@@ -29,15 +29,16 @@ internal static partial class WorksheetFunctions
     /// must all match. The field's numbers in the matching records are then counted, added and so on as COUNT, SUM,
     /// AVERAGE, MIN, MAX, STDEV and VAR do; an error among them is the result, except for DCOUNT.
     /// </summary>
-    private static Operand Database(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
+    private static Operand Database(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, FunctionNumber number)
     {
-        if (a[0].Kind != OperandKind.Reference || a[0].AreaCount != 1 || a[2].Kind != OperandKind.Reference || a[2].AreaCount != 1)
+        var (databaseArgument, fieldArgument, criteriaArgument) = arguments;
+        if (databaseArgument.Kind != OperandKind.Reference || databaseArgument.AreaCount != 1 || criteriaArgument.Kind != OperandKind.Reference || criteriaArgument.AreaCount != 1)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        var database = a[0].GetArea(0);
-        var criteria = a[2].GetArea(0);
+        var database = databaseArgument.GetArea(0);
+        var criteria = criteriaArgument.GetArea(0);
 
         if (database.Rows < 2 || criteria.Rows < 2)
         {
@@ -45,9 +46,9 @@ internal static partial class WorksheetFunctions
         }
 
         int field = -1;
-        if (a[1].Kind != OperandKind.Missing)
+        if (fieldArgument.IsGiven())
         {
-            if (!TryField(e, database, a[1], out field, out var fieldError))
+            if (!TryField(e, database, fieldArgument, out field, out var fieldError))
             {
                 return fieldError;
             }

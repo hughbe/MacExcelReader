@@ -162,17 +162,17 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
     /// </summary>
-    public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> a)
+    public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         // An error where the function table's argument type takes none is the command's result; it is not carried out
         // (FORMULA of an error leaves the cell as it was).
         if (ExcelFunctions.Get((int)number, Runner.Version) is { } function)
         {
-            for (int i = 0; i < a.Length; i++)
+            for (int i = 0; i < arguments.Length; i++)
             {
-                if (a[i].IsError && (function.GetArgumentType(i) & ExcelValueTypes.Error) == 0)
+                if (arguments[i].IsError && (function.GetArgumentType(i) & ExcelValueTypes.Error) == 0)
                 {
-                    return a[i];
+                    return arguments[i];
                 }
             }
         }
@@ -186,13 +186,13 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.Windows or FunctionNumber.Documents:
                 return WindowList(sorted: number == FunctionNumber.Documents);
             case FunctionNumber.Links:
-                return Links(e, a, active);
+                return Links(e, arguments, active);
             case FunctionNumber.Alert:
-                return Alert(e, a);
+                return Alert(e, arguments);
             case FunctionNumber.Move or FunctionNumber.Size:
-                return MoveOrSize(e, a, active, move: number == FunctionNumber.Move);
+                return MoveOrSize(e, arguments, active, move: number == FunctionNumber.Move);
             case FunctionNumber.Input:
-                return Input(e, a, active);
+                return Input(e, arguments, active);
             case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
             case FunctionNumber.Selection:
@@ -213,15 +213,15 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             }
 
             case FunctionNumber.Select:
-                return Select(a, active);
+                return Select(arguments, active);
             case FunctionNumber.Formula:
-                return Formula(e, a, active);
+                return Formula(e, arguments, active);
             case FunctionNumber.DefineName:
-                return DefineName(e, a, active);
+                return DefineName(e, arguments, active);
             case FunctionNumber.DeleteName:
-                return DeleteName(e, a, active);
+                return DeleteName(e, arguments, active);
             case FunctionNumber.Clear:
-                return Clear(e, a, active);
+                return Clear(e, arguments, active);
             case FunctionNumber.FillRight or FunctionNumber.FillDown:
                 return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == FunctionNumber.FillDown));
             case FunctionNumber.Cut or FunctionNumber.Copy:
@@ -235,20 +235,21 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.Paste:
                 return Paste(active);
             case FunctionNumber.EditDelete or FunctionNumber.Insert:
-                return InsertOrDelete(e, a, active, insert: number == FunctionNumber.Insert);
+                return InsertOrDelete(e, arguments, active, insert: number == FunctionNumber.Insert);
             case FunctionNumber.FormatNumber:
-                return Format(e, a, active, (cell, value) => cell.NumberFormat = FormatIndex(active!.Document, value), text: true);
+                return Format(e, arguments, active, (cell, value) => cell.NumberFormat = FormatIndex(active!.Document, value), text: true);
             case FunctionNumber.Alignment:
-                return Format(e, a, active, (cell, value) => cell.Alignment = (ExcelAlignment)((int)value.Number - 1), text: false);
+                return Format(e, arguments, active, (cell, value) => cell.Alignment = (ExcelAlignment)((int)value.Number - 1), text: false);
             case FunctionNumber.Style:
             {
                 // STYLE(bold, italic).
-                if (active is null || a.Length == 0)
+                var (boldArgument, italicArgument) = arguments;
+                if (active is null || arguments.Length == 0)
                 {
                     return Operand.Missing;
                 }
 
-                bool? bold = Logical(e, a, 0), italic = Logical(e, a, 1);
+                bool? bold = Logical(e, boldArgument), italic = Logical(e, italicArgument);
                 foreach (var cell in SelectedCells(active.Document))
                 {
                     cell.Bold = bold ?? cell.Bold;
@@ -269,25 +270,26 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     private static CellArea Area(ExcelCellAddress cell, ExcelCalculator source) => new(cell.Row, cell.Row, cell.Column, cell.Column) { Source = source };
 
     // SELECT(cells, active cell): the selection and active cell of the active document, which the cells must be on.
-    private Operand Select(ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand Select(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || a.Length == 0 || a[0].Kind != OperandKind.Reference || a[0].GetArea(0).Source != active)
+        var (cells, activeCellArgument) = arguments;
+        if (active is null || arguments.Length == 0 || cells.Kind != OperandKind.Reference || cells.GetArea(0).Source != active)
         {
             return Operand.Missing;
         }
 
-        var selection = new ExcelRange[a[0].AreaCount];
+        var selection = new ExcelRange[cells.AreaCount];
         for (int i = 0; i < selection.Length; i++)
         {
-            var area = a[0].GetArea(i);
+            var area = cells.GetArea(i);
             selection[i] = new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn);
         }
 
-        var first = a[0].GetArea(0);
+        var first = cells.GetArea(0);
         var cell = new ExcelCellAddress(first.FirstRow, first.FirstColumn);
-        if (a.Length > 1 && a[1].Kind == OperandKind.Reference)
+        if (arguments.Length > 1 && activeCellArgument.Kind == OperandKind.Reference)
         {
-            cell = new ExcelCellAddress(a[1].GetArea(0).FirstRow, a[1].GetArea(0).FirstColumn);
+            cell = new ExcelCellAddress(activeCellArgument.GetArea(0).FirstRow, activeCellArgument.GetArea(0).FirstColumn);
         }
 
         Runner.Selection = selection;
@@ -299,15 +301,17 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     /// FORMULA(text): enters a formula (R1C1 text, refused as FALSE when it is not one) or a value in the active cell,
     /// text read as a typed entry is: a number, a date (shown m/d/yy), TRUE or FALSE, or else text.
     /// </summary>
-    private Operand Formula(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand Formula(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || a.Length == 0)
+        var (valueArgument, _) = arguments;
+
+        if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
         var document = active.Document;
-        var value = e.ToValue(a[0]);
+        var value = e.ToValue(valueArgument);
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
             // Refused text leaves the cell as it was.
@@ -366,14 +370,16 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     // LINKS(document): the documents a document links to, in its external-document table's order, its entries for
     // itself and the active sheet left out; the active document's with none given. #N/A for none, or a document that
     // is not open.
-    private Operand Links(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand Links(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
+        var (documentArgument, _) = arguments;
+
         ExcelDocument? document;
-        if (a.Length == 0 || a[0].Kind == OperandKind.Missing)
+        if (arguments.Length == 0 || documentArgument.Kind == OperandKind.Missing)
         {
             document = active?.Document;
         }
-        else if (FormulaEvaluator.TryText(e.ToValue(a[0]), out string text, out _))
+        else if (FormulaEvaluator.TryText(e.ToValue(documentArgument), out string text, out _))
         {
             document = Runner.Windows.Count > 0 && ExcelText.Equal(text, Runner.Windows[0]) ? Runner.ActiveDocument : Runner.Resolve(text);
         }
@@ -408,10 +414,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     // MOVE(x, y) and SIZE(width, height) on the active document's window, its saved content rectangle following as
     // GET.WINDOW reads it: left = x − 1, top = y + 17, right = left + width, bottom = top + height − 18 (`Macro Open
     // Items`). Another window named as the third argument is not carried out.
-    private Operand MoveOrSize(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, bool move)
+    private Operand MoveOrSize(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool move)
     {
-        if (active is null || active.Document.Windows.Count == 0 || a.Length < 2 || (a.Length > 2 && a[2].Kind != OperandKind.Missing)
-            || !FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double first, out _) || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double second, out _))
+        var (xOrWidth, yOrHeight, windowArgument) = arguments;
+        if (active is null || active.Document.Windows.Count == 0 || arguments.Length < 2 || (windowArgument.IsGiven())
+            || !FormulaEvaluator.TryNumber(e.ToValue(xOrWidth), out double first, out _) || !FormulaEvaluator.TryNumber(e.ToValue(yOrHeight), out double second, out _))
         {
             return Operand.Missing;
         }
@@ -435,10 +442,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // ALERT(message, type): TRUE for OK, FALSE for Cancel, which only type 1 offers.
-    private Operand Alert(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private Operand Alert(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (Runner.Alert is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string message, out _)
-            || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double type, out _))
+        var (messageArgument, typeArgument) = arguments;
+        if (Runner.Alert is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(messageArgument), out string message, out _)
+            || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double type, out _))
         {
             return Operand.Missing;
         }
@@ -449,10 +457,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
 
     // INPUT(prompt, type, title) (Excel 1.5, `Macro Open Items`): FALSE for Cancel; otherwise what was typed, asked for
     // again until the type can take it, as Excel asks after "Number is invalid".
-    private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (Runner.Input is null || active is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string prompt, out _)
-            || !FormulaEvaluator.TryNumber(e.ToValue(a[1]), out double typeNumber, out _))
+        var (promptArgument, typeArgument, titleArgument) = arguments;
+        if (Runner.Input is null || active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(promptArgument), out string prompt, out _)
+            || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _))
         {
             return Operand.Missing;
         }
@@ -460,7 +469,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         int type = (int)typeNumber;
         string title = "Input";
         if (type < 0 || (type & ~(1 | 2 | 4 | 8 | 16 | 64)) != 0
-            || (a.Length > 2 && a[2].Kind != OperandKind.Missing && !FormulaEvaluator.TryText(e.ToValue(a[2]), out title, out _)))
+            || (titleArgument.IsGiven() && !FormulaEvaluator.TryText(e.ToValue(titleArgument), out title, out _)))
         {
             return Operand.Missing;
         }
@@ -592,9 +601,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     /// DEFINE.NAME(name, refers to): defines a name on the active document as a reference (written absolute), R1C1
     /// formula text, or a value.
     /// </summary>
-    private Operand DefineName(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand DefineName(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || a.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string nameText, out _))
+        var (nameArgument, refersTo) = arguments;
+        if (active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
         }
@@ -602,10 +612,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         var document = active.Document;
         string? definition = null;
         var value = default(ExcelValue);
-        if (a[1].Kind == OperandKind.Reference)
+        if (refersTo.Kind == OperandKind.Reference)
         {
-            var area = a[1].GetArea(0);
-            if (area.Source != active || a[1].AreaCount != 1)
+            var area = refersTo.GetArea(0);
+            if (area.Source != active || refersTo.AreaCount != 1)
             {
                 return Operand.Missing;
             }
@@ -614,7 +624,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         }
         else
         {
-            value = e.ToValue(a[1]);
+            value = e.ToValue(refersTo);
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 if (!R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
@@ -655,9 +665,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // DELETE.NAME(name): the name is left with no definition, so formulas that use it are #NAME?.
-    private Operand DeleteName(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand DeleteName(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || a.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(a[0]), out string nameText, out _))
+        var (nameArgument, _) = arguments;
+
+        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
         }
@@ -673,9 +685,11 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // CLEAR(type): 1 everything, 2 the formats (the values stay), 3 the formulas and values (the formats stay).
-    private Operand Clear(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active)
+    private Operand Clear(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || a.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double type, out _) || type is not (1 or 2 or 3))
+        var (typeArgument, _) = arguments;
+
+        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double type, out _) || type is not (1 or 2 or 3))
         {
             return Operand.Missing;
         }
@@ -739,8 +753,10 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
 
     // INSERT(shift) and EDIT.DELETE(shift): whole rows or columns, or cells shifted right or down (1 or 2) and left or
     // up.
-    private Operand InsertOrDelete(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, bool insert)
+    private Operand InsertOrDelete(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool insert)
     {
+        var (shiftArgument, _) = arguments;
+
         if (active is null)
         {
             return Operand.Missing;
@@ -756,7 +772,7 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
             rows = wholeRows;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
-        else if (a.Length > 0 && a[0].Kind != OperandKind.Missing && FormulaEvaluator.TryNumber(e.ToValue(a[0]), out double shift, out _) && shift is 1 or 2)
+        else if (shiftArgument.IsGiven() && FormulaEvaluator.TryNumber(e.ToValue(shiftArgument), out double shift, out _) && shift is 1 or 2)
         {
             // 1 shifts the cells beside the selection sideways, 2 those below it up or down.
             rows = shift == 2;
@@ -773,14 +789,16 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
     }
 
     // FORMAT.NUMBER(text) and ALIGNMENT(type) on the selection.
-    private Operand Format(FormulaEvaluator e, ReadOnlySpan<Operand> a, ExcelCalculator? active, Action<ExcelCell, ExcelValue> apply, bool text)
+    private Operand Format(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, Action<ExcelCell, ExcelValue> apply, bool text)
     {
-        if (active is null || a.Length == 0)
+        var (valueArgument, _) = arguments;
+
+        if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        var value = e.ToValue(a[0]);
+        var value = e.ToValue(valueArgument);
         if (text ? value.Kind != ExcelValueKind.Text : !FormulaEvaluator.TryNumber(value, out double number, out _) || number is < 1 or > 5)
         {
             return Operand.Missing;
@@ -818,8 +836,9 @@ internal sealed class CommandSession(ExcelMacroRunner runner)
         return document.AddNumberFormat(text.Text!);
     }
 
-    private static bool? Logical(FormulaEvaluator e, ReadOnlySpan<Operand> a, int index)
-        => a.Length > index && a[index].Kind != OperandKind.Missing && FormulaEvaluator.TryBoolean(e.ToValue(a[index]), out bool value, out _) ? value : null;
+    // A logical argument, or null when it is left out or not one.
+    private static bool? Logical(FormulaEvaluator e, in Operand argument)
+        => argument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(argument), out bool value, out _) ? value : null;
 
     private IEnumerable<ExcelCell> SelectedCells(ExcelDocument document)
     {

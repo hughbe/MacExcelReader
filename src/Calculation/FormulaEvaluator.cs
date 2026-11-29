@@ -836,21 +836,22 @@ internal sealed class FormulaEvaluator
             or FunctionNumber.Step or FunctionNumber.For or FunctionNumber.While or FunctionNumber.Next or FunctionNumber.Break
             or FunctionNumber.Wait;
 
-    private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> a)
+    private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         switch (number)
         {
             case FunctionNumber.Argument:
             {
-                if (a.Length == 0 || !TryText(ToValue(a[0]), out string name, out _))
+                var (nameArgument, typeArgument) = arguments;
+                if (!nameArgument.IsGiven() || !TryText(ToValue(nameArgument), out string name, out _))
                 {
                     return Operand.Missing;
                 }
 
                 int type = 7;
-                if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+                if (typeArgument.IsGiven())
                 {
-                    if (!TryNumber(ToValue(a[1]), out double typeNumber, out _))
+                    if (!TryNumber(ToValue(typeArgument), out double typeNumber, out _))
                     {
                         return Operand.Missing;
                     }
@@ -887,14 +888,14 @@ internal sealed class FormulaEvaluator
             }
 
             case FunctionNumber.Result:
-                if (a.Length > 0 && a[0].Kind != OperandKind.Missing && TryNumber(ToValue(a[0]), out double resultType, out _))
+                if (arguments is [var resultArgument, ..] && resultArgument.IsGiven() && TryNumber(ToValue(resultArgument), out double resultType, out _))
                 {
                     run.ResultType = (int)resultType;
                 }
 
                 return Operand.Of(true);
             case FunctionNumber.Return:
-                run.Returned = a.Length > 0 && a[0].Kind != OperandKind.Missing ? WithSource(a[0], _calculator) : Operand.Of(true);
+                run.Returned = arguments is [var returned, ..] && returned.IsGiven() ? WithSource(returned, _calculator) : Operand.Of(true);
                 return Operand.Of(true);
             case FunctionNumber.Halt:
                 // HALT ends the run; the call is #N/A.
@@ -906,11 +907,11 @@ internal sealed class FormulaEvaluator
                 // STEP shows Excel's single-step dialog and WAIT pauses until a time; neither changes anything.
                 return Operand.Of(true);
             case FunctionNumber.SetName:
-                return SetName(run, a);
+                return SetName(run, arguments);
             case FunctionNumber.For:
-                return For(run, a);
+                return For(run, arguments);
             case FunctionNumber.While:
-                return While(run, a);
+                return While(run, arguments);
             case FunctionNumber.Next:
                 return Next(run);
             case FunctionNumber.Break:
@@ -927,23 +928,24 @@ internal sealed class FormulaEvaluator
                 return Operand.Of(true);
             }
             case var command when !IsMacroControl(command):
-                return run.Session!.Command(this, number, a);
+                return run.Session!.Command(this, number, arguments);
             case FunctionNumber.SetValue:
             {
                 // SET.VALUE(cells, values): the macro sheet's cells take the values, each the matching element.
-                if (a.Length < 2 || a[0].Kind != OperandKind.Reference || (a[0].GetArea(0).Source ?? _calculator) != _calculator)
+                var (cells, values) = arguments;
+                if (!values.IsGiven() || cells.Kind != OperandKind.Reference || (cells.GetArea(0).Source ?? _calculator) != _calculator)
                 {
                     return Operand.Missing;
                 }
 
-                for (int i = 0; i < a[0].AreaCount; i++)
+                for (int i = 0; i < cells.AreaCount; i++)
                 {
-                    var area = a[0].GetArea(i);
+                    var area = cells.GetArea(i);
                     for (int r = 0; r < area.Rows; r++)
                     {
                         for (int c = 0; c < area.Columns; c++)
                         {
-                            var value = a[1].IsArrayLike ? Element(a[1], r, c) : ToValue(a[1]);
+                            var value = values.IsArrayLike ? Element(values, r, c) : ToValue(values);
                             _calculator.SetMacroValue(area.FirstRow + r, area.FirstColumn + c, value);
                         }
                     }
@@ -953,13 +955,14 @@ internal sealed class FormulaEvaluator
             }
 
             default:
-                if (a.Length == 0 || a[0].Kind != OperandKind.Reference || a[0].AreaCount != 1
-                    || (a[0].GetArea(0).Source ?? _calculator) != _calculator)
+                // GOTO(cell).
+                if (arguments is not [var target, ..] || target.Kind != OperandKind.Reference || target.AreaCount != 1
+                    || (target.GetArea(0).Source ?? _calculator) != _calculator)
                 {
                     return Operand.Missing;
                 }
 
-                run.Jump = new ExcelCellAddress(a[0].GetArea(0).FirstRow, a[0].GetArea(0).FirstColumn);
+                run.Jump = new ExcelCellAddress(target.GetArea(0).FirstRow, target.GetArea(0).FirstColumn);
                 return Operand.Of(true);
         }
     }
@@ -969,16 +972,17 @@ internal sealed class FormulaEvaluator
     /// the matching NEXT run while it has not passed end, NEXT adding step (1 if left out) each time. A loop that starts
     /// past its end is skipped.
     /// </summary>
-    private Operand For(MacroRun run, ReadOnlySpan<Operand> a)
+    private Operand For(MacroRun run, ReadOnlySpan<Operand> arguments)
     {
-        if (a.Length < 3 || !TryText(ToValue(a[0]), out string counter, out _))
+        var (counterArgument, startArgument, endArgument, stepArgument) = arguments;
+        if (arguments.Length < 3 || !TryText(ToValue(counterArgument), out string counter, out _))
         {
             return Operand.Missing;
         }
 
         double step = 1;
-        if (!TryNumber(ToValue(a[1]), out double start, out var code) || !TryNumber(ToValue(a[2]), out double end, out code)
-            || (a.Length > 3 && a[3].Kind != OperandKind.Missing && !TryNumber(ToValue(a[3]), out step, out code)))
+        if (!TryNumber(ToValue(startArgument), out double start, out var code) || !TryNumber(ToValue(endArgument), out double end, out code)
+            || (stepArgument.IsGiven() && !TryNumber(ToValue(stepArgument), out step, out code)))
         {
             return Operand.Of(code);
         }
@@ -1009,14 +1013,19 @@ internal sealed class FormulaEvaluator
     }
 
     /// <summary>WHILE(test): the cells down to the matching NEXT run while the test is TRUE; NEXT works it out again.</summary>
-    private Operand While(MacroRun run, ReadOnlySpan<Operand> a)
+    private Operand While(MacroRun run, ReadOnlySpan<Operand> arguments)
     {
-        if (a.Length == 0)
+        if (arguments is not [var testArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        if (!TryBoolean(ToValue(a[0]), out bool test, out var code))
+        if (!TryBoolean(ToValue(testArgument), out bool test, out var code))
         {
             return Operand.Of(code);
         }
@@ -1240,9 +1249,10 @@ internal sealed class FormulaEvaluator
     /// document as an external reference to it), or as a value, worked out now; with no value the name is deleted, so
     /// formulas that use it are #NAME?. It replaces what ARGUMENT bound to the name.
     /// </summary>
-    private Operand SetName(MacroRun run, ReadOnlySpan<Operand> a)
+    private Operand SetName(MacroRun run, ReadOnlySpan<Operand> arguments)
     {
-        if (a.Length == 0 || !TryText(ToValue(a[0]), out string text, out _))
+        var (nameArgument, valueArgument) = arguments;
+        if (arguments.Length == 0 || !TryText(ToValue(nameArgument), out string text, out _))
         {
             return Operand.Missing;
         }
@@ -1253,9 +1263,9 @@ internal sealed class FormulaEvaluator
             return Operand.Of(ExcelError.Value);
         }
 
-        bool given = a.Length > 1 && a[1].Kind != OperandKind.Missing;
+        bool given = valueArgument.IsGiven();
         string? reference = null;
-        if (given && (a[1].Kind == OperandKind.Reference ? (reference = ReferenceDefinition(run, a[1])) is null : a[1].IsArrayLike))
+        if (given && (valueArgument.Kind == OperandKind.Reference ? (reference = ReferenceDefinition(run, valueArgument)) is null : valueArgument.IsArrayLike))
         {
             return Operand.Missing;
         }
@@ -1281,7 +1291,7 @@ internal sealed class FormulaEvaluator
 
         if (reference is null)
         {
-            return CommandSession.DefineAsValue(name, ToValue(a[1]), document) ? Operand.Of(true) : Operand.Missing;
+            return CommandSession.DefineAsValue(name, ToValue(valueArgument), document) ? Operand.Of(true) : Operand.Missing;
         }
 
         name.SetDefinition(reference, default, document);

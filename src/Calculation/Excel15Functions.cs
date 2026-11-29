@@ -10,15 +10,16 @@ internal static partial class WorksheetFunctions
     // ---- Text ---------------------------------------------------------------------------------------------------
 
     /// <summary>LEFT(text, n) and RIGHT(text, n): n characters (1 if left out, truncated), all of them past the end.</summary>
-    private static Operand LeftOrRight(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool left)
+    private static Operand LeftOrRight(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool left)
     {
-        if (!TryText(e, a[0], out string text, out var error))
+        var (textArgument, countArgument) = arguments;
+        if (!TryText(e, textArgument, out string text, out var error))
         {
             return error;
         }
 
         double count = 1;
-        if (a.Length > 1 && a[1].Kind != OperandKind.Missing && !TryNumber(e, a[1], out count, out error))
+        if (countArgument.IsGiven() && !TryNumber(e, countArgument, out count, out error))
         {
             return error;
         }
@@ -37,15 +38,16 @@ internal static partial class WorksheetFunctions
     /// FIND(find, within, start): where the text first is, from start (1 if left out), matching case and accents
     /// exactly; empty text is found at start. A start below 1 or past the end, or text not found, is #VALUE!.
     /// </summary>
-    private static Operand Find(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Find(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string find, out var error) || !TryText(e, a[1], out string within, out error))
+        var (findArgument, withinArgument, startArgument) = arguments;
+        if (!TryText(e, findArgument, out string find, out var error) || !TryText(e, withinArgument, out string within, out error))
         {
             return error;
         }
 
         double start = 1;
-        if (a.Length > 2 && a[2].Kind != OperandKind.Missing && !TryNumber(e, a[2], out start, out error))
+        if (startArgument.IsGiven() && !TryNumber(e, startArgument, out start, out error))
         {
             return error;
         }
@@ -64,10 +66,11 @@ internal static partial class WorksheetFunctions
     /// REPLACE(old, start, n, new): n characters from start replaced by the new text; a start past the end appends it.
     /// A start below 1 or a negative count is #VALUE!.
     /// </summary>
-    private static Operand Replace(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Replace(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string old, out var error) || !TryNumber(e, a[1], out double start, out error)
-            || !TryNumber(e, a[2], out double count, out error) || !TryText(e, a[3], out string replacement, out error))
+        var (oldText, startArgument, countArgument, newText) = arguments;
+        if (!TryText(e, oldText, out string old, out var error) || !TryNumber(e, startArgument, out double start, out error)
+            || !TryNumber(e, countArgument, out double count, out error) || !TryText(e, newText, out string replacement, out error))
         {
             return error;
         }
@@ -89,18 +92,19 @@ internal static partial class WorksheetFunctions
     /// only the instance'th (truncated), replaced, matching case exactly. Empty old text changes nothing; an instance
     /// below 1 is #VALUE!.
     /// </summary>
-    private static Operand Substitute(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Substitute(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string text, out var error) || !TryText(e, a[1], out string old, out error)
-            || !TryText(e, a[2], out string replacement, out error))
+        var (textArgument, oldText, newText, instanceArgument) = arguments;
+        if (!TryText(e, textArgument, out string text, out var error) || !TryText(e, oldText, out string old, out error)
+            || !TryText(e, newText, out string replacement, out error))
         {
             return error;
         }
 
         double instance = 0;
-        if (a.Length > 3 && a[3].Kind != OperandKind.Missing)
+        if (instanceArgument.IsGiven())
         {
-            if (!TryNumber(e, a[3], out instance, out error))
+            if (!TryNumber(e, instanceArgument, out instance, out error))
             {
                 return error;
             }
@@ -154,9 +158,14 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>CHAR(n): the Mac Roman character n (truncated); outside 1 to 255 it is #VALUE!.</summary>
-    private static Operand Char(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Char(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double number, out var error))
+        if (arguments is not [var codeArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryNumber(e, codeArgument, out double number, out var error))
         {
             return error;
         }
@@ -231,9 +240,9 @@ internal static partial class WorksheetFunctions
         return Operand.Of(result.ToString());
     }
 
-    /// <summary>EXACT(a, b): whether the two texts are the same, case and accents included.</summary>
-    private static Operand Exact(FormulaEvaluator e, ReadOnlySpan<Operand> a)
-        => !TryText(e, a[0], out string left, out var error) || !TryText(e, a[1], out string right, out error)
+    /// <summary>EXACT(text1, text2): whether the two texts are the same, case and accents included.</summary>
+    private static Operand Exact(FormulaEvaluator e, in Operand first, in Operand second)
+        => !TryText(e, first, out string left, out var error) || !TryText(e, second, out string right, out error)
             ? error
             : Operand.Of(string.Equals(left, right, StringComparison.Ordinal));
 
@@ -266,9 +275,14 @@ internal static partial class WorksheetFunctions
     /// DATEVALUE(text) and TIMEVALUE(text): a date or time typed as FORMULA reads one (spec §15.4), its day or its
     /// fraction of a day; text that is neither is #VALUE!. A date with no year is in the clock's year.
     /// </summary>
-    private static Operand DateOrTimeValue(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool date)
+    private static Operand DateOrTimeValue(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool date)
     {
-        if (!TryText(e, a[0], out string text, out var error))
+        if (arguments is not [var textArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryText(e, textArgument, out string text, out var error))
         {
             return error;
         }
@@ -285,20 +299,21 @@ internal static partial class WorksheetFunctions
     // ---- Numbers ------------------------------------------------------------------------------------------------
 
     /// <summary>LOG(x, base): LOG10 of x with no base, else LN(x)/LN(base); x not above 0 is #NUM!, a base of 0 or 1 #DIV/0!.</summary>
-    private static Operand Log(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Log(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double x, out var error))
+        var (xArgument, baseArgument) = arguments;
+        if (!TryNumber(e, xArgument, out double x, out var error))
         {
             return error;
         }
 
         ref var arithmetic = ref e.Arithmetic;
-        if (a.Length < 2 || a[1].Kind == OperandKind.Missing)
+        if (!baseArgument.IsGiven())
         {
             return Settle(e, ExcelMath.Log10(ref arithmetic, x));
         }
 
-        if (!TryNumber(e, a[1], out double logBase, out error))
+        if (!TryNumber(e, baseArgument, out double logBase, out error))
         {
             return error;
         }
@@ -320,9 +335,14 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>FACT(n): n × (n − 1) × … × 2 for n truncated, multiplied in that order; a negative n is #NUM!, and so is a product past the range.</summary>
-    private static Operand Fact(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Fact(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryNumber(e, a[0], out double number, out var error))
+        if (arguments is not [var numberArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryNumber(e, numberArgument, out double number, out var error))
         {
             return error;
         }
@@ -344,10 +364,10 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>SLN(cost, salvage, life): (cost − salvage) / life.</summary>
-    private static Operand Sln(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Sln(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         Span<double> x = stackalloc double[3];
-        if (!TryNumbers(e, a, x, out var error))
+        if (!TryNumbers(e, arguments, x, out var error))
         {
             return error;
         }
@@ -363,10 +383,10 @@ internal static partial class WorksheetFunctions
     /// <summary>
     /// SYD(cost, salvage, life, period) (2f.19 in 1.5): (cost − salvage) × ((life + 1) − period) / ((life + 1) × life / 2).
     /// </summary>
-    private static Operand Syd(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Syd(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         Span<double> x = stackalloc double[4];
-        if (!TryNumbers(e, a, x, out var error))
+        if (!TryNumbers(e, arguments, x, out var error))
         {
             return error;
         }
@@ -388,10 +408,10 @@ internal static partial class WorksheetFunctions
     /// cost × (1 − rate)^(period − 1) (cost while period − 1 is not above 0), and the period's depreciation the book
     /// value times the rate, or the book value less the salvage when that is no more, and 0 when it is negative.
     /// </summary>
-    private static Operand Ddb(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Ddb(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         Span<double> x = stackalloc double[4];
-        if (!TryNumbers(e, a, x, out var error))
+        if (!TryNumbers(e, arguments, x, out var error))
         {
             return error;
         }
@@ -422,17 +442,17 @@ internal static partial class WorksheetFunctions
     /// the start, and 0 in the first period then), of PMT's payment and pv, times the rate. A period below 1, or whose
     /// period − 1 is not below the periods, is #NUM!. PPMT (2f.1c) is the payment less IPMT.
     /// </summary>
-    private static Operand InterestOrPrincipal(FormulaEvaluator e, ReadOnlySpan<Operand> a, bool interest)
+    private static Operand InterestOrPrincipal(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool interest)
     {
         Span<double> x = stackalloc double[6];
-        if (!TryNumbers(e, a, x, out var error))
+        if (!TryNumbers(e, arguments, x, out var error))
         {
             return error;
         }
 
         ref var arithmetic = ref e.Arithmetic;
         double rate = x[0], periods = x[2], pv = x[3], fv = x[4];
-        bool start = a.Length >= 6 && x[5] != 0;
+        bool start = arguments.Length >= 6 && x[5] != 0;
         double elapsed = arithmetic.Subtract(x[1], 1);
         if (elapsed < 0 || arithmetic.Subtract(elapsed, periods) >= 0)
         {
@@ -440,7 +460,7 @@ internal static partial class WorksheetFunctions
         }
 
         Span<double> pmtArguments = [rate, periods, pv, fv];
-        double payment = AnnuityValue(ref arithmetic, FunctionNumber.Pmt, pmtArguments, hasFourth: a.Length >= 5, start);
+        double payment = AnnuityValue(ref arithmetic, FunctionNumber.Pmt, pmtArguments, hasFourth: arguments.Length >= 5, start);
         double paid = 0;
         if (start)
         {
@@ -459,13 +479,13 @@ internal static partial class WorksheetFunctions
     }
 
     // The numbers a fixed list of arguments gives, left-out trailing ones 0.
-    private static bool TryNumbers(FormulaEvaluator e, ReadOnlySpan<Operand> a, Span<double> x, out Operand error)
+    private static bool TryNumbers(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, Span<double> x, out Operand error)
     {
         error = default;
         x.Clear();
-        for (int i = 0; i < a.Length && i < x.Length; i++)
+        for (int i = 0; i < arguments.Length && i < x.Length; i++)
         {
-            if (a[i].Kind != OperandKind.Missing && !TryNumber(e, a[i], out x[i], out error))
+            if (arguments[i].IsGiven() && !TryNumber(e, arguments[i], out x[i], out error))
             {
                 return false;
             }
@@ -547,9 +567,14 @@ internal static partial class WorksheetFunctions
     /// top left, negated after an odd number of row swaps. A matrix that is not square is #VALUE!; an overflow or a
     /// division by zero on the way is #NUM!.
     /// </summary>
-    private static Operand Mdeterm(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Mdeterm(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryMatrix(e, a[0], out var matrix, out var error))
+        if (arguments is not [var matrixArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryMatrix(e, matrixArgument, out var matrix, out var error))
         {
             return error;
         }
@@ -580,9 +605,14 @@ internal static partial class WorksheetFunctions
     /// MINVERSE (4b.00 in 1.5): the matrix with the identity beside it reduced by the same elimination, then each column
     /// of the identity solved from the bottom row up (4b.02). A singular matrix divides by zero there: #NUM!.
     /// </summary>
-    private static Operand Minverse(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Minverse(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryMatrix(e, a[0], out var matrix, out var error))
+        if (arguments is not [var matrixArgument])
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!TryMatrix(e, matrixArgument, out var matrix, out var error))
         {
             return error;
         }
@@ -637,9 +667,10 @@ internal static partial class WorksheetFunctions
     /// MMULT (4b.00 in 1.5): each element the sum, in order, of the row's elements times the column's. The first's
     /// columns must be the second's rows, or it is #VALUE!.
     /// </summary>
-    private static Operand Mmult(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Mmult(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryMatrix(e, a[0], out var left, out var error) || !TryMatrix(e, a[1], out var right, out error))
+        var (leftArgument, rightArgument) = arguments;
+        if (!TryMatrix(e, leftArgument, out var left, out var error) || !TryMatrix(e, rightArgument, out var right, out error))
         {
             return error;
         }
@@ -735,22 +766,23 @@ internal static partial class WorksheetFunctions
     /// alignment mark of text, "protect" 1 when locked, "type" b (empty), l (text) or v, "width" its column's width in
     /// whole characters. Any other type is #VALUE!.
     /// </summary>
-    private static Operand Cell(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    private static Operand Cell(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        if (!TryText(e, a[0], out string type, out var error))
+        var (typeArgument, referenceArgument) = arguments;
+        if (!TryText(e, typeArgument, out string type, out var error))
         {
             return error;
         }
 
         CellArea area;
-        if (a.Length > 1 && a[1].Kind != OperandKind.Missing)
+        if (referenceArgument.IsGiven())
         {
-            if (a[1].Kind != OperandKind.Reference)
+            if (referenceArgument.Kind != OperandKind.Reference)
             {
-                return a[1].IsError ? a[1] : Operand.Of(ExcelError.Value);
+                return referenceArgument.IsError ? referenceArgument : Operand.Of(ExcelError.Value);
             }
 
-            area = a[1].GetArea(0);
+            area = referenceArgument.GetArea(0);
         }
         else if (e.Calculator.Document.Windows is [var window, ..])
         {

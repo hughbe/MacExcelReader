@@ -38,23 +38,24 @@ internal static partial class WorksheetFunctions
     /// TREND gives x·m + b and GROWTH b·mˣ for each new x, each element #NUM! on its own overflow. A plain value where
     /// a range or array belongs is #VALUE!, a union #REF!, and x values of another shape #REF!.
     /// </summary>
-    private static Operand Regression(FormulaEvaluator e, ReadOnlySpan<Operand> a, FunctionNumber number)
+    private static Operand Regression(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, FunctionNumber number)
     {
+        var (knownYs, knownXs, newXs) = arguments;
         bool logarithmic = number is FunctionNumber.Logest or FunctionNumber.Growth;
-        if (!TryRegressionValues(e, a[0], out var ys, out int yRows, out int yColumns, out var error))
+        if (!TryRegressionValues(e, knownYs, out var ys, out int yRows, out int yColumns, out var error))
         {
             return error;
         }
 
         double[]? xs = null;
-        if (a.Length >= 2)
+        if (arguments.Length >= 2)
         {
-            if (a[1].Kind == OperandKind.Missing)
+            if (knownXs.Kind == OperandKind.Missing)
             {
                 return Operand.Of(ExcelError.Value);
             }
 
-            if (!TryDimensions(a[1], out int xRows, out int xColumns, out error))
+            if (!TryDimensions(knownXs, out int xRows, out int xColumns, out error))
             {
                 return error;
             }
@@ -64,7 +65,7 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(ExcelError.Reference);
             }
 
-            if (!TryRegressionValues(e, a[1], out xs, out _, out _, out error))
+            if (!TryRegressionValues(e, knownXs, out xs, out _, out _, out error))
             {
                 return error;
             }
@@ -107,10 +108,11 @@ internal static partial class WorksheetFunctions
             return Operand.Of(new ExcelValue[,] { { m, b } });
         }
 
-        // The new x values: the last argument, or 1, 2, 3 … in the shape of the y values.
-        var newX = a.Length >= 2 ? a[^1] : default;
+        // The new x values: the last argument (the known x values when there are only two), or 1, 2, 3 … in the shape
+        // of the y values.
+        var newX = arguments.Length switch { >= 3 => newXs, 2 => knownXs, _ => default };
         int rows = yRows, columns = yColumns;
-        if (a.Length >= 2 && (newX.Kind == OperandKind.Missing || !TryDimensions(newX, out rows, out columns, out error)))
+        if (arguments.Length >= 2 && (newX.Kind == OperandKind.Missing || !TryDimensions(newX, out rows, out columns, out error)))
         {
             return newX.Kind == OperandKind.Missing ? Operand.Of(ExcelError.Value) : error;
         }
@@ -121,7 +123,7 @@ internal static partial class WorksheetFunctions
             for (int c = 0; c < columns; c++)
             {
                 double x = r * columns + c + 1;
-                if (a.Length >= 2)
+                if (arguments.Length >= 2)
                 {
                     var value = e.Element(newX, r, c);
                     if (value.Kind != ExcelValueKind.Number)
