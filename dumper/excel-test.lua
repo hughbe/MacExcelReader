@@ -334,6 +334,15 @@ local function wait_for_alert(text, seconds)
     local m = next_modal and window_titled(next_modal.title)
     if m then
       wait(3)
+      -- A click in the window first, such as on Print Preview's page to see it full size.
+      if next_modal.x then
+        local where = (((s16(m.address + 16) - s16(m.address + 8) + next_modal.y) & 0xFFFF) << 16)
+          | ((s16(m.address + 18) - s16(m.address + 10) + next_modal.x) & 0xFFFF)
+        pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
+        pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
+        wait(3)
+        say("clicked at " .. next_modal.x .. "," .. next_modal.y .. " in \"" .. next_modal.title .. "\"")
+      end
       capture(next_modal.index, next_modal.title, m.address)
       captured[next_modal.index] = true
       local after = nil
@@ -343,7 +352,10 @@ local function wait_for_alert(text, seconds)
       -- Next when the next capture is this window's next page ("Preview: Page 2" after "Preview: Page 1").
       local stem, number = next_modal.title:match("^(.-)(%d+)$")
       local button = (after and stem and after.title == stem .. (tonumber(number) + 1)) and "Next" or "Cancel"
-      if not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
+      if next_modal.x then
+        -- Clicked into another view, whose buttons may be gone: Return ends the page.
+        key("\r")
+      elseif not click_control(m.address, button) then say("no " .. button .. " button in \"" .. next_modal.title .. "\"") end
       wait(2)
     end
     local w = front()

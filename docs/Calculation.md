@@ -36,8 +36,9 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   1.01 and `ROUND(2.675,2)` 2.68, though neither is exactly representable. A fractional count of digits is
   truncated: `ROUND(15,-1.5)` is 20. The decimal value is Excel's 14-digit conversion, so digits past it are lost
   first: `ROUND(1E15+0.5,0)` is 1E15. `INT` rounds down (`INT(-2.7)` is −3).
-* `MOD` takes the sign of the divisor: `MOD(-7,3)` is 2 and `MOD(7,-3)` −2. A large quotient is #NUM!: `MOD(1E20,7)`,
-  `MOD(1E10,3)` and `MOD(1E15+1,7)`, so the quotient must fit in 32 bits **(inferred)**.
+* `MOD` takes the sign of the divisor: `MOD(-7,3)` is 2 and `MOD(7,-3)` −2. A quotient of 2²⁷ or more is #NUM!:
+  `MOD(134217727,1)` is 0 and `MOD(134217728,1)` #NUM!, `MOD(100,0.000001)` works and `MOD(100,0.0000001)` does
+  not, and so do `MOD(1E20,7)`, `MOD(1E10,3)` and `MOD(1E15+1,7)` (`MOD Limit`).
 * `RATE` without a guess finds 0.0428 for `RATE(10,-100,800)` but gives #NUM! for `RATE(360,-599.55,100000)`,
   whose answer is about 0.005: it does not converge over that many periods.
 

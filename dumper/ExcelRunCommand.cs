@@ -51,7 +51,8 @@ sealed class RunSettings : CommandSettings
 
     [CommandOption("--capture-modal <TITLE>")]
     [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button, " +
-        "or click its Next button when the next --capture-modal is its next page (\"Preview: Page 2\" after \"Preview: Page 1\"). TITLE=FILE names the PNG, as for --capture. Repeatable, in the order the windows come up.")]
+        "or click its Next button when the next --capture-modal is its next page (\"Preview: Page 2\" after \"Preview: Page 1\"). TITLE=FILE names the PNG, as for --capture. " +
+        "TITLE@X,Y=FILE first clicks at (X, Y) in the window's content, such as on Print Preview's page to see it full size, and ends the window with Return after the capture. Repeatable, in the order the windows come up.")]
     public string[] CaptureModal { get; init; } = [];
 
     [CommandOption("--memory")]
@@ -205,6 +206,22 @@ sealed class RunCommand : Command<RunSettings>
                 Directory.Delete(work, recursive: true);
             }
         }
+    }
+
+    // A --capture-modal title, with "@X,Y" after it for a click at that point of the window's content before the
+    // capture.
+    private static string ModalEntry(string title, int index)
+    {
+        static string Quote(string text) => "\"" + string.Concat(text.Select(c => c is '\\' or '"' || c < ' ' || c > '~' ? $"\\{(int)c:D3}" : c.ToString())) + "\"";
+        int at = title.LastIndexOf('@');
+        var point = at > 0 ? title[(at + 1)..].Split(',') : [];
+        if (point.Length == 2 && int.TryParse(point[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            && int.TryParse(point[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y))
+        {
+            return $"{{ title = {Quote(MacRoman(title[..at]))}, index = {index}, x = {x}, y = {y} }}";
+        }
+
+        return $"{{ title = {Quote(MacRoman(title))}, index = {index} }}";
     }
 
     private static (string Title, string File) ParseCapture(string text)
@@ -375,7 +392,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
         config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
-        config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => $"{{ title = {Quote(MacRoman(c.Title))}, index = {settings.Capture.Length + i + 1} }}"))} }},");
+        config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");

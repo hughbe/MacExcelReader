@@ -1701,6 +1701,18 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void Mod_QuotientMustBeBelow2To27()
+    {
+        // MOD in Excel 1.00 gives #NUM! once the quotient reaches 2^27 (MOD Limit: rows 17 and 18, then 1E8 and 1E9 as
+        // quotients of 100 by 1E-6 and 1E-7; docs/Calculation.md).
+        var document = Load("MOD Limit");
+        Assert.Equal(0, document.Cells["B17"].Value.Number);                    // MOD(134217727,1)
+        Assert.Equal(ExcelError.Number, document.Cells["B18"].Value.Error);     // MOD(134217728,1)
+        Assert.Equal(ExcelValueKind.Number, document.Cells["B31"].Value.Kind);   // MOD(100,0.000001)
+        Assert.Equal(ExcelError.Number, document.Cells["B32"].Value.Error);     // MOD(100,0.0000001)
+    }
+
+    [Fact]
     public void PageBreaks_SaveTheLastRowAndColumnBeforeEachBreak()
     {
         // SET.PAGE.BREAK with B5 selected and then E14: column breaks after A and D, row breaks after rows 4 and 13
