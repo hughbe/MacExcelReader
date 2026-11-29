@@ -35,7 +35,10 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * `SQRT` (`49.00`) estimates √x to 32 bits in integer arithmetic (a linear guess from the top 16 bits of the
   mantissa, refined by Newton steps in 16-bit division, the last dividing all of it), then takes one Newton step in
   doubles, (x/g + g)/2. That gives every `SQRT` the samples hold, the ones a unit low among them.
-* `SIGN` goes by the sign bit (`2f.03`): `SIGN(0)` is 0, but `SIGN(-0)` is −1.
+* `SIGN` goes by the sign bit (`2f.03`): `SIGN(0)` is 0, but `SIGN(-0)` is −1. The interpreter's own sign test
+  (`fsign`, CODE 1 `0x22ea` in 1.00) takes the top 16 bits as a signed word, so it too finds −0 negative.
+* Negation (`fneg`, CODE 1 `0x22fe`), for the minus sign and inside the functions, flips the sign bit only when the
+  top 16 bits are not 0, so `-A1` of 0 or of −0 is 0 and no result Excel works out is −0.
 * `LN` (`49.01`) is Cody and Waite's: x = f·2ⁿ with f in [√½, √2), ln f = z + z·w·A(w)/B(w) for z = 2(f − 1)/(f + 1),
   w = z², worked out with extra precision (z again from f and z split into their leading bits and the rest) and
   n·ln 2 added in two parts, 0.693359375 and −2.1219444005469058E−4. `LOG10` is `LN` times log₁₀ e (`2f.02`).
@@ -69,11 +72,25 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * `PV`, `FV`, `PMT` and `NPER` (`2f.08`–`2f.0c`) work out g = (1 + rate)ⁿ with the power operator and
   k = (g − 1)/rate, times (1 + rate) for payments at the start; then PV = −(k·pmt + fv)/g, FV = −(pv·g + k·pmt),
   PMT = −(pv·g + fv)/k and NPER = ln((c − fv·rate)/(c + pv·rate))/ln(1 + rate) with c = pmt, times (1 + rate) at the
-  start. `NPV` (`4a.03`, `42.00`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor built up by repeated
-  multiplication. `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
+  start. `NPV` (`42.00`, the callbacks 20 and 12 of `12.02`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor
+  built up by repeated multiplication. `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
   negative; `STDEV` is its square root.
-* `RATE` without a guess finds 0.0428 for `RATE(10,-100,800)` but gives #NUM! for `RATE(360,-599.55,100000)`,
-  whose answer is about 0.005: it does not converge over that many periods.
+* `RATE` and `IRR` (`4a.02`) share a secant search. A guess (0.1 if left out, 0 if its place is empty) of −1 or
+  less is #VALUE!. f is worked out at the guess x₀ and at x₁ = x₀ ± 0.001, minus for f(x₀) below 0; then the two
+  points take turns, the older replaced by x − (x − x_old)·f(x)/(f(x) − f(x_old)) from the newer x. Where the two
+  values of f are equal the older point first moves 0.001 towards the newer, and it is #NUM! if they are still
+  equal. The search stops at the first |f| ≤ 0.0001, and is #NUM! after 20 rounds of two steps or at a rate of −1
+  or less. Each value of f is checked for an overflow or a division by zero since the last one, which is #NUM! or
+  #DIV/0!. So `RATE(10,-100,1000)` is 6.99E−9, not 0, and `RATE(360,-599.55,100000)` (about 0.005) is #NUM!.
+* `RATE`'s f is FV(rate, nper, pmt, pv, type) − fv (`4a.04`), and `IRR`'s is NPV's sum before its last division,
+  v₁ + v₂/g + … (`4a.03`), so its search stops on a smaller f than NPV's and goes another way: `IRR` of
+  `{-5000,1000,0,-50}` from 0.2 is #NUM!, where a search on NPV would find a rate of 5.6E7. Any error among `IRR`'s
+  values is #VALUE!; text and logical values in an array or a range are left out.
+* `MIRR` (`42.09`, `42.0a`, and callback 18 of `12.02` for each value) discounts each value by its own factor,
+  multiplied up for every value: those whose top 16 bits are above 0 by 1 + rr, P = Σ vᵢ/(1 + rr)ⁱ, and the rest,
+  0 and −0 among them, by 1 + fr, N = Σ vᵢ/(1 + fr)ⁱ. It is then (−(P·(1 + rr)ⁿ/(1 + rr))/N)^(1/(n − 1)) − 1, by the
+  power operator: #DIV/0! with nothing at or below 0 or with one value, −1 with nothing above 0, and the values'
+  first error if they hold one.
 
 ## Dates and times
 
@@ -164,7 +181,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* `RATE`, `IRR` and `MIRR`, which iterate, and the database, array and lookup-by-reference functions it does not
-  implement yet; such formulas keep their saved results.
+* The database, array and lookup-by-reference functions it does not implement yet; such formulas keep their saved
+  results.
 * Whether text comparisons ignore accents, as names do (spec §11); only case has been measured.
 * Arithmetic on cells holding infinities and NaNs (`NaN Cells`), which Excel adds to without an error.

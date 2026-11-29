@@ -867,7 +867,7 @@ internal static class WorksheetFunctions
     // ---- Finance ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// NPV (<c>4a.03</c>, <c>42.00</c>, <c>42.01</c>): the first value as it is, each later one divided by a factor
+    /// NPV (<c>42.00</c>, the callbacks 20 and 12 of <c>12.02</c>, <c>42.01</c>): the first value as it is, each later one divided by a factor
     /// multiplied up by g = 1 + rate, the sum then divided by g once: (v₁ + v₂/g + v₃/g² + …)/g.
     /// </summary>
     private static Operand Npv(FormulaEvaluator e, ReadOnlySpan<Operand> a)
@@ -888,7 +888,16 @@ internal static class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        ref var arithmetic = ref e.Arithmetic;
+        return Settle(e, NetPresentValue(ref e.Arithmetic, rate, numbers));
+    }
+
+    private static double NetPresentValue(ref ExcelArithmetic arithmetic, double rate, List<double> numbers)
+        => arithmetic.Divide(DiscountedSum(ref arithmetic, rate, numbers), arithmetic.Add(1, rate));
+
+    // v₁ + v₂/g + v₃/g² + … with g = 1 + rate, the factor multiplied up by g for each value after the first (the
+    // callbacks 20 and 12 of 12.02).
+    private static double DiscountedSum(ref ExcelArithmetic arithmetic, double rate, List<double> numbers)
+    {
         double g = arithmetic.Add(1, rate), factor = 1, total = numbers[0];
         for (int i = 1; i < numbers.Count; i++)
         {
@@ -896,7 +905,7 @@ internal static class WorksheetFunctions
             total = arithmetic.Add(arithmetic.Divide(numbers[i], factor), total);
         }
 
-        return Settle(e, arithmetic.Divide(total, g));
+        return total;
     }
 
     /// <summary>
@@ -918,8 +927,12 @@ internal static class WorksheetFunctions
             }
         }
 
-        ref var arithmetic = ref e.Arithmetic;
-        bool hasFourth = a.Length >= 4, start = a.Length >= 5 && x[4] != 0;
+        return Settle(e, AnnuityValue(ref e.Arithmetic, number, x, hasFourth: a.Length >= 4, start: a.Length >= 5 && x[4] != 0));
+    }
+
+    // PV (58), FV (59), NPER (60) or PMT (61) of rate, nper or pmt and the rest, as Annuity describes.
+    private static double AnnuityValue(ref ExcelArithmetic arithmetic, int number, ReadOnlySpan<double> x, bool hasFourth, bool start)
+    {
         double rate = x[0];
         if (rate == 0)
         {
@@ -930,7 +943,7 @@ internal static class WorksheetFunctions
                 sum = arithmetic.Add(sum, x[3]);
             }
 
-            return Settle(e, -(number is 58 or 59 ? sum : arithmetic.Divide(sum, x[1])));
+            return ExcelArithmetic.Negate(number is 58 or 59 ? sum : arithmetic.Divide(sum, x[1]));
         }
 
         double onePlus = arithmetic.Add(rate, 1);
@@ -940,7 +953,7 @@ internal static class WorksheetFunctions
             double lnRate = ExcelMath.Ln(ref arithmetic, onePlus);
             double denominator = arithmetic.Add(arithmetic.Multiply(x[2], rate), c);
             double numerator = hasFourth ? arithmetic.Add(-arithmetic.Multiply(x[3], rate), c) : c;
-            return Settle(e, arithmetic.Divide(ExcelMath.Ln(ref arithmetic, arithmetic.Divide(numerator, denominator)), lnRate));
+            return arithmetic.Divide(ExcelMath.Ln(ref arithmetic, arithmetic.Divide(numerator, denominator)), lnRate);
         }
 
         double g = arithmetic.Power(onePlus, x[1]);
@@ -956,18 +969,254 @@ internal static class WorksheetFunctions
             59 => hasFourth ? arithmetic.Add(arithmetic.Multiply(x[3], g), arithmetic.Multiply(k, x[2])) : arithmetic.Multiply(k, x[2]),
             _ => arithmetic.Divide(hasFourth ? arithmetic.Add(arithmetic.Multiply(x[2], g), x[3]) : arithmetic.Multiply(x[2], g), k),
         };
-        return Settle(e, -result);
+        return ExcelArithmetic.Negate(result);
     }
 
     // A result, or the error the formula's arithmetic flagged.
     private static Operand Settle(FormulaEvaluator e, double value)
         => e.Arithmetic.Failed ? Operand.Of(e.Arithmetic.Error) : Operand.Of(value);
 
-    // RATE and IRR are found by iteration; neither is implemented yet, as Excel's own method decides which cases it
-    // finds (docs/Calculation.md).
-    private static Operand Rate(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+    /// <summary>
+    /// RATE (<c>4a.02</c>, <c>4a.04</c>): the rate at which FV(rate, nper, pmt, pv, type) comes to fv, found as IRR
+    /// finds its rate. The guess defaults to 0.1.
+    /// </summary>
+    private static Operand Rate(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        // x is FV's arguments: the rate being tried, then nper, pmt, pv and type.
+        Span<double> x = stackalloc double[5];
+        x.Clear();
+        double fv = 0, guess = 0.1;
+        for (int i = 0; i < a.Length; i++)
+        {
+            double value = 0;
+            if (a[i].Kind != OperandKind.Missing && !TryNumber(e, a[i], out value, out var error))
+            {
+                return error;
+            }
 
-    private static Operand Irr(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+            switch (i)
+            {
+                case < 3:
+                    x[i + 1] = value;
+                    break;
+                case 3:
+                    fv = value;
+                    break;
+                case 4:
+                    x[4] = value;
+                    break;
+                default:
+                    guess = value;
+                    break;
+            }
+        }
 
-    private static Operand Mirr(FormulaEvaluator e, ReadOnlySpan<Operand> a) => Operand.Missing;
+        bool start = a.Length >= 5 && x[4] != 0;
+        return FindRate(e, guess, static (ref ExcelArithmetic arithmetic, double rate, ref RateProblem problem) =>
+        {
+            problem.Arguments[0] = rate;
+            return arithmetic.Subtract(AnnuityValue(ref arithmetic, 59, problem.Arguments, hasFourth: true, problem.Start), problem.Target);
+        }, new RateProblem(x, fv, start, null));
+    }
+
+    /// <summary>
+    /// IRR (<c>4a.02</c>, <c>4a.03</c>): the rate at which the values' NPV is 0, from a guess that defaults to 0.1. The
+    /// value it searches on is NPV's sum before its last division by 1 + rate (v₁ + v₂/g + …), which decides the path
+    /// and when it stops.
+    /// </summary>
+    private static Operand Irr(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        // A guess left out of IRR(values,) is 0, as in the annuity functions.
+        double guess = a.Length > 1 ? 0 : 0.1;
+        if (a.Length > 1 && a[1].Kind != OperandKind.Missing && !TryNumber(e, a[1], out guess, out var error))
+        {
+            return error;
+        }
+
+        // The values are read when the NPV is first worked out, after the guess is checked.
+        if (NotAboveMinusOne(ref e.Arithmetic, guess))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        // An error among the values, or none at all, is #VALUE! (4a.03), whatever the error.
+        var numbers = t_numbers ??= [];
+        if (!TryNumbers(e, a[..1], numbers, out _) || numbers.Count == 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        return FindRate(e, guess, static (ref ExcelArithmetic arithmetic, double rate, ref RateProblem problem)
+            => DiscountedSum(ref arithmetic, rate, problem.Values!), new RateProblem(default, 0, false, numbers));
+    }
+
+    private ref struct RateProblem(Span<double> arguments, double target, bool start, List<double>? values)
+    {
+        public Span<double> Arguments = arguments;
+        public readonly double Target = target;
+        public readonly bool Start = start;
+        public readonly List<double>? Values = values;
+    }
+
+    private delegate double RateFunction(ref ExcelArithmetic arithmetic, double rate, ref RateProblem problem);
+
+    private static bool NotAboveMinusOne(ref ExcelArithmetic arithmetic, double rate) => ExcelArithmetic.Sign(arithmetic.Add(rate, 1)) <= 0;
+
+    /// <summary>
+    /// The secant search RATE and IRR share (<c>4a.02</c>): a rate of −1 or less as the guess is #VALUE!. f is worked
+    /// out at the guess x₀ and at x₁ = x₀ ± 0.001 (towards 0 for f below 0), then the two points take turns: the older
+    /// is replaced by x − (x − x_old)·f(x)/(f(x) − f(x_old)), from the newer point x. Where the two values of f are
+    /// equal the older point first moves 0.001 towards the newer, and it is #NUM! if they are still equal. The search
+    /// ends when |f| ≤ 0.0001, with #NUM! after 20 rounds of two steps or at a rate of −1 or less. Each value of f takes
+    /// the arithmetic's flags with it: an overflow or a division by zero since the last one is that error.
+    /// </summary>
+    private static Operand FindRate(FormulaEvaluator e, double guess, RateFunction f, RateProblem problem)
+    {
+        ref var arithmetic = ref e.Arithmetic;
+        if (NotAboveMinusOne(ref arithmetic, guess))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        double step = 1 / 1000.0, tolerance = 1 / 10000.0;
+        double x0 = guess;
+        if (!TryEvaluate(ref arithmetic, f, x0, ref problem, out double f0, out var error))
+        {
+            return error;
+        }
+
+        double x1 = arithmetic.Add(ExcelArithmetic.Sign(f0) < 0 ? -step : step, x0);
+        if (!TryEvaluate(ref arithmetic, f, x1, ref problem, out double f1, out error))
+        {
+            return error;
+        }
+
+        for (int round = 0; round < 20; round++)
+        {
+            // The older point x0 is replaced from x1.
+            if (ExcelArithmetic.Sign(arithmetic.Subtract(f1, f0)) == 0)
+            {
+                x0 = arithmetic.Add(ExcelArithmetic.Sign(arithmetic.Subtract(x0, x1)) > 0 ? -step : step, x0);
+                if (!TryEvaluate(ref arithmetic, f, x0, ref problem, out f0, out error))
+                {
+                    return error;
+                }
+            }
+
+            if (!TrySecant(ref arithmetic, f, ref x0, ref f0, x1, f1, tolerance, ref problem, out bool found, out error))
+            {
+                return error;
+            }
+
+            if (found)
+            {
+                return Found(e, x0);
+            }
+
+            // Then x1 from x0.
+            if (ExcelArithmetic.Sign(arithmetic.Subtract(f0, f1)) == 0)
+            {
+                x1 = arithmetic.Add(ExcelArithmetic.Sign(arithmetic.Subtract(x1, x0)) > 0 ? -step : step, x1);
+                if (!TryEvaluate(ref arithmetic, f, x1, ref problem, out f1, out error))
+                {
+                    return error;
+                }
+            }
+
+            if (!TrySecant(ref arithmetic, f, ref x1, ref f1, x0, f0, tolerance, ref problem, out found, out error))
+            {
+                return error;
+            }
+
+            if (found)
+            {
+                return Found(e, x1);
+            }
+        }
+
+        return Operand.Of(ExcelError.Number);
+    }
+
+    // Replaces the older point with the secant from the newer one; #NUM! where f is the same at both.
+    private static bool TrySecant(ref ExcelArithmetic arithmetic, RateFunction f, ref double older, ref double fOlder, double newer, double fNewer, double tolerance, ref RateProblem problem, out bool found, out Operand error)
+    {
+        found = false;
+        double difference = arithmetic.Subtract(fNewer, fOlder);
+        if (ExcelArithmetic.Sign(difference) == 0)
+        {
+            error = Operand.Of(ExcelError.Number);
+            return false;
+        }
+
+        double shift = arithmetic.Divide(arithmetic.Multiply(arithmetic.Subtract(newer, older), fNewer), difference);
+        older = ExcelArithmetic.Negate(arithmetic.Subtract(shift, newer));
+        if (!TryEvaluate(ref arithmetic, f, older, ref problem, out fOlder, out error))
+        {
+            return false;
+        }
+
+        found = ExcelArithmetic.Sign(arithmetic.Subtract(Math.Abs(fOlder), tolerance)) <= 0;
+        return true;
+    }
+
+    // f at a rate: the flags raised since the last value, its own arithmetic's included, make it an error.
+    private static bool TryEvaluate(ref ExcelArithmetic arithmetic, RateFunction f, double rate, ref RateProblem problem, out double value, out Operand error)
+    {
+        value = f(ref arithmetic, rate, ref problem);
+        bool failed = arithmetic.Failed;
+        error = failed ? Operand.Of(arithmetic.Error) : default;
+        arithmetic = default;
+        return !failed;
+    }
+
+    private static Operand Found(FormulaEvaluator e, double rate)
+        => NotAboveMinusOne(ref e.Arithmetic, rate) ? Operand.Of(ExcelError.Number) : Settle(e, rate);
+
+    /// <summary>
+    /// MIRR (<c>42.09</c>, <c>42.0a</c>, and the native callback 18 of <c>12.02</c> for each value): the values above 0
+    /// discounted at the reinvestment rate and the rest at the finance rate, each by its own factor multiplied up for
+    /// every value, P = Σ vᵢ/(1 + rr)ⁱ and N = Σ vᵢ/(1 + fr)ⁱ; then (−P·(1 + rr)ⁿ/(1 + rr)/N)^(1/(n − 1)) − 1 by the
+    /// power operator. A value counts as above 0 when the top 16 bits of its double, taken as signed, are.
+    /// </summary>
+    private static Operand Mirr(FormulaEvaluator e, ReadOnlySpan<Operand> a)
+    {
+        var numbers = t_numbers ??= [];
+        if (!TryNumbers(e, a[..1], numbers, out var code))
+        {
+            return Operand.Of(code);
+        }
+
+        if (!TryNumber(e, a[1], out double finance, out var error) || !TryNumber(e, a[2], out double reinvest, out error))
+        {
+            return error;
+        }
+
+        ref var arithmetic = ref e.Arithmetic;
+        double financeFactor = 1, reinvestFactor = 1, positive = 0, negative = 0;
+        double financeGrowth = arithmetic.Add(1, finance), reinvestGrowth = arithmetic.Add(1, reinvest);
+        foreach (double value in numbers)
+        {
+            if ((short)(BitConverter.DoubleToInt64Bits(value) >> 48) > 0)
+            {
+                positive = arithmetic.Add(arithmetic.Divide(value, reinvestFactor), positive);
+            }
+            else
+            {
+                negative = arithmetic.Add(arithmetic.Divide(value, financeFactor), negative);
+            }
+
+            reinvestFactor = arithmetic.Multiply(reinvestFactor, reinvestGrowth);
+            financeFactor = arithmetic.Multiply(financeFactor, financeGrowth);
+        }
+
+        int n = numbers.Count;
+        if (n >= 65536)
+        {
+            return Operand.Of(ExcelError.Number);
+        }
+
+        double ratio = arithmetic.Divide(ExcelArithmetic.Negate(arithmetic.Divide(arithmetic.Multiply(positive, reinvestFactor), reinvestGrowth)), negative);
+        double power = arithmetic.Divide(1, n - 1);
+        return Settle(e, arithmetic.Subtract(arithmetic.Power(ratio, power), 1));
+    }
 }

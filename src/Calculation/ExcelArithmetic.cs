@@ -18,6 +18,17 @@ internal struct ExcelArithmetic
 
     public double Add(double a, double b) => Round(a + b);
 
+    /// <summary>
+    /// The interpreter's negation (CODE 1 <c>0x22fe</c> in 1.00): it flips the sign bit unless the top 16 bits are 0,
+    /// so −(+0) is +0 and −(−0) is +0 too.
+    /// </summary>
+    public static double Negate(double x) => (ushort)(BitConverter.DoubleToInt64Bits(x) >> 48) == 0 ? x : -x;
+
+    /// <summary>
+    /// The interpreter's sign test (CODE 1 <c>0x22ea</c>): the top 16 bits taken as a signed word, so −0 is negative.
+    /// </summary>
+    public static int Sign(double x) => Math.Sign((short)(BitConverter.DoubleToInt64Bits(x) >> 48));
+
     public double Subtract(double a, double b) => Round(a - b);
 
     public double Multiply(double a, double b) => Round(a * b);

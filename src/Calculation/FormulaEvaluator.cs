@@ -676,7 +676,7 @@ internal sealed class FormulaEvaluator
         if (Require(1))
         {
             var value = ToValue(_stack[_count - 1]);
-            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(-number) : ExcelValue.FromError(error));
+            _stack[_count - 1] = Operand.Of(TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromError(error));
         }
     }
 

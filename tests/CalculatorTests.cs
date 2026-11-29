@@ -207,6 +207,15 @@ public class CalculatorTests
     [InlineData("=TIME(0,0,86399)", "3FD84598153D0F8D")]  // held at 32767 seconds
     [InlineData("=DAY(-1)", "3FF0000000000000")]          // -1 day converts as 1: 1 January 1904
     [InlineData("=WEEKDAY(0)", "4018000000000000")]       // 1 January 1904 was a Friday
+    [InlineData("=RATE(10,-100,1000)", "3E3E01FFF4DDA400")] // the secant search stops once |FV - fv| <= 0.0001
+    [InlineData("=RATE(10,-100,1000,0,0,0)", "0000000000000000")] // -(+0) is +0 in Excel's negation
+    [InlineData("=RATE(10,,-100,200)", "3FB25FBF01F6C873")] // a missing pmt is 0
+    [InlineData("=RATE(1,0,-100,110)", "3FB9999999999990")]
+    [InlineData("=RATE(12,-1000,10000,0,0,5)", "3F9DEE162ADB5B09")]
+    [InlineData("=IRR({-100,\"a\",40,50})", "BFB0ADDF207B6185")] // text in an array is left out
+    [InlineData("=MIRR({-100,-200},0.1,0.1)", "BFF0000000000000")] // nothing above 0: -1
+    [InlineData("=MIRR({-100,200},-1,0.1)", "3FF0000000000000")]
+    [InlineData("=MIRR({-100,-0,50},0.1,0.1)", "BFD2BEC333018864")] // -0 is discounted at the finance rate
     public void ExcelsRules_GiveItsDoubles(string formula, string bits)
     {
         var value = Evaluate(formula);
@@ -227,6 +236,14 @@ public class CalculatorTests
     [InlineData("=ASIN(1.5)", ExcelError.Number)]
     [InlineData("=ATAN2(0,0)", ExcelError.DivideByZero)]
     [InlineData("=LN(0)", ExcelError.Number)]
+    [InlineData("=RATE(10,100,1000)", ExcelError.Number)] // no rate: 20 rounds without |f| <= 0.0001
+    [InlineData("=RATE(10,-100,1000,0,0,-1)", ExcelError.Value)] // a guess of -1 or less
+    [InlineData("=IRR({-100,30,40,50},-1)", ExcelError.Value)]
+    [InlineData("=IRR({-100,30,40,50},10)", ExcelError.Number)]
+    [InlineData("=IRR({-5000,1000,0,-50},0.2)", ExcelError.Number)] // the undivided sum tends to -5000, not 0
+    [InlineData("=IRR({0,0,0})", ExcelError.Number)]       // f the same at both points, even after a nudge
+    [InlineData("=MIRR({100,200},0.1,0.1)", ExcelError.DivideByZero)] // nothing at or below 0
+    [InlineData("=MIRR({-100},0.1,0.1)", ExcelError.DivideByZero)] // the power 1/(n - 1)
     public void ExcelsRules_GiveItsErrors(string formula, ExcelError error)
     {
         var value = Evaluate(formula);
@@ -245,6 +262,55 @@ public class CalculatorTests
     [InlineData("=ACOS(-1)", Math.PI)]
     public void ExcelsRules_GiveItsNumbers(string formula, double expected)
         => Assert.Equal(ExcelValue.FromNumber(expected), Evaluate(formula));
+
+    [Theory]
+    [InlineData("=IRR(F1:F6)", "3FC93AEF9D472324")]
+    [InlineData("=IRR(G1:G6)", "3FBDD3EF9D00A64A")]       // text, a blank and TRUE in the range are left out
+    [InlineData("=IRR(H1:H4)", "#VALUE!")]                // any error among the values
+    [InlineData("=IRR(J1)", "#NUM!")]
+    [InlineData("=MIRR(F1:F6,0.1,0.12)", "3FC533AEDD374ED0")]
+    [InlineData("=MIRR(G1:G6,0.1,0.12)", "3FBDFCD5B81E55D0")]
+    [InlineData("=MIRR(H1:H4,0.1,0.1)", "#DIV/0!")]       // MIRR keeps the error
+    public void Finance_OverRanges_IsExcels(string formula, string expected)
+    {
+        // Calc Finance: cash flows in F1:F6, text, a blank and TRUE in G1:G6, an error in H3, one value in J1.
+        var document = ExcelDocument.CreateWorksheet();
+        double[] flows = [-1000, 250, 300, 350, 400, 450];
+        for (int i = 0; i < flows.Length; i++)
+        {
+            document.Cells[$"F{i + 1}"].SetNumber(flows[i]);
+        }
+
+        document.Cells["G1"].SetNumber(-500);
+        document.Cells["G2"].SetText("x");
+        document.Cells["G4"].SetNumber(200);
+        document.Cells["G5"].SetBoolean(true);
+        document.Cells["G6"].SetNumber(400);
+        document.Cells["H1"].SetNumber(-100);
+        document.Cells["H2"].SetNumber(50);
+        document.Cells["H3"].SetFormula(ExcelFormula.Parse("=1/0"));
+        document.Cells["H4"].SetNumber(70);
+        document.Cells["J1"].SetNumber(-100);
+        var calculator = new ExcelCalculator(document);
+        calculator.Recalculate();
+        Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula, document), ExcelCellAddress.Parse("B1"), out var value));
+        string shown = value.Kind == ExcelValueKind.Number ? BitConverter.DoubleToInt64Bits(value.Number).ToString("X16") : value.ToString();
+        Assert.Equal(expected, shown);
+    }
+
+    [Theory]
+    [InlineData(0.0, "0000000000000000")]
+    [InlineData(-0.0, "0000000000000000")]
+    [InlineData(1.5, "BFF8000000000000")]
+    [InlineData(-2.0, "4000000000000000")]
+    public void UnaryMinus_NeverGivesNegativeZero(double operand, string bits)
+    {
+        // Excel's negation flips the sign only when the top 16 bits are not 0 (CODE 1 0x22fe in 1.00).
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetNumber(operand);
+        Assert.True(new ExcelCalculator(document).TryEvaluate(ExcelFormula.Parse("=-A1"), ExcelCellAddress.Parse("B1"), out var value));
+        Assert.Equal(bits, BitConverter.DoubleToInt64Bits(value.Number).ToString("X16"));
+    }
 
     [Theory]
     [InlineData("=D1 E1", "#NULL!")]                      // the compiler's memory error (27) for no cells
