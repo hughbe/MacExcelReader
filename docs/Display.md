@@ -248,7 +248,9 @@ edge, one under the heading row, and one at each column's right edge and each ro
 **Gridlines** (offset 27) are dotted in QuickDraw's `gray` pattern along each column's right edge and each row's
 bottom edge, from the headings to the scroll bars. The pattern lines up with the window's content area, rotated
 down by the pane's pattern phase (offsets 19–22, one for each pane): in a pane with phase 0 a dot is black where
-x + y is even. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
+x + y is even. Scrolling a pane subtracts the distance scrolled in pixels from its phase, modulo 8, with the
+distance limited to ±32,767 (`18.01`: rows × row height, or `0x7FFF` beyond 2,520 rows of 13 pixels), so a long
+jump of the thumb adds 7 whichever way it goes. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
 Monaco 9, so their dots fall on odd x + y.
 
 **Page breaks** (spec §14) are drawn over the gridline after the row or column each one stores, the bottom

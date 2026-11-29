@@ -165,6 +165,7 @@ release is given.
 **13. Section 6 — windows**
 
 * `18.01`: …and scrolling shifts the bytes with the rows
+* `18.01` in 1.00: …Each scroll subtracts the distance in pixels, modulo 8, but a distance beyond 32,767 pixels counts as 32,767
 * `22.02`: …every window of the document that shows it
 * `0f.40`: …lower panes, counting from 0. FREEZE.PANES stores it
 * `18.01`: …while the panes are frozen scrolling stops there
