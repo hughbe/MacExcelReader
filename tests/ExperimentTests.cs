@@ -1713,6 +1713,49 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    [Fact]
+    public void ChartRendering_PutsAnOddSpareTwipAboveTheChartArea()
+    {
+        // Where the window's drawing leaves the chart area an odd number of twips up and down, the spare twip is above
+        // it: the chart area's foot stands the top margin (the halved leftover, rounded down) up from the drawing's
+        // (docs/Display.md). The Geneva 9 windows were sized for it; drawn with the twip below, 39 windows differ.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var odd = new List<string>();
+        foreach (string line in File.ReadLines(ChartScreenIndex).Where(l => !l.StartsWith('#')))
+        {
+            var fields = line.Split('\t');
+            var document = ChartDocument.Load(TestData.SamplePath(fields[0]));
+            var chart = document.MainChart;
+            int leftover = document.ChartHeight - chart.ChartArea.Box.Height;
+            if (leftover % 2 == 0)
+            {
+                continue;
+            }
+
+            odd.Add(fields[0]);
+            Assert.Equal(leftover / 2, (int)chart.DrawingMargins.Top);
+            var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", fields[0] + ".png")));
+            var actual = Rendering.ChartRenderer.Render(document, fonts, title: fields[1]);
+            int differ = 0;
+            for (int y = 0; y < expected.Height; y++)
+            {
+                for (int x = 0; x < expected.Width; x++)
+                {
+                    differ += expected[x, y] != actual[x, y] ? 1 : 0;
+                }
+            }
+
+            Assert.True(differ == int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), $"{fields[0]}: {differ} pixels differ");
+        }
+
+        Assert.Contains("Draw Geneva 9 Window 01", odd);
+        Assert.True(odd.Count >= 12, $"{odd.Count} windows leave an odd twip");
+    }
+
     // The French Excel 1.01's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.01.txt), drawn as 1.01
     // draws them, with its own currency format (#,##0 $) and vertical text a W wide.
     public static TheoryData<string> ChartScreens101() => new(File.ReadLines(ChartScreenIndex101).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
@@ -1837,7 +1880,7 @@ public class ExperimentTests
     // release's save of a 1.00 sample, the French 1.01's included, which ran under Excel 1.04's System).
     private static (string Original, ExcelVersion Version, bool UnderSystem32) SampleOrigin(string path)
     {
-        string folder = path[..path.IndexOf('/')], release = folder["Excel ".Length..];
+        string release = SampleRelease(path);
         var version = release switch
         {
             "1.01" => ExcelVersion.Excel101,
@@ -1850,6 +1893,9 @@ public class ExperimentTests
         bool copy = release != "1.00" && (release == "1.03" ? file.EndsWith(suffix, StringComparison.Ordinal) : IsCopyOf100Sample(path, suffix));
         return copy ? (file[..^suffix.Length], version, true) : (file, version, release is "1.03" or "1.5");
     }
+
+    // The release whose folder holds a sample ("Excel 1.04/Draw Clock 1.04", with either separator, gives "1.04").
+    private static string SampleRelease(string path) => path[..path.IndexOfAny(['/', '\\'])]["Excel ".Length..];
 
     // Whether a sample is a later release's save of the Excel 1.00 sample of the same name less the suffix.
     private static bool IsCopyOf100Sample(string path, string suffix)
@@ -2334,7 +2380,7 @@ public class ExperimentTests
         var version = origin.Version;
         if (origin.UnderSystem32)
         {
-            if ((path.StartsWith("Excel 1.03/", StringComparison.Ordinal) ? System103Fonts : System15Fonts).Value is not { } system32)
+            if ((SampleRelease(path) == "1.03" ? System103Fonts : System15Fonts).Value is not { } system32)
             {
                 return;
             }
@@ -2386,7 +2432,7 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
-            && !path.StartsWith("Excel 1.00/", StringComparison.Ordinal)
+            && SampleRelease(path) != "1.00"
             && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
     }));
 
