@@ -1111,7 +1111,8 @@ public static class ChartRenderer
                     // A column's label is drawn even when the column is too short to draw.
                     if (format.PointLabels)
                     {
-                        labels.Add((s, i, centred && bar ? from + width : from + width / 2, centred ? (at + foot) / 2 : at, at < baseAt, centred));
+                        // The middle is each edge halved and the halves added (39.04), a twip short of it when both are odd.
+                        labels.Add((s, i, centred && bar ? from + width : from / 2 + (from + width) / 2, centred ? at / 2 + foot / 2 : at, at < baseAt, centred));
                     }
 
                     // A column no pixel wide is drawn a pixel wide; one no pixel high is not drawn.

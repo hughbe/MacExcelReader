@@ -110,4 +110,4 @@ Draw Labels Font Chicago 12	Test:F0_12 saved	0
 Draw Labels Font Geneva 24	Test:F3_24 saved	0
 Draw Labels Font Monaco	Test:F4_0 saved	0
 Draw Labels Font Monaco 24	Test:F4_24 saved	0
-Draw Labels Font Geneva 18	Test:F3_18 saved	16
+Draw Labels Font Geneva 18	Test:F3_18 saved	0

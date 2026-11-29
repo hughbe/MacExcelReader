@@ -53,8 +53,8 @@ The library targets .NET 9 and has no dependencies.
   ROM stretches them. It matches 74 windows captured from Excel 1.00's screen pixel for pixel, 18 each from Excel 1.03 and 1.5, split windows, page breaks and 24 sheets of random values included, and draws a
   window in about 0.2 ms whatever the sheet's size. `ChartRenderer` draws a chart's window the same way: axes,
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
-  hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches 111 of the 112 chart windows
-  captured from Excel 1.00 pixel for pixel, all 106 captured from Excel 1.03, and 109 of 110 from Excel 1.5. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
+  hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 112 chart windows
+  captured from Excel 1.00 pixel for pixel, all 106 captured from Excel 1.03, and all 110 from Excel 1.5. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
   does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
   gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for

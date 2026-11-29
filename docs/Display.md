@@ -798,7 +798,8 @@ its foot there, centred or its top there up and down.
 * An area's series label (`55.03`) is centred halfway up the series between its two middle categories, the
   middles of the tops and bases averaged (`55.02`'s mode 1), and shows the series' name.
 * A column's point label (`39.01`) stands 2 pixels above the column's end, centred on it, or below a column that
-  runs down; in a stacked chart of more than one series it is centred both ways on the middle of the column's own
+  runs down. Its middle is each edge halved, truncated, and the halves added (`39.04`), a twip short of the true
+  middle when both edges are odd, which can move the label a pixel (`Draw Labels Font Geneva 18`); in a stacked chart of more than one series it is centred both ways on the middle of the column's own
   part (`Draw Stacked Column Labels`), and a bar's is centred across the middle of its part with its foot on the
   bar's upper edge (`39.04`; `Draw Stacked Bar Labels`); a bar's starts 2 pixels beyond its end. A line or scatter point's label (`53.04`) starts 5 pixels
   right of the point, centred on it up and down. They show the value in its series' values format (spec §16.9;
@@ -845,9 +846,9 @@ has drop lines: its first series is black even then (`Draw Drop Lines Area`, `Dr
 it erases behind a line of text an eighth of the font's line height (ascent + descent + leading) further right
 (`33.0a`: a pixel for Geneva 9, two for Chicago 12), but like the rest of the text's drawing no further than its box,
 which `33.1d` clips to (`31.06`, as `33.1b` does in 1.00). A legend's or a title's box leaves room for the whole
-widening; a tick or data label's box is its text and a pixel of margin, so a pixel of it shows there whatever the
-font: Geneva 9 to 24, Chicago 12 and Monaco 12 and 24 alike (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`,
-`Monaco 24`, `Draw Labels Column Negative 1.5`). It lays a legend at the side out 120 twips wider (`5e.04` in
+widening; a tick label's box is its text and a pixel of margin, so a pixel of it shows there whatever the
+font: Geneva 9 to 24, Chicago 12 and Monaco 12 and 24 alike, where the category labels lie over a column that
+runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw Labels Column Negative 1.5`). It lays a legend at the side out 120 twips wider (`5e.04` in
 1.5, `57.04` in 1.00), and takes a value format of 19 or more from the sheet the series come from, when it is open:
 `PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). With these, every chart
 sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
@@ -857,8 +858,5 @@ captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixe
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* Where Excel puts a data label over a column that reaches the top of the plot area when the labels are large.
-  In `Draw Labels Font Geneva 18` (and its 1.5 save) the Geneva 18 label over the tallest column shows only its
-  foot, cut off at the top, and Excel draws it a pixel left of where the renderer does; the other labels match.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
