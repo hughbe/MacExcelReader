@@ -3776,4 +3776,84 @@ public class ExperimentTests
         var (window, ours) = (excel.Windows[0], ExcelDocument.Read(written!).Windows[0]);
         Assert.Equal((window.TopRow, window.LeftColumn, window.ActiveRow, window.ActiveColumn, window.GetPatternPhase(0)), (ours.TopRow, ours.LeftColumn, ours.ActiveRow, ours.ActiveColumn, ours.GetPatternPhase(0)));
     }
+
+    [Fact]
+    public void ExportText_IsWhatExcelSavedAsText()
+    {
+        // Excel 1.00's SAVE.AS of Save As Source with type 3 (tests/Data/Excel Exports/Save As Text): each row's values as
+        // displayed, tab-separated to the last column used, rows ending in carriage returns but the last.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Load("Excel 1.00/File Commands/Save As Source").ExportText(buffer);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As Text")), buffer.WrittenSpan.ToArray());
+    }
+
+    [Fact]
+    public void FileCommands_ReopenCancelAndCloseUnsavedAsExcelDid()
+    {
+        // Excel 1.00 (File Commands): OPEN of a document already open gave TRUE and left it in front; OPEN of a file it
+        // could not find put up the Open dialog, and cancelled gave an error, not #N/A, the macro going on (Open
+        // Missing); CLOSE of a new sheet given a value gave TRUE, unasked and unsaved.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=OPEN(\"Test:D\")", "=ISNA(OPEN(\"Test:Missing\"))", "=ISERROR(OPEN(\"Test:Missing\"))", "=NEW(1)", "=FORMULA(1)", "=CLOSE()", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros));
+        }
+
+        var sheet = ExcelDocument.CreateWorksheet();
+        var written = new List<string>();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, WriteFile = (name, _) => { written.Add(name); return true; } };
+        runner.Windows.AddRange(["Test:D", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal([true, false, true], [runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(1, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(2, 0)).Boolean]);
+        Assert.True(runner.GetMacroValue(new ExcelCellAddress(5, 0)).Boolean);
+        Assert.Equal(["Test:D", "Driver", "Worksheet1"], runner.Windows);
+        Assert.Same(sheet, runner.ActiveDocument);
+        Assert.Empty(written);
+        var excel = Load("Excel 1.00/File Commands/Open Missing");
+        Assert.Equal(("notNA", "ERR", 16.0), (excel.Cells["D2"].Value.Text, excel.Cells["D6"].Value.Text, excel.Cells["D10"].Value.Number));
+    }
+
+    [Fact]
+    public void WksExport_HasTheRecordsAndFormatsDocsWksDescribes()
+    {
+        // Excel 1.00's WKS export of WKS Formats Source (docs/Wks.md): BOF, RANGE, CALCMODE, PROTEC, WINDOW1, COLW1 for
+        // each column not 10 characters wide, the cells, EOF; each built-in number format's Lotus byte; label prefixes
+        // from the alignment; unlocked cells without bit 7; errors as +∞ and #N/A as −∞.
+        byte[] file = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats"));
+        var records = new List<(int Type, byte[] Body)>();
+        for (int i = 0; i + 4 <= file.Length;)
+        {
+            int type = BitConverter.ToUInt16(file, i), length = BitConverter.ToUInt16(file, i + 2);
+            records.Add((type, file[(i + 4)..(i + 4 + length)]));
+            i += 4 + length;
+        }
+
+        Assert.Equal([0x00, 0x06, 0x02, 0x24, 0x07, 0x08, 0x08, 0x08], records.Take(8).Select(r => r.Type));
+        Assert.Equal(0x01, records[^1].Type);
+
+        // The last cell, L19, ends the range; row r of D holds built-in format r (tests/Data/wks-formats.txt).
+        Assert.Equal((11, 18), (BitConverter.ToUInt16(records[1].Body, 4), BitConverter.ToUInt16(records[1].Body, 6)));
+
+        var cells = records.Where(r => r.Type is >= 0x0C and <= 0x10).ToDictionary(r => ((int)BitConverter.ToUInt16(r.Body, 3), (int)BitConverter.ToUInt16(r.Body, 1)), r => r);
+        byte[] formats = [0xF1, 0x80, 0x82, 0x80, 0x82, 0xA0, 0xA2, 0xB0, 0xB2, 0x92, 0xF9, 0xF2, 0xF3, 0xF4, 0xF8, 0xF7, 0xFC, 0xFB, 0xF9];
+        for (int row = 0; row < formats.Length; row++)
+        {
+            Assert.Equal(formats[row], cells[(row, 3)].Body[0]);
+        }
+
+        // Driver's SAVE after SAVE.AS as WKS wrote WKS again: a document keeps the type it was last saved as.
+        Assert.Equal(file, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats Saved")));
+
+        Assert.Equal("'^\"\\", string.Concat(Enumerable.Range(0, 4).Select(row => (char)cells[(row, 5)].Body[5])));
+        Assert.Equal(0x71, cells[(0, 7)].Body[0]);
+        for (int row = 0; row < 7; row++)
+        {
+            Assert.Equal(row == 6 ? double.NegativeInfinity : double.PositiveInfinity, BitConverter.ToDouble(cells[(row, 10)].Body, 5));
+        }
+    }
 }

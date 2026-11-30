@@ -491,14 +491,18 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
   or `Macro1` … from a count that closing does not lower (`Worksheet4` after two were closed). Excel's new
   worksheet has the library's new worksheet's settings (`New Worksheet`). A chart is not carried out.
 * `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
-  (`Test:F1 saved`).
-* `SAVE()` writes the active document under its title; `SAVE.AS(name, type)` under the name, normal (1) or SYLK
-  (2), and its window takes the name (`Worksheet2` saved as `Test:N1` is titled `Test:N1`).
-* `CLOSE()` closes the front window, the next coming to the front; Excel 1.5's `CLOSE(TRUE)` saves it first.
-  `FILE.DELETE(name)` deletes the file. Each gives TRUE.
+  (`Test:F1 saved`); one already open comes to the front. For a file it cannot find Excel puts up its Open dialog
+  ("Can't find …"), and cancelled, OPEN gives an error that is not #N/A, which one being **(unknown)** as Excel 1.00
+  has no ERROR.TYPE (`Open Missing`). The runner, with no one to find the file, gives that Cancel, as #VALUE!.
+* `SAVE()` writes the active document under its title, as the type it was last saved as (Driver's SAVE after
+  `SAVE.AS(…,4)` wrote WKS again); `SAVE.AS(name, type)` under the name, normal (1), SYLK (2, [SYLK](Sylk.md)), text
+  (3, [Text](Text.md)) or WKS (4, [WKS](Wks.md)), and its window takes the name (`Worksheet2` saved as `Test:N1` is
+  titled `Test:N1`).
+* `CLOSE()` closes the front window, the next coming to the front; Excel 1.5's `CLOSE(TRUE)` saves it first. In a
+  macro a changed document is closed without asking and without saving. `FILE.DELETE(name)` deletes the file. Each
+  gives TRUE.
 
-The runner does not carry out CLOSE of a document changed since it was saved with no save argument, which asks
-whether to save it, OPEN of a document already open or one its resolver lacks, or SAVE.AS of the other types.
+The runner does not carry out SAVE.AS as WKS (4), which the library does not write yet, or NEW of a chart.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one

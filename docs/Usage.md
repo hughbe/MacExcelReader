@@ -400,6 +400,7 @@ runner.Windows.AddRange(["Budget", "Macros"]);                   // the active d
 runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
 runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
+document.ExportText(buffer);   // as SAVE.AS's text type writes it: values as displayed, tabs and carriage returns
 runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
 ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT

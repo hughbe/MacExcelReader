@@ -11,14 +11,14 @@ specification it is built from. The library is unreleased, so its API can change
   from the application's resource fork), and `minivmac/` for running the harness by hand, the backup to
   `excel-test run`, which runs it headless in MAME in every release from 1.00 to 1.5 (`--excel 1.03`).
 - `docs/Spec.md`: the format. `docs/Display.md`: how Excel formats values and draws cells and windows.
-  `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`: Excel's SYLK export. `docs/ExcelBugs.md`: Excel's
+  `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`, `docs/Text.md`, `docs/Wks.md`: Excel's SYLK, text and WKS exports. `docs/ExcelBugs.md`: Excel's
   own bugs and quirks. `docs/Testing.md`: the harness and the results of every experiment run.
 
 ## Working on the format
 
 - The spec describes the file format and how it changes across releases: the bytes, what they mean, and the rules
   that decide what Excel writes. What Excel does beyond the bytes goes in a document of its own, not the spec:
-  display and drawing in `docs/Display.md`, calculation in `docs/Calculation.md`, SYLK export in `docs/Sylk.md`,
+  display and drawing in `docs/Display.md`, calculation in `docs/Calculation.md`, the exports in `docs/Sylk.md`, `docs/Text.md` and `docs/Wks.md`,
   and a new document for anything else of that kind. Those documents follow the spec's conventions and cite its
   sections as "spec §7".
 - Work from Excel 1.00 first: decompile 1.00's p-code and run experiments in Excel 1.00, then describe what

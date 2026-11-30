@@ -7,6 +7,8 @@ internal enum SaveFileType
 {
     Normal = 1,
     Sylk,
+    Text,
+    Wks,
 }
 
 /// <summary>NEW's argument: the kind of document it makes.</summary>
@@ -44,7 +46,9 @@ internal sealed partial class CommandSession
     private const string WorksheetTitle = "Worksheet", MacroSheetTitle = "Macro";
 
     // OPEN(name, update links): the document of that name, from the runner's DocumentResolver, in front under the name
-    // as given. A name already open, or one the resolver does not know, is not carried out.
+    // as given; one already open comes to the front. For a name the resolver does not know Excel puts up its Open
+    // dialog to find the file, and the runner, with no one to ask, answers Cancel: an error, not #N/A (`File
+    // Commands`; which error is (unknown), Excel 1.00 having no ERROR.TYPE).
     private Operand Open(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, _) = arguments;
@@ -53,7 +57,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        return OpenNamed(name) ? Operand.Of(true) : Operand.Missing;
+        return OpenNamed(name) ? Operand.Of(true) : Operand.Of(ExcelError.Value);
     }
 
     // OPEN.LINKS(name, …): each document named opened as OPEN opens it.
@@ -66,9 +70,14 @@ internal sealed partial class CommandSession
 
         foreach (var argument in arguments)
         {
-            if (!FormulaEvaluator.TryText(e.ToValue(argument), out string name, out _) || !OpenNamed(name))
+            if (!FormulaEvaluator.TryText(e.ToValue(argument), out string name, out _))
             {
                 return Operand.Missing;
+            }
+
+            if (!OpenNamed(name))
+            {
+                return Operand.Of(ExcelError.Value);
             }
         }
 
@@ -77,7 +86,25 @@ internal sealed partial class CommandSession
 
     private bool OpenNamed(string name)
     {
-        if (Runner.Windows.Exists(title => ExcelText.Equal(title, name)) || Runner.Resolve(name) is not { } document)
+        int open = Runner.Windows.FindIndex(title => ExcelText.Equal(title, name));
+        if (open >= 0)
+        {
+            // Already open: its window comes to the front (`File Commands`: OPEN of Test:D, in front, changed nothing).
+            string title = Runner.Windows[open];
+            if (Runner.DocumentTitled(title) is not { } shown)
+            {
+                return false;
+            }
+
+            StoreSelection();
+            Runner.RememberFront();
+            Runner.Windows.RemoveAt(open);
+            Runner.Windows.Insert(0, title);
+            Activate(shown);
+            return true;
+        }
+
+        if (Runner.Resolve(name) is not { } document)
         {
             return false;
         }
@@ -86,10 +113,11 @@ internal sealed partial class CommandSession
         return true;
     }
 
-    // SAVE(): the active document written under its window's title through the runner's WriteFile.
+    // SAVE(): the active document written under its window's title through the runner's WriteFile, as the type it was
+    // last saved as (`WKS Formats Saved`: Driver's SAVE after SAVE.AS as WKS wrote WKS again).
     private Operand Save()
     {
-        if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0 || !Write(Runner.Windows[0], document, SaveFileType.Normal))
+        if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0 || !Write(Runner.Windows[0], document, SavedType(document)))
         {
             return Operand.Missing;
         }
@@ -97,23 +125,28 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // SAVE.AS(name, type): the active document written under the name, as a normal file (1) or SYLK (2), its window
-    // taking the name (`File Commands`: Worksheet2 saved as Test:N1 is titled Test:N1).
+    // SAVE.AS(name, type): the active document written under the name, as a normal file (1), SYLK (2) or text (3), its
+    // window taking the name (`File Commands`: Worksheet2 saved as Test:N1 is titled Test:N1). WKS (4) is not carried
+    // out.
     private Operand SaveAs(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, typeArgument) = arguments;
         var type = SaveFileType.Normal;
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0
             || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _)
-            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Sylk, out type)
+            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Text, out type)
             || !Write(name, document, type))
         {
             return Operand.Missing;
         }
 
         Runner.Rename(Runner.Windows[0], name);
+        Runner.SavedTypes[document] = type;
         return Operand.Of(true);
     }
+
+    // The type a document was last saved as with SAVE.AS; normal for the rest.
+    private SaveFileType SavedType(ExcelDocument document) => Runner.SavedTypes.GetValueOrDefault(document, SaveFileType.Normal);
 
     private bool Write(string name, ExcelDocument document, SaveFileType type)
     {
@@ -124,15 +157,23 @@ internal sealed partial class CommandSession
 
         StoreSelection();
         byte[] bytes;
-        if (type == SaveFileType.Sylk)
+        if (type == SaveFileType.Normal)
         {
-            var buffer = new ArrayBufferWriter<byte>();
-            document.ExportSylk(buffer, Runner.Version);
-            bytes = buffer.WrittenSpan.ToArray();
+            bytes = document.ToArray();
         }
         else
         {
-            bytes = document.ToArray();
+            var buffer = new ArrayBufferWriter<byte>();
+            if (type == SaveFileType.Sylk)
+            {
+                document.ExportSylk(buffer, Runner.Version);
+            }
+            else
+            {
+                document.ExportText(buffer);
+            }
+
+            bytes = buffer.WrittenSpan.ToArray();
         }
 
         if (!write(name, bytes))
@@ -145,8 +186,8 @@ internal sealed partial class CommandSession
     }
 
     // CLOSE(save): closes the front window, the next coming to the front (`File Commands`). Excel 1.5's save TRUE saves
-    // it first. A document changed since it was last saved, with no save argument, asks whether to save it, which is
-    // not carried out.
+    // it first. In a macro Excel 1.00 does not ask whether to save a changed document: it closes it unsaved (`File
+    // Commands`: a new sheet given 1 and closed was not saved, and CLOSE gave TRUE).
     private Operand Close(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (saveArgument, _) = arguments;
@@ -156,7 +197,7 @@ internal sealed partial class CommandSession
         }
 
         bool? save = Logical(e, saveArgument);
-        if (save is true && !Write(Runner.Windows[0], document, SaveFileType.Normal) || save is null && Runner.Changed.Contains(document))
+        if (save is true && !Write(Runner.Windows[0], document, SavedType(document)))
         {
             return Operand.Missing;
         }
@@ -164,6 +205,7 @@ internal sealed partial class CommandSession
         StoreSelection();
         Runner.Forget(Runner.Windows[0]);
         Runner.Windows.RemoveAt(0);
+        Runner.ActiveDocument = null;
         Runner.Changed.Remove(document);
         Runner.FindMode = false;
         if (Runner.Windows.Count > 0 && Runner.DocumentTitled(Runner.Windows[0]) is { } next)
@@ -194,6 +236,7 @@ internal sealed partial class CommandSession
     private void Bring(string title, ExcelDocument document)
     {
         StoreSelection();
+        Runner.RememberFront();
         Runner.Windows.Insert(0, title);
         Runner.Remember(title, document);
         Activate(document);

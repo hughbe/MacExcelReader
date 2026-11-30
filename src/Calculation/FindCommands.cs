@@ -291,6 +291,7 @@ internal sealed partial class CommandSession
         {
             // The other document's window comes to the front.
             StoreSelection();
+            Runner.RememberFront();
             int index = Runner.Windows.FindIndex(title => Runner.DocumentTitled(title) == target.Document);
             if (index > 0)
             {

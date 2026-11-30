@@ -666,6 +666,53 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Writes the document as text, byte for byte as Excel 1.00's Save As does with the Text type (docs/Text.md): every
+    /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed (as
+    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument?)"/> gives it), in quotes with its quotes
+    /// doubled when it holds a quote or a comma, the cells of a row separated by tabs and the rows by carriage returns
+    /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
+    /// </summary>
+    /// <remarks>Like <see cref="Save(string)"/>, this first sets the grid size from the cells (spec §6.1).</remarks>
+    public void ExportText(IBufferWriter<byte> output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        UpdateExtent();
+        // The rows and columns Excel uses, the grid's margin left out (spec §6.1).
+        int lastRow = State.GridRows - 1, lastColumn = State.GridColumns - 1;
+        Span<byte> one = stackalloc byte[1];
+        for (int row = 0; row <= lastRow; row++)
+        {
+            if (row > 0)
+            {
+                one[0] = (byte)'\r';
+                output.Write(one);
+            }
+
+            for (int column = 0; column <= lastColumn; column++)
+            {
+                if (column > 0)
+                {
+                    one[0] = (byte)'\t';
+                    output.Write(one);
+                }
+
+                if (Cells.Find(row, column) is { HasValue: true } cell)
+                {
+                    string text = ExcelValueFormatter.FormatCell(cell, this);
+                    if (text.AsSpan().IndexOfAny('"', ',') >= 0)
+                    {
+                        text = "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+                    }
+
+                    var bytes = output.GetSpan(text.Length);
+                    int written = MacRoman.GetBytes(text, bytes);
+                    output.Advance(written);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Writes the document as SYLK to a stream (see <see cref="ExportSylk(IBufferWriter{byte}, ExcelVersion)"/>).
     /// </summary>
     public void ExportSylk(Stream stream, ExcelVersion version = ExcelVersion.Excel100)

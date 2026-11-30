@@ -96,6 +96,18 @@ public sealed class ExcelMacroRunner
 
     internal void Remember(string title, ExcelDocument document) => _byTitle[title] = document;
 
+    // The type each document was last saved as with SAVE.AS, which SAVE goes on using.
+    internal Dictionary<ExcelDocument, SaveFileType> SavedTypes { get; } = [];
+
+    // Remembers that the front window shows the active document, before another window comes in front of it.
+    internal void RememberFront()
+    {
+        if (Windows.Count > 0 && ActiveDocument is { } active)
+        {
+            _byTitle.TryAdd(Windows[0], active);
+        }
+    }
+
     internal void Forget(string title) => _byTitle.Remove(title);
 
     internal void Rename(string from, string to)
@@ -112,7 +124,12 @@ public sealed class ExcelMacroRunner
         }
     }
 
-    internal ExcelDocument? DocumentTitled(string title) => _byTitle.TryGetValue(title, out var document) ? document : Resolve(title);
+    // The document a window title shows: one the runner brought up, the active document for the front window, or what
+    // the resolver finds.
+    internal ExcelDocument? DocumentTitled(string title)
+        => _byTitle.TryGetValue(title, out var document) ? document
+            : Windows.Count > 0 && ExcelText.Equal(title, Windows[0]) && ActiveDocument is { } active ? active
+            : Resolve(title);
 
     /// <summary>
     /// Gets or sets what answers ALERT(message, type): given the message and type, true for OK. Without it ALERT is not
