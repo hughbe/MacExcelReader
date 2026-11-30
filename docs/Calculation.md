@@ -411,7 +411,9 @@ macro sheet is in `tests/Data/format-commands.txt`):
   text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label's spaces become underscores
   (`Total Sales` names `Total_Sales`); a label that is not text, or not then a name (a letter, then letters,
   digits, `.` and `_`, not reading as a reference or a logical value: `2nd`, `a-b`, `_ok`, `B2`, `R1C1`, `TRUE`),
-  names nothing (`Open Commands`, `Last Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
+  names nothing (`Open Commands`, `Last Commands`). The letters include the accented ones a name may hold (spec §11):
+  `Café`, `Élan`, `naïve`, `Œuvre`, `Ünit`, `Señor_Pay` are names, while labels starting `ß` or `Â` name nothing
+  (`Goto Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
 * `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
   Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
   them on every document it has open, and with manual calculation no longer recalculates after a change.
@@ -471,13 +473,19 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   Commands`: Z100 shows rows 82–100 and columns U–Z, Z102 after it rows 84–102, B2 after it rows 2–20 and columns
   B–G; AB40:AC45 rows 27–45 and columns X–AC; the union D1, F30 makes F30 active and shows rows 12–30). The rows
   that show are those GET.WINDOW counts, and each scroll moves the window's pattern phase (spec §13) by the pixels
-  scrolled right less those scrolled down. With no argument it does nothing.
+  scrolled right less those scrolled down. With no argument it does nothing. Text is a name or an R1C1 reference,
+  relative to the active cell: `"Rng"` and `"R100C26"` go to Z100, `"R[5]C[3]"` from A1 to D6, and A1 text or a name
+  the document lacks is an error that changes nothing. A reference on another document makes it the active one and
+  goes there the same way (`Goto Commands`). In a split window the upper-left pane scrolls, bounded by the split bars,
+  even to a cell another pane shows; with frozen panes (Excel 1.5) the lower-right one, from a pixel past each freeze
+  line, a target in the frozen rows or columns not scrolling it that way (`Goto Frozen`: Z100 shows rows 84–100 and
+  columns V–Z). The active pane's phase moves by both scrolls, the pane sharing its rows by the rows and the one
+  sharing its columns by the columns, split or not.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
 argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
-experiment has shown them, CREATE.NAMES of labels with letters past ASCII, or FORMULA.GOTO to text, to another
-document, or in a split or frozen window.
+experiment has shown them, FORMULA.GOTO of text naming another document, or with a split window's other panes active.
 
 Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
 the same results whenever the saved results were up to date.

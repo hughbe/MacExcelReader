@@ -3504,6 +3504,15 @@ public class ExperimentTests
     [InlineData("Last Commands/LM saved/Goto5", "Format Blank Input", "Goto Nothing")]
     [InlineData("Last Commands/LM saved/Goto6", "Format Blank Input", "Goto Further")]
     [InlineData("Last Commands/LM saved/Goto7", "Format Blank Input", "Goto Back")]
+    [InlineData("Goto Commands/GM saved/Acc", "Accented Names Input", "Names Accented")]
+    [InlineData("Goto Commands/GM saved/Txt1", "Goto Name Input", "Goto Name Text")]
+    [InlineData("Goto Commands/GM saved/Txt2", "Goto Name Input", "Goto R1C1 Text")]
+    [InlineData("Goto Commands/GM saved/Txt3", "Goto Name Input", "Goto A1 Text")]
+    [InlineData("Goto Commands/GM saved/Txt4", "Goto Name Input", "Goto Unknown Text")]
+    [InlineData("Goto Commands/GM saved/Txt5", "Goto Name Input", "Goto Relative Text")]
+    [InlineData("Goto Commands/GM saved/SplitA", "Split Both Input", "Goto Split Far")]
+    [InlineData("Goto Commands/GM saved/SplitB", "Split Both Input", "Goto Split Visible")]
+    [InlineData("Goto Commands/GM saved/SplitC", "Split Both Input", "Goto Split Lower")]
     public void EdgeCommands_DoWhatExcelDid(string macro, string input, string result)
     {
         // Excel 1.00 ran QM's macros (tests/Data/edge-commands.txt), each on its own sheet, each writing what every step
@@ -3517,8 +3526,9 @@ public class ExperimentTests
         // FORMULA.FIND in three ranges; EXTRACT over formatted cells and of "b" and "B"; BORDER on borders, and
         // CREATE.NAMES with a corner label. LM's (tests/Data/last-commands.txt) finished them: copied TRUE, FALSE and
         // errors pasted with operations, date series by fractions below 0, BORDER's outline over edges given FALSE,
-        // CREATE.NAMES of labels that are not names, and FORMULA.GOTO near and far, its scroll checked too. The runner
-        // leaves each sheet, its names, widths and selection as Excel did.
+        // CREATE.NAMES of labels that are not names, and FORMULA.GOTO near and far, its scroll checked too. GM's
+        // (tests/Data/goto-commands.txt) did CREATE.NAMES of accented labels and FORMULA.GOTO of text and in a split
+        // window. The runner leaves each sheet, its names, widths and selection as Excel did.
         string folder = macro.Contains('/') ? macro[..macro.LastIndexOf('/')] : "Edge Commands/QM saved";
         macro = macro[(macro.LastIndexOf('/') + 1)..];
         var macros = Load("Excel 1.00/" + folder);
@@ -3547,8 +3557,11 @@ public class ExperimentTests
         {
             var ours = sheet.Windows[0];
             Assert.Equal(
-                (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn, window.GetPatternPhase(0)),
-                (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.GetPatternPhase(0)));
+                (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn, window.TopRowLowerPanes, window.LeftColumnRightPanes),
+                (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.TopRowLowerPanes, ours.LeftColumnRightPanes));
+            Assert.Equal(
+                (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
+                (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
         }
     }
 
@@ -3658,5 +3671,38 @@ public class ExperimentTests
 
         var runner = new ExcelMacroRunner(Load("Excel 1.00/Last Commands/TM saved")) { ActiveDocument = ExcelDocument.CreateWorksheet() };
         Assert.False(runner.Run("T1"));
+    }
+
+    [Theory]
+    [InlineData("Far", "Frozen Panes Input", "Goto Frozen Far")]
+    [InlineData("Near", "Frozen Panes Input", "Goto Frozen Near")]
+    [InlineData("Inside", "Frozen Panes Input", "Goto Frozen Inside")]
+    [InlineData("Back", "Frozen Panes Input", "Goto Frozen Back")]
+    [InlineData("Far", "Split 1.5 Input", "Goto Split Far 1.5")]
+    [InlineData("Back", "Split 1.5 Input", "Goto Split Back 1.5")]
+    [InlineData("Far", "Blank 1.5 Input", "Goto Far 1.5")]
+    [InlineData("Back", "Blank 1.5 Input", "Goto Back 1.5")]
+    public void FormulaGoto_ScrollsAsExcel15Did(string macro, string input, string result)
+    {
+        // Excel 1.5 ran FZM's FORMULA.GOTOs (to Z100, A1, E9, and Z100 then D6; tests/Data/goto-frozen.txt) on Frozen
+        // Panes, whose lower-right pane is active, on a split window and on a new one. The runner selects and scrolls
+        // the same pane by the same rows, columns and pattern phases.
+        var macros = Load("Excel 1.5/Goto Frozen/FZM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.5/Goto Frozen/" + result);
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        var (window, ours) = (excel.Windows[0], sheet.Windows[0]);
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+        Assert.Equal(
+            (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn),
+            (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn));
+        Assert.Equal(
+            (window.TopRowLowerPanes, window.BottomRowLowerPanes, window.LeftColumnRightPanes, window.RightColumnRightPanes, window.LastWholeColumnRightPanes),
+            (ours.TopRowLowerPanes, ours.BottomRowLowerPanes, ours.LeftColumnRightPanes, ours.RightColumnRightPanes, ours.LastWholeColumnRightPanes));
+        Assert.Equal(
+            (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
+            (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
     }
 }

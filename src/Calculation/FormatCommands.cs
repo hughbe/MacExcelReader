@@ -443,8 +443,8 @@ internal sealed partial class CommandSession
     }
 
     // Defines the name a label cell holds as an area, its spaces made underscores (Total Sales is Total_Sales); a label
-    // that is not text, or not a name (2nd, a-b, _ok, B2, R1C1, TRUE), names nothing (`Last Commands`). False for a
-    // label with letters past ASCII, which no experiment has shown.
+    // that is not text, or not a name (2nd, a-b, _ok, B2, R1C1, TRUE, ßeta, Âge), names nothing (`Last Commands`, `Goto
+    // Commands`).
     private bool NameFromLabel(ExcelCalculator active, int row, int column, CellArea area)
     {
         if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Text } label)
@@ -453,11 +453,6 @@ internal sealed partial class CommandSession
         }
 
         string text = label.Text!.Replace(' ', '_');
-        if (!System.Text.Ascii.IsValid(text))
-        {
-            return false;
-        }
-
         if (!IsLabelName(text))
         {
             return true;
@@ -482,18 +477,18 @@ internal sealed partial class CommandSession
         }
     }
 
-    // Whether text is a name CREATE.NAMES makes: a letter, then letters, digits, periods and underscores, not reading as
-    // a reference or a logical value.
+    // Whether text is a name CREATE.NAMES makes: a letter (an accented one among them, Café, Élan, Œuvre), then letters,
+    // digits, periods and underscores, not reading as a reference or a logical value.
     private static bool IsLabelName(string text)
     {
-        if (text.Length == 0 || !char.IsAsciiLetter(text[0]) || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
+        if (text.Length == 0 || !(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0])) || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
         {
             return false;
         }
 
         foreach (char c in text)
         {
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_'))
+            if (!char.IsAsciiLetterOrDigit(c) && !NameKey.IsAccentedLetter(c) && c is not ('.' or '_'))
             {
                 return false;
             }
