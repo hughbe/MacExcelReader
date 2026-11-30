@@ -67,6 +67,54 @@ public sealed class ExcelMacroRunner
     public List<string> Windows { get; } = [];
 
     /// <summary>
+    /// Gets the documents the runner knows by their window titles: those NEW and OPEN brought up (Worksheet2, the name
+    /// OPEN was given), and those whose titles SAVE.AS changed. A title in <see cref="Windows"/> missing here is looked up
+    /// through <see cref="DocumentResolver"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, ExcelDocument> DocumentsByTitle => _byTitle;
+
+    private readonly Dictionary<string, ExcelDocument> _byTitle = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets or sets what writes the files SAVE, SAVE.AS and CLOSE save: given the name and the file's bytes (a document
+    /// as <see cref="ExcelDocument.ToArray"/> writes it, or SYLK for SAVE.AS's type 2), true when written. Without it
+    /// those commands are not carried out.
+    /// </summary>
+    public Func<string, byte[], bool>? WriteFile { get; set; }
+
+    /// <summary>Gets or sets what deletes the file FILE.DELETE names, true when deleted. Without it FILE.DELETE is not carried out.</summary>
+    public Func<string, bool>? DeleteFile { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many worksheets NEW has made, which numbers the next (Worksheet2 after 1); Excel starts with
+    /// Worksheet1.
+    /// </summary>
+    public int WorksheetsCreated { get; set; } = 1;
+
+    /// <summary>Gets or sets how many macro sheets NEW has made, which numbers the next (Macro1 after 0).</summary>
+    public int MacroSheetsCreated { get; set; }
+
+    internal void Remember(string title, ExcelDocument document) => _byTitle[title] = document;
+
+    internal void Forget(string title) => _byTitle.Remove(title);
+
+    internal void Rename(string from, string to)
+    {
+        int index = Windows.FindIndex(title => ExcelText.Equal(title, from));
+        if (index >= 0)
+        {
+            Windows[index] = to;
+        }
+
+        if (_byTitle.Remove(from, out var document) || (document = ActiveDocument) is not null)
+        {
+            _byTitle[to] = document;
+        }
+    }
+
+    internal ExcelDocument? DocumentTitled(string title) => _byTitle.TryGetValue(title, out var document) ? document : Resolve(title);
+
+    /// <summary>
     /// Gets or sets what answers ALERT(message, type): given the message and type, true for OK. Without it ALERT is not
     /// carried out.
     /// </summary>
@@ -185,7 +233,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument or
             FunctionNumber.Sort or FunctionNumber.DataFind or FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev or
             FunctionNumber.Extract or FunctionNumber.DataDelete or FunctionNumber.FormulaFind or FunctionNumber.FormulaFindNext or
-            FunctionNumber.FormulaFindPrev or FunctionNumber.Table or FunctionNumber.FormulaGoto;
+            FunctionNumber.FormulaFindPrev or FunctionNumber.Table or FunctionNumber.FormulaGoto or FunctionNumber.New or
+            FunctionNumber.Open or FunctionNumber.OpenLinks or FunctionNumber.Save or FunctionNumber.SaveAs or FunctionNumber.Close or
+            FunctionNumber.FileDelete;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -353,6 +403,20 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Table(arguments, active);
             case FunctionNumber.FormulaGoto:
                 return FormulaGoto(arguments, active);
+            case FunctionNumber.New:
+                return New(e, arguments);
+            case FunctionNumber.Open:
+                return Open(e, arguments);
+            case FunctionNumber.OpenLinks:
+                return OpenLinks(e, arguments);
+            case FunctionNumber.Save:
+                return Save();
+            case FunctionNumber.SaveAs:
+                return SaveAs(e, arguments);
+            case FunctionNumber.Close:
+                return Close(e, arguments);
+            case FunctionNumber.FileDelete:
+                return FileDelete(e, arguments);
             default:
                 return Operand.Missing;
         }

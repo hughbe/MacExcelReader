@@ -3705,4 +3705,75 @@ public class ExperimentTests
             (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
             (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
     }
+
+    [Fact]
+    public void FileCommands_DoWhatExcelDid()
+    {
+        // Excel 1.00's Driver ran NEW, SAVE.AS (normal and SYLK), CLOSE, OPEN, SAVE, OPEN.LINKS and FILE.DELETE on R,
+        // with WINDOWS() after each (tests/Data/file-commands.txt): each command gives what Excel's gave, and the files
+        // written are what Excel wrote (File Commands).
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "file-commands.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Test:F1 saved"] = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File F1 Input")),
+            ["Test:F2 saved"] = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File F2 Input")),
+        };
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File R Input")));
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = name => disk.TryGetValue(name, out var bytes) ? ExcelDocument.Read(bytes) : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+            DeleteFile = name => disk.Remove(name),
+        };
+        runner.Windows.AddRange(["Test:R", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.False(disk.ContainsKey("Test:N2"));
+        var saved = ExcelDocument.Read(disk["Test:F1 saved"]);
+        AssertSameCells(Load("Excel 1.00/File Commands/Opened And Saved"), saved, (row, column) => (row, column) == (3, 1));
+        var created = ExcelDocument.Read(disk["Test:N1"]);
+        AssertSameCells(Load("Excel 1.00/File Commands/New Worksheet"), created);
+        Assert.Equal(Convert.ToHexString(Load("Excel 1.00/File Commands/New Worksheet").State.RawData[0x042..0x256]), Convert.ToHexString(created.State.RawData[0x042..0x256]));
+    }
+
+    [Fact]
+    public void FormulaGoto_OnAnotherDocumentMakesItActive()
+    {
+        // Excel 1.00 ran GM's Other on OS (Goto Commands): FORMULA.GOTO('Test:OT saved'!$Z$100), FORMULA of its result
+        // and SAVE. OT came to the front, went to Z100, took TRUE there and was saved.
+        var macros = Load("Excel 1.00/Goto Commands/GM saved");
+        var source = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var target = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        byte[]? written = null;
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = source,
+            DocumentResolver = name => name == "Test:OT saved" ? target : null,
+            WriteFile = (name, bytes) => { written = name == "Test:OT saved" ? bytes : written; return true; },
+        };
+        runner.Windows.AddRange(["Test:OS", "Test:OT saved", "Test:GM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Other"));
+        Assert.Same(target, runner.ActiveDocument);
+        Assert.Equal("Test:OT saved", runner.Windows[0]);
+        var excel = Load("Excel 1.00/Goto Commands/Goto Other Target");
+        AssertSameCells(excel, ExcelDocument.Read(written!), (row, column) => (row, column) == (3, 1));
+        var (window, ours) = (excel.Windows[0], ExcelDocument.Read(written!).Windows[0]);
+        Assert.Equal((window.TopRow, window.LeftColumn, window.ActiveRow, window.ActiveColumn, window.GetPatternPhase(0)), (ours.TopRow, ours.LeftColumn, ours.ActiveRow, ours.ActiveColumn, ours.GetPatternPhase(0)));
+    }
 }

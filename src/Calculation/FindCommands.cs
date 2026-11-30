@@ -287,7 +287,21 @@ internal sealed partial class CommandSession
             selection[i] = new ExcelRange(areas[i].FirstRow, areas[i].FirstColumn, areas[i].LastRow, areas[i].LastColumn);
         }
 
-        Runner.ActiveDocument = target.Document;
+        if (target.Document != Runner.ActiveDocument)
+        {
+            // The other document's window comes to the front.
+            StoreSelection();
+            int index = Runner.Windows.FindIndex(title => Runner.DocumentTitled(title) == target.Document);
+            if (index > 0)
+            {
+                string title = Runner.Windows[index];
+                Runner.Windows.RemoveAt(index);
+                Runner.Windows.Insert(0, title);
+            }
+
+            Runner.ActiveDocument = target.Document;
+        }
+
         Runner.Selection = selection;
         Runner.ActiveCell = new ExcelCellAddress(last.FirstRow, last.FirstColumn);
         Runner.Changed.Add(target.Document);

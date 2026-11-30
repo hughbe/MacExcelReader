@@ -399,6 +399,9 @@ var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, Document
 runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
 runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
 runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
+runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
+runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
+ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT
 runner.Mac.DocumentFolder = name => "Test";
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done

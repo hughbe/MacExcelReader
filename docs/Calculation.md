@@ -482,6 +482,24 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   columns V–Z). The active pane's phase moves by both scrolls, the pane sharing its rows by the rows and the one
   sharing its columns by the columns, split or not.
 
+The file commands were run by Excel 1.00's Driver on a worksheet, `WINDOWS()` recorded after each (`File Commands`,
+`tests/Data/file-commands.txt`). Excel keeps its windows front to back, and so does `ExcelMacroRunner.Windows`; the
+runner reads documents through its `DocumentResolver`, and writes and deletes files through `WriteFile` and
+`DeleteFile`:
+
+* `NEW(type)` brings up a new worksheet (1) or macro sheet (3) in front, active, named `Worksheet2`, `Worksheet3` …
+  or `Macro1` … from a count that closing does not lower (`Worksheet4` after two were closed). Excel's new
+  worksheet has the library's new worksheet's settings (`New Worksheet`). A chart is not carried out.
+* `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
+  (`Test:F1 saved`).
+* `SAVE()` writes the active document under its title; `SAVE.AS(name, type)` under the name, normal (1) or SYLK
+  (2), and its window takes the name (`Worksheet2` saved as `Test:N1` is titled `Test:N1`).
+* `CLOSE()` closes the front window, the next coming to the front; Excel 1.5's `CLOSE(TRUE)` saves it first.
+  `FILE.DELETE(name)` deletes the file. Each gives TRUE.
+
+The runner does not carry out CLOSE of a document changed since it was saved with no save argument, which asks
+whether to save it, OPEN of a document already open or one its resolver lacks, or SAVE.AS of the other types.
+
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
 argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
@@ -677,6 +695,6 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the file, window, print and chart commands: a function macro that uses one keeps its saved result, and
+  not above: the window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
