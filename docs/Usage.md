@@ -400,7 +400,6 @@ runner.Windows.AddRange(["Budget", "Macros"]);                   // the active d
 runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
 runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
-document.ExportText(buffer);   // as SAVE.AS's text type writes it: values as displayed, tabs and carriage returns
 runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
 ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT
@@ -501,6 +500,22 @@ document.ExportSylk(output);
 
 The `O` record carries the document's reference style and calculation mode. These are global settings in Excel,
 so its own export shows whatever was in effect when it ran.
+
+## Exporting text and WKS
+
+`ExportText` writes what Save As's text type writes ([Text](Text.md)): each row's values as displayed, separated by
+tabs, rows ending in carriage returns. `ExportWks` writes what its WKS type writes ([WKS](Wks.md)): a Lotus 1-2-3
+worksheet, with formulas translated into Lotus's where Lotus has the functions and written as their values where it
+does not. It returns false when something could not be written as it is, where Excel warns.
+
+```csharp
+var text = new ArrayBufferWriter<byte>();
+document.ExportText(text);                    // give it Finder type TEXT
+
+var wks = new ArrayBufferWriter<byte>();
+bool complete = document.ExportWks(wks);      // give it Finder type LWKS; false if a formula became its value,
+                                              // a label was cut or a name was left out
+```
 
 ## Charts
 

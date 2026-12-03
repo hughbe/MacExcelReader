@@ -72,6 +72,14 @@ the relative-column flag instead of from the offset, so a name defined with a re
 up is written `R[+16381]C[-2]` rather than `R[-3]C[-2]`, while one with an absolute column is right (`R[-1]C2`;
 `Relative Names` sample).
 
+## WKS export folds negated constants wrongly (Excel 1.00)
+
+When the WKS export negates an argument or takes 1 from it ([WKS](Wks.md)), it changes a whole-number constant in
+place (`72.1a` in 1.00). It swaps the constant's bytes to Lotus's order with a sign-extending shift, so the high
+byte of a result that is negative or above 127 comes out `FF`: `FV($C4,A1,2)` should have −2 (`FEFF`) and has −1
+(`FFFF`) (`WKS Mapping 03`). The same code also mishandles a negated `NA()`, a constant of −32768 and a deleted
+area (`2B`), cases no sample reaches. The library writes the right value.
+
 ## SIGN(-0) is −1 (Excel 1.00)
 
 Excel folds a minus sign into a number constant, so `=SIGN(-0)` stores negative zero (`1F 80 00 00 00 00 00 00 00`),

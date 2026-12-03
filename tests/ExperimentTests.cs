@@ -3856,4 +3856,76 @@ public class ExperimentTests
             Assert.Equal(row == 6 ? double.NegativeInfinity : double.PositiveInfinity, BitConverter.ToDouble(cells[(row, 10)].Body, 5));
         }
     }
+
+    [Fact]
+    public void ExportWks_IsWhatExcelSavedAsWks()
+    {
+        // Excel 1.00's SAVE.AS of Save As Source with type 4 (tests/Data/Excel Exports/Save As WKS): values, formats, a
+        // label too long, formulas translated and one written as its value.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.False(Load("Excel 1.00/File Commands/Save As Source").ExportWks(buffer));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As WKS")), buffer.WrittenSpan.ToArray());
+    }
+
+    [Theory]
+    [InlineData("02")]
+    [InlineData("03")]
+    [InlineData("04")]
+    [InlineData("05")]
+    [InlineData("06")]
+    public void ExportWks_TranslatesFormulasAsExcelDid(string part)
+    {
+        // Excel 1.00 saved each part of the formula list as WKS (tests/Data/Excel Exports/WKS Mapping nn): every
+        // operator and function Lotus has, translated, reordered or folded, and the rest written as values.
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"WKS Mapping {part} Input")));
+        byte[] excel = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", $"WKS Mapping {part}"));
+        if (part == "02")
+        {
+            // References to a document that is not there, which Excel tried when it opened the sheet: an error, +∞.
+            foreach (var row in (int[])[55, 56])
+            {
+                sheet.Cells[row, 1].Formula!.SetResult(ExcelValue.FromError(ExcelError.Reference));
+            }
+        }
+        else if (part == "03")
+        {
+            // FV($C4,A1,2) in B62: Excel folds the negated 2 into −1 (docs/ExcelBugs.md); the writer gives −2.
+            int at = excel.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x05, 0xFF, 0xFF, 0x01, 0x02, 0x00, 0xC6, 0xBF]);
+            Assert.True(at > 0);
+            excel[at + 1] = 0xFE;
+        }
+
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.False(sheet.ExportWks(buffer));
+        Assert.Equal(Convert.ToHexString(excel), Convert.ToHexString(buffer.WrittenSpan));
+    }
+
+    [Fact]
+    public void SaveAsWks_WritesWhatExcelDid()
+    {
+        // Excel 1.00's Driver formatted WKS Formats Input and saved it with SAVE.AS(…,4) (tests/Data/wks-formats.txt):
+        // the runner, carrying out the same commands, writes the same file.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "wks-formats.txt")).Where(l => !l.StartsWith('#')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "WKS Formats Input"))),
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Windows.AddRange(["WKS Formats Input", "Driver"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("TRUE", runner.GetMacroValue(new ExcelCellAddress(lines.Length - 1, 0)).ToString());
+        Assert.Equal(Convert.ToHexString(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats"))), Convert.ToHexString(disk["WKF"]));
+    }
 }

@@ -64,6 +64,9 @@ The library targets .NET 9 and has no dependencies.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
+- **Text and WKS export.** `ExportText` and `ExportWks` write a sheet as Excel 1.00's Save As writes text and
+  Lotus 1-2-3 WKS, byte for byte, formulas translated into Lotus's (checked against Excel's exports of every 1.00
+  function, operator and format).
 - **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 

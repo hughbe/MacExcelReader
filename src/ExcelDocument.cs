@@ -713,6 +713,24 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Writes the document as a Lotus 1-2-3 release 1A worksheet, byte for byte as Excel 1.00's Save As does with
+    /// the WKS type (docs/Wks.md): the grid but its margin, column widths, the names Lotus can hold, and each formula
+    /// Lotus can express translated, any other as its value. Give the file Finder type <c>LWKS</c>.
+    /// </summary>
+    /// <remarks>Like <see cref="Save(string)"/>, this first sets the grid size from the cells (spec §6.1).</remarks>
+    /// <returns>
+    /// False when something could not be written as it is, where Excel warns: a formula written as its value, a label
+    /// cut to 240 characters, or a name left out.
+    /// </returns>
+    public bool ExportWks(IBufferWriter<byte> output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        using var writer = new WksWriter(this, output);
+        writer.Write();
+        return writer.Complete;
+    }
+
+    /// <summary>
     /// Writes the document as SYLK to a stream (see <see cref="ExportSylk(IBufferWriter{byte}, ExcelVersion)"/>).
     /// </summary>
     public void ExportSylk(Stream stream, ExcelVersion version = ExcelVersion.Excel100)

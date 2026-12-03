@@ -53,7 +53,7 @@
     <Content Include="Data\Macro Get Input">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Data\Sort Input;Data\Database Input;Data\Extract Formulas Input;Data\Extract Unique Input;Data\Computed Criteria Input;Data\Paste Operations Input;Data\Formula Find Input;Data\Paste Formulas Input;Data\Extract Case Input;Data\Border Names Input;Data\Typed Formats Input;Data\Paste Logical Input;Data\Label Names Input;Data\Goto Name Input;Data\Accented Names Input;Data\Split Both Input;Data\Goto Other Input;Data\Blank 1.5 Input;Data\Frozen Panes Input;Data\Split 1.5 Input;Data\File F1 Input;Data\File F2 Input;Data\File R Input;Data\file-commands.txt;Data\Excel Exports\*">
+    <Content Include="Data\Sort Input;Data\Database Input;Data\Extract Formulas Input;Data\Extract Unique Input;Data\Computed Criteria Input;Data\Paste Operations Input;Data\Formula Find Input;Data\Paste Formulas Input;Data\Extract Case Input;Data\Border Names Input;Data\Typed Formats Input;Data\Paste Logical Input;Data\Label Names Input;Data\Goto Name Input;Data\Accented Names Input;Data\Split Both Input;Data\Goto Other Input;Data\Blank 1.5 Input;Data\Frozen Panes Input;Data\Split 1.5 Input;Data\File F1 Input;Data\File F2 Input;Data\File R Input;Data\file-commands.txt;Data\Excel Exports\*;Data\WKS * Input;Data\wks-formats.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Data\Format * Input">

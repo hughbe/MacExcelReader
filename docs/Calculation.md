@@ -502,7 +502,7 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
   macro a changed document is closed without asking and without saving. `FILE.DELETE(name)` deletes the file. Each
   gives TRUE.
 
-The runner does not carry out SAVE.AS as WKS (4), which the library does not write yet, or NEW of a chart.
+The runner does not carry out NEW of a chart.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one

@@ -125,16 +125,16 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // SAVE.AS(name, type): the active document written under the name, as a normal file (1), SYLK (2) or text (3), its
-    // window taking the name (`File Commands`: Worksheet2 saved as Test:N1 is titled Test:N1). WKS (4) is not carried
-    // out.
+    // SAVE.AS(name, type): the active document written under the name, as a normal file (1), SYLK (2), text (3) or WKS
+    // (4), its window taking the name (`File Commands`: Worksheet2 saved as Test:N1 is titled Test:N1). What WKS cannot
+    // hold Excel reports once, in an alert whose default button goes on, so a macro's SAVE.AS still gives TRUE.
     private Operand SaveAs(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, typeArgument) = arguments;
         var type = SaveFileType.Normal;
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0
             || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _)
-            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Text, out type)
+            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type)
             || !Write(name, document, type))
         {
             return Operand.Missing;
@@ -164,13 +164,17 @@ internal sealed partial class CommandSession
         else
         {
             var buffer = new ArrayBufferWriter<byte>();
-            if (type == SaveFileType.Sylk)
+            switch (type)
             {
-                document.ExportSylk(buffer, Runner.Version);
-            }
-            else
-            {
-                document.ExportText(buffer);
+                case SaveFileType.Sylk:
+                    document.ExportSylk(buffer, Runner.Version);
+                    break;
+                case SaveFileType.Text:
+                    document.ExportText(buffer);
+                    break;
+                default:
+                    document.ExportWks(buffer);
+                    break;
             }
 
             bytes = buffer.WrittenSpan.ToArray();
