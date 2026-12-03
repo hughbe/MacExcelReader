@@ -402,6 +402,7 @@ runner.Input = (prompt, type, title) => "12";                    // type is Exce
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
 runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
 ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
+ChartDocument chart = runner.ChartsByTitle["Chart1"];             // NEW(2)'s charts; ActiveChart while in front
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT
 runner.Mac.DocumentFolder = name => "Test";
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
@@ -547,6 +548,16 @@ To build a chart, give each series its source document and references, as Excel 
 var newChart = ChartDocument.Create(ChartType.ColumnOrBar);
 newChart.Series.Add(ChartSeries.Create("Sales", [1, 3, 2], "Data", "R2C1:R2C3", categoriesReference: "R1C1:R1C3"));
 newChart.Save("Sales Chart");
+```
+
+Or chart a range of a sheet as Excel's New does ([Calculation](Calculation.md), "Command macros"): the range divides
+into series along its rows or columns, with names and categories from its labels, each series titled with the
+sheet's window title. `SetValueFormat` and `SetCategoryFormat` set a series' number format with its Microsoft Chart
+class and sub-code, as Excel saves them:
+
+```csharp
+var fromSheet = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:D4"), "Sales");
+fromSheet.Series[0].SetValueFormat(6);   // $#,##0.00: class 4, sub-code 2
 ```
 
 A scale field marked automatic holds what Excel worked out when it last drew the chart. After changing the data,

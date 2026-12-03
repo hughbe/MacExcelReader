@@ -489,7 +489,7 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
 
 * `NEW(type)` brings up a new worksheet (1) or macro sheet (3) in front, active, named `Worksheet2`, `Worksheet3` …
   or `Macro1` … from a count that closing does not lower (`Worksheet4` after two were closed). Excel's new
-  worksheet has the library's new worksheet's settings (`New Worksheet`). A chart is not carried out.
+  worksheet has the library's new worksheet's settings (`New Worksheet`). `NEW(2)` charts the selection (below).
 * `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
   (`Test:F1 saved`); one already open comes to the front. For a file it cannot find Excel puts up its Open dialog
   ("Can't find …"), and cancelled, OPEN gives an error that is not #N/A, which one being **(unknown)** as Excel 1.00
@@ -502,7 +502,46 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
   macro a changed document is closed without asking and without saving. `FILE.DELETE(name)` deletes the file. Each
   gives TRUE.
 
-The runner does not carry out NEW of a chart.
+`NEW(2)` makes a chart of the active sheet's selection: of the area holding the active cell, which may not be whole
+rows or columns (`34.00` in 1.00). It gives TRUE, even for one blank or text cell, and brings the chart up in front,
+active, titled `Chart1`, `Chart2` … from a count that closing does not lower; CLOSE brings the sheet back, and SAVE and
+SAVE.AS (normal only) write the chart. Driver charted ranges of two sheets and saved each chart (`New Charts`,
+`tests/Data/new-charts.txt` and `new-chart-types.txt`), and `ChartDocument.CreateFromRange` makes each as Excel did, but
+for what Excel works out when it draws the chart (spec §16.5). The range divides into series along its rows or its
+columns, the first cell along each perhaps the series' name and the first row or column perhaps the categories
+(`34.03` in 1.00). A cell is a label when it holds text or a number in a date format (`34.04`, [Display](Display.md)):
+
+* One row: one series in the row. Its first cell is the name when the row has two cells or more and it is a label.
+* One column: one series in the column, the first cell its name when it is a label.
+* A blank top-left cell: the first row and column are both labels, and the series run along the rows when the range
+  has no more rows than columns, along the columns otherwise.
+* Otherwise Excel looks along the first row, after the corner, for a label; finding one makes that row labels and takes
+  it off the rows counted. It then does the same down the first column, which takes it off the columns. When just one
+  of the labels found is a date, the series run across it: along the rows when the row's label is the date. Otherwise
+  they run along the rows when the rows counted are no more than the columns. When neither has a label but the corner
+  is one, it names the first series: the first column holds the names when the series run along the rows, the first
+  row when they run along the columns.
+
+The labels across the series are its categories and those along it the names: with series along the rows, the first
+row holds the categories and the first column the names. The categories span the first row or column of the whole
+range, less the corner when there are names, and each series' values the rest of its row or column. Every reference
+is R1C1 text of an area, `R2C2:R2C2` for one cell, on the sheet's window title (`Test:N`).
+
+A series takes these values from its cells (spec §16.9):
+
+* Values: a number as it is, TRUE and FALSE as 1 and 0, and text, a blank or an error as 0 (`Values Of Each Type`).
+* Categories: text when any of the cells holds text, otherwise numbers, dates among them (`Date Categories`, `Mixed
+  Categories`); with no categories, none, and Excel plots 1, 2, 3 ….
+* The name, and text categories: the cell's text; a number as its format shows it (`1.50`, `1/2/84`); TRUE as `1`, an
+  error as `0`; a blank as nothing (`Error And Blank Names`). TRUE and errors among text categories are **(inferred)**
+  from names.
+* The labels: the name followed by `.X` and `.Y`.
+* Number formats: the format the values' cells share and the categories' share, a blank cell counting as General, or
+  63 when they differ (`Mixed Value Formats`); custom formats keep their index.
+
+Every new chart in the experiments had the same window, its contents 200 by 310 pixels at (73, 17), and the drawing
+size that leaves less the scroll bars (spec §16.6); `CreateFromRange` gives it that. How Excel places the window
+with other windows open is **(unknown)**.
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
@@ -702,3 +741,7 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   not above: the window, print and chart commands: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
+* Recalculation after a change of only what the change touches: the runner recalculates the whole document, so a
+  formula whose saved result was out of date takes its result in the runner and keeps the old one in Excel (D35's
+  `=2+3`, saved as 0 by the sheet builder, which Excel charted as 0 in `Values Of Each Type`).
+* Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.

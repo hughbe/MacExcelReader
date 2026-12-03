@@ -25,14 +25,20 @@ internal enum NewDocumentType
 internal sealed partial class CommandSession
 {
     // NEW(type): a new worksheet (1) or macro sheet (3) in front, named Worksheet2, Worksheet3 … or Macro1 … from a
-    // count that closing does not lower. A chart, which needs data selected, is not carried out.
+    // count that closing does not lower; or a chart (2) of the active area of the selection, Chart1, Chart2 … (`New
+    // Charts`).
     private Operand New(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (typeArgument, _) = arguments;
         var type = NewDocumentType.Worksheet;
-        if (typeArgument.IsGiven() && !TryCode(e, typeArgument, NewDocumentType.Worksheet, NewDocumentType.MacroSheet, out type) || type == NewDocumentType.Chart)
+        if (typeArgument.IsGiven() && !TryCode(e, typeArgument, NewDocumentType.Worksheet, NewDocumentType.MacroSheet, out type))
         {
             return Operand.Missing;
+        }
+
+        if (type == NewDocumentType.Chart)
+        {
+            return NewChart();
         }
 
         bool macro = type == NewDocumentType.MacroSheet;
@@ -43,7 +49,28 @@ internal sealed partial class CommandSession
     }
 
     // The names Excel gives new documents, before their number.
-    private const string WorksheetTitle = "Worksheet", MacroSheetTitle = "Macro";
+    private const string WorksheetTitle = "Worksheet", MacroSheetTitle = "Macro", ChartTitle = "Chart";
+
+    // NEW(2): a chart of the selection's active area, in front. Whole rows and columns, which Excel cuts to the cells
+    // in use, are not carried out.
+    private Operand NewChart()
+    {
+        if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        var area = Runner.Selection[ActiveArea()];
+        if (area.RowCount == ExcelCellGrid.MaxRows || area.ColumnCount == ExcelCellGrid.MaxColumns)
+        {
+            return Operand.Missing;
+        }
+
+        var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0]);
+        StoreSelection();
+        Runner.ShowChart(ChartTitle + ++Runner.ChartsCreated, chart);
+        return Operand.Of(true);
+    }
 
     // OPEN(name, update links): the document of that name, from the runner's DocumentResolver, in front under the name
     // as given; one already open comes to the front. For a name the resolver does not know Excel puts up its Open
@@ -91,6 +118,13 @@ internal sealed partial class CommandSession
         {
             // Already open: its window comes to the front (`File Commands`: OPEN of Test:D, in front, changed nothing).
             string title = Runner.Windows[open];
+            if (Runner.ChartTitled(title) is { } chart)
+            {
+                StoreSelection();
+                Runner.ShowChart(title, chart);
+                return true;
+            }
+
             if (Runner.DocumentTitled(title) is not { } shown)
             {
                 return false;
@@ -117,6 +151,11 @@ internal sealed partial class CommandSession
     // last saved as (`WKS Formats Saved`: Driver's SAVE after SAVE.AS as WKS wrote WKS again).
     private Operand Save()
     {
+        if (Runner.ActiveChart is { } chart)
+        {
+            return WriteChart(Runner.Windows[0], chart) ? Operand.Of(true) : Operand.Missing;
+        }
+
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0 || !Write(Runner.Windows[0], document, SavedType(document)))
         {
             return Operand.Missing;
@@ -132,6 +171,20 @@ internal sealed partial class CommandSession
     {
         var (nameArgument, typeArgument) = arguments;
         var type = SaveFileType.Normal;
+        if (Runner.ActiveChart is { } chart)
+        {
+            // A chart saves only as a chart.
+            if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string chartName, out _)
+                || typeArgument.IsGiven() && (!TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type) || type != SaveFileType.Normal)
+                || !WriteChart(chartName, chart))
+            {
+                return Operand.Missing;
+            }
+
+            Runner.Rename(Runner.Windows[0], chartName);
+            return Operand.Of(true);
+        }
+
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0
             || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _)
             || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type)
@@ -189,36 +242,47 @@ internal sealed partial class CommandSession
         return true;
     }
 
+    private bool WriteChart(string name, Charts.ChartDocument chart) => Runner.WriteFile is { } write && write(name, chart.ToArray());
+
     // CLOSE(save): closes the front window, the next coming to the front (`File Commands`). Excel 1.5's save TRUE saves
     // it first. In a macro Excel 1.00 does not ask whether to save a changed document: it closes it unsaved (`File
     // Commands`: a new sheet given 1 and closed was not saved, and CLOSE gave TRUE).
     private Operand Close(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (saveArgument, _) = arguments;
-        if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0)
+        if (Runner.Windows.Count == 0 || Runner.ActiveDocument is null && Runner.ActiveChart is null)
         {
             return Operand.Missing;
         }
 
         bool? save = Logical(e, saveArgument);
-        if (save is true && !Write(Runner.Windows[0], document, SavedType(document)))
+        if (save is true && !(Runner.ActiveChart is { } chart ? WriteChart(Runner.Windows[0], chart) : Write(Runner.Windows[0], Runner.ActiveDocument!, SavedType(Runner.ActiveDocument!))))
         {
             return Operand.Missing;
         }
 
         StoreSelection();
+        if (Runner.ActiveDocument is { } document)
+        {
+            Runner.Changed.Remove(document);
+        }
+
         Runner.Forget(Runner.Windows[0]);
         Runner.Windows.RemoveAt(0);
         Runner.ActiveDocument = null;
-        Runner.Changed.Remove(document);
+        Runner.ActiveChart = null;
         Runner.FindMode = false;
-        if (Runner.Windows.Count > 0 && Runner.DocumentTitled(Runner.Windows[0]) is { } next)
+        if (Runner.Windows.Count > 0)
         {
-            Activate(next);
-        }
-        else
-        {
-            Runner.ActiveDocument = null;
+            string front = Runner.Windows[0];
+            if (Runner.ChartTitled(front) is { } nextChart)
+            {
+                Runner.ShowChart(front, nextChart);
+            }
+            else if (Runner.DocumentTitled(front) is { } next)
+            {
+                Activate(next);
+            }
         }
 
         return Operand.Of(true);
@@ -270,16 +334,21 @@ internal sealed partial class CommandSession
         window.Selection.AddRange(Runner.Selection);
         window.ActiveRow = (ushort)Runner.ActiveCell.Row;
         window.ActiveColumn = (byte)Runner.ActiveCell.Column;
+        window.ActiveArea = (ushort)ActiveArea();
+    }
+
+    // The selected area that holds the active cell (the last, where areas overlap).
+    private int ActiveArea()
+    {
         int area = 0;
         for (int i = 0; i < Runner.Selection.Count; i++)
         {
-            var range = Runner.Selection[i];
-            if (range.FirstRow <= Runner.ActiveCell.Row && Runner.ActiveCell.Row <= range.LastRow && range.FirstColumn <= Runner.ActiveCell.Column && Runner.ActiveCell.Column <= range.LastColumn)
+            if (Runner.Selection[i].Contains(Runner.ActiveCell))
             {
                 area = i;
             }
         }
 
-        window.ActiveArea = (ushort)area;
+        return area;
     }
 }

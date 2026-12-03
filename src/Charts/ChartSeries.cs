@@ -149,6 +149,41 @@ public sealed class ChartSeries
     /// </summary>
     public int GetValueFormat(int version) => (version & 8) != 0 ? ValueFormatIndex : FormatFromClass(ValueFormatClass, ValueFormatSubCode);
 
+    /// <summary>
+    /// Gets the format index Excel saves for a reference whose cells have different formats (header words 14 and 16).
+    /// </summary>
+    public const int MixedFormats = 63;
+
+    /// <summary>
+    /// Sets the categories' format as Excel saves it: the Excel format index, and Microsoft Chart's format class and
+    /// sub-code for it (spec §16.9).
+    /// </summary>
+    public void SetCategoryFormat(int index)
+    {
+        CategoryFormatIndex = index;
+        (CategoryFormatClass, CategoryFormatSubCode) = ClassOfFormat(index);
+    }
+
+    /// <summary>Sets the values' format as Excel saves it, likewise.</summary>
+    public void SetValueFormat(int index)
+    {
+        ValueFormatIndex = index;
+        (ValueFormatClass, ValueFormatSubCode) = ClassOfFormat(index);
+    }
+
+    // The Microsoft Chart format class and sub-code Excel saves for an Excel format: the built-in number, currency and
+    // percent formats keep their class, with sub-code 2 for the forms with decimals; every other format is General.
+    private static (int Class, int SubCode) ClassOfFormat(int index) => index switch
+    {
+        1 or 3 => (1, 0),
+        2 or 4 => (1, 2),
+        5 => (4, 0),
+        6 => (4, 2),
+        7 => (5, 0),
+        8 => (5, 2),
+        _ => (2, 0),
+    };
+
     // Microsoft Chart's format class and sub-code as an Excel format: a sub-code of 0 picks the format without
     // decimals. Classes 6 and 7 set none; Excel 1.00 then took 0.00 (`Format Class` samples).
     private static int FormatFromClass(int formatClass, int subCode) => formatClass switch

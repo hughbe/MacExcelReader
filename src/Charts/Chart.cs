@@ -459,6 +459,31 @@ public sealed class Chart
 
         return chart;
     }
+
+    /// <summary>
+    /// Creates the chart record Excel 1.00 makes for a new chart (spec §16.5, "A new chart"): a column chart with
+    /// 50% cluster spacing, crossing tick marks, tick labels and legend in Geneva 9, a vertical legend in a white box,
+    /// and the default series format with automatic line, area and marker. The fields Excel works out when it draws
+    /// the chart (the category count, margins, boxes, tick lengths and positions, and the automatic scale) are 0.
+    /// </summary>
+    public static Chart CreateNew() => new(Convert.FromHexString(NewRecord));
+
+    // Excel 1.00's new chart record by section, as its 34 New charts in the experiments have it.
+    private const string NewRecord =
+        "040000010000000000000032000000000000" + // 0: header: automatic series distribution, column, spacing 50
+        "000000000000" + // 18: built for the file
+        "00000C000000F0000000000000000000" + // 24: chart area
+        "3018000100C000000000000000010C0400000C2400000C00" + // 40: category axis
+        "3018000100C000000000000000010C0400000C2400000C00" + // 64: value axis
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000F8000000" + // 88: value scale, all automatic
+        "01800100000000000C000000F00000000000000000006406000100C000010C000005F0090000000000000000" + // 132: crossing, plot area, legend
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" + // 176: zero
+        "00000C0000000C00" + // 254: drop and hi-lo lines
+        "00000000" + // 262: pointer, text count
+        "00054004000000006040000100C000000C00030900000C000000F000000000000000000000054004000000000000" + // 266: text object -2
+        "00054004000000006050000100C000000C00030900000C000000F000000000000000000000054004000000000000" + // 312: text object -1
+        "0000000000000000" + // 358: pointer, counts
+        "00010C0000000000B0000000"; // 366: default series format
 }
 
 /// <summary>

@@ -3928,4 +3928,125 @@ public class ExperimentTests
         Assert.Equal("TRUE", runner.GetMacroValue(new ExcelCellAddress(lines.Length - 1, 0)).ToString());
         Assert.Equal(Convert.ToHexString(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats"))), Convert.ToHexString(disk["WKF"]));
     }
+
+    [Theory]
+    [InlineData("new-charts.txt", "New Charts Input", "Test:N")]
+    [InlineData("new-chart-types.txt", "New Chart Types Input", "Test:M")]
+    public void NewCharts_AreWhatExcelMade(string commands, string input, string title)
+    {
+        // Excel 1.00's Driver charted ranges of each input with NEW(2) and saved each chart (tests/Data/new-charts.txt,
+        // new-chart-types.txt): the runner gives each command Excel's result, and makes each chart as Excel made it but
+        // for what Excel works out when it draws the chart.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", commands)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input))),
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Windows.AddRange([title, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+            if (lines[i] is [var save, _, var sample])
+            {
+                string name = save["=SAVE.AS(\"".Length..^"\")".Length];
+                var ours = ChartDocument.Read(disk[name]);
+                if (sample == "Values Of Each Type")
+                {
+                    // D35's =2+3 had never been calculated (the sheet builder saves 0). Excel 1.00's FORMULA commands
+                    // before it recalculated only what they touched, so Excel charted the 0; the runner recalculates
+                    // the whole sheet after a change (docs/Calculation.md) and charts 5.
+                    Assert.Equal(5, ours.Series[1].Values[2].ToDouble());
+                    ours.Series[1].Values[2] = MicrosoftDecimal.FromDouble(0);
+                }
+
+                AssertSameNewChart(ChartDocument.Load(SamplePath("Excel 1.00/New Charts/" + sample)), ours);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("New Chart C1", "D1:F3")]
+    [InlineData("New Chart C2", "E2:F3")]
+    [InlineData("New Chart C3", "H1:I5")]
+    [InlineData("New Chart C4", "K1:M1")]
+    public void CreateFromRange_IsWhatNewMade(string sample, string range)
+    {
+        // Excel 1.00's NEW(2) of four ranges of the File Commands experiment's sheet D, which was not saved; its cells
+        // are those the charts show: names down D2:D3 and categories along E1:F1 around numbers, numbers alone, two
+        // columns and a single row.
+        var sheet = ExcelDocument.CreateWorksheet();
+        (string Cell, object Value)[] cells =
+        [
+            ("D2", "x"), ("D3", "y"), ("E1", "Jan"), ("F1", "Feb"), ("E2", 1), ("F2", 2), ("E3", 3), ("F3", 4),
+            ("K1", 5), ("L1", 6), ("M1", 7),
+        ];
+        foreach (var (cell, value) in cells)
+        {
+            if (value is string text)
+            {
+                sheet.Cells[cell].SetValue(text);
+            }
+            else
+            {
+                sheet.Cells[cell].SetValue((int)value);
+            }
+        }
+
+        for (int row = 0; row < 5; row++)
+        {
+            sheet.Cells[row, 7].SetValue(10 + row);
+            sheet.Cells[row, 8].SetValue(20 + row);
+        }
+
+        AssertSameNewChart(ChartDocument.Load(SamplePath("Excel 1.00/File Commands/" + sample)), ChartDocument.Read(ChartDocument.CreateFromRange(sheet, ExcelRange.Parse(range), "Test:D").ToArray()));
+    }
+
+    // The chart record's fields Excel works out when it draws a chart (spec §16.5), which a chart it has not drawn
+    // leaves 0: the category count, the narrowing, the margins, the chart area's box, each axis's tick length and
+    // positions, the automatic scale's minimum, maximum, units and crossing, the plot area's box, and two pointers and the series word
+    // count, which are written from memory.
+    private static readonly (int Offset, int Length)[] s_drawnFields =
+        [(4, 1), (6, 2), (14, 4), (36, 4), (46, 6), (70, 6), (88, 40), (130, 2), (146, 8), (358, 4)];
+
+    private static void AssertSameNewChart(ChartDocument excel, ChartDocument ours)
+    {
+        Assert.Equal((excel.Version, excel.Signature, excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight, excel.PageSetup is null),
+            (ours.Version, ours.Signature, ours.WindowTop, ours.WindowLeft, ours.WindowHeight, ours.WindowWidth, ours.ChartWidth, ours.ChartHeight, ours.PageSetup is null));
+        var (record, ourRecord) = (excel.MainChart.Record.ToArray(), ours.MainChart.Record.ToArray());
+        foreach (var (offset, length) in s_drawnFields)
+        {
+            Array.Clear(record, offset, length);
+            Array.Clear(ourRecord, offset, length);
+        }
+
+        Assert.Equal(Convert.ToHexString(record), Convert.ToHexString(ourRecord));
+        Assert.Equal(excel.Charts.Count, ours.Charts.Count);
+        Assert.Equal(excel.MainChart.SeriesWords, ours.MainChart.SeriesWords);
+        Assert.Equal(excel.Series.Count, ours.Series.Count);
+        for (int i = 0; i < excel.Series.Count; i++)
+        {
+            var (s, t) = (excel.Series[i], ours.Series[i]);
+            // Header bytes 22 to 25 are pointers left over from memory (spec §16.9).
+            Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
+            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.SourceMarker, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
+                (t.Name, t.FirstLabel, t.SecondLabel, t.SourceMarker, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
+            Assert.Equal(s.CategoryTexts, t.CategoryTexts);
+            Assert.Equal(s.CategoryValues.Select(v => v.ToDouble()), t.CategoryValues.Select(v => v.ToDouble()));
+            Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
+        }
+    }
 }

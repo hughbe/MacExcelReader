@@ -91,6 +91,21 @@ public sealed class ChartDocument
         return document;
     }
 
+    /// <summary>
+    /// Creates the chart Excel 1.00's New makes of a range of a sheet (docs/Calculation.md, "New charts"): a column
+    /// chart whose series run along the rows or the columns, with names and categories taken from the first column or
+    /// row when they hold labels, each series keeping a copy of its values and its references to the sheet.
+    /// </summary>
+    /// <param name="sheet">The sheet the range is on.</param>
+    /// <param name="range">The cells to chart.</param>
+    /// <param name="sheetTitle">The sheet's window title, which the series name as their document (<c>Test:Sales</c>).</param>
+    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentException.ThrowIfNullOrEmpty(sheetTitle);
+        return NewChart.Create(sheet, range, sheetTitle);
+    }
+
     /// <summary>Reads a chart document from a file.</summary>
     public static ChartDocument Load(string path) => Read(File.ReadAllBytes(path));
 

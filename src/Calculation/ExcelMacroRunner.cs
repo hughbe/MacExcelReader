@@ -48,6 +48,11 @@ public sealed class ExcelMacroRunner
         set
         {
             _active = value;
+            if (value is not null)
+            {
+                ActiveChart = null;
+            }
+
             ActiveCell = default;
             Selection = [new ExcelRange(0, 0, 0, 0)];
         }
@@ -94,6 +99,38 @@ public sealed class ExcelMacroRunner
     /// <summary>Gets or sets how many macro sheets NEW has made, which numbers the next (Macro1 after 0).</summary>
     public int MacroSheetsCreated { get; set; }
 
+    /// <summary>Gets or sets how many charts NEW has made, which numbers the next (Chart1 after 0).</summary>
+    public int ChartsCreated { get; set; }
+
+    /// <summary>
+    /// Gets the charts NEW made, by their window titles (Chart1, or the name SAVE.AS gave). While one is in front it is
+    /// <see cref="ActiveChart"/> and <see cref="ActiveDocument"/> is null.
+    /// </summary>
+    public IReadOnlyDictionary<string, Charts.ChartDocument> ChartsByTitle => _charts;
+
+    private readonly Dictionary<string, Charts.ChartDocument> _charts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Gets the chart in the front window, or null when a sheet is in front.</summary>
+    public Charts.ChartDocument? ActiveChart { get; internal set; }
+
+    // Brings a chart's window to the front, active.
+    internal void ShowChart(string title, Charts.ChartDocument chart)
+    {
+        RememberFront();
+        int open = Windows.FindIndex(window => ExcelText.Equal(window, title));
+        if (open >= 0)
+        {
+            Windows.RemoveAt(open);
+        }
+
+        Windows.Insert(0, title);
+        _charts[title] = chart;
+        ActiveDocument = null;
+        ActiveChart = chart;
+    }
+
+    internal Charts.ChartDocument? ChartTitled(string title) => _charts.GetValueOrDefault(title);
+
     internal void Remember(string title, ExcelDocument document) => _byTitle[title] = document;
 
     // The type each document was last saved as with SAVE.AS, which SAVE goes on using.
@@ -108,7 +145,11 @@ public sealed class ExcelMacroRunner
         }
     }
 
-    internal void Forget(string title) => _byTitle.Remove(title);
+    internal void Forget(string title)
+    {
+        _byTitle.Remove(title);
+        _charts.Remove(title);
+    }
 
     internal void Rename(string from, string to)
     {
@@ -116,6 +157,12 @@ public sealed class ExcelMacroRunner
         if (index >= 0)
         {
             Windows[index] = to;
+        }
+
+        if (_charts.Remove(from, out var chart))
+        {
+            _charts[to] = chart;
+            return;
         }
 
         if (_byTitle.Remove(from, out var document) || (document = ActiveDocument) is not null)

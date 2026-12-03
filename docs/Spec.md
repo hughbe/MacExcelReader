@@ -1808,7 +1808,15 @@ charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library ch
 |-------:|---------|
 | 0 | Not used |
 | 1 | Pattern; **0 = line not shown** |
-| 2 | Word: bits 15–12: weight (below) |
+| 2 | Word: weight and flags (below) |
+
+Line format word at offset 2, and the area format's word at offset 2:
+
+| Bits | Meaning |
+|-----:|---------|
+| 15–12 | Weight (below) |
+| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)** |
+| 9–0 | Not used |
 
 Line weight:
 
@@ -1822,8 +1830,10 @@ Line weight:
 
 | Offset | Meaning |
 |-------:|---------|
+| 0 | Not used |
 | 1 | Border pattern (0 = none) |
-| 2 | Word: bits 15–12: border weight |
+| 2 | Word: border weight and flags, as the line format's (above) |
+| 4 | Not used |
 | 5 | Background pattern (0 = none) |
 | 6 | Word of flags (below) |
 | 8 | Four words: the box as top, left, height and width, in twips, worked out when the chart is drawn. The chart area's is (0, 0, height, width) of the drawing rectangle (§16.5); the plot area's is relative to it. `PROFIT CHART`'s chart area is (0, 0, 4784, 9075) and its plot area (996, 1336, 2824, 7213). |
@@ -1834,7 +1844,9 @@ Area format word at offset 6:
 |-----:|---------|
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
+| 13–12 | Both set in every area format of a chart New makes; their meaning is **(unknown)** |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
+| 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
 Pattern bytes index Excel's 15 patterns, in the order the Patterns dialogs show them, with 0 meaning
 invisible. "Automatic" is a separate flag where the object supports it. The patterns are 8-byte QuickDraw
@@ -1909,6 +1921,29 @@ automatic text (flags `0x6040`), the point template also showing its value (`0x6
 `05 40 04` at 37–39, and object −1 the same with `60 50` at 8 (`Draw Excel Column`). With both blank, as early
 library charts had them, Excel labels a series or point with the series' name in the System font.
 
+**A new chart.** New makes the same record whatever the range (34 charts, the `New Charts` and `File Commands`
+samples): a column chart with these bytes, in words. The fields worked out when the chart is drawn (the category
+count, the narrowing, the margins, the chart and plot areas' boxes, the axes' tick lengths and positions, and the
+automatic scale's minimum, maximum, units and crossing) stay 0 until Excel draws it; the pointers at 130 and 358 are
+left over from memory, and 360 holds the number of series.
+
+| Offset | Words | Fields |
+|-------:|---|---|
+| 0 | `0400 0001 0000 0000 0000 0032 0000 0000 0000` | Header: automatic series distribution, column chart, cluster spacing 50 |
+| 18 | `0000 0000 0000` | Built for the file |
+| 24 | `0000 0C00 0000 F000 0000 0000 0000 0000` | Chart area: no border, no background |
+| 40 | `3018 0001 00C0 0000 0000 0000 0001 0C04 0000 0C24 0000 0C00` | Category axis |
+| 64 | the same | Value axis |
+| 88 | 20 words of 0, `F800 0000` | Value-axis scale, all automatic |
+| 132 | `0180 0100 0000 0000 0C00 0000 F000 0000 0000 0000 0000 6406 0001 00C0 0001 0C00 0005 F009 0000 0000 0000 0000` | Category-axis options, plot area and legend |
+| 176 | 39 words of 0 | |
+| 254 | `0000 0C00 0000 0C00` | Drop lines and hi-lo lines, not shown |
+| 262 | `0000 0000` | No text objects |
+| 266 | `0005 4004 0000 0000 6040 0001 00C0 0000 0C00 0309 0000 0C00 0000 F000 0000 0000 0000 0000 0005 4004 0000 0000 0000` | Built-in text object −2 |
+| 312 | as at 266 with `6050` for `6040` | Built-in text object −1 |
+| 358 | `0000 0000 0000 0000` | No data-point formats |
+| 366 | `0001 0C00 0000 0000 B000 0000` | Default series format |
+
 **Chart header** (18 bytes):
 
 | Offset | Meaning |
@@ -1932,7 +1967,7 @@ Header word 0:
 | 13 | Stacked |
 | 12 | Bars (horizontal) rather than columns |
 | 11 | Vary colours by category |
-| 10 | Overlay only: automatic series distribution |
+| 10 | Automatic series distribution: an overlay's, and set in every chart New makes, where on a main chart it has no known effect |
 | 9–2 | Overlay only: the first series in the overlay chart |
 
 Chart type:
@@ -2253,8 +2288,8 @@ Each series is:
 | n × 8 bytes, or n strings | First array, `n` = point count: decimal numbers, or `n` Pascal strings for a text series (type 3). A numeric array shorter than `n` is padded with 1, 2, 3 … |
 | n × 8 bytes | Second array, decimal numbers; the strings follow it |
 | Pascal string | Series name |
-| 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). |
-| | Source document: `0x00` if none; otherwise the three bytes `02 1B 06` |
+| 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). A series New makes from a sheet has the series name as the first part and `X` and `Y` as the second (`Sales.X`, `Sales.Y`; `.X` and `.Y` with no name). |
+| Pascal string | Source marker: empty (`00`) in every series of the charts Excel made itself in the samples (`PROFIT CHART`, `BREAK CHART`, the charts New made), with or without a source document. The library's charts have `1B 06` (the bytes `02 1B 06`), which Excel keeps when it saves them; what it means is **(unknown)**. |
 | Pascal string | Name of the source document. Excel 1.x plots only data on a document: a series without one opens and draws in Excel 1.00, but its SERIES formula shows bytes left over from memory as the document name. |
 | Pascal string | Second reference, the values, **as formula text** in R1C1 form without `=` or the document (`R26C7:R37C7` in `PROFIT CHART`, whose document is `BREAKEVEN`). An empty reference gets a short string left over from memory when Excel saves (5 bytes in every chart Excel 1.00 re-saved in the experiments). |
 | Pascal string | First reference, the categories, likewise. Excel shows an empty one held as literal text (header word 14) as just the document name: `=SERIES("S1",Data!,Data!R2C1:R2C3,1)`. |
@@ -2274,7 +2309,7 @@ Microsoft Chart.
 | 8 | 2 words | 60, 60 |
 | 14 † | word | How the first reference is held, and the first array's number format (below) |
 | 16 † | word | The same for the second reference and array |
-| 22 | 2 words | Copied from the series structure |
+| 22 | 2 words | Copied from the series structure: pointers, left over from memory |
 | 26 | 4 × 8 bytes | Four decimal numbers, all 1.0 |
 | 60 † | 2 words | Point count, twice |
 | 64 | 4 bytes | 0, 1, 1, 0 (byte 66 † is used for date series) |
@@ -2302,8 +2337,8 @@ Series words 14 and 16:
 
 | Bits | Meaning |
 |-----:|---------|
-| 15–14 | How the reference is held: 2 literal text, 3 formula |
-| 13–8 | Excel number-format index of the array |
+| 15–14 | How the reference is held: 0 none (word 14 of a series New makes with no categories, the whole word 0), 2 literal text, 3 formula |
+| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ. |
 
 Series type:
 
@@ -2313,8 +2348,22 @@ Series type:
 | 1, 2 | Numbers |
 | 3 | Text categories |
 
-Format class: 2 for General, 1 for formats 1–4, 4 for the currency formats 5–6, 5 for the percent formats 7–8;
-other formats go through a separate mapping. For files from Excel (version bit 3 set) Open takes the format
+New writes type 3 when any category cell holds text and type 1 otherwise, dates included; a series with no
+categories is type 1.
+
+Save gives words 2 and 4 the class and sub-code of the array's number format in word 14 or 16:
+
+| Number format | Class | Sub-code |
+|---|---:|---:|
+| 1 (`0`), 3 (`#,##0`) | 1 | 0 |
+| 2 (`0.00`), 4 (`#,##0.00`) | 1 | 2 |
+| 5 (`$#,##0`) | 4 | 0 |
+| 6 (`$#,##0.00`) | 4 | 2 |
+| 7 (`0%`) | 5 | 0 |
+| 8 (`0.00%`) | 5 | 2 |
+| Any other, General, dates, custom formats and 63 among them | 2 | 0 |
+
+For files from Excel (version bit 3 set) Open takes the format
 indices from words 14 and 16 directly. For older Microsoft Chart files it derives them: the values' format from
 word 4's class and sub-code, and the categories' from word 2's for a number series, General for text categories,
 and for dates from byte 66 (below).

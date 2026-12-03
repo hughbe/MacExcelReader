@@ -237,6 +237,7 @@ release is given.
 * `37.03` in 1.00: …the area being laid out divided by 70
 * `37.3e` in 1.00: …0 when the axis has no tick labels
 * `37.02`, `37.22`: …in twips, worked out from the crossing settings
+* `0f.05` in 1.00: …New makes the same record whatever the range
 
 **16.6 Chart-set header and trailer**
 
@@ -262,6 +263,9 @@ release is given.
 
 **16.9 Series records**
 
+* `34.00` in 1.00: …`X` and `Y` as the second (`Sales.X`, `Sales.Y`
+* `34.00` in 1.00: …New gives the format its cells share, a blank cell counting as General, or 63
+* `5d.0e` in 1.00: …Save gives words 2 and 4 the class and sub-code of the array's number format
 * `5e.15` in 1.00: …takes the format indices from words 14 and 16 when the version has bit 3, otherwise derives them
 * `5e.16` in 1.00: …format class and sub-code to an Excel format
 * `37.35` in 1.00: …the first series' values format, which the value axis's labels take
