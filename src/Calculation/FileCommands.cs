@@ -43,6 +43,12 @@ internal sealed partial class CommandSession
 
         bool macro = type == NewDocumentType.MacroSheet;
         var document = macro ? ExcelDocument.CreateMacroSheet() : ExcelDocument.CreateWorksheet();
+        if (!macro && document.Windows is [var created] && TryNewWindow(document.State, created.RowHeadingWidth, created.BottomRow, out var placed))
+        {
+            // Its window goes where NEW.WINDOW's would (`New Worksheet`: stepped past Worksheet1 to 73, 17).
+            document.Windows[0] = placed;
+        }
+
         string title = macro ? MacroSheetTitle + ++Runner.MacroSheetsCreated : WorksheetTitle + ++Runner.WorksheetsCreated;
         Bring(title, document);
         return Operand.Of(true);
@@ -211,6 +217,9 @@ internal sealed partial class CommandSession
         }
 
         StoreSelection();
+
+        // A zoomed window saves as it is unzoomed: its own rectangle and what that shows (`Window Commands`, Z).
+        ShowZoomed(document, zoomed: false);
         byte[] bytes;
         if (type == SaveFileType.Normal)
         {
@@ -235,6 +244,8 @@ internal sealed partial class CommandSession
             bytes = buffer.WrittenSpan.ToArray();
         }
 
+        ShowZoomed(document, zoomed: true);
+
         if (!write(name, bytes))
         {
             return false;
@@ -242,6 +253,19 @@ internal sealed partial class CommandSession
 
         Runner.Changed.Remove(document);
         return true;
+    }
+
+    // Works out the rows and columns of a document's zoomed windows for the screen, or for their own rectangles.
+    private void ShowZoomed(ExcelDocument document, bool zoomed)
+    {
+        for (int i = 0; i < document.Windows.Count; i++)
+        {
+            var window = document.Windows[i];
+            if (Runner.ZoomedWindows.Contains(window))
+            {
+                WindowPane.Refresh(window, document.State, zoomed ? Runner.ScreenRect(window) : null, active: i == 0);
+            }
+        }
     }
 
     private bool WriteChart(string name, Charts.ChartDocument chart) => Runner.WriteFile is { } write && write(name, chart.ToArray());
@@ -271,13 +295,26 @@ internal sealed partial class CommandSession
         }
 
         StoreSelection();
-        if (Runner.ActiveDocument is { } document)
+        if (Runner.ActiveDocument is { Windows: [var closing, _, ..] } shown && Runner.RemoveWindow(shown, closing))
         {
-            Runner.Changed.Remove(document);
+            // One of the document's windows closes; the rest are numbered again (`Window Commands`).
+            Runner.ZoomedWindows.Remove(closing);
+        }
+        else
+        {
+            if (Runner.ActiveDocument is { } document)
+            {
+                Runner.Changed.Remove(document);
+                foreach (var window in document.Windows)
+                {
+                    Runner.ZoomedWindows.Remove(window);
+                }
+            }
+
+            Runner.Forget(Runner.Windows[0]);
+            Runner.Windows.RemoveAt(0);
         }
 
-        Runner.Forget(Runner.Windows[0]);
-        Runner.Windows.RemoveAt(0);
         Runner.ActiveDocument = null;
         Runner.ActiveChart = null;
         Runner.FindMode = false;
@@ -290,7 +327,7 @@ internal sealed partial class CommandSession
             }
             else if (Runner.DocumentTitled(front) is { } next)
             {
-                Activate(next);
+                ShowInFront(next, Runner.WindowTitled(front));
             }
         }
 

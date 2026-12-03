@@ -276,7 +276,7 @@ internal sealed partial class CommandSession
         }
 
         var last = areas[^1];
-        if (!Scroll(window, target.Document.State, last))
+        if (!Scroll(window, target.Document.State, last, Runner.ScreenRect(window)))
         {
             return Operand.Missing;
         }
@@ -327,9 +327,9 @@ internal sealed partial class CommandSession
     // the window's record follows); false for an area larger than the pane, or a pane Excel's experiments have not
     // scrolled. A target in frozen rows or columns does not move the pane that way (`Goto Commands`, `Last Commands`,
     // `Goto Frozen`).
-    internal static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area)
+    internal static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area, WindowRect? screen)
     {
-        if (!WindowPane.TryGet(window, state, out var pane))
+        if (!WindowPane.TryGet(window, state, out var pane, screen))
         {
             return false;
         }

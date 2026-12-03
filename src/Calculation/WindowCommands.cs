@@ -42,14 +42,12 @@ internal sealed partial class CommandSession
             }
         }
 
-        // The runner keeps one window for each document, so any number from 1 up names it.
-        int index = Runner.Windows.FindIndex(title => ExcelText.Equal(title, name));
-        if (number <= 0 || index < 0)
+        if (Runner.WindowNumbered(name, number) is not { } title)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        return BringToFront(index) ? Operand.Of(true) : Operand.Missing;
+        return BringToFront(Runner.Windows.IndexOf(title)) ? Operand.Of(true) : Operand.Missing;
     }
 
     // A window number: one or more digits, kept in a 16-bit word as Excel does.
@@ -109,9 +107,16 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        // The old front window, now second, goes to the back.
+        // The old front window, now second, goes to the back, behind its sheet's other windows too (`Window Commands`,
+        // N06).
         Runner.Windows.RemoveAt(1);
         Runner.Windows.Add(front);
+        if (Runner.DocumentTitled(front) is { Windows.Count: > 1 } behind && Runner.WindowTitled(front) is { } sent)
+        {
+            behind.Windows.Remove(sent);
+            behind.Windows.Add(sent);
+        }
+
         return Operand.Of(true);
     }
 
@@ -132,12 +137,141 @@ internal sealed partial class CommandSession
             return false;
         }
 
+        var window = Runner.WindowTitled(title);
         StoreSelection();
         Runner.RememberFront();
         Runner.Windows.RemoveAt(index);
         Runner.Windows.Insert(0, title);
-        Activate(document);
+        ShowInFront(document, window);
         return true;
+    }
+
+    // Makes a document active with one of its windows in front of its others, which then show without scroll bars.
+    private void ShowInFront(ExcelDocument document, ExcelWindow? window)
+    {
+        if (window is not null && document.Windows.IndexOf(window) > 0)
+        {
+            document.Windows.Remove(window);
+            document.Windows.Insert(0, window);
+        }
+
+        Activate(document);
+        if (document.Windows.Count > 1)
+        {
+            for (int i = 0; i < document.Windows.Count; i++)
+            {
+                var each = document.Windows[i];
+                WindowPane.Refresh(each, document.State, Runner.ScreenRect(each), active: i == 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// NEW.WINDOW: a new window on the active sheet, in front of the rest: the standard window for the sheet's column
+    /// widths, stepped past windows already where it would go, showing A1 with A1 selected (`Window Commands`, N). The
+    /// sheet's windows are numbered from the oldest. A macro sheet's window, its formulas shown, is not carried out.
+    /// </summary>
+    private Operand NewWindow()
+    {
+        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var front, ..] } document || Runner.Windows.Count == 0
+            || front.DisplayFormulas || document.State.CachedRowHeight == 0 || !TryNewWindow(document.State, front.RowHeadingWidth, front.BottomRow, out var window))
+        {
+            return Operand.Missing;
+        }
+
+        StoreSelection();
+        Runner.AddWindow(document, window);
+        ShowInFront(document, window);
+        return Operand.Of(true);
+    }
+
+    // The window NEW and NEW.WINDOW open on a sheet (17.16 in 1.00): placed by WindowLayout, its lower and right panes
+    // keeping the rows and columns the standard window is made with, the upper left worked out for where it is. Its row
+    // headings are as wide as three digits need, worked out from a window's headings and the last row it shows.
+    private bool TryNewWindow(ExcelSheetState state, byte headingWidth, int bottomRow, out ExcelWindow window)
+    {
+        window = null!;
+        if (Runner.Mac is not { ScreenWidth: int screenWidth, ScreenHeight: int workspaceHeight })
+        {
+            return false;
+        }
+
+        byte width = WindowPane.HeadingWidth(headingWidth, bottomRow, 0);
+        var (standard, rows, columns) = WindowLayout.Standard(state, width, screenWidth, workspaceHeight);
+        var rect = WindowLayout.Place(standard, OpenWindows(), screenWidth, workspaceHeight);
+        window = ExcelWindow.CreateDefault(macroSheet: false);
+        (window.Top, window.Left, window.Bottom, window.Right) = (rect.Top, rect.Left, rect.Bottom, rect.Right);
+        window.RowHeadingWidth = width;
+        (window.BottomRow, window.BottomRowLowerPanes) = ((ushort)(rows - 2), (ushort)(rows - 2));
+        (window.RightColumn, window.RightColumnRightPanes) = ((byte)(columns - 1), (byte)(columns - 1));
+        (window.LastWholeColumn, window.LastWholeColumnRightPanes) = ((ushort)(columns - 1), (ushort)(columns - 1));
+        WindowPane.Refresh(window, state);
+        return true;
+    }
+
+    // Where the windows the runner knows are on the screen.
+    private List<WindowRect> OpenWindows()
+    {
+        var rects = new List<WindowRect>(Runner.Windows.Count);
+        foreach (string title in Runner.Windows)
+        {
+            if (Runner.ChartTitled(title) is { } chart)
+            {
+                rects.Add(new WindowRect(chart.WindowTop, chart.WindowLeft, (short)(chart.WindowTop + chart.WindowHeight), (short)(chart.WindowLeft + chart.WindowWidth)));
+            }
+            else if (Runner.WindowTitled(title) is { } window)
+            {
+                rects.Add(Runner.ScreenRect(window) ?? WindowRect.Of(window));
+            }
+        }
+
+        return rects;
+    }
+
+    /// <summary>
+    /// FULL(full): zooms the front window to fill the screen, TRUE, or back to its own size, FALSE; left out, it does
+    /// the opposite of what it last did. Excel keeps one flag for all windows, so FULL(TRUE) after zooming one window
+    /// does nothing in another, while FULL() zooms it. A zoomed window scrolls by what the screen shows, and saves as it
+    /// is unzoomed, with the rows and columns its own rectangle shows (`Window Commands`, F and Z).
+    /// </summary>
+    private Operand Full(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (fullArgument, _) = arguments;
+        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var window, ..] } document || Runner.Mac.ScreenWidth is null || Runner.Mac.ScreenHeight is null)
+        {
+            return Operand.Missing;
+        }
+
+        bool full = !Runner.Zoomed;
+        if (fullArgument.IsGiven())
+        {
+            if (Logical(e, fullArgument) is not { } given)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            full = given;
+        }
+
+        if (full == Runner.Zoomed)
+        {
+            return Operand.Of(true);
+        }
+
+        if (Runner.Zoomed && Runner.ZoomedWindow == window)
+        {
+            Runner.Zoomed = false;
+            Runner.ZoomedWindows.Remove(window);
+        }
+        else
+        {
+            Runner.Zoomed = true;
+            Runner.ZoomedWindow = window;
+            Runner.ZoomedWindows.Add(window);
+        }
+
+        WindowPane.Refresh(window, document.State, Runner.ScreenRect(window));
+        return Operand.Of(true);
     }
 
     /// <summary>
@@ -179,7 +313,7 @@ internal sealed partial class CommandSession
         int times = pages ? (int)Math.Abs(count) : 1;
         for (int i = 0; i < times; i++)
         {
-            WindowPane.TryGet(window, state, out var pane);
+            WindowPane.TryGet(window, state, out var pane, Runner.ScreenRect(window));
             int lines = !pages ? (int)count
                 : vertical ? Math.Sign(count) * pane.WholeRows
                 : count > 0 ? Math.Max(1, pane.LastWholeColumn - pane.Left + 1)
@@ -241,24 +375,29 @@ internal sealed partial class CommandSession
     }
 
     /// <summary>
-    /// SHOW.ACTIVE.CELL: scrolls the active pane only as far as it must to show the active cell, as FORMULA.GOTO does
-    /// (`Window Commands`).
+    /// SHOW.ACTIVE.CELL: scrolls the active cell into view as SELECT does (see <see cref="Reveal"/>, `Window Commands`).
     /// </summary>
     private Operand ShowActiveCell()
     {
-        if (!ScrollingPane(out var window, out var state, out _))
+        if (!ScrollingPane(out _, out _, out _))
         {
             return Operand.Missing;
         }
 
-        var cell = Runner.ActiveCell;
-        if (!Scroll(window, state, new CellArea(cell.Row, cell.Row, cell.Column, cell.Column)))
-        {
-            return Operand.Missing;
-        }
-
+        Reveal(Runner.ActiveCell);
         Runner.Changed.Add(Runner.ActiveDocument!);
         return Operand.Of(true);
+    }
+
+    // Scrolls the active document's window, when of one pane, to bring a cell into view as SELECT and SHOW.ACTIVE.CELL do
+    // (1e.10 in 1.00, WindowPane.Reveal).
+    private void Reveal(ExcelCellAddress cell)
+    {
+        if (ScrollingPane(out _, out _, out var pane))
+        {
+            var (top, left) = pane.Reveal(cell.Row, cell.Column);
+            ScrollPane(pane, top - pane.Top, left - pane.Left);
+        }
     }
 
     /// <summary>
@@ -275,7 +414,7 @@ internal sealed partial class CommandSession
         var document = Runner.ActiveDocument!;
         document.UpdateExtent();
         var cell = new ExcelCellAddress(Math.Max(state.GridRows - 1, 0), Math.Max(state.GridColumns - 1, 0));
-        if (!Scroll(window, state, new CellArea(cell.Row, cell.Row, cell.Column, cell.Column)))
+        if (!Scroll(window, state, new CellArea(cell.Row, cell.Row, cell.Column, cell.Column), Runner.ScreenRect(window)))
         {
             return Operand.Missing;
         }
@@ -297,7 +436,7 @@ internal sealed partial class CommandSession
         }
 
         (window, state) = (first, document.State);
-        return WindowPane.TryGet(window, state, out pane) && pane.Whole;
+        return WindowPane.TryGet(window, state, out pane, Runner.ScreenRect(first)) && pane.Whole;
     }
 
     // Scrolls a pane by rows and columns, each kept to the sheet: false when that leaves it where it is.

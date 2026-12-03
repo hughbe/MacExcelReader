@@ -1153,7 +1153,13 @@ one that stores the cursor, and the DISPLAY command:
 | 37 | word | 0 | Vertical pixel position of the horizontal split (between upper and lower panes); 0 = not split |
 | 39 | word | 0 | Horizontal pixel position of the vertical split (between left and right panes); 0 = not split |
 
-"rows" and "cols" are the counts that fit the window when it is created. A window has up to four panes: the
+"rows" and "cols" are the counts the standard window for the sheet holds, the cols counting the column cut off at
+its right ([Calculation](Calculation.md), NEW.WINDOW): 20 and 7 in Geneva 10 on a Mac Plus. A new window's lower
+and right panes keep them, while its upper left pane's are worked out for where the window goes and what it shows,
+so a window placed 12 pixels lower than the standard one shows a row fewer. A row counts as shown when more than its
+top gridline shows. A window behind another has no scroll bars, so the rows and columns saved for it are those it
+shows without them: 21 rows behind and 19 in front for the same window (`Window Commands` N04, `Three Windows`).
+A window has up to four panes: the
 first value of each pair describes the upper (or left) panes, the second the lower (or right) panes. This
 comes from the print code, which builds a temporary window and stores the title rows in offsets 3 and 7, the
 body rows in 5 and 9, and the boundary in 37, and does the same for columns with 11/13, 12/14 and 39.

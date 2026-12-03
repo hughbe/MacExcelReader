@@ -159,12 +159,26 @@ public sealed class ExcelMacroRunner
 
     internal void Forget(string title)
     {
-        _byTitle.Remove(title);
+        if (_byTitle.Remove(title, out var document) && _windowSets.Remove(document, out var set))
+        {
+            foreach (var window in set.Created)
+            {
+                _windowTitles.Remove(window);
+            }
+        }
+
         _charts.Remove(title);
     }
 
     internal void Rename(string from, string to)
     {
+        if (_byTitle.TryGetValue(from, out var named) && _windowSets.TryGetValue(named, out var set))
+        {
+            set.Name = to;
+            Retitle(named, set);
+            return;
+        }
+
         int index = Windows.FindIndex(title => ExcelText.Equal(title, from));
         if (index >= 0)
         {
@@ -210,6 +224,150 @@ public sealed class ExcelMacroRunner
 
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
+
+    // The windows of each document NEW.WINDOW gave a second window, newest first, and the document's name, which their
+    // titles number from the oldest: Test:N:3, Test:N:2, Test:N:1, and Test:N again when one is left. A document's
+    // window in front of its others is first in its ExcelDocument.Windows (`Window Commands`).
+    private readonly Dictionary<ExcelDocument, WindowSet> _windowSets = [];
+    private readonly Dictionary<ExcelWindow, string> _windowTitles = [];
+
+    private sealed class WindowSet(string name)
+    {
+        public string Name { get; set; } = name;
+
+        public List<ExcelWindow> Created { get; } = [];
+    }
+
+    // The name of the document a window title shows: the title less its window number.
+    internal string DocumentNameOf(string title)
+        => _byTitle.TryGetValue(title, out var document) && _windowSets.TryGetValue(document, out var set) ? set.Name : title;
+
+    // The window a title shows: one of a document's numbered windows, or the document's first.
+    internal ExcelWindow? WindowTitled(string title)
+    {
+        if (DocumentTitled(title) is not { } document)
+        {
+            return null;
+        }
+
+        if (_windowSets.TryGetValue(document, out var set))
+        {
+            foreach (var window in set.Created)
+            {
+                if (ExcelText.Equal(_windowTitles[window], title))
+                {
+                    return window;
+                }
+            }
+        }
+
+        return document.Windows.Count > 0 ? document.Windows[0] : null;
+    }
+
+    // The title of a document's window number (1 the oldest) as ACTIVATE names it: a number beyond its windows names
+    // the newest; null for a document that is not open or a number below 1.
+    internal string? WindowNumbered(string name, int number)
+    {
+        foreach (string title in Windows)
+        {
+            if (!ExcelText.Equal(DocumentNameOf(title), name))
+            {
+                continue;
+            }
+
+            if (number < 1)
+            {
+                return null;
+            }
+
+            if (DocumentTitled(title) is not { } document || !_windowSets.TryGetValue(document, out var set))
+            {
+                return title;
+            }
+
+            return _windowTitles[set.Created[set.Created.Count - Math.Min(number, set.Created.Count)]];
+        }
+
+        return null;
+    }
+
+    // Adds a window in front of the active document's others, titled as Excel numbers it, and gives its title.
+    internal string AddWindow(ExcelDocument document, ExcelWindow window)
+    {
+        RememberFront();
+        if (!_windowSets.TryGetValue(document, out var set))
+        {
+            set = new WindowSet(Windows[0]);
+            set.Created.AddRange(document.Windows);
+            foreach (var existing in set.Created)
+            {
+                _windowTitles[existing] = Windows[0];
+            }
+
+            _windowSets[document] = set;
+        }
+
+        set.Created.Insert(0, window);
+        document.Windows.Insert(0, window);
+        Windows.Insert(0, string.Empty);
+        _windowTitles[window] = string.Empty;
+        Retitle(document, set);
+        return Windows[0];
+    }
+
+    // Takes a window away from a document with several, the rest numbered again; false for a document with one.
+    internal bool RemoveWindow(ExcelDocument document, ExcelWindow window)
+    {
+        if (!_windowSets.TryGetValue(document, out var set) || set.Created.Count < 2)
+        {
+            return false;
+        }
+
+        string title = _windowTitles[window];
+        Windows.Remove(title);
+        _byTitle.Remove(title);
+        _windowTitles.Remove(window);
+        set.Created.Remove(window);
+        document.Windows.Remove(window);
+        Retitle(document, set);
+        return true;
+    }
+
+    // Gives a document's windows their titles: the name alone for one window, else the name and its number.
+    private void Retitle(ExcelDocument document, WindowSet set)
+    {
+        Span<int> places = stackalloc int[set.Created.Count];
+        for (int i = 0; i < places.Length; i++)
+        {
+            string old = _windowTitles[set.Created[i]];
+            places[i] = Windows.IndexOf(old);
+            _byTitle.Remove(old);
+        }
+
+        for (int i = 0; i < places.Length; i++)
+        {
+            var window = set.Created[i];
+            string title = places.Length == 1 ? set.Name : $"{set.Name}:{places.Length - i}";
+            _windowTitles[window] = title;
+            _byTitle[title] = document;
+            if (places[i] >= 0)
+            {
+                Windows[places[i]] = title;
+            }
+        }
+    }
+
+    // FULL's state (17.0c in 1.00): whether it last zoomed a window, which window that was, and the windows it has left
+    // zoomed on the screen, which may be more than one, as FULL on another window zooms that one too.
+    internal bool Zoomed { get; set; }
+
+    internal ExcelWindow? ZoomedWindow { get; set; }
+
+    internal HashSet<ExcelWindow> ZoomedWindows { get; } = [];
+
+    // Where a window shows on the screen: the screen FULL zoomed it to, or null for its own rectangle.
+    internal WindowRect? ScreenRect(ExcelWindow window)
+        => ZoomedWindows.Contains(window) && Mac is { ScreenWidth: int width, ScreenHeight: int height } ? WindowLayout.Zoomed(width, height) : null;
 
     // Whether SHOW.CLIPBOARD put the Clipboard's window in front of the documents' (`Window Commands`).
     internal bool ClipboardShown { get; set; }
@@ -317,7 +475,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.FileDelete or FunctionNumber.Activate or FunctionNumber.ActivateNext or FunctionNumber.ActivatePrev or
             FunctionNumber.ShowClipboard or FunctionNumber.Vline or FunctionNumber.Hline or FunctionNumber.Vpage or
             FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
-            FunctionNumber.SelectLastCell;
+            FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -515,6 +673,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return ShowActiveCell();
             case FunctionNumber.SelectLastCell:
                 return SelectLastCell();
+            case FunctionNumber.NewWindow:
+                return NewWindow();
+            case FunctionNumber.Full:
+                return Full(e, arguments);
             default:
                 return Operand.Missing;
         }
@@ -522,7 +684,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
     private static CellArea Area(ExcelCellAddress cell, ExcelCalculator source) => new(cell.Row, cell.Row, cell.Column, cell.Column) { Source = source };
 
-    // SELECT(cells, active cell): the selection and active cell of the active document, which the cells must be on.
+    // SELECT(cells, active cell): the selection and active cell of the active document, which the cells must be on,
+    // the active cell scrolled into view.
     private Operand Select(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (cells, activeCellArgument) = arguments;
@@ -547,6 +710,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         Runner.Selection = selection;
         Runner.ActiveCell = cell;
+
+        // Excel scrolls the active cell into view (`Window Commands`).
+        Reveal(cell);
         return Operand.Of(true);
     }
 
@@ -612,7 +778,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return ExcelNumberText.TryParse(text, out double number, out format) ? number : text;
     }
 
-    // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the same in name order.
+    // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the documents' names, each once, in name order.
     private Operand WindowList(bool sorted)
     {
         var titles = Runner.Windows;
@@ -621,10 +787,21 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
-        var names = titles.ToArray();
+        string[] names;
         if (sorted)
         {
+            var documents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string title in titles)
+            {
+                documents.Add(Runner.DocumentNameOf(title));
+            }
+
+            names = [.. documents];
             Array.Sort(names, ExcelText.Compare);
+        }
+        else
+        {
+            names = [.. titles];
         }
 
         return Operand.Of(Row(names));
@@ -676,7 +853,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
     // MOVE(x, y) and SIZE(width, height) on the active document's window, its saved content rectangle following as
     // GET.WINDOW reads it: left = x − 1, top = y + 17, right = left + width, bottom = top + height − 18 (`Macro Open
-    // Items`). Another window named as the third argument is not carried out.
+    // Items`), and the rows and columns it shows with it (`Window Commands`: SIZE(300,200) shows A1:C12). Another window named as the third argument is not carried out.
     private Operand MoveOrSize(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool move)
     {
         var (xOrWidth, yOrHeight, windowArgument) = arguments;
@@ -701,6 +878,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         window.Right = (short)(window.Left + width);
         window.Bottom = (short)(window.Top + height);
+        WindowPane.Refresh(window, active.Document.State, Runner.ScreenRect(window));
         return Operand.Of(true);
     }
 

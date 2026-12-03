@@ -358,7 +358,7 @@ learns what is open from `ExcelMacroRunner.Windows`):
     #N/A.
   * An answer the type cannot take (`abc` for type 1) brings up "Number is invalid" and is asked for again.
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the active window: the runner changes its saved rectangle as
-  GET.WINDOW reads it (below).
+  GET.WINDOW reads it (below), and works out again the rows and columns it shows (`SIZE(300,200)` on V: A1:C12, F01).
 
 The formatting and settings commands were checked the same way (`Format Commands`: the macro sheet `FM saved`, its
 `Fmt1` run on `tests/Data/Format Cells Input` to give `Format Cells`, `Fmt2` on `Format Array Input` to give `Format
@@ -544,9 +544,10 @@ Every new chart in the experiments had the same window, its contents 200 by 310 
 size that leaves less the scroll bars (spec §16.6); `CreateFromRange` gives it that. How Excel places the window
 with other windows open is **(unknown)**.
 
-The window commands were run by Excel 1.00's Driver on a worksheet whose window showed 19 whole rows, saving it after
-each (`Window Commands`, `tests/Data/window-commands.txt`), and on two windows of one worksheet with WINDOWS() after
-each. Each gives TRUE when carried out.
+The window commands were run by Excel 1.00's Driver on a 512 by 342 pixel Mac Plus screen, on a worksheet whose
+window showed 19 whole rows, saving it after most (`Window Commands`, `tests/Data/window-*.txt`): scrolling on V,
+SELECT on S, FULL on F and Z, NEW.WINDOW on N, and on two windows of W with WINDOWS() after each. Each gives TRUE
+when carried out.
 
 * `ACTIVATE(text)` brings a window to the front (`17.1a` in 1.00). The text is a document's name, then perhaps a colon
   and the window's number; the name ends at the first colon, and what follows must be digits, kept in a 16-bit word.
@@ -557,6 +558,32 @@ each. Each gives TRUE when carried out.
 * `ACTIVATE.NEXT()` brings the second window to the front and sends the front one behind the last, so four windows
   go round in four steps; `ACTIVATE.PREV()` brings the last window to the front (`17.26` and `17.25` in 1.00). NEXT
   does nothing while the window in front is not a document's, such as the Clipboard's.
+* `NEW.WINDOW()` opens another window on the front sheet, in front of the rest (`17.2c` in 1.00), placed as NEW
+  places a new sheet's (`17.16`). The standard window has as many rows as fit between pixel 55 and 19 pixels above
+  the screen's bottom, and is that many rows and 14 pixels tall; its columns are those from A whose widths fit the
+  screen less the row headings (as wide as three digits), the scroll bar and 4 pixels, the last, which overruns, left
+  out, and it is as wide as the headings, scroll bar and those columns less a pixel. It is centred across the screen
+  and between pixel 55 and the bottom: (61, 9) to (335, 502) in Geneva 10 for the standard widths, (61, 32) to (335,
+  478) for V's. While an open window starts at its top left corner, the new one starts 12 pixels lower and 8 further
+  right, its bottom right corner kept, up to the middle of the screen (N05, and `New Worksheet` at (73, 17) past
+  Worksheet1). The new window shows A1 with A1 selected, its pattern phases 0. Its lower and right panes keep the
+  rows and columns it was made with, the rows less 2 and the columns, the overrunning one counted, less 1 (spec
+  §13); its upper left pane the rows and columns it shows. Where pixel 55 comes from, the menu bar, formula bar and a
+  window's title bar, is **(inferred)**.
+* A sheet with several windows titles them `Name:1`, `Name:2` and so on in the order they were made, the oldest 1;
+  when one closes the rest are numbered again, and the last left is plain `Name` (N07, NW2). `DOCUMENTS()` lists each
+  sheet once.
+* A window behind another shows no scroll bars, so it shows more: V's window showed 21 rows behind its second, 19 in
+  front (N04, and `Three Windows`, spec §13). A window's rows and columns are worked out again whenever it comes to
+  the front or goes behind, and saved so.
+* `FULL(full)` zooms the front window to fill the screen, or puts it back (`17.09` in 1.00, which zooms with
+  `17.0c`). Excel keeps one flag, zoomed or not, for all windows, and the window it last zoomed: FULL(TRUE) while the
+  flag is set and FULL(FALSE) while it is not do nothing, and FULL() turns it over. Unzooming puts the front window
+  back to its own rectangle when it is the one last zoomed; otherwise FULL zooms the front window, the flag staying
+  set, and a window zoomed before stays large (FW1 to FW3, F12). A zoomed window reaches from pixel 56 to the bottom
+  of the screen, 20 rows of 13 pixels (VPAGE scrolled 20, Z02), and scrolls by what it shows; the file keeps the
+  window's own rectangle, with the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
+  That the zoomed window spans the whole width from pixel 0 is **(inferred)**: five of F's columns showed whole.
 * `SHOW.CLIPBOARD()` brings up the Clipboard's window (`68.00` in 1.00). It is not a document, so WINDOWS() leaves it
   out, and the next CLOSE closes it, the document behind in front again.
 * `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
@@ -569,9 +596,16 @@ each. Each gives TRUE when carried out.
 * `VSCROLL(position)` and `HSCROLL(position)` scroll to a place along the scroll bar, 0 to 1 (`18.02` and `18.03` in
   1.00): the top row becomes ⌊position × 16,383⌋ and the left column ⌊position × 255⌋ (0.5 gives row 8192 and column
   DX). A position outside 0 to 1 is #VALUE! and scrolls nothing.
-* `SHOW.ACTIVE.CELL()` scrolls only as far as it must to show the active cell, as FORMULA.GOTO does (`1e.0d` in 1.00);
-  `SELECT.LAST.CELL()` selects the cell in the last row and column of the cell table (spec §6.1), Z100 on a sheet whose
-  last cells are Z100 and F40, and scrolls the same way to it (`1e.12`).
+* `SHOW.ACTIVE.CELL()` (`1e.0d` in 1.00) and `SELECT` (`1a.0c`) scroll a window to show the active cell (`1e.10`). A
+  row out of view, above the top or past the rows shown whole, comes a quarter of those rows below the top: the top
+  becomes the row less ⌊rows ÷ 4⌋, at least row 1. A column out of view, left of the left one or past the last
+  shown whole, comes after the columns before it that fill no more than a quarter of the pane: with *room* the
+  pane's right edge less the row headings (as wide as the row after the last whole one needs), the left column goes
+  back from the column one at a time while the widths before it are no more than (*room* + 2) ÷ 4 and, with its own,
+  less than *room*. A row or column in view stays where it is. SELECT(!$Z$100) from A1 made row 96 and column Y the
+  top left; S01 to S25 go both ways by wide and narrow columns.
+* `SELECT.LAST.CELL()` selects the cell in the last row and column of the cell table (spec §6.1), Z100 on a sheet
+  whose last cells are Z100 and F40, and scrolls only as far as it must to show it, as FORMULA.GOTO does (`1e.12`).
 
 Every scroll goes through one procedure (`18.01` in 1.00), which keeps the rows to 1–16384 and the columns to A–IV
 and does nothing for no move. It works out the rows and columns the pane shows, as GET.WINDOW counts them, and moves
@@ -582,10 +616,9 @@ sharing its rows moves by the rows, the one sharing its columns by the columns. 
 width growing by the digit's width with each (29, 37 and 45 pixels in Geneva 10, the room beside the digits
 **(inferred)** to be 5 pixels from those and the other fonts' widths in spec §13).
 
-`FULL(TRUE)`, `FULL(FALSE)` and `FULL()` gave TRUE and changed nothing on a window already as large as the screen
-allows. SELECT also scrolls in Excel, to show the selection: SELECT(!$Z$100) from A1 made row 96 and column Y the
-top left, and SELECT(!$B$3:$D$5) went back to A1. The runner does not carry out FULL, NEW.WINDOW, or the scroll
-commands in a split window, and its SELECT does not scroll (open questions).
+The runner carries out NEW.WINDOW and FULL given the screen's size (`Mac.ScreenWidth` and `Mac.ScreenHeight`, the
+workspace's height as GET.WORKSPACE(14) gives it, 37 pixels short of the screen's **(inferred)**). It does not carry
+out NEW.WINDOW on a macro sheet or with formulas shown, or the scroll commands in a split window (open questions).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
@@ -782,7 +815,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the print and chart commands, and of the window commands FULL, NEW.WINDOW, MOVE and SIZE of a chart, and
+  not above: the print and chart commands, and of the window commands NEW.WINDOW on a macro sheet, MOVE and SIZE of a chart, and
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
@@ -790,9 +823,7 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   formula whose saved result was out of date takes its result in the runner and keeps the old one in Excel (D35's
   `=2+3`, saved as 0 by the sheet builder, which Excel charted as 0 in `Values Of Each Type`).
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
-* How SELECT scrolls to the selection (Z100 from A1 put row 96 and column Y top left, a quarter of the pane short of
-  FORMULA.GOTO's), and what FULL does to a window smaller than the screen.
-* NEW.WINDOW: the runner keeps one window for each document. Excel titled W's second window `Test:W:2` and its first
-  `Test:W:1`, back to `Test:W` when one closed. The new window's contents started 12 pixels lower and 8 further right
-  than the first's, at (73, 17) as every new chart's did, its bottom right corner kept (`New Window`); whether Excel
-  always steps a new window so from the front one, and how the numbers run after a close, are **(unknown)**.
+* The window commands' screen: where pixel 55, below which the standard window sits, and the 37 pixels between the
+  workspace's height and the screen's come from, and the zoomed window's left edge and width, are **(inferred)**; the
+  new window's pattern phases in other fonts and whether it copies the front window's display flags are
+  **(unknown)**.

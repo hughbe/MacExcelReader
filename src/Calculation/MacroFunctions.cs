@@ -525,7 +525,7 @@ internal static partial class WorksheetFunctions
         else if (session is { Active: { } active } && session.Runner.Windows.Count > 0)
         {
             source = active;
-            name = session.Runner.Windows[0];
+            name = session.Runner.DocumentNameOf(session.Runner.Windows[0]);
         }
         else
         {
@@ -579,7 +579,7 @@ internal static partial class WorksheetFunctions
                 int windows = 0;
                 foreach (string window in session.Runner.Windows)
                 {
-                    if (ExcelText.Equal(window, name))
+                    if (ExcelText.Equal(session.Runner.DocumentNameOf(window), name))
                     {
                         windows++;
                     }
@@ -1005,12 +1005,12 @@ internal static partial class WorksheetFunctions
     // linked by.
     private static string? DocumentName(FormulaEvaluator e, ExcelCalculator source)
         => e.Session is { } session && source == session.Active && session.Runner.Windows.Count > 0
-            ? session.Runner.Windows[0]
+            ? session.Runner.DocumentNameOf(session.Runner.Windows[0])
             : source.LinkName;
 
     // The calculator of a document named by its window or its name in the external-document table.
     private static ExcelCalculator? DocumentNamed(FormulaEvaluator e, string name)
-        => e.Session is { } session && session.Runner.Windows.Count > 0 && ExcelText.Equal(name, session.Runner.Windows[0])
+        => e.Session is { } session && session.Runner.Windows.Count > 0 && ExcelText.Equal(name, session.Runner.DocumentNameOf(session.Runner.Windows[0]))
             ? session.Active
             : e.Calculator.ResolveDocument(name);
 

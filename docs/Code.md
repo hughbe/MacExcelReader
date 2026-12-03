@@ -174,6 +174,8 @@ release is given.
 * `22.02`: …every window of the document that shows it
 * `0f.40`: …lower panes, counting from 0. FREEZE.PANES stores it
 * `18.01`: …while the panes are frozen scrolling stops there
+* `17.16` in 1.00: …"rows" and "cols" are the counts the standard window for the sheet holds
+* `17.0c` in 1.00: …while its upper left pane's are worked out for where the window goes
 
 **14. Section 7 — page breaks and print settings**
 
