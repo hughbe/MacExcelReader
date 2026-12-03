@@ -3712,6 +3712,7 @@ public class ExperimentTests
     [InlineData("window-full.txt", "F")]
     [InlineData("window-zoom.txt", "Z")]
     [InlineData("window-new.txt", "N")]
+    [InlineData("window-display.txt", "P")]
     public void WindowCommands_DoWhatExcelDid(string list, string title)
     {
         // Excel 1.00's Driver ran the window commands on Window V Input (tests/Data/window-*.txt), saving it after most

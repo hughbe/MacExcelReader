@@ -378,7 +378,8 @@ macro sheet is in `tests/Data/format-commands.txt`):
 * `FONT(name, size)` sets the standard font, the metrics Excel caches from it and every column's width rescaled to
   it, as spec §6 (`0x042`, `0x244`–`0x254`) describes (`07.1a` and `09.1c` in 1.00). Twelve fonts and sizes were
   checked, sizes the System scales among them (the `Fonts` samples: Geneva 5 to 28, New York 6 to 14, Monaco 9 to 18,
-  Chicago 12).
+  Chicago 12). Its windows' row headings take the new bold digit's width, and the windows show the rows and columns
+  that then fit (`Window Commands` P03 and P05: Geneva 12's headings 32 pixels and 16 rows).
 * `DELETE.FORMAT(text)` removes a number format the document added; the cells that had it become General.
 * `PASTE.SPECIAL(paste, operation)` pastes part of what `COPY` took: 2 the formulas (moved as `PASTE` moves them)
   or constants, 3 the values, a formula's result entered as typed (`=A5*3` showing 3 pastes the integer 3) and a
@@ -417,8 +418,9 @@ macro sheet is in `tests/Data/format-commands.txt`):
 * `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
   Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
   them on every document it has open, and with manual calculation no longer recalculates after a change.
-* `DISPLAY(formulas, gridlines, headings)` sets the active window's three, and `PROTECT.DOCUMENT(TRUE)` protects
-  the document with no password.
+* `DISPLAY(formulas, gridlines, headings)` sets the active window's three, which then shows the rows and columns that
+  fit: a row and the headings' width more without headings, and the columns at twice their width with formulas shown
+  (`Window Commands` P01 and P08). `PROTECT.DOCUMENT(TRUE)` protects the document with no password.
 
 SORT and the database commands were checked the same way (`Sort Commands`: the macro sheet `SM saved`, each sort run
 on `tests/Data/Sort Input`; `Database Commands`: `SM saved`'s and `FD saved`'s macros run on `tests/Data/Database
@@ -559,17 +561,18 @@ when carried out.
   go round in four steps; `ACTIVATE.PREV()` brings the last window to the front (`17.26` and `17.25` in 1.00). NEXT
   does nothing while the window in front is not a document's, such as the Clipboard's.
 * `NEW.WINDOW()` opens another window on the front sheet, in front of the rest (`17.2c` in 1.00), placed as NEW
-  places a new sheet's (`17.16`). The standard window has as many rows as fit between pixel 55 and 19 pixels above
-  the screen's bottom, and is that many rows and 14 pixels tall; its columns are those from A whose widths fit the
-  screen less the row headings (as wide as three digits), the scroll bar and 4 pixels, the last, which overruns, left
-  out, and it is as wide as the headings, scroll bar and those columns less a pixel. It is centred across the screen
-  and between pixel 55 and the bottom: (61, 9) to (335, 502) in Geneva 10 for the standard widths, (61, 32) to (335,
+  places a new sheet's (`17.16`). Its place is counted from pixel 54: the menu bar's 20 pixels, the formula bar's
+  16 (a line of the system font) and 18 more. The standard window has as many rows as fit between pixel 54 and 19
+  pixels above the screen's bottom, and is that many rows and 14 pixels tall; its columns are those from A whose
+  widths fit the screen less the row headings (as wide as three bold digits and 5 pixels), the scroll bar and 4
+  pixels, the last, which overruns, left out, and it is as wide as the headings, scroll bar and those columns less a
+  pixel. It is centred across the screen, and its top halfway between pixel 54 and the bottom less its height: (61, 9) to (335, 502) in Geneva 10 for the standard widths, (61, 32) to (335,
   478) for V's. While an open window starts at its top left corner, the new one starts 12 pixels lower and 8 further
   right, its bottom right corner kept, up to the middle of the screen (N05, and `New Worksheet` at (73, 17) past
-  Worksheet1). The new window shows A1 with A1 selected, its pattern phases 0. Its lower and right panes keep the
-  rows and columns it was made with, the rows less 2 and the columns, the overrunning one counted, less 1 (spec
-  §13); its upper left pane the rows and columns it shows. Where pixel 55 comes from, the menu bar, formula bar and a
-  window's title bar, is **(inferred)**.
+  Worksheet1; on a macro sheet too, PM1 and PM2). The new window shows A1 with A1 selected, its pattern phases 0 in
+  every font (P04, P06). It shows gridlines and headings, and formulas only on a macro sheet, whatever the front
+  window shows (P02, P09). Its lower and right panes keep the rows and columns it was made with, the rows less 2 and
+  the columns, the overrunning one counted, less 1 (spec §13); its upper left pane the rows and columns it shows.
 * A sheet with several windows titles them `Name:1`, `Name:2` and so on in the order they were made, the oldest 1;
   when one closes the rest are numbered again, and the last left is plain `Name` (N07, NW2). `DOCUMENTS()` lists each
   sheet once.
@@ -580,10 +583,10 @@ when carried out.
   `17.0c`). Excel keeps one flag, zoomed or not, for all windows, and the window it last zoomed: FULL(TRUE) while the
   flag is set and FULL(FALSE) while it is not do nothing, and FULL() turns it over. Unzooming puts the front window
   back to its own rectangle when it is the one last zoomed; otherwise FULL zooms the front window, the flag staying
-  set, and a window zoomed before stays large (FW1 to FW3, F12). A zoomed window reaches from pixel 56 to the bottom
-  of the screen, 20 rows of 13 pixels (VPAGE scrolled 20, Z02), and scrolls by what it shows; the file keeps the
-  window's own rectangle, with the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
-  That the zoomed window spans the whole width from pixel 0 is **(inferred)**: five of F's columns showed whole.
+  set, and a window zoomed before stays large (FW1 to FW3, F12). A zoomed window's contents fill the screen's whole
+  width, from pixel 55, the title bar starting a pixel below the formula bar, to a pixel past the bottom: 20 rows of
+  13 pixels (VPAGE scrolled 20, Z02). It scrolls by what it shows; the file keeps the window's own rectangle, with
+  the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
 * `SHOW.CLIPBOARD()` brings up the Clipboard's window (`68.00` in 1.00). It is not a document, so WINDOWS() leaves it
   out, and the next CLOSE closes it, the document behind in front again.
 * `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
@@ -614,11 +617,13 @@ scroll longer than 32,767 pixels either way (`VSCROLL(0.5)` from row 4: 106,444 
 sharing its rows moves by the rows, the one sharing its columns by the columns. It then sets the row headings' width
 (`18.00`) for the number of the last row that shows: three digits up to row 999, four up to 9999 and five above, the
 width growing by the digit's width with each (29, 37 and 45 pixels in Geneva 10, the room beside the digits
-**(inferred)** to be 5 pixels from those and the other fonts' widths in spec §13).
+5 pixels, as NEW.WINDOW's do).
 
 The runner carries out NEW.WINDOW and FULL given the screen's size (`Mac.ScreenWidth` and `Mac.ScreenHeight`, the
-workspace's height as GET.WORKSPACE(14) gives it, 37 pixels short of the screen's **(inferred)**). It does not carry
-out NEW.WINDOW on a macro sheet or with formulas shown, or the scroll commands in a split window (open questions).
+workspace's height as GET.WORKSPACE(14) gives it). It takes the workspace to start a pixel below the formula bar,
+where a zoomed window's title bar starts, 37 pixels short of the screen's height **(inferred)**: Excel 1.00 has no
+GET.WORKSPACE, and 1.5's code for it was not read. It does not carry out the scroll commands in a split window (open
+questions).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
@@ -815,7 +820,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the print and chart commands, and of the window commands NEW.WINDOW on a macro sheet, MOVE and SIZE of a chart, and
+  not above: the print and chart commands, and of the window commands MOVE and SIZE of a chart, and
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
@@ -823,7 +828,4 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   formula whose saved result was out of date takes its result in the runner and keeps the old one in Excel (D35's
   `=2+3`, saved as 0 by the sheet builder, which Excel charted as 0 in `Values Of Each Type`).
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
-* The window commands' screen: where pixel 55, below which the standard window sits, and the 37 pixels between the
-  workspace's height and the screen's come from, and the zoomed window's left edge and width, are **(inferred)**; the
-  new window's pattern phases in other fonts and whether it copies the front window's display flags are
-  **(unknown)**.
+* Whether Excel 1.5's GET.WORKSPACE(14) is the screen's height less the 37 pixels above a zoomed window's title bar.

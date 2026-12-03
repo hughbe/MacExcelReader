@@ -126,7 +126,17 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        Runner.Changed.Add(active.Document);
+        // Its windows' row headings take the new digits' width, and the windows show the rows and columns that then fit
+        // (`Window Commands`, P03 and P05).
+        var document = active.Document;
+        for (int i = 0; i < document.Windows.Count; i++)
+        {
+            var window = document.Windows[i];
+            window.RowHeadingWidth = WindowPane.HeadingWidthFor(document.State.BoldDigitWidth, window.BottomRow);
+            WindowPane.Refresh(window, document.State, Runner.ScreenRect(window), active: i == 0);
+        }
+
+        Runner.Changed.Add(document);
         return Operand.Of(true);
     }
 
@@ -609,7 +619,8 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // DISPLAY(formulas, gridlines, headings): the active window's, one left out unchanged.
+    // DISPLAY(formulas, gridlines, headings): the active window's, one left out unchanged; the window then shows the
+    // rows and columns that fit without headings or with formulas' double columns (`Window Commands`, P01, P08).
     private Operand Display(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (formulasArgument, gridlinesArgument, headingsArgument) = arguments;
@@ -622,6 +633,7 @@ internal sealed partial class CommandSession
         window.DisplayFormulas = Logical(e, formulasArgument) ?? window.DisplayFormulas;
         window.DisplayGridlines = Logical(e, gridlinesArgument) ?? window.DisplayGridlines;
         window.DisplayHeadings = Logical(e, headingsArgument) ?? window.DisplayHeadings;
+        WindowPane.Refresh(window, active.Document.State, Runner.ScreenRect(window));
         Runner.Changed.Add(active.Document);
         return Operand.Of(true);
     }

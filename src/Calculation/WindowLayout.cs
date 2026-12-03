@@ -21,9 +21,10 @@ internal static class WindowLayout
     // contents start at 61 in Geneva 10 on a 342-pixel screen, and a zoomed window, a pixel lower, shows 20 whole rows.
     private const int WindowsTop = 55;
 
-    // The screen is this much taller than the workspace GET.WORKSPACE(14) reports, the menu bar's and formula bar's
-    // pixels **(inferred)**: 305 on the Mac Plus's 342-pixel screen.
-    private const int BarsHeight = 37;
+    // The menu bar, and the formula bar below it, a line of the system font (Chicago 12's 16 pixels): a zoomed window's
+    // title bar starts a pixel below them (17.0c in 1.00), where the workspace GET.WORKSPACE(14) reports starts
+    // **(inferred)**: 305 of the Mac Plus's 342 pixels.
+    private const int MenuBarHeight = 20, FormulaBarHeight = 16, BarsHeight = MenuBarHeight + FormulaBarHeight + 1;
 
     // The standard window's height is a whole number of rows and this much more: the heading row's line and the
     // horizontal scroll bar; and it leaves this much of the screen below the rows it counts.
@@ -96,5 +97,5 @@ internal static class WindowLayout
     /// (the left edge and width **(inferred)**: five columns of Window V Input showed whole).
     /// </summary>
     public static WindowRect Zoomed(int screenWidth, int workspaceHeight)
-        => new(WindowsTop + 1, 0, (short)(workspaceHeight + BarsHeight + 1), (short)screenWidth);
+        => new(WindowsTop, 0, (short)(workspaceHeight + BarsHeight + 1), (short)screenWidth);
 }

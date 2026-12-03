@@ -1,0 +1,33 @@
+# Excel 1.00 ran these on Window V Input (tests/Samples/Excel 1.00/Window Commands), titled P: each line is a command,
+# what it gave, and the file its SAVE.AS saved after it, if any. WINDOWS lines give COLUMNS(WINDOWS()) and the titles.
+=SELECT(!$C$1)	TRUE	
+=COLUMN.WIDTH(20)	TRUE	
+=SELECT(!$E$1)	TRUE	
+=COLUMN.WIDTH(4)	TRUE	
+=SELECT(!$H$1)	TRUE	
+=COLUMN.WIDTH(30)	TRUE	
+=SELECT(!$A$1)	TRUE	
+=DISPLAY(FALSE,FALSE,FALSE)	TRUE	P01
+=NEW.WINDOW()	TRUE	P02
+=WINDOWS	4:Test:P02:2|Test:P02:1|Driver|Worksheet1||	
+=CLOSE()	TRUE	
+=DISPLAY(FALSE,TRUE,TRUE)	TRUE	
+=FONT("Geneva",12)	TRUE	P03
+=NEW.WINDOW()	TRUE	P04
+=CLOSE()	TRUE	
+=FONT("Monaco",9)	TRUE	P05
+=NEW.WINDOW()	TRUE	P06
+=CLOSE()	TRUE	
+=FONT("Geneva",10)	TRUE	P07
+=DISPLAY(TRUE,TRUE,TRUE)	TRUE	P08
+=NEW.WINDOW()	TRUE	P09
+=WINDOWS	4:Test:P09:2|Test:P09:1|Driver|Worksheet1||	
+=CLOSE()	TRUE	
+=DISPLAY(FALSE,TRUE,TRUE)	TRUE	
+=NEW(3)	TRUE	
+=WINDOWS	4:Macro1|Test:P09|Driver|Worksheet1||	
+=NEW.WINDOW()	TRUE	
+=WINDOWS	5:Macro1:2|Macro1:1|Test:P09|Driver|Worksheet1|	PM1
+=WINDOWS	5:Test:PM1:2|Test:PM1:1|Test:P09|Driver|Worksheet1|	
+=NEW.WINDOW()	TRUE	
+=WINDOWS	6:Test:PM1:3|Test:PM1:2|Test:PM1:1|Test:P09|Driver|Worksheet1	PM2

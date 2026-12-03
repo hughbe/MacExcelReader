@@ -176,6 +176,7 @@ release is given.
 * `18.01`: …while the panes are frozen scrolling stops there
 * `17.16` in 1.00: …"rows" and "cols" are the counts the standard window for the sheet holds
 * `17.0c` in 1.00: …while its upper left pane's are worked out for where the window goes
+* `17.16` in 1.00: …but 0 in a window NEW.WINDOW opens in any of them
 
 **14. Section 7 — page breaks and print settings**
 

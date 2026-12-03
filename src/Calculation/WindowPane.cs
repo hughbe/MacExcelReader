@@ -19,8 +19,8 @@ internal readonly struct WindowPane
     // What a scroll longer than MaxScrollPixels adds to a phase, whichever way it goes (`Window Commands`).
     private const int LongScrollPhase = 7;
 
-    // A row heading holds at least this many digits, and has this much room besides them **(inferred)** from Geneva
-    // 10's 29, 37 and 45 pixels, Geneva 11's and 12's 32 and New York 10's and Monaco 9's 26.
+    // A row heading holds at least this many digits of the font's bold width, and has this much room besides them: a
+    // pixel and two margins of two (17.16 in 1.00).
     private const int MinHeadingDigits = 3, HeadingMargin = 5;
 
     private readonly ExcelWindow _window;
@@ -131,7 +131,7 @@ internal readonly struct WindowPane
         int total = 0;
         for (int column = first; column <= last; column++)
         {
-            total += _state.GetColumnWidth(column);
+            total += ColumnWidth(column);
         }
 
         return total;
@@ -164,7 +164,7 @@ internal readonly struct WindowPane
         while (column < ExcelCellGrid.MaxColumns && x <= RightEdge)
         {
             right = column;
-            x += _state.GetColumnWidth(column);
+            x += ColumnWidth(column);
             column++;
         }
 
@@ -202,11 +202,11 @@ internal readonly struct WindowPane
             return (top, left);
         }
 
-        int room = RightEdge - cellsLeft, quarter = (room + 2) / 4, width = _state.GetColumnWidth(column), before = 0;
+        int room = RightEdge - cellsLeft, quarter = (room + 2) / 4, width = ColumnWidth(column), before = 0;
         left = column;
         while (left > 0)
         {
-            before += _state.GetColumnWidth(left - 1);
+            before += ColumnWidth(left - 1);
             if (before + width >= room || before > quarter)
             {
                 break;
@@ -228,7 +228,7 @@ internal readonly struct WindowPane
         int x = cellsLeft, whole = left;
         for (int column = left; column < ExcelCellGrid.MaxColumns && x <= RightEdge; column++)
         {
-            int columnWidth = _state.GetColumnWidth(column);
+            int columnWidth = ColumnWidth(column);
             if (x + columnWidth - 1 <= RightEdge)
             {
                 whole = column;
@@ -239,6 +239,9 @@ internal readonly struct WindowPane
 
         return whole;
     }
+
+    // A column's width as the window shows it: twice the sheet's with formulas shown (spec §13).
+    private int ColumnWidth(int column) => _window.DisplayFormulas ? 2 * _state.GetColumnWidth(column) : _state.GetColumnWidth(column);
 
     // A scroll's pixels as a phase moves by them.
     private static int Distance(int pixels) => Math.Abs(pixels) > MaxScrollPixels ? LongScrollPhase : pixels;
@@ -261,6 +264,10 @@ internal readonly struct WindowPane
         int digitWidth = (width - HeadingMargin) / oldDigits;
         return (byte)Math.Min(newDigits * digitWidth + HeadingMargin, byte.MaxValue);
     }
+
+    /// <summary>The row headings' width for a last row in a font whose bold digits are this wide.</summary>
+    public static byte HeadingWidthFor(int digitWidth, int lastRow)
+        => (byte)Math.Min(HeadingDigits(lastRow) * digitWidth + HeadingMargin, byte.MaxValue);
 
     // The digits of the last row's number, at least three.
     private static int HeadingDigits(int lastRow) => lastRow < 999 ? MinHeadingDigits : lastRow < 9999 ? MinHeadingDigits + 1 : MinHeadingDigits + 2;

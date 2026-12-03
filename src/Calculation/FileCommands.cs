@@ -43,7 +43,7 @@ internal sealed partial class CommandSession
 
         bool macro = type == NewDocumentType.MacroSheet;
         var document = macro ? ExcelDocument.CreateMacroSheet() : ExcelDocument.CreateWorksheet();
-        if (!macro && document.Windows is [var created] && TryNewWindow(document.State, created.RowHeadingWidth, created.BottomRow, out var placed))
+        if (document.Windows is [var created] && TryNewWindow(document, created.RowHeadingWidth, created.BottomRow, out var placed))
         {
             // Its window goes where NEW.WINDOW's would (`New Worksheet`: stepped past Worksheet1 to 73, 17).
             document.Windows[0] = placed;

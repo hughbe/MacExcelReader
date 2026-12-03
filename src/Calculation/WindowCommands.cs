@@ -169,12 +169,13 @@ internal sealed partial class CommandSession
     /// <summary>
     /// NEW.WINDOW: a new window on the active sheet, in front of the rest: the standard window for the sheet's column
     /// widths, stepped past windows already where it would go, showing A1 with A1 selected (`Window Commands`, N). The
-    /// sheet's windows are numbered from the oldest. A macro sheet's window, its formulas shown, is not carried out.
+    /// sheet's windows are numbered from the oldest. It shows formulas on a macro sheet only, gridlines and headings
+    /// always, whatever the front window shows (`Window Commands`, P).
     /// </summary>
     private Operand NewWindow()
     {
         if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var front, ..] } document || Runner.Windows.Count == 0
-            || front.DisplayFormulas || document.State.CachedRowHeight == 0 || !TryNewWindow(document.State, front.RowHeadingWidth, front.BottomRow, out var window))
+            || document.State.CachedRowHeight == 0 || !TryNewWindow(document, front.RowHeadingWidth, front.BottomRow, out var window))
         {
             return Operand.Missing;
         }
@@ -188,9 +189,10 @@ internal sealed partial class CommandSession
     // The window NEW and NEW.WINDOW open on a sheet (17.16 in 1.00): placed by WindowLayout, its lower and right panes
     // keeping the rows and columns the standard window is made with, the upper left worked out for where it is. Its row
     // headings are as wide as three digits need, worked out from a window's headings and the last row it shows.
-    private bool TryNewWindow(ExcelSheetState state, byte headingWidth, int bottomRow, out ExcelWindow window)
+    private bool TryNewWindow(ExcelDocument document, byte headingWidth, int bottomRow, out ExcelWindow window)
     {
         window = null!;
+        var state = document.State;
         if (Runner.Mac is not { ScreenWidth: int screenWidth, ScreenHeight: int workspaceHeight })
         {
             return false;
@@ -199,7 +201,7 @@ internal sealed partial class CommandSession
         byte width = WindowPane.HeadingWidth(headingWidth, bottomRow, 0);
         var (standard, rows, columns) = WindowLayout.Standard(state, width, screenWidth, workspaceHeight);
         var rect = WindowLayout.Place(standard, OpenWindows(), screenWidth, workspaceHeight);
-        window = ExcelWindow.CreateDefault(macroSheet: false);
+        window = ExcelWindow.CreateDefault(macroSheet: document.Kind == ExcelDocumentKind.MacroSheet);
         (window.Top, window.Left, window.Bottom, window.Right) = (rect.Top, rect.Left, rect.Bottom, rect.Right);
         window.RowHeadingWidth = width;
         (window.BottomRow, window.BottomRowLowerPanes) = ((ushort)(rows - 2), (ushort)(rows - 2));
