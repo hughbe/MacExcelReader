@@ -472,8 +472,7 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   edge, one below or right to the last whole row or column; one in view does not scroll (`1e.11` in 1.00, `Last
   Commands`: Z100 shows rows 82–100 and columns U–Z, Z102 after it rows 84–102, B2 after it rows 2–20 and columns
   B–G; AB40:AC45 rows 27–45 and columns X–AC; the union D1, F30 makes F30 active and shows rows 12–30). The rows
-  that show are those GET.WINDOW counts, and each scroll moves the window's pattern phase (spec §13) by the pixels
-  scrolled right less those scrolled down. With no argument it does nothing. Text is a name or an R1C1 reference,
+  that show are those GET.WINDOW counts, and the scroll moves the window as the window commands below do. With no argument it does nothing. Text is a name or an R1C1 reference,
   relative to the active cell: `"Rng"` and `"R100C26"` go to Z100, `"R[5]C[3]"` from A1 to D6, and A1 text or a name
   the document lacks is an error that changes nothing. A reference on another document makes it the active one and
   goes there the same way (`Goto Commands`). In a split window the upper-left pane scrolls, bounded by the split bars,
@@ -544,6 +543,49 @@ A series takes these values from its cells (spec §16.9):
 Every new chart in the experiments had the same window, its contents 200 by 310 pixels at (73, 17), and the drawing
 size that leaves less the scroll bars (spec §16.6); `CreateFromRange` gives it that. How Excel places the window
 with other windows open is **(unknown)**.
+
+The window commands were run by Excel 1.00's Driver on a worksheet whose window showed 19 whole rows, saving it after
+each (`Window Commands`, `tests/Data/window-commands.txt`), and on two windows of one worksheet with WINDOWS() after
+each. Each gives TRUE when carried out.
+
+* `ACTIVATE(text)` brings a window to the front (`17.1a` in 1.00). The text is a document's name, then perhaps a colon
+  and the window's number; the name ends at the first colon, and what follows must be digits, kept in a 16-bit word.
+  Without a number it is 1. Of a document with *k* windows, number *n* is the one *k* − min(*n*, *k*) from the front
+  of its list, so a number beyond *k* names window *k*. A name no window has, a number that is not digits, and
+  0 give #VALUE!. A title with a volume (`Test:W01`, `Test:W01:2`) therefore never names a window in 1.00: every
+  ACTIVATE of one gave #VALUE!, case aside, as did `Nope`.
+* `ACTIVATE.NEXT()` brings the second window to the front and sends the front one behind the last, so four windows
+  go round in four steps; `ACTIVATE.PREV()` brings the last window to the front (`17.26` and `17.25` in 1.00). NEXT
+  does nothing while the window in front is not a document's, such as the Clipboard's.
+* `SHOW.CLIPBOARD()` brings up the Clipboard's window (`68.00` in 1.00). It is not a document, so WINDOWS() leaves it
+  out, and the next CLOSE closes it, the document behind in front again.
+* `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
+  fraction cut off (`VLINE(0.6)` does nothing, `HLINE(1.5)` scrolls one); `VPAGE(pages)` and `HPAGE(pages)` scroll
+  page by page (`18.06`, `18.07`, `18.04` and `18.05` in 1.00). A count beyond ±16,384 is #VALUE! (`15.0b`). A page
+  down or up is the rows the pane shows whole (19); a page right the columns it shows whole, at least one, worked out
+  again after each page; a page left goes back over the columns before the left one until their widths fill the
+  pane less the row headings and the line after them, leaving out a last column that overruns by more than two
+  pixels, and at least one column.
+* `VSCROLL(position)` and `HSCROLL(position)` scroll to a place along the scroll bar, 0 to 1 (`18.02` and `18.03` in
+  1.00): the top row becomes ⌊position × 16,383⌋ and the left column ⌊position × 255⌋ (0.5 gives row 8192 and column
+  DX). A position outside 0 to 1 is #VALUE! and scrolls nothing.
+* `SHOW.ACTIVE.CELL()` scrolls only as far as it must to show the active cell, as FORMULA.GOTO does (`1e.0d` in 1.00);
+  `SELECT.LAST.CELL()` selects the cell in the last row and column of the cell table (spec §6.1), Z100 on a sheet whose
+  last cells are Z100 and F40, and scrolls the same way to it (`1e.12`).
+
+Every scroll goes through one procedure (`18.01` in 1.00), which keeps the rows to 1–16384 and the columns to A–IV
+and does nothing for no move. It works out the rows and columns the pane shows, as GET.WINDOW counts them, and moves
+the pane's pattern phase (spec §13) by the pixels scrolled right less those scrolled down, modulo 8, but by 7 for a
+scroll longer than 32,767 pixels either way (`VSCROLL(0.5)` from row 4: 106,444 pixels, phase 7 to 6); the pane
+sharing its rows moves by the rows, the one sharing its columns by the columns. It then sets the row headings' width
+(`18.00`) for the number of the last row that shows: three digits up to row 999, four up to 9999 and five above, the
+width growing by the digit's width with each (29, 37 and 45 pixels in Geneva 10, the room beside the digits
+**(inferred)** to be 5 pixels from those and the other fonts' widths in spec §13).
+
+`FULL(TRUE)`, `FULL(FALSE)` and `FULL()` gave TRUE and changed nothing on a window already as large as the screen
+allows. SELECT also scrolls in Excel, to show the selection: SELECT(!$Z$100) from A1 made row 96 and column Y the
+top left, and SELECT(!$B$3:$D$5) went back to A1. The runner does not carry out FULL, NEW.WINDOW, or the scroll
+commands in a split window, and its SELECT does not scroll (open questions).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
@@ -740,10 +782,17 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the window, print and chart commands: a function macro that uses one keeps its saved result, and
+  not above: the print and chart commands, and of the window commands FULL, NEW.WINDOW, MOVE and SIZE of a chart, and
+  Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
 * Recalculation after a change of only what the change touches: the runner recalculates the whole document, so a
   formula whose saved result was out of date takes its result in the runner and keeps the old one in Excel (D35's
   `=2+3`, saved as 0 by the sheet builder, which Excel charted as 0 in `Values Of Each Type`).
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
+* How SELECT scrolls to the selection (Z100 from A1 put row 96 and column Y top left, a quarter of the pane short of
+  FORMULA.GOTO's), and what FULL does to a window smaller than the screen.
+* NEW.WINDOW: the runner keeps one window for each document. Excel titled W's second window `Test:W:2` and its first
+  `Test:W:1`, back to `Test:W` when one closed. The new window's contents started 12 pixels lower and 8 further right
+  than the first's, at (73, 17) as every new chart's did, its bottom right corner kept (`New Window`); whether Excel
+  always steps a new window so from the front one, and how the numbers run after a close, are **(unknown)**.

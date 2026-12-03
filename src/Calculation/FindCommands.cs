@@ -323,61 +323,34 @@ internal sealed partial class CommandSession
         return true;
     }
 
-    // The most pixels one scroll moves the pattern phase by (spec §13).
-    private const int MaxScrollPixels = short.MaxValue;
-
-    // Scrolls the window's active pane to show an area whole, and works out the rows and columns it then shows; false
-    // for an area larger than the pane, or a pane Excel's experiments have not scrolled. The upper-left pane of a window
-    // split or not shows from the heading row to the horizontal split, or to the horizontal scroll bar without one,
-    // and from the row headings to the vertical split or scroll bar, as GET.WINDOW reads them. With frozen panes the
-    // lower-right one scrolls, from a pixel past each freeze line to the scroll bars, and a target in the frozen rows
-    // or columns does not move it that way. The pane sharing the active one's rows and the one sharing its columns
-    // move their pattern phases with it, split or not (`Goto Commands`, `Last Commands`, `Goto Frozen`).
-    private static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area)
+    // Scrolls the window's active pane only as far as it must to show an area whole (WindowPane says which pane and how
+    // the window's record follows); false for an area larger than the pane, or a pane Excel's experiments have not
+    // scrolled. A target in frozen rows or columns does not move the pane that way (`Goto Commands`, `Last Commands`,
+    // `Goto Frozen`).
+    internal static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area)
     {
-        int rowHeight = state.CachedRowHeight;
-        bool frozen = window.PanesFrozen;
-        if (rowHeight == 0 || (frozen ? window.ActivePane != LowerRightPane || window.HorizontalSplit == 0 || window.VerticalSplit == 0 : window.ActivePane != UpperLeftPane))
+        if (!WindowPane.TryGet(window, state, out var pane))
         {
             return false;
         }
 
-        int height = window.Bottom - window.Top, width = window.Right - window.Left;
-        int pixels, x0, edge, oldTop, oldLeft, firstRow = 0, firstColumn = 0;
-        if (frozen)
-        {
-            pixels = height - WindowGeometry.ScrollBar - window.HorizontalSplit;
-            x0 = window.VerticalSplit + WindowGeometry.Frame;
-            edge = width - WindowGeometry.ScrollBar;
-            (oldTop, oldLeft) = (window.TopRowLowerPanes, window.LeftColumnRightPanes);
-            (firstRow, firstColumn) = (window.BottomRow + 1, window.RightColumn + 1);
-        }
-        else
-        {
-            int bottomEdge = window.HorizontalSplit != 0 ? window.HorizontalSplit : height - WindowGeometry.ScrollBar;
-            pixels = bottomEdge - (window.DisplayHeadings ? rowHeight : 0) + WindowGeometry.Frame;
-            x0 = window.DisplayHeadings ? window.RowHeadingWidth : 0;
-            edge = window.VerticalSplit != 0 ? window.VerticalSplit : width - WindowGeometry.ScrollBar;
-            (oldTop, oldLeft) = (window.TopRow, window.LeftColumn);
-        }
-
-        int wholeRows = pixels / rowHeight, shownRows = (pixels + rowHeight - 1) / rowHeight;
-        if (wholeRows <= 0 || area.Rows > wholeRows || x0 + Widths(state, area.FirstColumn, area.LastColumn) - 1 > edge
+        int x0 = pane.CellsLeft, edge = pane.RightEdge, firstRow = pane.FirstRow, firstColumn = pane.FirstColumn;
+        if (area.Rows > pane.WholeRows || x0 + pane.Widths(area.FirstColumn, area.LastColumn) - 1 > edge
             || area.FirstRow < firstRow && area.LastRow >= firstRow || area.FirstColumn < firstColumn && area.LastColumn >= firstColumn)
         {
             return false;
         }
 
-        int top = oldTop, left = oldLeft;
+        int top = pane.Top, left = pane.Left;
         if (area.FirstRow >= firstRow)
         {
             if (area.FirstRow < top)
             {
                 top = area.FirstRow;
             }
-            else if (area.LastRow > top + wholeRows - 1)
+            else if (area.LastRow > top + pane.WholeRows - 1)
             {
-                top = area.LastRow - wholeRows + 1;
+                top = area.LastRow - pane.WholeRows + 1;
             }
         }
 
@@ -387,73 +360,17 @@ internal sealed partial class CommandSession
             {
                 left = area.FirstColumn;
             }
-            else if (x0 + Widths(state, left, area.LastColumn) - 1 > edge)
+            else if (x0 + pane.Widths(left, area.LastColumn) - 1 > edge)
             {
                 left = area.LastColumn;
-                while (left > firstColumn && x0 + Widths(state, left - 1, area.LastColumn) - 1 <= edge)
+                while (left > firstColumn && x0 + pane.Widths(left - 1, area.LastColumn) - 1 <= edge)
                 {
                     left--;
                 }
             }
         }
 
-        // Scrolling right or up moves a phase on, down or left back, each by its pixels, at most 32,767: the active
-        // pane's by both, the one sharing its rows by the rows and the one sharing its columns by the columns.
-        int across = Math.Clamp(left >= oldLeft ? Widths(state, oldLeft, left - 1) : -Widths(state, left, oldLeft - 1), -MaxScrollPixels, MaxScrollPixels);
-        int down = Math.Clamp((top - oldTop) * rowHeight, -MaxScrollPixels, MaxScrollPixels);
-        int pane = window.ActivePane;
-        MovePhase(window, pane, across - down);
-        MovePhase(window, pane ^ RowPartner, -down);
-        MovePhase(window, pane ^ ColumnPartner, across);
-
-        int x = x0, column = left, right = left, whole = left;
-        while (column < ExcelCellGrid.MaxColumns && x <= edge)
-        {
-            int columnWidth = state.GetColumnWidth(column);
-            if (x + columnWidth - 1 <= edge)
-            {
-                whole = column;
-            }
-
-            right = column;
-            x += columnWidth;
-            column++;
-        }
-
-        ushort bottom = (ushort)Math.Min(top + shownRows - 1, ExcelCellGrid.MaxRows - 1);
-        if (frozen)
-        {
-            (window.TopRowLowerPanes, window.BottomRowLowerPanes) = ((ushort)top, bottom);
-            (window.LeftColumnRightPanes, window.RightColumnRightPanes, window.LastWholeColumnRightPanes) = ((byte)left, (byte)right, (ushort)whole);
-        }
-        else
-        {
-            (window.TopRow, window.BottomRow) = ((ushort)top, bottom);
-            (window.LeftColumn, window.RightColumn, window.LastWholeColumn) = ((byte)left, (byte)right, (ushort)whole);
-        }
-
+        pane.Show(top, left);
         return true;
-    }
-
-    // The panes, as spec §13 numbers them: bit 0 right, bit 1 lower, so the pane beside one differs in bit 0 and the
-    // pane above or below it in bit 1.
-    private const int UpperLeftPane = 0, LowerRightPane = 3, RowPartner = 1, ColumnPartner = 2;
-
-    private static void MovePhase(ExcelWindow window, int pane, int pixels)
-        => window.SetPatternPhase(pane, ((window.GetPatternPhase(pane) + pixels) % PatternPhases + PatternPhases) % PatternPhases);
-
-    // The 8-byte pattern's phases (spec §13).
-    private const int PatternPhases = 8;
-
-    // The widths of columns first to last together; 0 for none.
-    private static int Widths(ExcelSheetState state, int first, int last)
-    {
-        int total = 0;
-        for (int column = first; column <= last; column++)
-        {
-            total += state.GetColumnWidth(column);
-        }
-
-        return total;
     }
 }

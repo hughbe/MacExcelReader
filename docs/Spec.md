@@ -1129,7 +1129,7 @@ one that stores the cursor, and the DISPLAY command:
 | Offset | Size | New window | Meaning |
 |-------:|-----:|-----------|---------|
 | 0 | byte | 0 | **Active cell column** |
-| 1 | byte | | Width of the row-heading strip in pixels, capped at 255. Used as the left offset when headings are shown. Excel sets it from the standard font and the widest row number showing: 29 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, 45 in Geneva 10 with row 16384 showing ([Display](Display.md)). |
+| 1 | byte | | Width of the row-heading strip in pixels, capped at 255. Used as the left offset when headings are shown. Excel sets it from the standard font and the digits of the last row number showing, at least three: 29 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9; 37 and 45 in Geneva 10 with four and five digits ([Display](Display.md)). |
 | 2 | byte | 0 | **Active pane** (0–3); it indexes the per-pane bytes at offset 19 |
 | 3 | word | 0 | Top row, upper panes |
 | 5 | word | 0 | Top row, lower panes |
@@ -1141,7 +1141,7 @@ one that stores the cursor, and the DISPLAY command:
 | 14 | byte | cols − 1 | Right column, right panes |
 | 15 | word | cols − 1 | Last column the left panes show whole, its right gridline aside: offset 13, or one less when that column is cut off. Compared against the last-non-hidden-column bound (§6, 0x016) when drawing |
 | 17 | word | cols − 1 | Last column the right panes show whole |
-| 19 | 4 bytes | 0 | One byte per pane, upper left, upper right, lower left and lower right: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in a new window in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9. Scrolling changes it, from 0 in each pane of a newly split window: scrolling the right panes 84 columns of 75 pixels added 4 (6,300 mod 8) to both right panes, and scrolling the lower panes 6,396 rows of 13 pixels (from row 9 to row 6405, by dragging the thumb) added 7 to both lower panes, so the lower right pane has 4 + 7 − 8 = 3. Each scroll subtracts the distance in pixels, modulo 8, but a distance beyond 32,767 pixels counts as 32,767 (`0x7FFF`), so any scroll that long adds 7 ([Display](Display.md)). |
+| 19 | 4 bytes | 0 | One byte per pane, upper left, upper right, lower left and lower right: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in a new window in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9. Scrolling changes it, from 0 in each pane of a newly split window: scrolling the right panes 84 columns of 75 pixels added 4 (6,300 mod 8) to both right panes, and scrolling the lower panes 6,396 rows of 13 pixels (from row 9 to row 6405, by dragging the thumb) added 7 to both lower panes, so the lower right pane has 4 + 7 − 8 = 3. Scrolling down subtracts the distance in pixels and scrolling right adds it, modulo 8, but a scroll beyond 32,767 pixels adds 7 whichever way ([Display](Display.md)). |
 | 23 | 3 bytes | | Pointer to the selection list, left over from memory |
 | 26 | byte | 1 on a macro sheet | **Display formulas** |
 | 27 | byte | 1 | **Display gridlines** |

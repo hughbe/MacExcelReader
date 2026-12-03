@@ -1,0 +1,316 @@
+namespace MacExcelReader;
+
+// The window commands (docs/Calculation.md, "Window commands", `Window Commands`): ACTIVATE, ACTIVATE.NEXT,
+// ACTIVATE.PREV and SHOW.CLIPBOARD, which bring a window to the front, and VLINE, HLINE, VPAGE, HPAGE, VSCROLL, HSCROLL,
+// SHOW.ACTIVE.CELL and SELECT.LAST.CELL, which scroll the active document's window.
+internal sealed partial class CommandSession
+{
+    // The most lines or pages VLINE, HLINE, VPAGE and HPAGE take either way.
+    private const int MaxScrollCount = ExcelCellGrid.MaxRows;
+
+    // What separates a document's name from its window's number in ACTIVATE's text.
+    private const char WindowNumberSeparator = ':';
+
+    /// <summary>
+    /// ACTIVATE(text): brings a window of the named document to the front. The text is the name, then optionally a colon
+    /// and the window's number, 1 without one; the name ends at the first colon, so in Excel 1.00 a title with a volume
+    /// (<c>Test:W</c>) never names a document (`Window Commands`). A document with fewer windows than the number shows its
+    /// first; 0, a number that is not digits, and a name no window has give #VALUE!.
+    /// </summary>
+    private Operand Activate(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (textArgument, _) = arguments;
+        if (!textArgument.IsGiven() || Runner.Windows.Count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        if (!FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out var error))
+        {
+            return Operand.Of(error);
+        }
+
+        string name = text;
+        int number = 1;
+        int colon = text.IndexOf(WindowNumberSeparator, StringComparison.Ordinal);
+        if (colon >= 0)
+        {
+            name = text[..colon];
+            if (!TryWindowNumber(text.AsSpan(colon + 1), out number))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+        }
+
+        // The runner keeps one window for each document, so any number from 1 up names it.
+        int index = Runner.Windows.FindIndex(title => ExcelText.Equal(title, name));
+        if (number <= 0 || index < 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        return BringToFront(index) ? Operand.Of(true) : Operand.Missing;
+    }
+
+    // A window number: one or more digits, kept in a 16-bit word as Excel does.
+    private static bool TryWindowNumber(ReadOnlySpan<char> digits, out int number)
+    {
+        number = 0;
+        if (digits.IsEmpty)
+        {
+            return false;
+        }
+
+        short value = 0;
+        foreach (char digit in digits)
+        {
+            if (!char.IsAsciiDigit(digit))
+            {
+                return false;
+            }
+
+            value = unchecked((short)(value * 10 + (digit - '0')));
+        }
+
+        number = value;
+        return true;
+    }
+
+    /// <summary>
+    /// ACTIVATE.NEXT: the next window comes to the front and the front one goes behind the rest; ACTIVATE.PREV: the
+    /// last window comes to the front. NEXT does nothing while the Clipboard is in front (`Window Commands`).
+    /// </summary>
+    private Operand ActivateNext(bool next)
+    {
+        if (Runner.ClipboardShown)
+        {
+            return next ? Operand.Of(true) : Operand.Missing;
+        }
+
+        int count = Runner.Windows.Count;
+        if (count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        if (count == 1)
+        {
+            return Operand.Of(true);
+        }
+
+        if (!next)
+        {
+            return BringToFront(count - 1) ? Operand.Of(true) : Operand.Missing;
+        }
+
+        string front = Runner.Windows[0];
+        if (!BringToFront(1))
+        {
+            return Operand.Missing;
+        }
+
+        // The old front window, now second, goes to the back.
+        Runner.Windows.RemoveAt(1);
+        Runner.Windows.Add(front);
+        return Operand.Of(true);
+    }
+
+    // Brings the window at an index in Runner.Windows to the front, active: false when the runner does not know the
+    // document it shows.
+    private bool BringToFront(int index)
+    {
+        string title = Runner.Windows[index];
+        if (Runner.ChartTitled(title) is { } chart)
+        {
+            StoreSelection();
+            Runner.ShowChart(title, chart);
+            return true;
+        }
+
+        if (Runner.DocumentTitled(title) is not { } document)
+        {
+            return false;
+        }
+
+        StoreSelection();
+        Runner.RememberFront();
+        Runner.Windows.RemoveAt(index);
+        Runner.Windows.Insert(0, title);
+        Activate(document);
+        return true;
+    }
+
+    /// <summary>
+    /// SHOW.CLIPBOARD: the Clipboard's window comes to the front. It is not a document, so WINDOWS leaves it out, and the
+    /// next CLOSE closes it (`Window Commands`).
+    /// </summary>
+    private Operand ShowClipboard()
+    {
+        Runner.ClipboardShown = true;
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// VLINE(rows), HLINE(columns), VPAGE(pages) and HPAGE(pages): scroll the active pane by lines or pages, down or right
+    /// for a positive count, up or left for a negative; a count beyond ±16,384 is #VALUE!, and a fraction is cut off
+    /// (`Window Commands`). Each page is a scroll of its own: down or up by the rows the pane shows whole, right by the
+    /// columns it shows whole (at least one), left by the columns that fill it before the left column (see
+    /// <see cref="PageLeft"/>).
+    /// </summary>
+    private Operand ScrollBy(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical, bool pages)
+    {
+        var (countArgument, _) = arguments;
+        if (!countArgument.IsGiven() || !ScrollingPane(out var window, out var state, out _))
+        {
+            return Operand.Missing;
+        }
+
+        if (!FormulaEvaluator.TryNumber(e.ToValue(countArgument), out double count, out var error))
+        {
+            return Operand.Of(error);
+        }
+
+        count = Math.Truncate(count);
+        if (Math.Abs(count) > MaxScrollCount)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int times = pages ? (int)Math.Abs(count) : 1;
+        for (int i = 0; i < times; i++)
+        {
+            WindowPane.TryGet(window, state, out var pane);
+            int lines = !pages ? (int)count
+                : vertical ? Math.Sign(count) * pane.WholeRows
+                : count > 0 ? Math.Max(1, pane.LastWholeColumn - pane.Left + 1)
+                : PageLeft(pane, window);
+            if (!ScrollPane(pane, vertical ? lines : 0, vertical ? 0 : lines))
+            {
+                break;
+            }
+        }
+
+        Runner.Changed.Add(Runner.ActiveDocument!);
+        return Operand.Of(true);
+    }
+
+    // A page left: back past the columns before the left one that fill the pane's width, less the heading strip and its
+    // line, at least one column; a last column overrunning the width by more than two pixels is left out, and so stays
+    // in view (18.05 in 1.00).
+    private static int PageLeft(WindowPane pane, ExcelWindow window)
+    {
+        const int Overrun = 2;
+        int room = pane.RightEdge - (window.DisplayHeadings ? window.RowHeadingWidth + WindowGeometry.Frame : 0);
+        int column = pane.Left - 1, filled = 0;
+        while (filled < room && column >= 0)
+        {
+            filled += pane.Widths(column, column);
+            column--;
+        }
+
+        return Math.Min(column - pane.Left + (filled > room + Overrun ? 1 : 0) + 1, -1);
+    }
+
+    /// <summary>
+    /// VSCROLL(position) and HSCROLL(position): scroll the active pane to a place along its scroll bar, 0 the first row
+    /// or column and 1 the last (row 16384, column IV); a position outside 0 to 1 is #VALUE! (`Window Commands`).
+    /// </summary>
+    private Operand ScrollTo(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical)
+    {
+        var (positionArgument, _) = arguments;
+        if (!positionArgument.IsGiven() || !ScrollingPane(out _, out _, out var pane))
+        {
+            return Operand.Missing;
+        }
+
+        if (!FormulaEvaluator.TryNumber(e.ToValue(positionArgument), out double position, out var error))
+        {
+            return Operand.Of(error);
+        }
+
+        if (position is < 0 or > 1)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int last = vertical ? ExcelCellGrid.MaxRows - 1 : ExcelCellGrid.MaxColumns - 1;
+        int target = (int)(position * last);
+        ScrollPane(pane, vertical ? target - pane.Top : 0, vertical ? 0 : target - pane.Left);
+        Runner.Changed.Add(Runner.ActiveDocument!);
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// SHOW.ACTIVE.CELL: scrolls the active pane only as far as it must to show the active cell, as FORMULA.GOTO does
+    /// (`Window Commands`).
+    /// </summary>
+    private Operand ShowActiveCell()
+    {
+        if (!ScrollingPane(out var window, out var state, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var cell = Runner.ActiveCell;
+        if (!Scroll(window, state, new CellArea(cell.Row, cell.Row, cell.Column, cell.Column)))
+        {
+            return Operand.Missing;
+        }
+
+        Runner.Changed.Add(Runner.ActiveDocument!);
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// SELECT.LAST.CELL: selects the last row and column the cell table uses (spec §6.1), the cell at their corner
+    /// whether or not it holds anything, and scrolls to it as SHOW.ACTIVE.CELL does (`Window Commands`).
+    /// </summary>
+    private Operand SelectLastCell()
+    {
+        if (!ScrollingPane(out var window, out var state, out _))
+        {
+            return Operand.Missing;
+        }
+
+        var document = Runner.ActiveDocument!;
+        document.UpdateExtent();
+        var cell = new ExcelCellAddress(Math.Max(state.GridRows - 1, 0), Math.Max(state.GridColumns - 1, 0));
+        if (!Scroll(window, state, new CellArea(cell.Row, cell.Row, cell.Column, cell.Column)))
+        {
+            return Operand.Missing;
+        }
+
+        Runner.Selection = [new ExcelRange(cell.Row, cell.Column, cell.Row, cell.Column)];
+        Runner.ActiveCell = cell;
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+    }
+
+    // The active document's window and its pane, when it is one the scroll commands are carried out on: a sheet's window
+    // in front, neither split nor frozen.
+    private bool ScrollingPane(out ExcelWindow window, out ExcelSheetState state, out WindowPane pane)
+    {
+        (window, state, pane) = (null!, null!, default);
+        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var first, ..] } document)
+        {
+            return false;
+        }
+
+        (window, state) = (first, document.State);
+        return WindowPane.TryGet(window, state, out pane) && pane.Whole;
+    }
+
+    // Scrolls a pane by rows and columns, each kept to the sheet: false when that leaves it where it is.
+    private static bool ScrollPane(WindowPane pane, int rows, int columns)
+    {
+        rows = Math.Clamp(rows, -pane.Top, ExcelCellGrid.MaxRows - 1 - pane.Top);
+        columns = Math.Clamp(columns, -pane.Left, ExcelCellGrid.MaxColumns - 1 - pane.Left);
+        if (rows == 0 && columns == 0)
+        {
+            return false;
+        }
+
+        pane.Show(pane.Top + rows, pane.Left + columns);
+        return true;
+    }
+}

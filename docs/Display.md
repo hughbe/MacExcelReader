@@ -242,9 +242,10 @@ top-left of its content area (`Render Basics` and the other `Render` samples, ca
 and matched pixel for pixel by `ExcelRenderer`; docs/Testing.md).
 
 **Headings.** With headings shown (spec §13, offset 28), a strip of the width at window offset 1 runs down the left and
-a row of one row height across the top. Excel sets the strip's width from the standard font and the widest row
-number showing, and saves it: 29 pixels in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and
-45 in Geneva 10 when row 16384 shows. Each column letter and row number is in the standard font, bold, centred in
+a row of one row height across the top. Excel sets the strip's width from the standard font and the digits of
+the last row number showing, at least three, each time the window scrolls (`18.00` in 1.00), and saves it: 29 pixels
+in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and in Geneva 10 37 with rows past 999 showing
+and 45 past 9999 (`Window Commands`): the digits' width and 5 pixels more **(inferred)**. Each column letter and row number is in the standard font, bold, centred in
 its heading less the line at its right or bottom edge, but never starting left of the heading: in a column
 narrower than its letter, the letter starts at the column's left edge. The headings' lines are solid: one along the strip's right
 edge, one under the heading row, and one at each column's right edge and each row's bottom edge.
@@ -252,9 +253,9 @@ edge, one under the heading row, and one at each column's right edge and each ro
 **Gridlines** (offset 27) are dotted in QuickDraw's `gray` pattern along each column's right edge and each row's
 bottom edge, from the headings to the scroll bars. The pattern lines up with the window's content area, rotated
 down by the pane's pattern phase (offsets 19–22, one for each pane): in a pane with phase 0 a dot is black where
-x + y is even. Scrolling a pane subtracts the distance scrolled in pixels from its phase, modulo 8, with the
-distance limited to ±32,767 (`18.01`: rows × row height, or `0x7FFF` beyond 2,520 rows of 13 pixels), so a long
-jump of the thumb adds 7 whichever way it goes. Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
+x + y is even. Scrolling a pane down subtracts the distance scrolled in pixels from its phase and scrolling it right
+adds it, modulo 8, but a scroll beyond 32,767 pixels (2,520 rows of 13 pixels) adds 7 whichever way it goes (`18.01`
+in 1.00, `Window Commands`: VSCROLL to row 8192 and 16384 and back to 1 each took 1 off). Excel saves phase 0 for a new window in Geneva 10 and 5 in Geneva 11 and 12, and 3 in New York 10 and
 Monaco 9, so their dots fall on odd x + y.
 
 **Page breaks** (spec §14) are drawn over the gridline after the row or column each one stores, the bottom

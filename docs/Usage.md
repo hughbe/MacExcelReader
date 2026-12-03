@@ -389,8 +389,10 @@ call. When you add a linked document's names yourself (`new ExcelExternalDocumen
 them in name order, as Excel looks them up by it.
 
 `ExcelMacroRunner` runs a command macro on documents in memory, changing them as Excel would: `!A1` references in
-the macro are to `ActiveDocument`, `FORMULA` reads R1C1 text, FILL, COPY, CUT, PASTE, INSERT and EDIT.DELETE move
-references as Excel does, and each change recalculates the document.
+the macro are to `ActiveDocument`, which starts with the selection its window holds, `FORMULA` reads R1C1 text, FILL,
+COPY, CUT, PASTE, INSERT and EDIT.DELETE move references as Excel does, and each change recalculates the document.
+ACTIVATE and ACTIVATE.NEXT reorder `Windows`, and the scroll commands (VLINE, VPAGE, VSCROLL and the rest) move the
+active document's `Windows[0]` record as Excel's window moves.
 
 Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, and answer ALERT and INPUT yourself:
 

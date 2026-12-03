@@ -41,7 +41,10 @@ public sealed class ExcelMacroRunner
     /// </summary>
     public Func<string, ExcelDocument?>? DocumentResolver { get; set; }
 
-    /// <summary>Gets or sets the active document, which <c>!A1</c> references and SELECT, FORMULA and the rest work on.</summary>
+    /// <summary>
+    /// Gets or sets the active document, which <c>!A1</c> references and SELECT, FORMULA and the rest work on. Setting it
+    /// takes the selection and active cell its window holds, or A1.
+    /// </summary>
     public ExcelDocument? ActiveDocument
     {
         get => _active;
@@ -53,8 +56,16 @@ public sealed class ExcelMacroRunner
                 ActiveChart = null;
             }
 
-            ActiveCell = default;
-            Selection = [new ExcelRange(0, 0, 0, 0)];
+            if (value is { Windows: [{ Selection.Count: > 0 } window, ..] })
+            {
+                Selection = [.. window.Selection];
+                ActiveCell = new ExcelCellAddress(window.ActiveRow, window.ActiveColumn);
+            }
+            else
+            {
+                ActiveCell = default;
+                Selection = [new ExcelRange(0, 0, 0, 0)];
+            }
         }
     }
 
@@ -139,6 +150,7 @@ public sealed class ExcelMacroRunner
     // Remembers that the front window shows the active document, before another window comes in front of it.
     internal void RememberFront()
     {
+        ClipboardShown = false;
         if (Windows.Count > 0 && ActiveDocument is { } active)
         {
             _byTitle.TryAdd(Windows[0], active);
@@ -198,6 +210,9 @@ public sealed class ExcelMacroRunner
 
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
+
+    // Whether SHOW.CLIPBOARD put the Clipboard's window in front of the documents' (`Window Commands`).
+    internal bool ClipboardShown { get; set; }
 
     // Whether DATA.FIND has the active document in find mode.
     internal bool FindMode { get; set; }
@@ -299,7 +314,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Extract or FunctionNumber.DataDelete or FunctionNumber.FormulaFind or FunctionNumber.FormulaFindNext or
             FunctionNumber.FormulaFindPrev or FunctionNumber.Table or FunctionNumber.FormulaGoto or FunctionNumber.New or
             FunctionNumber.Open or FunctionNumber.OpenLinks or FunctionNumber.Save or FunctionNumber.SaveAs or FunctionNumber.Close or
-            FunctionNumber.FileDelete;
+            FunctionNumber.FileDelete or FunctionNumber.Activate or FunctionNumber.ActivateNext or FunctionNumber.ActivatePrev or
+            FunctionNumber.ShowClipboard or FunctionNumber.Vline or FunctionNumber.Hline or FunctionNumber.Vpage or
+            FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
+            FunctionNumber.SelectLastCell;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -481,6 +499,22 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Close(e, arguments);
             case FunctionNumber.FileDelete:
                 return FileDelete(e, arguments);
+            case FunctionNumber.Activate:
+                return Activate(e, arguments);
+            case FunctionNumber.ActivateNext or FunctionNumber.ActivatePrev:
+                return ActivateNext(next: number == FunctionNumber.ActivateNext);
+            case FunctionNumber.ShowClipboard:
+                return ShowClipboard();
+            case FunctionNumber.Vline or FunctionNumber.Hline:
+                return ScrollBy(e, arguments, vertical: number == FunctionNumber.Vline, pages: false);
+            case FunctionNumber.Vpage or FunctionNumber.Hpage:
+                return ScrollBy(e, arguments, vertical: number == FunctionNumber.Vpage, pages: true);
+            case FunctionNumber.Vscroll or FunctionNumber.Hscroll:
+                return ScrollTo(e, arguments, vertical: number == FunctionNumber.Vscroll);
+            case FunctionNumber.ShowActiveCell:
+                return ShowActiveCell();
+            case FunctionNumber.SelectLastCell:
+                return SelectLastCell();
             default:
                 return Operand.Missing;
         }

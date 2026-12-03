@@ -238,7 +238,7 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   document and function macro all but a handful (RAND from Excel's own generator, NOW from a clock you can set, linked documents
   from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
   DEFINE.NAME, the editing and formatting commands, FONT, COLUMN.WIDTH, PASTE.SPECIAL, DATA.SERIES, CREATE.NAMES, SORT, TABLE, FORMULA.GOTO,
-  FORMULA.FIND, the database and file commands, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
+  FORMULA.FIND, the database, file and window commands, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
   1.5's loops and GET.CELL, GET.DOCUMENT, REFTEXT, TEXTREF and INDIRECT so far), and a few rules still differ (`tests/Data/calc-differences.txt`). Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.

@@ -3707,6 +3707,133 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void WindowCommands_ScrollAsExcelDid()
+    {
+        // Excel 1.00's Driver ran the window commands on V (tests/Data/window-commands.txt), saving it after each
+        // (Window Commands): VLINE, HLINE, VPAGE and HPAGE either way, VSCROLL and HSCROLL inside and outside 0 to 1,
+        // SHOW.ACTIVE.CELL, SELECT.LAST.CELL and FULL, then SHOW.CLIPBOARD and CLOSE with WINDOWS() between. Each command,
+        // run on the sheet as Excel saved it before, gives what Excel's gave and leaves the window's rows, columns, row
+        // headings, pattern phases and selection as Excel did. SELECT scrolls in Excel and not in the runner, so those
+        // steps check only the selection, and FULL is not carried out.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "window-commands.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        string? previous = null;
+        int start = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var (command, sample) = (lines[i][0], lines[i][2]);
+            if (sample.Length == 0)
+            {
+                continue;
+            }
+
+            var step = lines[start..(i + 1)];
+            start = i + 1;
+            if (command.StartsWith("=FULL", StringComparison.Ordinal))
+            {
+                previous = sample;
+                continue;
+            }
+
+            var sheet = previous is null
+                ? ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Window V Input")))
+                : Load("Excel 1.00/Window Commands/" + previous);
+            var runner = RunWindowCommands(sheet, previous ?? "V", step);
+            var (window, ours) = (Load("Excel 1.00/Window Commands/" + sample).Windows[0], sheet.Windows[0]);
+            Assert.Equal((sample, string.Join(",", window.Selection)), (sample, string.Join(",", runner.Selection)));
+            Assert.Equal((sample, new ExcelCellAddress(window.ActiveRow, window.ActiveColumn)), (sample, runner.ActiveCell));
+            if (!command.StartsWith("=SELECT(", StringComparison.Ordinal))
+            {
+                Assert.Equal(
+                    (sample, window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn, window.RowHeadingWidth),
+                    (sample, ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.RowHeadingWidth));
+                Assert.Equal(
+                    (sample, window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
+                    (sample, ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
+            }
+
+            previous = sample;
+        }
+
+        // SHOW.CLIPBOARD left WINDOWS() as it was, and CLOSE closed the Clipboard, not V.
+        var last = Load("Excel 1.00/Window Commands/" + previous);
+        var after = RunWindowCommands(last, previous!, lines[start..]);
+        Assert.Same(last, after.ActiveDocument);
+        Assert.Equal(["Test:" + previous, "Driver", "Worksheet1"], after.Windows);
+    }
+
+    [Fact]
+    public void WindowCommands_ActivateAsExcelDid()
+    {
+        // Excel 1.00's Driver made a second window on W, saved W as W01 and went through the windows (Window Commands, W):
+        // ACTIVATE.NEXT sends the front window to the back, ACTIVATE.PREV brings the back one to the front, and ACTIVATE of
+        // a title with a volume gives #VALUE!, as the name ends at the first colon. WINDOWS() after each is what Excel's
+        // gave; the runner holds W01's two windows as two documents.
+        (string Command, string Result, string Windows)[] steps =
+        [
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Test:W01:1|Driver|Worksheet1|Test:W01:2||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Worksheet1|Test:W01:2|Test:W01:1|Driver||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Test:W01:2|Test:W01:1|Driver|Worksheet1||"),
+            ("=ACTIVATE.PREV()", "TRUE", "4:Worksheet1|Test:W01:2|Test:W01:1|Driver||"),
+            ("=ACTIVATE.PREV()", "TRUE", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Nope\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Test:W01:2\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"test:w01:1\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Test:W01\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+        ];
+        string[] titles = ["Test:W01:2", "Test:W01:1", "Driver", "Worksheet1"];
+        var documents = titles.ToDictionary(title => title, _ => ExcelDocument.CreateWorksheet());
+        var lines = steps.SelectMany(step => new[] { new[] { step.Command, step.Result }, ["=WINDOWS", step.Windows] }).ToArray();
+        var runner = RunWindowCommands(documents[titles[0]], "W01:2", lines, title => documents.GetValueOrDefault(title));
+        Assert.Same(documents["Driver"], runner.ActiveDocument);
+
+        // ACTIVATE of a title without a volume brings its window to the front.
+        runner = RunWindowCommands(documents[titles[0]], "W01:2", [["=ACTIVATE(\"Worksheet1\")", "TRUE"], ["=ACTIVATE(\"Driver:1\")", "TRUE"], ["=ACTIVATE(\"Driver:0\")", "#VALUE!"]], title => documents.GetValueOrDefault(title));
+        Assert.Equal(["Driver", "Worksheet1", "Test:W01:2", "Test:W01:1"], runner.Windows);
+    }
+
+    [Fact]
+    public void NewWindow_OpensInFrontInsetFromTheFirst()
+    {
+        // Excel 1.00's NEW.WINDOW on W (Window Commands, W saved holds what each step gave): the new window, titled
+        // Test:W:2, came in front of the first, now Test:W:1, and SAVE.AS saved both, front to back. The new one's
+        // contents start 12 pixels lower and 8 further right, its bottom right corner where the first's is.
+        var document = Load("Excel 1.00/Window Commands/New Window");
+        Assert.Equal(2, document.Windows.Count);
+        var (front, first) = (document.Windows[0], document.Windows[1]);
+        Assert.Equal((first.Top + 12, first.Left + 8, first.Bottom, first.Right), (front.Top, front.Left, front.Bottom, front.Right));
+        Assert.Equal(0, document.State.WindowCounter);
+        Assert.Equal("4:Test:W:2|Test:W:1|Driver|Worksheet1||", Load("Excel 1.00/Window Commands/W saved").Cells[6, 0].Value.ToString());
+    }
+
+    // Runs window-commands.txt's lines on a sheet titled Test:<title> in front of Driver and Worksheet1 (or of W01's
+    // other window, Driver and Worksheet1, given the documents behind those titles), each giving what Excel's gave.
+    private static ExcelMacroRunner RunWindowCommands(ExcelDocument sheet, string title, string[][] lines, Func<string, ExcelDocument?>? documents = null)
+    {
+        const string Windows = "=COLUMNS(WINDOWS())&\":\"&IF(COLUMNS(WINDOWS())>0,INDEX(WINDOWS(),1),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>1,INDEX(WINDOWS(),2),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>2,INDEX(WINDOWS(),3),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>3,INDEX(WINDOWS(),4),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>4,INDEX(WINDOWS(),5),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>5,INDEX(WINDOWS(),6),\"\")";
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0] == "=WINDOWS" ? Windows : lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents };
+        runner.Windows.AddRange(documents is null ? ["Test:" + title, "Driver", "Worksheet1"] : ["Test:" + title, "Test:W01:1", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        return runner;
+    }
+
+    [Fact]
     public void FileCommands_DoWhatExcelDid()
     {
         // Excel 1.00's Driver ran NEW, SAVE.AS (normal and SYLK), CLOSE, OPEN, SAVE, OPEN.LINKS and FILE.DELETE on R,

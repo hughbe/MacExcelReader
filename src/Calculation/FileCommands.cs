@@ -246,12 +246,19 @@ internal sealed partial class CommandSession
 
     private bool WriteChart(string name, Charts.ChartDocument chart) => Runner.WriteFile is { } write && write(name, chart.ToArray());
 
-    // CLOSE(save): closes the front window, the next coming to the front (`File Commands`). Excel 1.5's save TRUE saves
+    // CLOSE(save): closes the front window, the next coming to the front (`File Commands`), or the Clipboard's. Excel 1.5's save TRUE saves
     // it first. In a macro Excel 1.00 does not ask whether to save a changed document: it closes it unsaved (`File
     // Commands`: a new sheet given 1 and closed was not saved, and CLOSE gave TRUE).
     private Operand Close(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (saveArgument, _) = arguments;
+        if (Runner.ClipboardShown)
+        {
+            // The Clipboard's window closes, the document behind it in front again (`Window Commands`).
+            Runner.ClipboardShown = false;
+            return Operand.Of(true);
+        }
+
         if (Runner.Windows.Count == 0 || Runner.ActiveDocument is null && Runner.ActiveChart is null)
         {
             return Operand.Missing;
@@ -313,15 +320,7 @@ internal sealed partial class CommandSession
     }
 
     // Makes a document active, with the selection and active cell its window holds.
-    private void Activate(ExcelDocument document)
-    {
-        Runner.ActiveDocument = document;
-        if (document.Windows is [var window, ..] && window.Selection.Count > 0)
-        {
-            Runner.Selection = [.. window.Selection];
-            Runner.ActiveCell = new ExcelCellAddress(window.ActiveRow, window.ActiveColumn);
-        }
-    }
+    private void Activate(ExcelDocument document) => Runner.ActiveDocument = document;
 
     // Keeps the active document's selection in its window, as Excel's window holds it, before another comes to the
     // front or it is saved.
