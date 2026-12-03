@@ -440,7 +440,7 @@ public sealed class ExcelMacroRunner
         if (!_contents.ContainsKey(document))
         {
             _contents[document] = Fingerprints(document);
-            _names[document] = NamesFingerprint(document);
+            _names[document] = NameFingerprints(document);
         }
     }
 
@@ -449,6 +449,20 @@ public sealed class ExcelMacroRunner
     {
         _contents.Remove(document);
         _names.Remove(document);
+    }
+
+    // Cells a command entered since the last recalculation: entering a cell changes it even when it holds what it held
+    // (`Recalculation` U3).
+    private readonly Dictionary<ExcelDocument, HashSet<int>> _entered = [];
+
+    internal void Entered(ExcelDocument document, ExcelCellAddress cell)
+    {
+        if (!_entered.TryGetValue(document, out var cells))
+        {
+            _entered[document] = cells = [];
+        }
+
+        cells.Add((cell.Row << 8) | cell.Column);
     }
 
     // Recalculates what the changes since the document's cells were last noted touch, as Excel does; the whole
@@ -480,57 +494,73 @@ public sealed class ExcelMacroRunner
                 }
             }
 
-            // A name defined, changed or deleted changes every formula that uses a name **(inferred)**.
-            if (NamesFingerprint(document) != (_names.TryGetValue(document, out ulong names) ? names : NamesFingerprint(document)))
+            if (_entered.TryGetValue(document, out var entered))
             {
-                foreach (var entry in document.Cells.NonEmptyCells)
+                foreach (int key in entered)
                 {
-                    if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula && entry.GetCell().Formula is { } formula && UsesName(formula.Expression))
+                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+                }
+            }
+
+            // A name defined, changed or deleted changes the formulas that use it, directly or through another name,
+            // and no others (`Recalculation` N1a, N2a).
+            var names = NameFingerprints(document);
+            if (_names.TryGetValue(document, out var oldNames))
+            {
+                var users = new NameUsers { Changed = [], Cells = changed };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (i >= oldNames.Length || names[i] != oldNames[i])
                     {
-                        changed.Add(new ExcelCellAddress(entry.Row, entry.Column));
+                        users.Changed.Add(i + 1);
                     }
+                }
+
+                if (users.Changed.Count > 0)
+                {
+                    document.VisitReferences(ref users);
                 }
             }
 
             calculator.Recalculate(changed);
         }
 
+        _entered.Remove(document);
         _contents[document] = Fingerprints(document);
-        _names[document] = NamesFingerprint(document);
+        _names[document] = NameFingerprints(document);
     }
 
-    private readonly Dictionary<ExcelDocument, ulong> _names = [];
-
-    private static ulong NamesFingerprint(ExcelDocument document)
+    // Collects the formulas that use any of a set of names.
+    private struct NameUsers : IReferenceVisitor
     {
-        ulong hash = FnvOffset;
-        foreach (var name in document.Names)
+        public HashSet<int> Changed;
+        public List<ExcelCellAddress> Cells;
+
+        public readonly void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
         {
-            hash = Fnv(hash, (ulong)StringComparer.Ordinal.GetHashCode(name.Name));
-            hash = Fnv(hash, name.Definition.Span);
         }
 
-        return hash;
-    }
-
-    // Whether a formula refers to a name; a damaged expression, which cannot be evaluated, as if it did not.
-    private static bool UsesName(ReadOnlySpan<byte> expression)
-    {
-        try
+        public readonly void VisitName(int formulaRow, int formulaColumn, int index)
         {
-            foreach (var token in FormulaTokens.Enumerate(expression))
+            if (Changed.Contains(index))
             {
-                if (token.Code == FormulaTokens.Name)
-                {
-                    return true;
-                }
+                Cells.Add(new ExcelCellAddress(formulaRow, formulaColumn));
             }
         }
-        catch (ExcelFormatException)
+    }
+
+    private readonly Dictionary<ExcelDocument, ulong[]> _names = [];
+
+    // A fingerprint of each name's definition, in the order of the name table, which its index follows.
+    private static ulong[] NameFingerprints(ExcelDocument document)
+    {
+        var fingerprints = new ulong[document.Names.Count];
+        for (int i = 0; i < fingerprints.Length; i++)
         {
+            fingerprints[i] = Fnv(FnvOffset, document.Names[i].Definition.Span);
         }
 
-        return false;
+        return fingerprints;
     }
 
     private static Dictionary<int, ulong> Fingerprints(ExcelDocument document)
@@ -900,11 +930,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
 
             document.Cells[Runner.ActiveCell].SetFormula(formula);
+            Runner.Entered(document, Runner.ActiveCell);
             Recalculate(active);
             return Operand.Of(true);
         }
 
         Enter(document.Cells[Runner.ActiveCell], value);
+        Runner.Entered(document, Runner.ActiveCell);
         Recalculate(active);
         return Operand.Of(true);
     }
@@ -1395,7 +1427,14 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         int at = rows ? range.FirstRow : range.FirstColumn;
         int count = rows ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
-        return Done(active, CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast));
+        if (!CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast))
+        {
+            return Operand.Missing;
+        }
+
+        // Inserting or deleting recalculates every formula, even when it moves nothing (`Recalculation` SI1–SM1).
+        Runner.RecalculateAll(active.Document);
+        return Done(active, true);
     }
 
     // FORMAT.NUMBER(text) and ALIGNMENT(type) on the selection.

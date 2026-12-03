@@ -376,7 +376,7 @@ its square root one unit low where Excel's is. `TryEvaluate` works out one formu
 `Recalculate` works out every formula after the cells it depends on and stores the results. Excel itself recalculates
 less, and keeps a formula's stored result, even a wrong one, until a change touches it ([What a change
 recalculates](Calculation.md#what-a-change-recalculates)): `RecalculateOpened` recalculates what Excel does when it
-opens the document, and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
+opens the document (everything when it was saved needing it or `State.FullPrecision` is false), and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
 formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
 A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
 external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved

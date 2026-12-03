@@ -997,6 +997,10 @@ public sealed class ExcelDocument
                 Columns = Math.Max(Columns, lastColumn + 1);
             }
         }
+
+        public readonly void VisitName(int formulaRow, int formulaColumn, int index)
+        {
+        }
     }
 
     /// <summary>
@@ -1092,6 +1096,7 @@ public sealed class ExcelDocument
 
                         if (!external && index >= 1 && index <= Names.Count && following.Add(index))
                         {
+                            visitor.VisitName(at.Row, at.Column, index);
                             AddReferences(Names[index - 1].Definition.Span, default, definition: true, at, following, ref visitor);
                             following.Remove(index);
                         }
@@ -1610,4 +1615,7 @@ public sealed class ExcelDocument
 internal interface IReferenceVisitor
 {
     void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area);
+
+    /// <summary>Receives a name the formula uses, directly or in another name's definition: its 1-based index.</summary>
+    void VisitName(int formulaRow, int formulaColumn, int index);
 }

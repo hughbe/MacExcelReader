@@ -3713,7 +3713,11 @@ public class ExperimentTests
         for (int i = 0; i < lines.Length; i++)
         {
             rows[i] = row;
-            macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+            if (lines[i][0].Length > 0)
+            {
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+            }
+
             if (lines[i] is [_, _, { Length: > 0 } sample])
             {
                 macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sample}\")", macros));
@@ -3722,6 +3726,14 @@ public class ExperimentTests
 
         macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Recalculation", input)));
+
+        // Precision is Excel's setting, not the sheet's: PY2 opened with it as PY1 left it.
+        if (File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt")).SkipWhile(l => l != "## " + input).Skip(1).TakeWhile(l => l.StartsWith('#'))
+            .Contains("# Opened with precision as displayed, which PY1 left set."))
+        {
+            sheet.State.FullPrecision = false;
+        }
+
         new ExcelCalculator(sheet).RecalculateOpened();
         var saved = new Dictionary<string, byte[]>();
         var runner = new ExcelMacroRunner(macros)
@@ -3733,7 +3745,7 @@ public class ExperimentTests
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < lines.Length; i++)
         {
-            if (lines[i][1].Length > 0)
+            if (lines[i][0].Length > 0 && lines[i][1].Length > 0)
             {
                 Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(rows[i], 0))}");
             }

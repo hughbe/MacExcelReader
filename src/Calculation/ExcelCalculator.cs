@@ -368,23 +368,27 @@ public sealed class ExcelCalculator
     }
 
     /// <summary>
-    /// Recalculates what Excel recalculates when it opens the document (spec §6, §12.3): every formula when the sheet
-    /// was saved needing recalculation, otherwise only the formulas waiting to be recalculated, every other formula
-    /// keeping its stored result.
+    /// Recalculates what Excel recalculates when it opens the document (spec §6, §12.3; docs/Calculation.md, "What a
+    /// change recalculates"): every formula when the sheet was saved needing recalculation or precision is as
+    /// displayed, otherwise only the formulas waiting to be recalculated, every other formula keeping its stored result.
+    /// Precision is Excel's setting, which <see cref="ExcelSheetState.FullPrecision"/> holds for the first document
+    /// opened.
     /// </summary>
     /// <returns>The number of formulas recalculated.</returns>
     public int RecalculateOpened()
-        => _document.State.RecalculationState == ExcelRecalculationState.Clean ? Recalculate([]) : Recalculate();
+        => _document.State.RecalculationState == ExcelRecalculationState.Clean && _document.State.FullPrecision ? Recalculate([]) : Recalculate();
 
     /// <summary>
-    /// Recalculates what Excel 1.00 recalculates after cells change (docs/Calculation.md, "Recalculation and
-    /// iteration"): a formula entered in a changed cell, the formulas waiting to be recalculated (a volatile formula
+    /// Recalculates what Excel 1.00 recalculates after cells change (docs/Calculation.md, "What a change
+    /// recalculates"): a formula entered in a changed cell, the formulas waiting to be recalculated (a volatile formula
     /// Excel entered stays waiting), and, for each changed cell some formula refers to, every formula that refers to a
-    /// cell in its row from another column and every formula in its column that refers to the cell itself; and in turn
-    /// those formulas' dependents. A formula only a volatile formula refers to, or none, changes nothing else, and every
-    /// other formula keeps its stored result, even a wrong one.
+    /// cell in its row from another column and every formula in its column that refers to the cell itself, an area or a
+    /// name referring to every cell it covers; and in turn those formulas' dependents, whether or not their results
+    /// changed. A formula only a volatile formula refers to, or none, changes nothing else, and every other formula
+    /// keeps its stored result, even a wrong one.
     /// </summary>
-    /// <param name="changed">The cells whose constants or formulas changed.</param>
+    /// <param name="changed">The cells entered or cleared, even with what they held, and the formulas using a name that
+    /// changed.</param>
     /// <returns>The number of formulas recalculated.</returns>
     public int Recalculate(IEnumerable<ExcelCellAddress> changed)
     {
@@ -512,6 +516,10 @@ public sealed class ExcelCalculator
 
         public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
             => Items.Add(new Dependency((formulaRow << 8) | formulaColumn, formulaColumn, firstRow, firstColumn, lastRow, lastColumn));
+
+        public readonly void VisitName(int formulaRow, int formulaColumn, int index)
+        {
+        }
     }
 
     private void StoreResults()

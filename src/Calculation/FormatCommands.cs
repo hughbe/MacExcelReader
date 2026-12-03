@@ -554,6 +554,7 @@ internal sealed partial class CommandSession
         }
 
         Action<ExcelSheetState>? apply = null;
+        bool recalculateAll = false;
         switch (number)
         {
             case FunctionNumber.Calculation:
@@ -603,6 +604,14 @@ internal sealed partial class CommandSession
                     return Operand.Missing;
                 }
 
+                // PRECISION(FALSE) recalculates every formula, even with calculation manual and precision already as
+                // displayed (`Recalculation` PM1, PX2a); PRECISION(TRUE) with full precision nothing (PT1), and after
+                // precision as displayed every formula **(assumed)**.
+                if (number == FunctionNumber.Precision)
+                {
+                    recalculateAll = !on || !active.Document.State.FullPrecision;
+                }
+
                 apply = number == FunctionNumber.Precision
                     ? state => state.FullPrecision = on
                     : state => state.ReferenceStyle = on ? ExcelReferenceStyle.A1 : ExcelReferenceStyle.R1C1;
@@ -615,14 +624,11 @@ internal sealed partial class CommandSession
             apply!(document.State);
             Runner.Changed.Add(document);
 
-            // PRECISION recalculates every formula; CALCULATION and A1.R1C1 none (`Recalculation` F1a, F2a, F3a).
-            if (number == FunctionNumber.Precision && document.Kind != ExcelDocumentKind.MacroSheet)
+            // CALCULATION and A1.R1C1 recalculate nothing (`Recalculation` F2a, F3a).
+            if (recalculateAll && document.Kind != ExcelDocumentKind.MacroSheet)
             {
                 Runner.RecalculateAll(document);
-                if (document.State.CalculationMode != ExcelCalculationMode.Manual)
-                {
-                    Runner.RecalculateChanges(Runner.CalculatorFor(document));
-                }
+                Runner.RecalculateChanges(Runner.CalculatorFor(document));
             }
         }
 
