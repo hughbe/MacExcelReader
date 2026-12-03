@@ -129,13 +129,20 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * Text is at most 255 characters, and longer is cut short: `REPT("x",300)` gives 255, and so do a join
   (`LEN(REPT("a",200)&REPT("b",100))`, Excel 1.00 and 1.5) and REPLACE and SUBSTITUTE (`Joins and Times`,
   `Functions 1.5 Edges`).
-* Typed dates and times (FORMULA's typed values, `VALUE`, `DATEVALUE` and `TIMEVALUE`) are m/d/yy, d-mmm-yy,
-  d-mmm (in the clock's year), mmm-yy, mmm d, yyyy (`Jan 2, 1984`), and h:mm or h:mm:ss in whole seconds, or an
-  hour alone with AM or PM (`12 AM`), with or without a date before them. Hours run to 23 (`24:00` is refused), and
+* Typed dates and times (FORMULA's typed values, `VALUE`, `DATEVALUE` and `TIMEVALUE`) are a date of up to three
+  parts, each a number or a month's name (its first three letters and any more: `Janu`, `January`; any case),
+  separated by `/`, `-` or `,` with any spaces around them, or by spaces alone; but after two parts spaces alone end
+  the date, so `Jan 31 1984` and `31 Jan 1984` are text (`Typed Entries`). Three numbers are m/d/yy (`1/31/84`,
+  `1-1-84`); a day, a month and a year either way round d-mmm-yy (`31-Jan-84`, `Jan-31-84`, `Jan 31, 1984`,
+  `Jan 31,84`); a day and a month d-mmm in the clock's year (`1-Jan`, `31 Jan`); a month and a year mmm-yy (`Jan-84`,
+  `Jan, 1984`, `Dec 99`, and `Jan 31`, January 1931); two numbers are no date (`1/31`). A time is h:mm or h:mm:ss in
+  whole seconds (`12:00:30.5` is text), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or without a date and a
+  space before it. The forms beyond `Joins and Times` were entered with FORMULA; that VALUE and DATEVALUE read them
+  the same is **(inferred)**. Hours run to 23 (`24:00` is refused), and
   dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
   1.00; `Functions 1.5 Info` and `Edges`, Excel 1.5).
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
-  `" 12 "`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
+  `" 12 "`, `"(5)"` **(inferred)**, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
@@ -294,11 +301,17 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
 * `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
-  (`=$C$2*2`). Other text is read as a typed entry: a number (`12.5`), TRUE or FALSE, an error value (`#N/A`, `Sort`
-  samples), a date or time, or else text. A number or logical value is entered as it is. A date or time gets the
-  built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` d-mmm-yy, `1-Jan`
-  d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when typed with it (`12:00 PM`); a date
-  with a time, in any of these forms, m/d/yy h:mm. A written date's (`Jan 31, 1984`) is **(unknown)**.
+  (`=$C$2*2`). Other text is read as a typed entry: a number, TRUE or FALSE in any case, an error value (`#n/a`,
+  `Sort` samples), a date or time (Text and conversion, below), or else text. A number or logical value given as such
+  is entered as it is. Typed, a number is (`Typed Entries`): in parentheses or after a sign, negative or not, then a
+  dollar sign, or after it a sign, each followed by any spaces (`- 5`, `$ 5`, `$-5`, `($5)`; `-(5)` is text); then
+  digits with commas anywhere among them (`1,23` is 123), a decimal point and an exponent; then, without a dollar
+  sign, a percent sign after any spaces (`5 %`; `5%%` and `$12%` are text). A dollar sign gives it the built-in format
+  `$#,##0 ;($#,##0)`, or `$#,##0.00 ;($#,##0.00)` when typed with a decimal point (`$5.00`, `$5.`); a percent sign
+  `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
+  time gets the built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` and
+  `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
+  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm.
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
 * `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
@@ -493,8 +506,8 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
   worksheet has the library's new worksheet's settings (`New Worksheet`). `NEW(2)` charts the selection (below).
 * `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
   (`Test:F1 saved`); one already open comes to the front. For a file it cannot find Excel puts up its Open dialog
-  ("Can't find …"), and cancelled, OPEN gives an error that is not #N/A, which one being **(unknown)** as Excel 1.00
-  has no ERROR.TYPE (`Open Missing`). The runner, with no one to find the file, gives that Cancel, as #VALUE!. A
+  ("Can't find …"), and cancelled, OPEN gives #VALUE! (`Open Missing`, `Typed Entries Driver`). The runner, with no
+  one to find the file, gives that Cancel. A
   worksheet whose formulas need a cell table larger than memory OPEN refuses with an error (spec §6.1, `Open
   Refused`), as does the runner (`ExcelDocument.CellTableFitsInMemory`).
 * `SAVE()` writes the active document under its title, as the type it was last saved as (Driver's SAVE after

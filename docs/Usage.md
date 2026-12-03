@@ -406,6 +406,7 @@ runner.Alert = (message, type) => true;                          // OK; type is 
 runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
 runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
+runner.TimeProvider = clock;                                      // NOW, and the year FORMULA("31 Jan") takes
 ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
 ChartDocument chart = runner.ChartsByTitle["Chart1"];             // NEW(2)'s charts; ActiveChart while in front
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT;

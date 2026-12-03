@@ -229,7 +229,7 @@ internal sealed partial class CommandSession
                     }
                     else
                     {
-                        Enter(document.Cells[address], value);
+                        Enter(document.Cells[address], value, e.LocalNow.Year);
                     }
                 }
             }

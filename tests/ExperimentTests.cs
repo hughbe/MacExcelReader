@@ -3612,13 +3612,18 @@ public class ExperimentTests
         }
     }
 
-    [Fact]
-    public void FormulaCommand_GivesTypedDatesAndTimesTheirFormats()
+    [Theory]
+    [InlineData("Typed Formats", "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00")]
+    [InlineData("Typed Entries", "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23")]
+    [InlineData("Typed Entries 2", "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84")]
+    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string list)
     {
-        // Excel 1.00 entered each text with FORMULA into E1:E12 of tests/Data/Typed Formats Input (Typed Formats; the
-        // commands are below): a date gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with
-        // AM/PM when typed with it, and a date with a time m/d/yy h:mm. The runner enters each the same.
-        string[] texts = ["1/31/84 12:00", "12:00", "12:00 PM", "12:00:30", "12:00:30 AM", "1-Jan-84", "1-Jan", "Jan-84", "1/31/84", "1/31/84 12:00:30", "1/31/84 3:00 PM", "31-Jan-84 12:00"];
+        // Excel 1.00 entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands): Typed
+        // Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like. A date
+        // gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with it, a
+        // date with a time m/d/yy h:mm, a currency amount and a percentage their formats (docs/Calculation.md). The
+        // runner enters each the same.
+        string[] texts = list.Split('|');
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
         var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
@@ -3631,10 +3636,12 @@ public class ExperimentTests
         }
 
         macros.Cells[2 * texts.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Typed Formats Input")));
-        var excel = Load("Excel 1.00/Open Commands/Typed Formats");
-        new ExcelCalculator(sheet).Recalculate();
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", name + " Input")));
+        var excel = Load("Excel 1.00/Open Commands/" + name);
+        new ExcelCalculator(sheet).RecalculateOpened();
+
+        // Excel's clock read December 2026, the year `31 Jan` falls in (Typed Entries 2).
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
         Assert.True(runner.Run("Go"));
         AssertSameCells(excel, sheet);
     }
@@ -4021,6 +4028,20 @@ public class ExperimentTests
         Assert.Empty(written);
         var excel = Load("Excel 1.00/File Commands/Open Missing");
         Assert.Equal(("notNA", "ERR", 16.0), (excel.Cells["D2"].Value.Text, excel.Cells["D6"].Value.Text, excel.Cells["D10"].Value.Number));
+
+        // Driver's own OPEN of the missing file, cancelled, gave #VALUE! (`Typed Entries Driver`), as the runner's does.
+        var driver = Load("Excel 1.00/Open Commands/Typed Entries Driver");
+        var open = driver.Cells.NonEmptyCells.Single(c => c.GetCell().Formula?.ToText(driver) == "=OPEN(\"Test:Missing\")");
+        Assert.Equal(ExcelValue.FromError(ExcelError.Value), open.GetCell().Value);
+        var missing = ExcelDocument.CreateMacroSheet();
+        missing.Cells["A1"].SetFormula(ExcelFormula.Parse("=OPEN(\"Test:Missing\")", missing));
+        missing.Cells["A2"].SetFormula(ExcelFormula.Parse("=RETURN()", missing));
+        var name = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        name.SetDefinition("=$A$1", default, missing);
+        missing.Names.Add(name);
+        var opener = new ExcelMacroRunner(missing) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        Assert.True(opener.Run("Go"));
+        Assert.Equal(ExcelValue.FromError(ExcelError.Value), opener.GetMacroValue(new ExcelCellAddress(0, 0)));
     }
 
     [Theory]

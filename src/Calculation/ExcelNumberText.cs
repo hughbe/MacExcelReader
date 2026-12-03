@@ -21,11 +21,15 @@ internal static class ExcelNumberText
     }
 
     /// <summary>
-    /// The same, with the built-in number format a typed entry of that form gets, 0 for a number (`Typed Formats`):
-    /// m/d/yy, d-mmm-yy, d-mmm or mmm-yy as the date was typed; h:mm or h:mm:ss, with AM/PM when typed with it; a date
-    /// with a time m/d/yy h:mm.
+    /// The same, with the built-in number format a typed entry of that form gets (`Typed Formats`, `Typed Entries`): a
+    /// currency amount $#,##0 or, typed with a decimal point, $#,##0.00; a percentage 0% or 0.00%; any other number
+    /// General (0); a date m/d/yy, d-mmm-yy, d-mmm or mmm-yy by the parts it was typed with; a time h:mm or h:mm:ss,
+    /// with AM/PM when typed with it; a date with a time m/d/yy h:mm.
     /// </summary>
-    public static bool TryParse(string text, out double value, out int format)
+    public static bool TryParse(string text, out double value, out int format) => TryParse(text, DateTime.Today.Year, out value, out format);
+
+    /// <summary>The same, a date typed with no year (d-mmm) falling in <paramref name="year"/>, the clock's.</summary>
+    public static bool TryParse(string text, int year, out double value, out int format)
     {
         var span = text.AsSpan().Trim(' ');
         value = 0;
@@ -35,17 +39,21 @@ internal static class ExcelNumberText
             return false;
         }
 
-        if (TryParseNumber(span, out value))
+        if (TryParseNumber(span, out value, out format))
         {
             return true;
         }
 
-        return TryParseDateTime(span, DateTime.Today.Year, out value, out format);
+        return TryParseDateTime(span, year, out value, out format);
     }
 
-    // The built-in formats of typed dates and times (spec §7).
-    private const int MonthDayYear = 10, DayMonthYear = 11, DayMonth = 12, MonthYear = 13, HourMinuteAmPm = 14,
-        HourMinuteSecondAmPm = 15, HourMinute = 16, HourMinuteSecond = 17, DateAndTime = 18;
+    // The built-in formats of typed numbers, dates and times (spec §7).
+    private const int Currency = 5, CurrencyDecimals = 6, Percent = 7, PercentDecimals = 8, MonthDayYear = 10,
+        DayMonthYear = 11, DayMonth = 12, MonthYear = 13, HourMinuteAmPm = 14, HourMinuteSecondAmPm = 15, HourMinute = 16,
+        HourMinuteSecond = 17, DateAndTime = 18;
+
+    // The longest text a cell holds.
+    private const int MaxText = 255;
 
     /// <summary>
     /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
@@ -58,48 +66,56 @@ internal static class ExcelNumberText
         return !span.IsEmpty && TryParseDateTime(span, year, out serial, out _);
     }
 
-    // mmm d, yyyy (or yy).
-    private static bool TryParseWrittenDate(ReadOnlySpan<char> span, out double serial)
-    {
-        serial = 0;
-        int space = span.IndexOf(' ');
-        int comma = span.IndexOf(',');
-        if (space <= 0 || comma <= space || !TryMonth(span[..space], out int month)
-            || !TryInt(span[(space + 1)..comma], out int day) || !TryInt(span[(comma + 1)..], out int year))
-        {
-            return false;
-        }
-
-        return TryDate(year, month, day, out serial);
-    }
-
-    // A number: a sign, a dollar sign, then what Excel's scanner reads (11.0d): digits with commas between them, a
-    // decimal point, an exponent and a percent sign, the digits past the 14th dropped and the double worked out by its
-    // str2num.
-    private static bool TryParseNumber(ReadOnlySpan<char> span, out double value)
+    // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
+    // sign, each of them followed by any spaces; then what Excel's scanner reads (11.0d): digits with commas among them,
+    // a decimal point, an exponent, the digits past the 14th dropped and the double worked out by its str2num; then a
+    // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
+    // where a decimal point was typed.
+    private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
     {
         value = 0;
-        bool negative = false;
-        if (span[0] is '+' or '-')
+        format = 0;
+        bool negative = false, signed = false, currency = false, percent = false;
+        if (span[0] == '(' && span[^1] == ')')
+        {
+            negative = signed = true;
+            span = span[1..^1].Trim(' ');
+        }
+        else if (span[0] is '+' or '-')
         {
             negative = span[0] == '-';
-            span = span[1..];
+            signed = true;
+            span = span[1..].TrimStart(' ');
         }
 
         if (!span.IsEmpty && span[0] == '$')
         {
-            span = span[1..];
+            currency = true;
+            span = span[1..].TrimStart(' ');
+            if (!signed && !span.IsEmpty && span[0] is '+' or '-')
+            {
+                negative = span[0] == '-';
+                span = span[1..].TrimStart(' ');
+            }
         }
 
-        int end = span.Length;
-        while (end > 0 && span[end - 1] == ' ')
+        if (!currency && !span.IsEmpty && span[^1] == '%')
         {
-            end--;
+            percent = true;
+            span = span[..^1].TrimEnd(' ');
         }
 
-        span = span[..end];
-        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.')
-            || Internal.ExcelDecimal.Scan(span, commas: true, percent: true, out value) != span.Length)
+        if (span.IsEmpty || span.Length >= MaxText || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
+        {
+            return false;
+        }
+
+        // The scanner takes the percent sign itself, straight after the digits.
+        Span<char> digits = stackalloc char[span.Length + 1];
+        span.CopyTo(digits);
+        digits[span.Length] = '%';
+        var number = percent ? digits : digits[..span.Length];
+        if (Internal.ExcelDecimal.Scan(number, commas: true, percent: percent, out value) != number.Length)
         {
             value = 0;
             return false;
@@ -110,75 +126,141 @@ internal static class ExcelNumberText
             value = ExcelArithmetic.Negate(value);
         }
 
+        bool decimals = span.Contains('.');
+        format = currency ? decimals ? CurrencyDecimals : Currency : percent ? decimals ? PercentDecimals : Percent : 0;
         return true;
     }
 
-    // A date (m/d/yy, d-mmm-yy, d-mmm, mmm-yy, mmm d, yyyy), a time (h:mm, h:mm:ss, h with AM or PM), or a date and a
-    // time.
+    // A date, a time (h:mm, h:mm:ss, h with AM or PM), or a date and then, after a space, a time.
     private static bool TryParseDateTime(ReadOnlySpan<char> span, int defaultYear, out double value, out int format)
     {
-        value = 0;
-        format = DateAndTime;
-        int space = span.IndexOf(' ');
-        if (space > 0 && TryParseDate(span[..space], defaultYear, out double date, out _))
+        if (TryParseDate(span, defaultYear, out int length, out value, out format))
         {
-            if (!TryParseTime(span[(space + 1)..].TrimStart(' '), out double time, out _))
+            if (length == span.Length)
+            {
+                return true;
+            }
+
+            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), out double time, out _))
+            {
+                value += time;
+                format = DateAndTime;
+                return true;
+            }
+        }
+
+        if (TryParseTime(span, out value, out format))
+        {
+            return true;
+        }
+
+        (value, format) = (0, 0);
+        return false;
+    }
+
+    // The kinds of part a date is typed in.
+    private enum DatePart : byte
+    {
+        Number,
+        Month,
+    }
+
+    // A date from the start of the text (`Typed Entries`): up to three parts, each a number or a month's name (its
+    // first three letters, then any letters), separated by a slash, a hyphen or a comma, with any spaces around it, or
+    // by spaces alone; but after two parts spaces alone end the date, a time following. Its parts give its form and
+    // format: numbers m/d/yy; a day, a month and a year either way round, d-mmm-yy (`1-Jan-84`, `Jan 31, 1984`); a day
+    // and a month d-mmm, in the clock's year; a month and a year mmm-yy, on the 1st (`Jan 31` is January 1931). Two
+    // numbers (`1/31`) are no date.
+    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out int length, out double serial, out int format)
+    {
+        (length, serial, format) = (0, 0, 0);
+        Span<int> values = stackalloc int[3];
+        Span<DatePart> kinds = stackalloc DatePart[3];
+        int count = 0, at = 0;
+        while (true)
+        {
+            int start = at;
+            if (at < span.Length && char.IsAsciiDigit(span[at]))
+            {
+                while (at < span.Length && char.IsAsciiDigit(span[at]) && at - start < 5)
+                {
+                    at++;
+                }
+
+                if (!int.TryParse(span[start..at], NumberStyles.None, CultureInfo.InvariantCulture, out values[count]))
+                {
+                    return false;
+                }
+
+                kinds[count] = DatePart.Number;
+            }
+            else
+            {
+                while (at < span.Length && char.IsAsciiLetter(span[at]))
+                {
+                    at++;
+                }
+
+                if (!TryMonth(span[start..at], out values[count]))
+                {
+                    return false;
+                }
+
+                kinds[count] = DatePart.Month;
+            }
+
+            count++;
+            int end = at;
+            while (at < span.Length && span[at] == ' ')
+            {
+                at++;
+            }
+
+            bool punctuation = at < span.Length && span[at] is '/' or '-' or ',';
+            if (at == span.Length || (!punctuation && (count >= 2 || at == end)))
+            {
+                at = end;
+                break;
+            }
+
+            if (count == 3)
             {
                 return false;
             }
 
-            value = date + time;
-            return true;
-        }
-
-        if (TryParseDate(span, defaultYear, out value, out format) || TryParseTime(span, out value, out format))
-        {
-            return true;
-        }
-
-        // A written date's format is (unknown): m/d/yy until an experiment shows it.
-        bool written = TryParseWrittenDate(span, out value);
-        format = written ? MonthDayYear : 0;
-        return written;
-    }
-
-    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out double serial, out int format)
-    {
-        serial = 0;
-        format = MonthDayYear;
-        Span<Range> parts = stackalloc Range[4];
-        char separator = span.Contains('/') ? '/' : '-';
-        int count = span.Split(parts, separator);
-        if (count is < 2 or > 3)
-        {
-            return false;
+            if (punctuation)
+            {
+                at++;
+                while (at < span.Length && span[at] == ' ')
+                {
+                    at++;
+                }
+            }
         }
 
         int year = defaultYear, month, day;
-        format = separator == '/' ? MonthDayYear : count == 3 ? DayMonthYear : DayMonth;
-        if (separator == '/')
+        switch (count, kinds[0], kinds[1], kinds[count - 1])
         {
-            if (!TryInt(span[parts[0]], out month) || !TryInt(span[parts[1]], out day) || (count == 3 && !TryInt(span[parts[2]], out year)))
-            {
+            case (3, DatePart.Number, DatePart.Number, DatePart.Number):
+                (month, day, year, format) = (values[0], values[1], values[2], MonthDayYear);
+                break;
+            case (3, DatePart.Number, DatePart.Month, DatePart.Number):
+                (day, month, year, format) = (values[0], values[1], values[2], DayMonthYear);
+                break;
+            case (3, DatePart.Month, DatePart.Number, DatePart.Number):
+                (month, day, year, format) = (values[0], values[1], values[2], DayMonthYear);
+                break;
+            case (2, DatePart.Number, DatePart.Month, _):
+                (day, month, format) = (values[0], values[1], DayMonth);
+                break;
+            case (2, DatePart.Month, DatePart.Number, _):
+                (month, day, year, format) = (values[0], 1, values[1], MonthYear);
+                break;
+            default:
                 return false;
-            }
-        }
-        else if (TryMonth(span[parts[0]], out month))
-        {
-            // mmm-yy
-            if (count != 2 || !TryInt(span[parts[1]], out year))
-            {
-                return false;
-            }
-
-            day = 1;
-            format = MonthYear;
-        }
-        else if (!TryInt(span[parts[0]], out day) || !TryMonth(span[parts[1]], out month) || (count == 3 && !TryInt(span[parts[2]], out year)))
-        {
-            return false;
         }
 
+        length = at;
         return TryDate(year, month, day, out serial);
     }
 
@@ -259,9 +341,9 @@ internal static class ExcelNumberText
     private static bool TryInt(ReadOnlySpan<char> span, out int value)
         => int.TryParse(span.Trim(' '), NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
+    // A month's name: its first three letters, then any letters (`Janu`, `January`; `Jax` is none).
     private static bool TryMonth(ReadOnlySpan<char> span, out int month)
     {
-        span = span.Trim(' ');
         for (month = 1; month <= 12; month++)
         {
             if (span.Length >= 3 && span.StartsWith(s_months[month - 1], StringComparison.OrdinalIgnoreCase))
