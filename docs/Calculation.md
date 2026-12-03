@@ -300,7 +300,7 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when typed with it (`12:00 PM`); a date
   with a time, in any of these forms, m/d/yy h:mm. A written date's (`Jan 31, 1984`) is **(unknown)**.
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
-  formula text or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
+  formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
 * `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
   italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
   `CALCULATE.NOW()` recalculates.
@@ -630,8 +630,8 @@ with intersections Excel keeps in memory (spec §15), which it does not yet move
 argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
 experiment has shown them, FORMULA.GOTO of text naming another document, or with a split window's other panes active.
 
-Excel recalculates what a change touches; the runner recalculates the whole document after each change, which gives
-the same results whenever the saved results were up to date.
+Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
+below).
 
 ## Tables
 
@@ -815,6 +815,38 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
 * The settings themselves belong to Excel, not to the sheet: a file's maximum iterations, maximum change and
   iteration flag take effect only when it is the first document opened (spec §6).
 
+### What a change recalculates
+
+Excel 1.00 does not recalculate a document after a change, only what the change touches, and every other formula
+keeps its stored result, even a wrong one. Measured with sheets built with `dumper sheet` (their formulas saved as 0,
+not waiting), whose cells a macro then changed, saving after each change (`Recalculation`, the commands and inputs in
+`tests/Data/recalculation.txt`):
+
+* **Opening** recalculates every formula of a sheet saved needing recalculation (spec §6), and otherwise only the
+  formulas waiting to be recalculated (spec §12.3): `=1` saved as 0 stays 0 (`Format Commands`, `Font Monaco 9`).
+* **A changed cell** (a constant or formula entered or cleared, or a formula whose recalculation it starts) that some
+  formula refers to has Excel recalculate every formula that refers to a cell in its row from another column, and
+  every formula in its own column that refers to the cell itself; then, in turn, those formulas' dependents the same
+  way. With `B30`, `C30` and `D30` holding 1, 1 and 2 and `=B30`, `=C30`, `=D30` in B2 to B4, entering 3 in D30
+  recalculates `=D30` and `=C30` but not `=B30`, which refers to its own column's B30 (T1a); entering 4 in B30 then
+  recalculates `=B30` (T1b). A formula recalculated from a stale cell takes its stale value: `=C3+1` with C3's `=1`
+  saved as 0 comes out 1 when D3 changes (C01).
+* **A changed cell no formula refers to** recalculates nothing, not even formulas in its row: with `=D1*2` in B2 and
+  `=B2+1` in B3, entering 6 in D1 recalculates both, and `=E2` in B4 (B2's row), but not `=E3` in B5, since nothing
+  refers to B3 (T2a). Areas count as references to every cell they cover **(inferred)**: `=SUM(D1:D2)` is
+  recalculated with D1 (A01) but no sample changes a cell only an area covers.
+* **Volatile formulas**, those whose first token is `19 01` (INDEX, RAND, NOW, AREAS, ROWS and COLUMNS), are never
+  recalculated as dependents (V02–V18). They recalculate only while on the waiting list: one Excel entered stays on
+  it, saved with link `FF FF` (spec §12.3), and recalculates after every change: `=NOW()` entered in F3 has moved on
+  after the next change while the input's `=NOW()` in B4 stays 0 (R10, R11).
+* **CALCULATE.NOW** recalculates only the formulas waiting, not stale ones (R06). **PRECISION** recalculates every
+  formula on the open sheets (F1a); CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
+  recalculate nothing (F2a–F6b).
+
+The runner keeps a fingerprint of each document's cells and names before a command and recalculates what the
+differences touch (`ExcelCalculator.Recalculate(changed)`); a name defined, changed or deleted counts as a change to
+every formula that uses a name **(inferred)**, since DELETE.NAME leaves them #NAME? in `Command Macros`.
+
 ## Open questions
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
@@ -824,8 +856,8 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* Recalculation after a change of only what the change touches: the runner recalculates the whole document, so a
-  formula whose saved result was out of date takes its result in the runner and keeps the old one in Excel (D35's
-  `=2+3`, saved as 0 by the sheet builder, which Excel charted as 0 in `Values Of Each Type`).
+* Of what a change recalculates: whether a formula whose value comes out the same still passes the change on, whether
+  an area marks every cell it covers as referenced, what a name's change recalculates, what the structural commands
+  (INSERT, DELETE, cutting and pasting) recalculate, and whether PRECISION recalculates with calculation manual.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
 * Whether Excel 1.5's GET.WORKSPACE(14) is the screen's height less the 37 pixels above a zoomed window's title bar.

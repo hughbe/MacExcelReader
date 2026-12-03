@@ -1,0 +1,713 @@
+# Excel 1.00 opened each input in tests/Data/Recalculation (built from the cell list below its heading: `value` and
+# `cell` lines set those cells, `name` defines a name, and each other line is a formula in B2 down) and ran its commands
+# in turn: each line is a command, what it gave (left blank where the log missed it) and the file its SAVE.AS saved
+# after it, if any, in tests/Samples/Excel 1.00/Recalculation.
+## R
+# value D1 5
+# value D2 7
+# name X =$D$1
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =X+1
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	R01
+=SELECT(!$D$2)	TRUE
+=FORMULA(8)	TRUE	R02
+=SELECT(!$D$5)	TRUE
+=FORMULA(1)	TRUE
+# R03, saved here, came off the disk with its cells from byte 1,564 on zeroed, so it is left out.
+=SELECT(!$F$1)	TRUE
+=FORMULA(1)	TRUE	R04
+=SELECT(!$F$2)	TRUE
+=FORMULA("=1")	TRUE	R05
+=CALCULATE.NOW()	TRUE	R06
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	R07
+=DEFINE.NAME("X","=$D$2")	#VALUE!	R08
+=SELECT(!$D$1)	TRUE
+=CLEAR(1)	TRUE	R09
+=SELECT(!$F$3)	TRUE
+=FORMULA("=NOW()")	TRUE	R10
+=SELECT(!$D$1)	TRUE
+=FORMULA(4)	TRUE	R11
+## Q
+# value D1 5
+# value E1 1
+# value E2 2
+# value D5 4
+# value E5 5
+# value E6 6
+# value F10 7
+# value E12 3
+# cell C1 =1
+# cell C5 =1
+# =E1
+# =D1
+# =C1+1
+# =E2
+# =D1*1
+# =E6
+# =C5+1
+# =E5
+# =D5
+# =F10
+# =E12+0
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	Q01
+=SELECT(!$D$5)	TRUE
+=FORMULA(8)	TRUE	Q02
+=SELECT(!$C$1)	TRUE
+=FORMULA("=2")	TRUE	Q03
+=SELECT(!$G$12)	TRUE
+=FORMULA(1)	TRUE	Q04
+=SELECT(!$IV$12)	TRUE
+=FORMULA(1)	TRUE	Q05
+## A
+# value D1 5
+# value D2 7
+# value E20 3
+# =SUM(D1:D2)
+# =E20
+# =E20
+# =D1
+# =E20
+# =E20
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	A01
+=SELECT(!$D$2)	TRUE
+=FORMULA(8)	TRUE	A02
+## B
+# value D1 5
+# value E20 3
+# =D1
+# =E20
+# =D1
+# =E20
+# =E20
+# =D1
+# =E20
+# =E20
+# =E20
+# =D1
+# =D1
+# =E20
+# =D1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	B01
+## C
+# value D1 5
+# value D2 7
+# value D3 1
+# cell C3 =1
+# =SUM(D1:D3)
+# =D3+0
+# =C3+1
+# =IF(D1>0,D2,D3)
+# =E20
+# =C3+2
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	C01
+## RN
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	RN1
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	RN2
+## RV
+# value D1 5
+# value D2 7
+# name X =$D$1
+# =D1*2
+# =1
+# =E20
+# =E20
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =X+1
+# =ROW(D1)
+# =ISERROR(D3)
+# =E20
+# =D5
+# =B3+1
+# =E20
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	RV1
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	RV2
+## RR
+# value D1 5
+# value D2 7
+# name X =$D$1
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =X+1
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	RR1
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	RR2
+## V02
+# value D1 5
+# value D2 7
+# =E20
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V02a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V02b
+## V03
+# value D1 5
+# value D2 7
+# =D1*2
+# =E20
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V03a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V03b
+## V04
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =E20
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V04a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V04b
+## V05
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =E20
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V05a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V05b
+## V06
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =E20
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V06a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V06b
+## V07
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =E20
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V07a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V07b
+## V08
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =E20
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V08a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V08b
+## V09
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V09a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V09b
+## V10
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =E20
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V10a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V10b
+## V11
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =E20
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V11a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V11b
+## V12
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =E20
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V12a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V12b
+## V13
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =E20
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V13a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V13b
+## V14
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =E20
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V14a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V14b
+## V15
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =E20
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V15a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V15b
+## V16
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =E20
+# =D1&"x"
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V16a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V16b
+## V17
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =E20
+# =B6+1
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V17a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V17b
+## V18
+# value D1 5
+# value D2 7
+# =D1*2
+# =1
+# =NOW()
+# =RAND()
+# =B2+1
+# =SUM(D1:D3)
+# =D2*2
+# =E20
+# =ROW(D1)
+# =ISERROR(D3)
+# =INDEX(D1:D3,2)
+# =D5
+# =B3+1
+# =AREAS(D1)
+# =IF(D1>0,D2,D3)
+# =D1&"x"
+# =E20
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	V18a
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	V18b
+## T1
+# value D1 5
+# value B30 1
+# value C30 1
+# value D30 2
+# =B30
+# =C30
+# =D30
+# =D1
+=SELECT(!$D$30)	
+=FORMULA(3)		T1a
+=SELECT(!$B$30)	
+=FORMULA(4)		T1b
+## T2
+# value D1 5
+# value E2 3
+# value E3 4
+# =D1*2
+# =B2+1
+# =E2
+# =E3
+=SELECT(!$D$1)	
+=FORMULA(6)		T2a
+## T3
+# value D1 5
+# value E2 3
+# cell C3 =B2+1
+# =D1*2
+# =E20
+# =E2
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	T3a
+## T4
+# value D1 5
+# value E2 3
+# value E30 1
+# cell E10 =B2+1
+# cell E11 =E30
+# =D1*2
+# =E20
+# =E2
+=SELECT(!$D$1)	TRUE
+=FORMULA(6)	TRUE	T4a
+## T5
+# value D3 1
+# value E3 1
+# value B30 1
+# cell C3 =1
+# cell C9 =C3+1
+# cell C10 =E3+1
+# cell C11 =B30
+# =E20
+# =1
+# =B3+1
+# =C3+1
+# =D3+0
+# =E3+0
+=SELECT(!$D$3)	TRUE
+=FORMULA(2)	TRUE	T5a
+=SELECT(!$D$30)	TRUE
+=FORMULA(2)	TRUE	T5b
+## F4
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=SELECT(!$H$1)	TRUE
+=FORMAT.NUMBER("0.000")	TRUE	F4a
+=DELETE.FORMAT("0.000")	TRUE	F4b
+## F5
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=SELECT(!$H$1)	TRUE
+=STYLE(TRUE,FALSE)	TRUE	F5a
+=BORDER(TRUE)	TRUE	F5b
+=CELL.PROTECTION(FALSE,TRUE)	TRUE	F5c
+=COLUMN.WIDTH(5)	TRUE	F5d
+## F6
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=DEFINE.NAME("Y",!$D$1)	TRUE	F6a
+=SELECT(!$D$1:$D$2)	TRUE
+=SET.DATABASE()	TRUE	F6b
+## F3
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=A1.R1C1(FALSE)	TRUE	F3a
+=A1.R1C1(TRUE)	TRUE
+## F2
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=CALCULATION(3,TRUE,50,0.01)	TRUE	F2a
+=CALCULATION(1,FALSE)	TRUE	F2b
+## F1
+# value D1 5
+# value H1 1.5
+# =1
+# =D1
+=PRECISION(FALSE)	TRUE	F1a
+=PRECISION(TRUE)	TRUE

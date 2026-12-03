@@ -975,7 +975,38 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
-        int rows = 0, columns = 0;
+        var extent = new ExtentVisitor();
+        VisitReferences(ref extent);
+        return (extent.Rows, extent.Columns);
+    }
+
+    // Counts how far references reach: an area running to the last row (or column) does not count for rows (columns).
+    private struct ExtentVisitor : IReferenceVisitor
+    {
+        public int Rows, Columns;
+
+        public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
+        {
+            if (!area || lastRow < ExcelCellGrid.MaxRows - 1)
+            {
+                Rows = Math.Max(Rows, lastRow + 1);
+            }
+
+            if (!area || lastColumn < ExcelCellGrid.MaxColumns - 1)
+            {
+                Columns = Math.Max(Columns, lastColumn + 1);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Visits every cell and area the cells' formulas refer to, as Excel's dependencies count them: through the names
+    /// they use, a relative name's references counted from the cell that uses it, leaving out other documents' cells
+    /// and every reference of a volatile formula (one starting <c>19 01</c>, spec §15.2), which Excel recalculates
+    /// every time rather than through its dependencies (`Grow` samples).
+    /// </summary>
+    internal void VisitReferences<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
         var following = new HashSet<int>();
         foreach (var entry in Cells.NonEmptyCells)
         {
@@ -984,33 +1015,24 @@ public sealed class ExcelDocument
                 continue;
             }
 
-            // A volatile formula (19 01, spec §15.2) is recalculated every time rather than through Excel's dependencies,
-            // so Open never sees its references: =D20+NOW() and =AREAS(D20) leave the table as it is (`Grow` samples).
             var at = (entry.Row, entry.Column);
             if (Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
                 && !UsesName(record.Slice(15, record[14])))
             {
                 if (!IsVolatile(record.Slice(15, record[14])))
                 {
-                    AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref rows, ref columns);
+                    AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
                 }
             }
-            else if (entry.GetCell().Formula is { } formula)
+            else if (entry.GetCell().Formula is { } formula && !IsVolatile(formula.Expression))
             {
-                if (IsVolatile(formula.Expression))
-                {
-                    continue;
-                }
-
-                AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref rows, ref columns);
-                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref rows, ref columns);
+                AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref visitor);
+                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref visitor);
             }
         }
-
-        return (rows, columns);
     }
 
-    private static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
+    internal static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
     private static bool UsesName(ReadOnlySpan<byte> expression)
     {
@@ -1031,12 +1053,12 @@ public sealed class ExcelDocument
         return false;
     }
 
-    // Adds the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
+    // Visits the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
     // out like 24 and 25, whose relative rows and columns are offsets from the cell the name is used in (spec §11). A
     // cell formula's name tokens take their index from its fix-up words, a definition's from the token itself.
     // `following` holds the names being followed, so a name that refers to itself through others ends there.
-    private void AddReferences(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups, bool definition, (int Row, int Column) at,
-        HashSet<int> following, ref int rows, ref int columns)
+    private void AddReferences<TVisitor>(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups, bool definition, (int Row, int Column) at,
+        HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
     {
         bool external = false;
         int position = 0;
@@ -1070,7 +1092,7 @@ public sealed class ExcelDocument
 
                         if (!external && index >= 1 && index <= Names.Count && following.Add(index))
                         {
-                            AddReferences(Names[index - 1].Definition.Span, default, definition: true, at, following, ref rows, ref columns);
+                            AddReferences(Names[index - 1].Definition.Span, default, definition: true, at, following, ref visitor);
                             following.Remove(index);
                         }
 
@@ -1087,27 +1109,18 @@ public sealed class ExcelDocument
                         int rowWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]);
                         int row = ResolveRow(rowWord, at.Row, definition);
                         int column = ResolveColumn(expression[token.Offset + 3], rowWord, at.Column, definition);
-                        rows = Math.Max(rows, row + 1);
-                        columns = Math.Max(columns, column + 1);
-
+                        visitor.Visit(at.Row, at.Column, row, column, row, column, area: false);
                         break;
                     }
 
                     case 0x25 or 0x2D when !external && token.Offset + 7 <= expression.Length:
                     {
+                        int firstWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]);
                         int lastWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 3)..]);
-                        int lastRow = ResolveRow(lastWord, at.Row, definition);
+                        int firstRow = ResolveRow(firstWord, at.Row, definition), lastRow = ResolveRow(lastWord, at.Row, definition);
+                        int firstColumn = ResolveColumn(expression[token.Offset + 5], firstWord, at.Column, definition);
                         int lastColumn = ResolveColumn(expression[token.Offset + 6], lastWord, at.Column, definition);
-                        if (lastRow < ExcelCellGrid.MaxRows - 1)
-                        {
-                            rows = Math.Max(rows, lastRow + 1);
-                        }
-
-                        if (lastColumn < ExcelCellGrid.MaxColumns - 1)
-                        {
-                            columns = Math.Max(columns, lastColumn + 1);
-                        }
-
+                        visitor.Visit(at.Row, at.Column, Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn), area: true);
                         break;
                     }
                 }
@@ -1591,4 +1604,10 @@ public sealed class ExcelDocument
                 : "Only a file without an extra header can hold extra function names.");
         }
     }
+}
+
+/// <summary>Receives the cells and areas a formula refers to (<see cref="ExcelDocument.VisitReferences"/>).</summary>
+internal interface IReferenceVisitor
+{
+    void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area);
 }

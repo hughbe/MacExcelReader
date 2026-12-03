@@ -7,7 +7,7 @@ namespace MacExcelReader;
 /// Runs command macros on documents held in memory, as Excel 1.x runs them (docs/Calculation.md): a macro sheet's
 /// formulas are worked out down the column from the macro's first cell, and its commands change the documents: SELECT
 /// picks cells on the active document, FORMULA enters R1C1 formula text or a typed value in the active cell,
-/// DEFINE.NAME and DELETE.NAME change its names, CLEAR clears the selection, and each change recalculates the document.
+/// DEFINE.NAME and DELETE.NAME change its names, CLEAR clears the selection, and each change recalculates what it touches, as Excel does.
 /// </summary>
 /// <remarks>
 /// The documents a macro names (its <c>!A1</c> references are to <see cref="ActiveDocument"/>, the rest through
@@ -430,6 +430,161 @@ public sealed class ExcelMacroRunner
 
     internal ExcelDocument? Resolve(string name) => DocumentResolver?.Invoke(name);
 
+    // What each document's cells held after the last recalculation, by cell: a fingerprint of a constant's value or a
+    // formula's expression, so that the next recalculation knows which cells a command changed.
+    private readonly Dictionary<ExcelDocument, Dictionary<int, ulong>> _contents = [];
+
+    // Notes what a document's cells hold before a command changes them, unless already noted.
+    internal void Remember(ExcelDocument document)
+    {
+        if (!_contents.ContainsKey(document))
+        {
+            _contents[document] = Fingerprints(document);
+            _names[document] = NamesFingerprint(document);
+        }
+    }
+
+    // Makes the document's next recalculation recalculate every formula, as after PRECISION.
+    internal void RecalculateAll(ExcelDocument document)
+    {
+        _contents.Remove(document);
+        _names.Remove(document);
+    }
+
+    // Recalculates what the changes since the document's cells were last noted touch, as Excel does; the whole
+    // document when they were never noted or the document is marked as needing recalculation.
+    internal void RecalculateChanges(ExcelCalculator calculator)
+    {
+        var document = calculator.Document;
+        var now = Fingerprints(document);
+        if (!_contents.TryGetValue(document, out var before) || document.State.RecalculationState != ExcelRecalculationState.Clean)
+        {
+            calculator.Recalculate();
+        }
+        else
+        {
+            var changed = new List<ExcelCellAddress>();
+            foreach (var (key, fingerprint) in now)
+            {
+                if (!before.TryGetValue(key, out ulong old) || old != fingerprint)
+                {
+                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+                }
+            }
+
+            foreach (int key in before.Keys)
+            {
+                if (!now.ContainsKey(key))
+                {
+                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+                }
+            }
+
+            // A name defined, changed or deleted changes every formula that uses a name **(inferred)**.
+            if (NamesFingerprint(document) != (_names.TryGetValue(document, out ulong names) ? names : NamesFingerprint(document)))
+            {
+                foreach (var entry in document.Cells.NonEmptyCells)
+                {
+                    if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula && entry.GetCell().Formula is { } formula && UsesName(formula.Expression))
+                    {
+                        changed.Add(new ExcelCellAddress(entry.Row, entry.Column));
+                    }
+                }
+            }
+
+            calculator.Recalculate(changed);
+        }
+
+        _contents[document] = Fingerprints(document);
+        _names[document] = NamesFingerprint(document);
+    }
+
+    private readonly Dictionary<ExcelDocument, ulong> _names = [];
+
+    private static ulong NamesFingerprint(ExcelDocument document)
+    {
+        ulong hash = FnvOffset;
+        foreach (var name in document.Names)
+        {
+            hash = Fnv(hash, (ulong)StringComparer.Ordinal.GetHashCode(name.Name));
+            hash = Fnv(hash, name.Definition.Span);
+        }
+
+        return hash;
+    }
+
+    // Whether a formula refers to a name; a damaged expression, which cannot be evaluated, as if it did not.
+    private static bool UsesName(ReadOnlySpan<byte> expression)
+    {
+        try
+        {
+            foreach (var token in FormulaTokens.Enumerate(expression))
+            {
+                if (token.Code == FormulaTokens.Name)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (ExcelFormatException)
+        {
+        }
+
+        return false;
+    }
+
+    private static Dictionary<int, ulong> Fingerprints(ExcelDocument document)
+    {
+        var fingerprints = new Dictionary<int, ulong>();
+        foreach (var entry in document.Cells.NonEmptyCells)
+        {
+            var type = entry.Type;
+            ulong hash = Fnv(FnvOffset, (byte)type);
+            if (type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                // The expression, not the result a recalculation changes.
+                if (document.Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length)
+                {
+                    hash = Fnv(hash, record.Slice(15, record[14]));
+                }
+                else if (entry.GetCell().Formula is { } formula)
+                {
+                    hash = Fnv(hash, formula.Expression);
+                }
+            }
+            else if (type != ExcelCellType.Empty)
+            {
+                hash = Fnv(hash, (ulong)entry.Value.GetHashCode());
+            }
+
+            fingerprints[(entry.Row << 8) | entry.Column] = hash;
+        }
+
+        return fingerprints;
+    }
+
+    private const ulong FnvOffset = 14695981039346656037, FnvPrime = 1099511628211;
+
+    private static ulong Fnv(ulong hash, ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte b in bytes)
+        {
+            hash = (hash ^ b) * FnvPrime;
+        }
+
+        return hash;
+    }
+
+    private static ulong Fnv(ulong hash, ulong value)
+    {
+        for (int i = 0; i < 8; i++, value >>= 8)
+        {
+            hash = (hash ^ (value & 0xFF)) * FnvPrime;
+        }
+
+        return hash;
+    }
+
     // The documents the runner has open: the macro sheet, the active document and every one it has worked on.
     internal IEnumerable<ExcelDocument> OpenDocuments
     {
@@ -508,6 +663,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         var active = Active;
+        if (active is not null)
+        {
+            Runner.Remember(active.Document);
+        }
+
         switch (number)
         {
             case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Message or FunctionNumber.Beep:
@@ -1073,9 +1233,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             value = e.ToValue(refersTo);
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
-                if (!R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
+                // Text Excel cannot compile, such as A1 references, gives #VALUE! (`Recalculation` R08: "=$D$2").
+                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
                 {
-                    return Operand.Of(false);
+                    return Operand.Of(ExcelError.Value);
                 }
             }
         }
@@ -1364,7 +1525,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return area.IsCell ? Cell(area.FirstRow, area.FirstColumn) : Cell(area.FirstRow, area.FirstColumn) + ":" + Cell(area.LastRow, area.LastColumn);
     }
 
-    // Excel's calculation after a change, unless calculation is manual; CALCULATE.NOW's whatever the mode.
+    // Excel's calculation of what a change touches, unless calculation is manual; CALCULATE.NOW's whatever the mode.
     private void Recalculate(ExcelCalculator? active, bool now = false)
     {
         if (active is not null)
@@ -1372,7 +1533,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             Runner.Changed.Add(active.Document);
             if (now || active.Document.State.CalculationMode != ExcelCalculationMode.Manual)
             {
-                active.Recalculate();
+                Runner.RecalculateChanges(active);
             }
         }
     }

@@ -614,6 +614,16 @@ internal sealed partial class CommandSession
         {
             apply!(document.State);
             Runner.Changed.Add(document);
+
+            // PRECISION recalculates every formula; CALCULATION and A1.R1C1 none (`Recalculation` F1a, F2a, F3a).
+            if (number == FunctionNumber.Precision && document.Kind != ExcelDocumentKind.MacroSheet)
+            {
+                Runner.RecalculateAll(document);
+                if (document.State.CalculationMode != ExcelCalculationMode.Manual)
+                {
+                    Runner.RecalculateChanges(Runner.CalculatorFor(document));
+                }
+            }
         }
 
         return Operand.Of(true);

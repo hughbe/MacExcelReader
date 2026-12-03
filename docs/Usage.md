@@ -373,7 +373,10 @@ A formula that uses a defined name passes the name's 1-based index as a fix-up w
 `ExcelCalculator` works out formulas as Excel 1.x does ([Calculation](Calculation.md)): the operators give the IEEE
 double Excel gives, a result outside the normal double range is #NUM! or 0, and each function follows Excel's rules,
 its square root one unit low where Excel's is. `TryEvaluate` works out one formula from the values its cells hold now;
-`Recalculate` works out every formula after the cells it depends on and stores the results. Each cell of an array
+`Recalculate` works out every formula after the cells it depends on and stores the results. Excel itself recalculates
+less, and keeps a formula's stored result, even a wrong one, until a change touches it ([What a change
+recalculates](Calculation.md#what-a-change-recalculates)): `RecalculateOpened` recalculates what Excel does when it
+opens the document, and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
 formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
 A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
 external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved
@@ -390,7 +393,7 @@ them in name order, as Excel looks them up by it.
 
 `ExcelMacroRunner` runs a command macro on documents in memory, changing them as Excel would: `!A1` references in
 the macro are to `ActiveDocument`, which starts with the selection its window holds, `FORMULA` reads R1C1 text, FILL,
-COPY, CUT, PASTE, INSERT and EDIT.DELETE move references as Excel does, and each change recalculates the document.
+COPY, CUT, PASTE, INSERT and EDIT.DELETE move references as Excel does, and each change recalculates what it touches, as Excel does.
 ACTIVATE and ACTIVATE.NEXT reorder `Windows`, and the scroll commands (VLINE, VPAGE, VSCROLL and the rest) move the
 active document's `Windows[0]` record as Excel's window moves.
 
@@ -418,6 +421,8 @@ var calculator = new ExcelCalculator(document);          // or new ExcelCalculat
 if (calculator.TryEvaluate(ExcelCellAddress.Parse("B27"), out ExcelValue value)) { … }
 calculator.TryEvaluate(ExcelFormula.Parse("=2^0.5*2^0.5"), default, out var two); // 1.9999999999999996, as Excel
 int recalculated = calculator.Recalculate();
+calculator.RecalculateOpened();                          // what opening the file recalculates
+calculator.Recalculate([ExcelCellAddress.Parse("D1")]);  // what Excel recalculates after D1 changes
 ```
 
 `NOW` reads `calculator.TimeProvider` (the system clock unless set; pass a fixed one for repeatable results), and

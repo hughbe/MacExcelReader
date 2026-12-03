@@ -17,6 +17,13 @@ public sealed class ExcelCalculator
     private int _depth;
     private bool _recalculating;
 
+    // While recalculating what a change touches, the formulas being recalculated; the rest keep their results.
+    private HashSet<int>? _only;
+
+    // The volatile formulas entered since the document was read, which Excel keeps waiting to be recalculated; and the
+    // formulas read waiting that have been recalculated once and so taken off the list (spec §12.3).
+    private readonly HashSet<int> _entered = [], _takenOff = [];
+
     /// <summary>Creates a calculator for a document.</summary>
     /// <param name="document">The worksheet whose formulas to calculate.</param>
     /// <param name="version">The release whose rules to follow.</param>
@@ -104,15 +111,7 @@ public sealed class ExcelCalculator
                 }
             }
 
-            foreach (var (key, value) in _results)
-            {
-                var cell = _document.Cells[key >> 8, key & 0xFF];
-                if (cell.Formula is { } formula)
-                {
-                    formula.SetResult(value);
-                    cell.SetFormula(formula);
-                }
-            }
+            StoreResults();
         }
         finally
         {
@@ -368,6 +367,166 @@ public sealed class ExcelCalculator
         }
     }
 
+    /// <summary>
+    /// Recalculates what Excel recalculates when it opens the document (spec §6, §12.3): every formula when the sheet
+    /// was saved needing recalculation, otherwise only the formulas waiting to be recalculated, every other formula
+    /// keeping its stored result.
+    /// </summary>
+    /// <returns>The number of formulas recalculated.</returns>
+    public int RecalculateOpened()
+        => _document.State.RecalculationState == ExcelRecalculationState.Clean ? Recalculate([]) : Recalculate();
+
+    /// <summary>
+    /// Recalculates what Excel 1.00 recalculates after cells change (docs/Calculation.md, "Recalculation and
+    /// iteration"): a formula entered in a changed cell, the formulas waiting to be recalculated (a volatile formula
+    /// Excel entered stays waiting), and, for each changed cell some formula refers to, every formula that refers to a
+    /// cell in its row from another column and every formula in its column that refers to the cell itself; and in turn
+    /// those formulas' dependents. A formula only a volatile formula refers to, or none, changes nothing else, and every
+    /// other formula keeps its stored result, even a wrong one.
+    /// </summary>
+    /// <param name="changed">The cells whose constants or formulas changed.</param>
+    /// <returns>The number of formulas recalculated.</returns>
+    public int Recalculate(IEnumerable<ExcelCellAddress> changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        var dependencies = new DependencyCollector { Items = [] };
+        _document.VisitReferences(ref dependencies);
+        var items = dependencies.Items;
+        var recalculate = new HashSet<int>();
+        var queue = new Queue<int>();
+        foreach (var cell in _document.Cells.NonEmptyCells)
+        {
+            if (cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula && IsWaiting(cell.Row, cell.Column))
+            {
+                int key = (cell.Row << 8) | cell.Column;
+                recalculate.Add(key);
+                queue.Enqueue(key);
+            }
+        }
+
+        foreach (var address in changed)
+        {
+            int key = Key(address);
+            if (_document.Cells.Find(address)?.Formula is { } formula)
+            {
+                recalculate.Add(key);
+                if (ExcelDocument.IsVolatile(formula.Expression))
+                {
+                    _entered.Add(key);
+                }
+                else
+                {
+                    _entered.Remove(key);
+                }
+            }
+            else
+            {
+                _entered.Remove(key);
+            }
+
+            queue.Enqueue(key);
+        }
+
+        while (queue.TryDequeue(out int key))
+        {
+            int row = key >> 8, column = key & 0xFF;
+            if (!IsReferenced(items, row, column))
+            {
+                continue;
+            }
+
+            foreach (var item in items)
+            {
+                if (row >= item.FirstRow && row <= item.LastRow
+                    && (item.FirstColumn != item.FormulaColumn || item.LastColumn != item.FormulaColumn || (column >= item.FirstColumn && column <= item.LastColumn))
+                    && recalculate.Add(item.FormulaKey))
+                {
+                    queue.Enqueue(item.FormulaKey);
+                }
+            }
+        }
+
+        _results.Clear();
+        _inProgress.Clear();
+        _recalculating = true;
+        _only = recalculate;
+        int count = 0;
+        try
+        {
+            foreach (int key in recalculate)
+            {
+                if (Compute(new ExcelCellAddress(key >> 8, key & 0xFF), out _))
+                {
+                    count++;
+                }
+            }
+
+            StoreResults();
+        }
+        finally
+        {
+            _recalculating = false;
+            _only = null;
+        }
+
+        return count;
+    }
+
+    // Whether a formula is on Excel's list of formulas waiting to be recalculated: read so (its link word neither 00 00
+    // nor FF FE, spec §12.3) and not yet recalculated, or volatile and either entered since or read waiting.
+    private bool IsWaiting(int row, int column)
+    {
+        int key = (row << 8) | column;
+        if (_entered.Contains(key))
+        {
+            return true;
+        }
+
+        if (_document.Cells.Find(row, column)?.Formula is not { } formula || formula.Reserved[..2] is [0, 0] or [0xFF, 0xFE])
+        {
+            return false;
+        }
+
+        return ExcelDocument.IsVolatile(formula.Expression) || _takenOff.Add(key);
+    }
+
+    private static bool IsReferenced(List<Dependency> items, int row, int column)
+    {
+        foreach (var item in items)
+        {
+            if (row >= item.FirstRow && row <= item.LastRow && column >= item.FirstColumn && column <= item.LastColumn)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A formula's reference to a cell or area.
+    private readonly record struct Dependency(int FormulaKey, int FormulaColumn, int FirstRow, int FirstColumn, int LastRow, int LastColumn);
+
+    private struct DependencyCollector : IReferenceVisitor
+    {
+        public List<Dependency> Items;
+
+        public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
+            => Items.Add(new Dependency((formulaRow << 8) | formulaColumn, formulaColumn, firstRow, firstColumn, lastRow, lastColumn));
+    }
+
+    private void StoreResults()
+    {
+        foreach (var (key, value) in _results)
+        {
+            var cell = _document.Cells[key >> 8, key & 0xFF];
+            if (cell.Formula is { } formula)
+            {
+                formula.SetResult(value);
+                cell.SetFormula(formula);
+            }
+        }
+    }
+
     // The value a cell holds for a formula that refers to it: during a recalculation a formula's new result, worked out
     // first if need be; otherwise what the cell holds.
     internal ExcelValue GetCellValue(int row, int column)
@@ -388,7 +547,7 @@ public sealed class ExcelCalculator
             return ExcelValue.Empty;
         }
 
-        if (_recalculating && cell.Formula is not null)
+        if (_recalculating && (_only is null || _only.Contains((row << 8) | column)) && cell.Formula is not null)
         {
             var address = new ExcelCellAddress(row, column);
             if (_results.TryGetValue(Key(address), out var computed))

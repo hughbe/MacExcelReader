@@ -2351,12 +2351,6 @@ public class ExperimentTests
 
         foreach (var address in addresses)
         {
-            // B4 is the list's =1, which Excel did not recalculate: it only recalculates what a change touches.
-            if (address == new ExcelCellAddress(3, 1))
-            {
-                continue;
-            }
-
             var ours = sheet.Cells.Find(address);
             var theirs = excel.Cells.Find(address);
             Assert.Equal(theirs?.Value ?? ExcelValue.Empty, ours?.Value ?? ExcelValue.Empty);
@@ -2403,12 +2397,6 @@ public class ExperimentTests
 
         foreach (var (row, column) in addresses)
         {
-            // Edit1's sheet keeps the list's =1 in B4, which Excel did not recalculate.
-            if (result == "Editing Fill" && (row, column) == (3, 1))
-            {
-                continue;
-            }
-
             Assert.Equal(Show(excel, excel.Cells.Find(row, column)), Show(sheet, sheet.Cells.Find(row, column)));
         }
 
@@ -3288,8 +3276,8 @@ public class ExperimentTests
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
         var excel = Load("Excel 1.00/Format Commands/" + result);
 
-        // The input asks to be recalculated when it opens, as Excel did.
-        new ExcelCalculator(sheet).Recalculate();
+        // Excel recalculated Format Cells Input, saved needing it, when it opened it, and left B4's =1 at 0 in the others.
+        new ExcelCalculator(sheet).RecalculateOpened();
         var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
 
@@ -3313,12 +3301,6 @@ public class ExperimentTests
 
         foreach (var (row, column) in addresses)
         {
-            // B4 keeps the list's =1 where Excel had no reason to recalculate it.
-            if (input != "Format Cells Input" && (row, column) == (3, 1))
-            {
-                continue;
-            }
-
             Assert.Equal($"{new ExcelCellAddress(row, column)} {Show(excel, excel.Cells.Find(row, column))}", $"{new ExcelCellAddress(row, column)} {Show(sheet, sheet.Cells.Find(row, column))}");
         }
 
@@ -3542,8 +3524,7 @@ public class ExperimentTests
         var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
 
-        // B4 keeps the list's =1 where Excel had no reason to recalculate it.
-        AssertSameCells(excel, sheet, (row, column) => (row, column) == (3, 1) && excel.Cells.Find(row, column)?.Formula is { } formula && formula.Result.IsEmpty is false && sheet.State.RecalculationState == ExcelRecalculationState.Clean && excel.Cells[row, column].Value.Equals(ExcelValue.FromNumber(0)));
+        AssertSameCells(excel, sheet);
 
         static string Names(ExcelDocument document)
             => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + n.GetDefinitionText(document)).Order(StringComparer.Ordinal));
@@ -3704,6 +3685,71 @@ public class ExperimentTests
         Assert.Equal(
             (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
             (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
+    }
+
+    // The inputs of the recalculation experiments (tests/Data/recalculation.txt).
+    public static TheoryData<string> RecalculationInputs()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt")).Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..]));
+
+    [Theory]
+    [MemberData(nameof(RecalculationInputs))]
+    public void Recalculation_RecalculatesWhatExcelDid(string input)
+    {
+        // Excel 1.00 opened each input and changed its cells (tests/Data/recalculation.txt): it recalculated, for each
+        // changed cell some formula refers to, the formulas that refer to its row from another column and those in its
+        // column that refer to it, and their dependents in turn, and left every other formula's stored result, even a
+        // wrong one, as it was; PRECISION recalculated everything, the other settings and formats nothing. Run in turn,
+        // each command gives what Excel's gave and each file saved holds Excel's values.
+        var lines = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt"))
+            .SkipWhile(l => l != "## " + input).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal))
+            .Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        var rows = new int[lines.Length];
+        int row = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            rows[i] = row;
+            macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+            if (lines[i] is [_, _, { Length: > 0 } sample])
+            {
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sample}\")", macros));
+            }
+        }
+
+        macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Recalculation", input)));
+        new ExcelCalculator(sheet).RecalculateOpened();
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = sheet,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        runner.Windows.AddRange(["Test:" + input, "Driver"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i][1].Length > 0)
+            {
+                Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(rows[i], 0))}");
+            }
+        }
+
+        // NOW read the emulated Mac's clock: it matches when both were recalculated, or neither, keeping the input's 0.
+        foreach (var sample in lines.Where(line => line.Length > 2).Select(line => line[2]))
+        {
+            var (excel, ours) = (Load("Excel 1.00/Recalculation/" + sample), ExcelDocument.Read(saved["Test:" + sample]));
+            bool Now(int row, int column) => excel.Cells.Find(row, column)?.Formula?.ToText(excel).Contains("NOW()", StringComparison.Ordinal) == true;
+            AssertSameCells(excel, ours, Now);
+            foreach (var cell in excel.Cells.NonEmptyCells.Where(cell => Now(cell.Row, cell.Column)))
+            {
+                Assert.Equal((sample, cell.Row, cell.Column, excel.Cells[cell.Row, cell.Column].Value.Number == 0), (sample, cell.Row, cell.Column, ours.Cells[cell.Row, cell.Column].Value.Number == 0));
+            }
+        }
     }
 
     [Theory]
@@ -3893,7 +3939,7 @@ public class ExperimentTests
 
         Assert.False(disk.ContainsKey("Test:N2"));
         var saved = ExcelDocument.Read(disk["Test:F1 saved"]);
-        AssertSameCells(Load("Excel 1.00/File Commands/Opened And Saved"), saved, (row, column) => (row, column) == (3, 1));
+        AssertSameCells(Load("Excel 1.00/File Commands/Opened And Saved"), saved);
         var created = ExcelDocument.Read(disk["Test:N1"]);
         AssertSameCells(Load("Excel 1.00/File Commands/New Worksheet"), created);
         Assert.Equal(Convert.ToHexString(Load("Excel 1.00/File Commands/New Worksheet").State.RawData[0x042..0x256]), Convert.ToHexString(created.State.RawData[0x042..0x256]));
@@ -3919,7 +3965,7 @@ public class ExperimentTests
         Assert.Same(target, runner.ActiveDocument);
         Assert.Equal("Test:OT saved", runner.Windows[0]);
         var excel = Load("Excel 1.00/Goto Commands/Goto Other Target");
-        AssertSameCells(excel, ExcelDocument.Read(written!), (row, column) => (row, column) == (3, 1));
+        AssertSameCells(excel, ExcelDocument.Read(written!));
         var (window, ours) = (excel.Windows[0], ExcelDocument.Read(written!).Windows[0]);
         Assert.Equal((window.TopRow, window.LeftColumn, window.ActiveRow, window.ActiveColumn, window.GetPatternPhase(0)), (ours.TopRow, ours.LeftColumn, ours.ActiveRow, ours.ActiveColumn, ours.GetPatternPhase(0)));
     }
@@ -4138,15 +4184,8 @@ public class ExperimentTests
             {
                 string name = save["=SAVE.AS(\"".Length..^"\")".Length];
                 var ours = ChartDocument.Read(disk[name]);
-                if (sample == "Values Of Each Type")
-                {
-                    // D35's =2+3 had never been calculated (the sheet builder saves 0). Excel 1.00's FORMULA commands
-                    // before it recalculated only what they touched, so Excel charted the 0; the runner recalculates
-                    // the whole sheet after a change (docs/Calculation.md) and charts 5.
-                    Assert.Equal(5, ours.Series[1].Values[2].ToDouble());
-                    ours.Series[1].Values[2] = MicrosoftDecimal.FromDouble(0);
-                }
-
+                // D35's =2+3 in Values Of Each Type had never been calculated (the sheet builder saves 0), and the
+                // FORMULA commands before it touched nothing it depends on, so Excel, and the runner, chart the 0.
                 AssertSameNewChart(ChartDocument.Load(SamplePath("Excel 1.00/New Charts/" + sample)), ours);
             }
         }
