@@ -920,14 +920,12 @@ public sealed class ExcelDocument
         // (C:D, B2:B16384), one that runs to the last column not for columns, and other documents' cells not at all;
         // a name a formula uses counts with the cells of its definition, from the cell that uses it. A macro sheet's
         // formulas run only as a macro, so they do not grow it, and a table read in the count form is kept as it is.
-        // Excel cannot hold a table larger than the Mac's memory (6 bytes a cell, 4 MB on a Mac Plus) and will not open
-        // a sheet whose formulas need one, so such a sheet is written at the size of its cells.
+        // Excel cannot hold a table larger than the Mac's memory and will not open a sheet whose formulas need one
+        // (CellTableFitsInMemory), so such a sheet is written at the size of its cells.
         if (rows > 0 && Kind == ExcelDocumentKind.Worksheet && !State.HoldsCountForm(rows, columns))
         {
-            var (referencedRows, referencedColumns) = GetReferencedExtent();
-            int grownRows = Math.Max(rows, Math.Min(referencedRows + 1, ExcelCellGrid.MaxRows + 1));
-            int grownColumns = Math.Max(columns, Math.Min(referencedColumns + 1, ExcelCellGrid.MaxColumns + 1));
-            if ((grownRows > rows || grownColumns > columns) && (long)grownRows * grownColumns * 6 <= 4 << 20)
+            var (grownRows, grownColumns) = GrownTable(rows, columns);
+            if ((grownRows > rows || grownColumns > columns) && TableFits(grownRows, grownColumns))
             {
                 rows = grownRows;
                 columns = grownColumns;
@@ -937,6 +935,36 @@ public sealed class ExcelDocument
 
         State.SetExtent(rows, columns);
     }
+
+    /// <summary>
+    /// Gets whether Excel 1.x can hold this document's cell table in memory once Open has grown it to every cell the
+    /// formulas refer to (spec §6.1). Excel will not open a worksheet for which this is false: OPEN gives #VALUE! for
+    /// one with formulas referring to both the last row and the last column (<c>=IV16384</c>), a table of 25 MB.
+    /// </summary>
+    public bool CellTableFitsInMemory
+    {
+        get
+        {
+            int rows = Cells.RowCount, columns = Cells.ColumnCount;
+            if (Kind == ExcelDocumentKind.Worksheet)
+            {
+                (rows, columns) = GrownTable(rows, columns);
+            }
+
+            return TableFits(rows, columns);
+        }
+    }
+
+    // The table Open grows a worksheet's to: the cells its formulas refer to, with the margin after them.
+    private (int Rows, int Columns) GrownTable(int rows, int columns)
+    {
+        var (referencedRows, referencedColumns) = GetReferencedExtent();
+        return (Math.Max(rows, Math.Min(referencedRows + 1, ExcelCellGrid.MaxRows + 1)),
+            Math.Max(columns, Math.Min(referencedColumns + 1, ExcelCellGrid.MaxColumns + 1)));
+    }
+
+    private static bool TableFits(int rows, int columns)
+        => (long)rows * columns * ExcelCellGrid.EntrySize <= ExcelCellGrid.MaxTableBytes;
 
     /// <summary>
     /// Gets how many rows and columns the cells' formulas refer to, as Excel counts them when Open grows a worksheet's

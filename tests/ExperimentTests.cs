@@ -3818,6 +3818,33 @@ public class ExperimentTests
         Assert.Equal(("notNA", "ERR", 16.0), (excel.Cells["D2"].Value.Text, excel.Cells["D6"].Value.Text, excel.Cells["D10"].Value.Number));
     }
 
+    [Theory]
+    [InlineData("=IV16384", false)]
+    [InlineData("=$IV$16384", false)]
+    [InlineData("=$A$1+B2+Z100", true)]
+    public void OpenRefused_ExcelWillNotOpenASheetWhoseTableWouldNotFit(string formula, bool opens)
+    {
+        // Excel 1.00's Driver opened the formula list's first part (W 01) and parts of it (`Open Refused`): OPEN gave an
+        // error for it and for each part holding =IV16384 or =$IV$16384, whose cell table of 16385 rows by 257 columns
+        // would take 25 MB, and opened the part without them and without =IV1 and =A16384, which together need the
+        // same table (spec §6.1).
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.Cells["B1"].SetFormula(ExcelFormula.Parse(formula, sheet));
+        Assert.Equal(opens, sheet.CellTableFitsInMemory);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        macros.Cells[0, 0].SetFormula(ExcelFormula.Parse("=ISERROR(OPEN(\"Test:W 01\",0))", macros));
+        macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = ExcelDocument.CreateWorksheet(), DocumentResolver = _ => sheet };
+        runner.Windows.AddRange(["Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(!opens, runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean);
+        Assert.Equal(opens ? ["Test:W 01", "Driver", "Worksheet1"] : ["Driver", "Worksheet1"], runner.Windows);
+    }
+
     [Fact]
     public void WksExport_HasTheRecordsAndFormatsDocsWksDescribes()
     {

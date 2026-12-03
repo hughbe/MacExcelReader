@@ -480,6 +480,10 @@ sheet.Save("Totals");
 
 New documents use the defaults Excel 1.03 writes for an empty sheet. The grid grows as you assign cells.
 
+Saving grows a worksheet's cell table to every cell its formulas refer to, as Excel's Open does (spec §6.1).
+`CellTableFitsInMemory` is false when that table would be larger than Excel can hold, as for a formula such as
+`=IV16384`: Excel 1.x will not open such a sheet.
+
 Editing a file you read is safe: only the cells you touch are re-encoded, and everything the library does not
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
 document read and saved without changes is byte-for-byte identical to the original.

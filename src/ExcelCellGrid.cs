@@ -28,7 +28,16 @@ public sealed class ExcelCellGrid
     /// <summary>The maximum number of columns.</summary>
     public const int MaxColumns = 256;
 
-    private const int EntrySize = 6;
+    /// <summary>
+    /// The size of a cell table entry in bytes: the table is a full rectangle of them, on disk and in memory (spec §9).
+    /// </summary>
+    public const int EntrySize = 6;
+
+    /// <summary>
+    /// The largest cell table Excel can hold, in bytes: a Mac Plus's 4 MB. A worksheet whose formulas refer to cells
+    /// that would grow the table past it Excel will not open (spec §6.1).
+    /// </summary>
+    public const int MaxTableBytes = 4 << 20;
 
     // The created cells, row by row; null until the first is created, and a row's array null until a cell in it
     // is, so reading a document does not allocate per row.

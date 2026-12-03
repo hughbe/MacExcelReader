@@ -497,7 +497,8 @@ file with an 8 × 2 one. A macro sheet's table is not grown (`Referenced Cells M
 8 × 2), and neither is a table in the count form when a formula is typed: in a new sheet, `=Down` in C5 for
 `F25` gives a 25 × 6 count-form table with no margin (`Name Relative Down`). If the grown table would not fit in
 memory, Excel refuses the sheet or the formula: OPEN gives `#VALUE!` for a file with a formula referring to both
-the last row and the last column, and so does FORMULA for a formula referring to `IU16382`
+the last row and the last column (`Open Refused`: the formula list's first part, with `=IV16384`, and any part of it
+holding `=IV16384` or `=$IV$16384`), and so does FORMULA for a formula referring to `IU16382`
 (`Name Relative Off`).
 
 ### 6.2 Password hash

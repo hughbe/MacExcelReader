@@ -138,7 +138,9 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        if (Runner.Resolve(name) is not { } document)
+        // A worksheet whose formulas need a cell table larger than the Mac's memory Excel refuses (`Open Refused`: OPEN of the
+        // formula list's first part, with =IV16384, gave an error).
+        if (Runner.Resolve(name) is not { } document || !document.CellTableFitsInMemory)
         {
             return false;
         }

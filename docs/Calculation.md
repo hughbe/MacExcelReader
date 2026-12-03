@@ -493,7 +493,9 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
 * `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
   (`Test:F1 saved`); one already open comes to the front. For a file it cannot find Excel puts up its Open dialog
   ("Can't find …"), and cancelled, OPEN gives an error that is not #N/A, which one being **(unknown)** as Excel 1.00
-  has no ERROR.TYPE (`Open Missing`). The runner, with no one to find the file, gives that Cancel, as #VALUE!.
+  has no ERROR.TYPE (`Open Missing`). The runner, with no one to find the file, gives that Cancel, as #VALUE!. A
+  worksheet whose formulas need a cell table larger than memory OPEN refuses with an error (spec §6.1, `Open
+  Refused`), as does the runner (`ExcelDocument.CellTableFitsInMemory`).
 * `SAVE()` writes the active document under its title, as the type it was last saved as (Driver's SAVE after
   `SAVE.AS(…,4)` wrote WKS again); `SAVE.AS(name, type)` under the name, normal (1), SYLK (2, [SYLK](Sylk.md)), text
   (3, [Text](Text.md)) or WKS (4, [WKS](Wks.md)), and its window takes the name (`Worksheet2` saved as `Test:N1` is

@@ -5,7 +5,7 @@ Excel's Save As with the WKS type, and `SAVE.AS(name, 4)`, writes a sheet in Lot
 `ExcelMacroRunner` carries out `SAVE.AS(name, 4)` with it. It comes from the writer's code (segment `74` in 1.00,
 reached from Save As's dispatch `47.05` through `72.01`, with the formula helpers `72.08`–`72.1f`) and from Excel's
 exports in `tests/Data/Excel Exports`: `Save As WKS` (the `File Commands` sheet `Save As Source`), `WKS Mapping 02`–`06`
-(every 1.00 function and operator in the formula list `tests/Data/formulas-1.0.txt`) and `WKS Formats` (every
+(every 1.00 function and operator in the formula list `tests/Data/formulas-1.0.txt`; Excel 1.00 cannot open its first part, whose `=IV16384` needs a 25 MB cell table, spec §6.1) and `WKS Formats` (every
 built-in number format, alignment and error, unlocked cells and column widths). The library writes the same bytes as
 all seven, but for the one Excel bug below. It uses the spec's conventions and cites code as [SYLK](Sylk.md) does.
 
@@ -190,8 +190,6 @@ comes out wrong: `FV($C4,A1,2)` has −1 for −2 ([Excel's bugs](ExcelBugs.md))
 
 ## Open questions
 
-* Why `SAVE.AS(…,4)` of the formula list's first part (W 01, whose names include constants) gave 0 and wrote
-  nothing, when the code leaves such names out with a warning and every other export with warnings was written.
 * Excel takes a function's precedence from the byte where its token began, before any argument was moved or
   folded, and leaves a fixed-argument function's argument count unset; both change only where parentheses go, and
   no sample shows a difference. The library uses the function's own precedence and count **(inferred)**.
