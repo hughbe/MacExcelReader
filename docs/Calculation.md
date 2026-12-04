@@ -501,11 +501,12 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   that show are those GET.WINDOW counts, and the scroll moves the window as the window commands below do. With no argument it does nothing. Text is a name or an R1C1 reference,
   relative to the active cell: `"Rng"` and `"R100C26"` go to Z100, `"R[5]C[3]"` from A1 to D6, and A1 text or a name
   the document lacks is an error that changes nothing. A reference on another document makes it the active one and
-  goes there the same way (`Goto Commands`). In a split window the upper-left pane scrolls, bounded by the split bars,
-  even to a cell another pane shows; with frozen panes (Excel 1.5) the lower-right one, from a pixel past each freeze
-  line, a target in the frozen rows or columns not scrolling it that way (`Goto Frozen`: Z100 shows rows 84–100 and
-  columns V–Z). The active pane's phase moves by both scrolls, the pane sharing its rows by the rows and the one
-  sharing its columns by the columns, split or not.
+  goes there the same way (`Goto Commands`). In a split window the active pane scrolls, bounded by its split bars,
+  even to a cell another pane shows (`Window Commands` QA13 to QD13: Z100 with the upper right pane active shows its
+  rows 93–101 and columns X–AA, with the lower left active its rows 91–101 and columns Y–AA); with frozen panes
+  (Excel 1.5) the lower-right one, from a pixel past each freeze line, a target in the frozen rows or columns not
+  scrolling it that way (`Goto Frozen`: Z100 shows rows 84–100 and columns V–Z). The active pane's phase moves by both
+  scrolls, the pane sharing its rows by the rows and the one sharing its columns by the columns, split or not.
 
 The file commands were run by Excel 1.00's Driver on a worksheet, `WINDOWS()` recorded after each (`File Commands`,
 `tests/Data/file-commands.txt`). Excel keeps its windows front to back, and so does `ExcelMacroRunner.Windows`; the
@@ -623,7 +624,9 @@ when carried out.
 * `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
   fraction cut off (`VLINE(0.6)` does nothing, `HLINE(1.5)` scrolls one); `VPAGE(pages)` and `HPAGE(pages)` scroll
   page by page (`18.06`, `18.07`, `18.04` and `18.05` in 1.00). A count beyond ±16,384 is #VALUE! (`15.0b`). A page
-  down or up is the rows the pane shows whole (19); a page right the columns it shows whole, at least one, worked out
+  down or up is the rows the pane shows whole (19): ⌊(*height* − *row height* + 1) ÷ *row height*⌋ below the heading
+  row, ⌊*height* ÷ *row height*⌋ in a pane without one, which leaves out a last row whose bottom line alone is cut off
+  that SELECT counts as whole (below); a page right the columns it shows whole, at least one, worked out
   again after each page; a page left goes back over the columns before the left one until their widths fill the
   pane less the row headings and the line after them, leaving out a last column that overruns by more than two
   pixels, and at least one column.
@@ -650,14 +653,27 @@ sharing its rows moves by the rows, the one sharing its columns by the columns. 
 width growing by the digit's width with each (29, 37 and 45 pixels in Geneva 10, the room beside the digits
 5 pixels, as NEW.WINDOW's do).
 
+In a split window every one of these commands, FORMULA.GOTO and SELECT.LAST.CELL among them, scrolls the active
+pane (spec §13), in its own rectangle (`09.00` in 1.00): an upper pane runs from the window's top to the horizontal
+split and a lower one from 4 pixels past it to the scroll bar, a left pane from the left to the vertical split and a
+right one from 4 pixels past it; only the upper panes show the heading row and only the left ones the row headings.
+A scroll of rows moves the pane beside the active one too, a scroll of columns the one above or below it (`18.08`),
+and each moves both panes' phases. `18.00` then works out every pane again from its top row and left column: the last
+row of the upper and of the lower panes, the row headings as wide as the larger of the two needs, then the last
+column and last whole column of the left and of the right panes. With the lower right pane active, VSCROLL(0.6)
+shows rows 9830–9840 there and widens the headings to 37 pixels, though the upper panes still show rows 1–9 (`Window
+Commands` QD07). Driver ran the same commands with each pane of `Render Split Both` active (QA to QD) and with the
+second pane of a window split across (QH) and down (QV). ACTIVATE.NEXT in a macro goes to the next window from a
+split one too, not to its next pane (Q11 saved Driver).
+
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
-37). It does not carry out the scroll commands in a split window (open questions).
+37).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
 argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
-experiment has shown them, FORMULA.GOTO of text naming another document, or with a split window's other panes active.
+experiment has shown it, FORMULA.GOTO of text naming another document.
 
 Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
 below).
@@ -902,6 +918,5 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* The scroll commands (VLINE, HLINE, VPAGE, HPAGE, VSCROLL, HSCROLL) in a split window, and FORMULA.GOTO of text naming
-  another document or with a split window's other panes active, which no experiment has shown.
+* FORMULA.GOTO of text naming another document, which no experiment has shown.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.

@@ -375,7 +375,7 @@ internal sealed partial class CommandSession
         {
             WindowPane.TryGet(window, state, out var pane, Runner.ScreenRect(window));
             int lines = !pages ? (int)count
-                : vertical ? Math.Sign(count) * pane.WholeRows
+                : vertical ? Math.Sign(count) * pane.PageRows
                 : count > 0 ? Math.Max(1, pane.LastWholeColumn - pane.Left + 1)
                 : PageLeft(pane, window);
             if (!ScrollPane(pane, vertical ? lines : 0, vertical ? 0 : lines))
@@ -389,12 +389,12 @@ internal sealed partial class CommandSession
     }
 
     // A page left: back past the columns before the left one that fill the pane's width, less the heading strip and its
-    // line, at least one column; a last column overrunning the width by more than two pixels is left out, and so stays
-    // in view (18.05 in 1.00).
+    // line in a left pane, at least one column; a last column overrunning the width by more than two pixels is left out,
+    // and so stays in view (18.05 in 1.00).
     private static int PageLeft(WindowPane pane, ExcelWindow window)
     {
         const int Overrun = 2;
-        int room = pane.RightEdge - (window.DisplayHeadings ? window.RowHeadingWidth + WindowGeometry.Frame : 0);
+        int room = pane.RightEdge - pane.PaneLeft - (pane.RowHeadings ? window.RowHeadingWidth + WindowGeometry.Frame : 0);
         int column = pane.Left - 1, filled = 0;
         while (filled < room && column >= 0)
         {
@@ -449,7 +449,7 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // Scrolls the active document's window, when of one pane, to bring a cell into view as SELECT and SHOW.ACTIVE.CELL do
+    // Scrolls the active document's window's active pane to bring a cell into view as SELECT and SHOW.ACTIVE.CELL do
     // (1e.10 in 1.00, WindowPane.Reveal).
     private void Reveal(ExcelCellAddress cell)
     {
@@ -485,8 +485,8 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // The active document's window and its pane, when it is one the scroll commands are carried out on: a sheet's window
-    // in front, neither split nor frozen.
+    // The active document's window and its active pane, when it is one the scroll commands are carried out on: a sheet's
+    // window in front, split or not, but not frozen.
     private bool ScrollingPane(out ExcelWindow window, out ExcelSheetState state, out WindowPane pane)
     {
         (window, state, pane) = (null!, null!, default);
@@ -496,7 +496,7 @@ internal sealed partial class CommandSession
         }
 
         (window, state) = (first, document.State);
-        return WindowPane.TryGet(window, state, out pane, Runner.ScreenRect(first)) && pane.Whole;
+        return WindowPane.TryGet(window, state, out pane, Runner.ScreenRect(first)) && !pane.Frozen;
     }
 
     // Scrolls a pane by rows and columns, each kept to the sheet: false when that leaves it where it is.

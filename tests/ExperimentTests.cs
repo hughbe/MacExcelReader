@@ -3789,6 +3789,33 @@ public class ExperimentTests
         // windows and CLOSE of one of several (N). Run in turn on a 512-pixel Mac Plus, each command gives what Excel's
         // gave and each file saved holds the windows Excel's did: their places, rows, columns, row headings, pattern
         // phases and selections.
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Window V Input")));
+        RunWindowList(list, sheet, title, sample => sample);
+    }
+
+    [Theory]
+    [InlineData("Render Split Both", 0, "QA")]
+    [InlineData("Render Split Both", 1, "QB")]
+    [InlineData("Render Split Both", 2, "QC")]
+    [InlineData("Render Split Both", 3, "QD")]
+    [InlineData("Render Split H", 2, "QH")]
+    [InlineData("Render Split V", 1, "QV")]
+    public void SplitWindowCommands_ScrollTheActivePane(string input, int pane, string title)
+    {
+        // Excel 1.00's Driver ran tests/Data/window-split.txt on windows Excel split by dragging, saved with each pane
+        // active (Window Commands, Q): lines, pages, VSCROLL, HSCROLL, FORMULA.GOTO, SELECT, SHOW.ACTIVE.CELL and
+        // SELECT.LAST.CELL scroll the active pane, the pane beside it by the rows and the one above or below it by the
+        // columns, and every pane's rows and columns, and the row headings, are worked out again after each.
+        var sheet = Load("Excel 1.00/" + input);
+        sheet.Windows[0].ActivePane = (byte)pane;
+        RunWindowList("window-split.txt", sheet, title, sample => title + sample);
+    }
+
+    // Runs a window-*.txt list on a sheet titled Test:<title> in front of Driver and Worksheet1 on a 512-pixel Mac Plus:
+    // each command gives what Excel's gave and each file saved holds the windows Excel's did, their places, rows,
+    // columns, row headings, pattern phases and selections.
+    private static void RunWindowList(string list, ExcelDocument sheet, string title, Func<string, string> sampleName)
+    {
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", list)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
         const string Windows = "=COLUMNS(WINDOWS())&\":\"&IF(COLUMNS(WINDOWS())>0,INDEX(WINDOWS(),1),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>1,INDEX(WINDOWS(),2),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>2,INDEX(WINDOWS(),3),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>3,INDEX(WINDOWS(),4),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>4,INDEX(WINDOWS(),5),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>5,INDEX(WINDOWS(),6),\"\")";
         var macros = ExcelDocument.CreateMacroSheet();
@@ -3805,12 +3832,11 @@ public class ExperimentTests
             macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(command == "=WINDOWS" ? Windows : command, macros));
             if (sample.Length > 0)
             {
-                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sample}\")", macros));
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sampleName(sample)}\")", macros));
             }
         }
 
         macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Window V Input")));
         var worksheet1 = ExcelDocument.CreateWorksheet();
         var saved = new Dictionary<string, byte[]>();
         var runner = new ExcelMacroRunner(macros)
@@ -3828,7 +3854,7 @@ public class ExperimentTests
             Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(rows[i], 0))}");
         }
 
-        foreach (var sample in lines.Select(line => line[2]).Where(sample => sample.Length > 0))
+        foreach (var sample in lines.Select(line => line[2]).Where(sample => sample.Length > 0).Select(sampleName))
         {
             var (excel, ours) = (Load("Excel 1.00/Window Commands/" + sample), ExcelDocument.Read(saved["Test:" + sample]));
             Assert.Equal((sample, excel.Windows.Count), (sample, ours.Windows.Count));
@@ -3845,7 +3871,7 @@ public class ExperimentTests
             + $"columns {window.LeftColumn}-{window.RightColumn} whole to {window.LastWholeColumn}, headings {window.RowHeadingWidth}; "
             + $"lower rows {window.TopRowLowerPanes}-{window.BottomRowLowerPanes}, right columns {window.LeftColumnRightPanes}-{window.RightColumnRightPanes} "
             + $"whole to {window.LastWholeColumnRightPanes}; phases {window.GetPatternPhase(0)}{window.GetPatternPhase(1)}{window.GetPatternPhase(2)}{window.GetPatternPhase(3)}; "
-            + $"selection {string.Join(",", window.Selection)} at {window.ActiveRow},{window.ActiveColumn}";
+            + $"selection {string.Join(",", window.Selection)} at {window.ActiveRow},{window.ActiveColumn}; pane {window.ActivePane}";
 
     [Fact]
     public void Message_TakesItsLineFromTheWorkspace()
