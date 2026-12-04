@@ -73,6 +73,7 @@ internal sealed partial class CommandSession
         }
 
         var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0]);
+        PlaceNewChart(chart);
         StoreSelection();
         Runner.ShowChart(ChartTitle + ++Runner.ChartsCreated, chart);
         return Operand.Of(true);

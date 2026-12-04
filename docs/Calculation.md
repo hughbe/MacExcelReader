@@ -566,16 +566,20 @@ A series takes these values from its cells (spec §16.9):
 * Values: a number as it is, TRUE and FALSE as 1 and 0, and text, a blank or an error as 0 (`Values Of Each Type`).
 * Categories: text when any of the cells holds text, otherwise numbers, dates among them (`Date Categories`, `Mixed
   Categories`); with no categories, none, and Excel plots 1, 2, 3 ….
-* The name, and text categories: the cell's text; a number as its format shows it (`1.50`, `1/2/84`); TRUE as `1`, an
-  error as `0`; a blank as nothing (`Error And Blank Names`). TRUE and errors among text categories are **(inferred)**
-  from names.
+* The name, and text categories: the cell's text; a number, TRUE as 1 and FALSE or an error as 0, as the cell's
+  format shows it (`1.50`, `1/2/84`; TRUE `1`, or `1.00` in 0.00, and #N/A `0`, or `0.00`); a blank as nothing (`Error
+  And Blank Names`, `Text Categories Of Each Type`).
 * The labels: the name followed by `.X` and `.Y`.
 * Number formats: the format the values' cells share and the categories' share, a blank cell counting as General, or
   63 when they differ (`Mixed Value Formats`); custom formats keep their index.
 
-Every new chart in the experiments had the same window, its contents 200 by 310 pixels at (73, 17), and the drawing
-size that leaves less the scroll bars (spec §16.6); `CreateFromRange` gives it that. How Excel places the window
-with other windows open is **(unknown)**.
+A new chart's window has contents 200 by 310 pixels, and the drawing size that leaves less the scroll bars (spec
+§16.6). Its top left is the standard window's, the one NEW gives a worksheet in the standard font (Window commands,
+below), stepped 12 pixels down and 8 right while another window starts there and the chart's would still end above
+the screen's bottom and left of its right edge (`30.01` in 1.00, `New Chart Windows`). On a Mac Plus that is (61, 9),
+so with Worksheet1 there every chart in `New Charts` went to (73, 17); eight charts open at once stepped to (145, 65)
+and the eighth stayed there, on the seventh, and a sheet moved to (73, 17) sent the next chart to (85, 25).
+`CreateFromRange` gives (73, 17), and `ExcelMacroRunner` places the window as Excel does.
 
 The window commands were run by Excel 1.00's Driver on a 512 by 342 pixel Mac Plus screen, on a worksheet whose
 window showed 19 whole rows, saving it after most (`Window Commands`, `tests/Data/window-*.txt`): scrolling on V,
@@ -923,4 +927,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.

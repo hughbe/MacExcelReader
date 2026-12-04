@@ -92,6 +92,25 @@ internal static class WindowLayout
         return standard with { Top = (short)top, Left = (short)left };
     }
 
+    /// <summary>
+    /// Where a new chart's window starts (30.01 in 1.00): the standard window's top left, stepped down and right past
+    /// windows that already start there while the chart's window still fits on the screen (`New Chart Windows`: eight
+    /// charts at 61, 9 stepping to 145, 65 and staying there).
+    /// </summary>
+    public static (short Top, short Left) PlaceChart(WindowRect standard, IReadOnlyCollection<WindowRect> open, int screenWidth, int workspaceHeight)
+    {
+        int screenHeight = ScreenBottom(workspaceHeight);
+        int top = standard.Top, left = standard.Left;
+        while (left < screenWidth - Charts.NewChart.WindowWidth && top < screenHeight - Charts.NewChart.WindowHeight
+            && Starts(open, top, left))
+        {
+            top += StepDown;
+            left += StepRight;
+        }
+
+        return ((short)top, (short)left);
+    }
+
     private static bool Starts(IReadOnlyCollection<WindowRect> open, int top, int left)
     {
         foreach (var rect in open)

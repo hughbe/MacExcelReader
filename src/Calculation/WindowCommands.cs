@@ -211,6 +211,21 @@ internal sealed partial class CommandSession
         return true;
     }
 
+    // Where NEW(2) puts a chart's window: the standard window of a new worksheet, in the standard font with standard
+    // column widths, stepped past windows already there (30.01 in 1.00).
+    private void PlaceNewChart(Charts.ChartDocument chart)
+    {
+        if (Runner.Mac is not { ScreenWidth: int screenWidth, ScreenHeight: int workspaceHeight }
+            || ExcelDocument.CreateWorksheet() is not { Windows: [var window] } sheet)
+        {
+            return;
+        }
+
+        byte width = WindowPane.HeadingWidth(window.RowHeadingWidth, window.BottomRow, 0);
+        var (standard, _, _) = WindowLayout.Standard(sheet.State, width, screenWidth, workspaceHeight, Runner.WorkspaceTop);
+        (chart.WindowTop, chart.WindowLeft) = WindowLayout.PlaceChart(standard, OpenWindows(), screenWidth, workspaceHeight);
+    }
+
     // Where the windows the runner knows are on the screen.
     private List<WindowRect> OpenWindows()
     {

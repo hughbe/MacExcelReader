@@ -4307,11 +4307,13 @@ public class ExperimentTests
     [Theory]
     [InlineData("new-charts.txt", "New Charts Input", "Test:N")]
     [InlineData("new-chart-types.txt", "New Chart Types Input", "Test:M")]
+    [InlineData("new-chart-windows.txt", "New Chart Windows Input", "Test:C")]
     public void NewCharts_AreWhatExcelMade(string commands, string input, string title)
     {
         // Excel 1.00's Driver charted ranges of each input with NEW(2) and saved each chart (tests/Data/new-charts.txt,
-        // new-chart-types.txt): the runner gives each command Excel's result, and makes each chart as Excel made it but
-        // for what Excel works out when it draws the chart.
+        // new-chart-types.txt, new-chart-windows.txt) on a Mac Plus, Worksheet1 open behind: the runner gives each
+        // command Excel's result, and makes each chart as Excel made it, in the window Excel put it in, but for what
+        // Excel works out when it draws the chart.
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", commands)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
@@ -4325,11 +4327,15 @@ public class ExperimentTests
 
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
         var runner = new ExcelMacroRunner(macros)
         {
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
         };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
         runner.Windows.AddRange([title, "Driver", "Worksheet1"]);
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < lines.Length; i++)

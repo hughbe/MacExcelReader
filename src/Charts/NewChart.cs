@@ -4,9 +4,11 @@ namespace MacExcelReader.Charts;
 // into series, names, categories and values, and the chart record and window Excel gives it.
 internal static class NewChart
 {
-    // The window Excel 1.00 opened each new chart in, with three windows open (`New Charts`): its contents' top, left,
-    // height and width in pixels. The drawing is the contents less the scroll bars, in twips (spec §16.6).
-    private const short WindowTop = 73, WindowLeft = 17, WindowHeight = 200, WindowWidth = 310;
+    // The window Excel 1.00 opens a new chart in (30.01 in 1.00): its contents 200 by 310 pixels, at the standard
+    // window's top left stepped past windows already there, which on a Mac Plus with Worksheet1 open is 73, 17 (`New
+    // Charts`, `New Chart Windows`). The drawing is the contents less the scroll bars, in twips (spec §16.6).
+    private const short WindowTop = 73, WindowLeft = 17;
+    internal const short WindowHeight = 200, WindowWidth = 310;
     private const int ScrollBar = 16, TwipsPerPixel = 20;
 
     // Each series' label strings are its name, ".", and one of these (spec §16.9).
