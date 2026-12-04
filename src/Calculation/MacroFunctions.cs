@@ -813,8 +813,8 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(3.0);
             case WorkspaceInfo.ScreenWidth when e.Session?.Runner.Mac.ScreenWidth is { } width:
                 return Operand.Of((double)width);
-            case WorkspaceInfo.ScreenHeight when e.Session?.Runner.Mac.ScreenHeight is { } height:
-                return Operand.Of((double)height);
+            case WorkspaceInfo.ScreenHeight when e.Session?.Runner is { Mac.ScreenHeight: { } height } runner:
+                return Operand.Of((double)WindowLayout.WorkspaceHeight(height, runner.MessageShown));
             case WorkspaceInfo.FreeMemory when e.Session?.Runner.Mac.FreeMemory is { } free:
                 return Operand.Of((double)free);
             case WorkspaceInfo.TotalMemory when e.Session?.Runner.Mac.TotalMemory is { } total:

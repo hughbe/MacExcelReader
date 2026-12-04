@@ -199,7 +199,7 @@ internal sealed partial class CommandSession
         }
 
         byte width = WindowPane.HeadingWidth(headingWidth, bottomRow, 0);
-        var (standard, rows, columns) = WindowLayout.Standard(state, width, screenWidth, workspaceHeight);
+        var (standard, rows, columns) = WindowLayout.Standard(state, width, screenWidth, workspaceHeight, Runner.WorkspaceTop);
         var rect = WindowLayout.Place(standard, OpenWindows(), screenWidth, workspaceHeight);
         window = ExcelWindow.CreateDefault(macroSheet: document.Kind == ExcelDocumentKind.MacroSheet);
         (window.Top, window.Left, window.Bottom, window.Right) = (rect.Top, rect.Left, rect.Bottom, rect.Right);
@@ -273,6 +273,64 @@ internal sealed partial class CommandSession
         }
 
         WindowPane.Refresh(window, document.State, Runner.ScreenRect(window));
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// MESSAGE(show, text): shows the text on a line below the formula bar, or with FALSE takes the line away
+    /// (61.0c in 1.00). The line takes its height from the workspace: showing it moves every window that starts above
+    /// the workspace's new top down to it and shortens one too tall to fit below it, a zoomed window's own rectangle
+    /// too; taking it away zooms the zoomed window again to the larger workspace and leaves the others where they are
+    /// (`Window Message`, `Window Message 1.5`).
+    /// </summary>
+    private Operand Message(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (showArgument, _) = arguments;
+        if (Logical(e, showArgument) is not { } show)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        Runner.MessageShown = show;
+        if (Runner.Mac.ScreenHeight is not { } workspaceHeight)
+        {
+            return Operand.Of(true);
+        }
+
+        int top = Runner.WorkspaceTop, room = WindowLayout.ScreenBottom(workspaceHeight) - top + 1;
+        foreach (var document in Runner.OpenDocuments)
+        {
+            for (int i = 0; i < document.Windows.Count; i++)
+            {
+                var window = document.Windows[i];
+                bool active = document == Runner.ActiveDocument && i == 0;
+                bool zoomed = Runner.ZoomedWindows.Contains(window);
+                if (show)
+                {
+                    int height = window.Bottom - window.Top;
+                    if (window.Top < top)
+                    {
+                        (window.Top, window.Bottom) = ((short)top, (short)(top + height));
+                    }
+
+                    bool shortened = height > room;
+                    if (shortened)
+                    {
+                        window.Bottom = (short)(window.Top + room);
+                    }
+
+                    if (shortened || zoomed)
+                    {
+                        WindowPane.Refresh(window, document.State, Runner.ScreenRect(window), active);
+                    }
+                }
+                else if (zoomed && Runner.Zoomed && Runner.ZoomedWindow == window)
+                {
+                    WindowPane.Refresh(window, document.State, Runner.ScreenRect(window), active);
+                }
+            }
+        }
+
         return Operand.Of(true);
     }
 

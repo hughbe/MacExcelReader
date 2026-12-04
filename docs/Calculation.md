@@ -285,7 +285,8 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 * `GET.WORKSPACE(type)` reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 3 fixed decimals (0), 4 whether
   references show R1C1 style, 5 to 7 the scroll bars, status bar and formula bar showing (TRUE), 8 remote requests
   (FALSE), 9 the alternate menu key (#N/A), 10 the mode (0 while a macro runs), 11 and 12 the workspace's place
-  (0), 13 and 14 the screen's size, 15 3, 16 and 17 the memory free and in all, 18 a maths coprocessor, 19 a mouse
+  (0), 13 the screen's width and 14 the workspace's height, the screen's less the menu bar, the formula bar and
+  MESSAGE's line when it shows (`0f.14` in 1.5; 305 pixels on a Mac Plus, 288 with the line), 15 3, 16 and 17 the memory free and in all, 18 a maths coprocessor, 19 a mouse
   (TRUE). Past their last types, all three are #VALUE!.
 * `WAIT(time)` pauses until a time; the runner does not wait.
 
@@ -607,9 +608,16 @@ when carried out.
   flag is set and FULL(FALSE) while it is not do nothing, and FULL() turns it over. Unzooming puts the front window
   back to its own rectangle when it is the one last zoomed; otherwise FULL zooms the front window, the flag staying
   set, and a window zoomed before stays large (FW1 to FW3, F12). A zoomed window's contents fill the screen's whole
-  width, from pixel 55, the title bar starting a pixel below the formula bar, to a pixel past the bottom: 20 rows of
-  13 pixels (VPAGE scrolled 20, Z02). It scrolls by what it shows; the file keeps the window's own rectangle, with
-  the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
+  width, from the workspace's top, pixel 55 (the menu bar's 20, the formula bar's line of 16 and a title bar's 19), to
+  a pixel past the bottom: 20 rows of 13 pixels (VPAGE scrolled 20, Z02). It scrolls by what it shows; the file keeps
+  the window's own rectangle, with the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
+* `MESSAGE(show, text)` shows the text on a line below the formula bar (`61.0c` in 1.00, `68.11` in 1.5), a line of
+  the system font and a pixel, 17 pixels, that it takes from the top of the workspace. Showing it moves every window
+  that starts above the new top, 72, down to it, and shortens one taller than the 271 pixels left: V's window, 61 to
+  335, goes to 72 to 343, and stays there after MESSAGE(FALSE) (`Window Message` M01–M08). A zoomed window's own
+  rectangle moves the same way, and FULL zooms to the smaller workspace; MESSAGE(FALSE) zooms the zoomed window again
+  to the larger one. The standard window of NEW and NEW.WINDOW (`17.16`) and Excel 1.5's GET.WORKSPACE(14) count
+  from the same top: 305 pixels on a Mac Plus, 288 with the line showing (`Window Message 1.5`).
 * `SHOW.CLIPBOARD()` brings up the Clipboard's window (`68.00` in 1.00). It is not a document, so WINDOWS() leaves it
   out, and the next CLOSE closes it, the document behind in front again.
 * `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
@@ -642,11 +650,9 @@ sharing its rows moves by the rows, the one sharing its columns by the columns. 
 width growing by the digit's width with each (29, 37 and 45 pixels in Geneva 10, the room beside the digits
 5 pixels, as NEW.WINDOW's do).
 
-The runner carries out NEW.WINDOW and FULL given the screen's size (`Mac.ScreenWidth` and `Mac.ScreenHeight`, the
-workspace's height as GET.WORKSPACE(14) gives it). It takes the workspace to start a pixel below the formula bar,
-where a zoomed window's title bar starts, 37 pixels short of the screen's height **(inferred)**: Excel 1.00 has no
-GET.WORKSPACE, and 1.5's code for it was not read. It does not carry out the scroll commands in a split window (open
-questions).
+The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
+`Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
+37). It does not carry out the scroll commands in a split window (open questions).
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
@@ -897,4 +903,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
-* Whether Excel 1.5's GET.WORKSPACE(14) is the screen's height less the 37 pixels above a zoomed window's title bar.

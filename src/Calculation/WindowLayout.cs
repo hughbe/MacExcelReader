@@ -13,18 +13,30 @@ internal readonly record struct WindowRect(short Top, short Left, short Bottom, 
 /// <summary>
 /// Where Excel 1.00 puts a new sheet window and a zoomed one (docs/Calculation.md, "Window commands"; `Window
 /// Commands`): the standard window that NEW and NEW.WINDOW open (17.16 in 1.00), stepped past windows already there,
-/// and the screen FULL zooms a window to (17.0c).
+/// and the screen FULL zooms a window to (17.0c). Both start below the workspace's top, which MESSAGE's line moves down.
 /// </summary>
 internal static class WindowLayout
 {
-    // Below this the screen is free for windows, past the menu bar and formula bar **(inferred)**: the standard window's
-    // contents start at 61 in Geneva 10 on a 342-pixel screen, and a zoomed window, a pixel lower, shows 20 whole rows.
-    private const int WindowsTop = 55;
-
-    // The menu bar, and the formula bar below it, a line of the system font (Chicago 12's 16 pixels): a zoomed window's
-    // title bar starts a pixel below them (17.0c in 1.00), where the workspace GET.WORKSPACE(14) reports starts
-    // **(inferred)**: 305 of the Mac Plus's 342 pixels.
+    // The menu bar, and the formula bar below it, a line of the system font (Chicago 12's 16 pixels); MESSAGE's line
+    // takes a line of it and a pixel more below them (61.0c in 1.00, 68.11 in 1.5). The workspace starts a pixel below
+    // them, a zoomed window's contents a title bar further (17.0c in 1.00, 0f.14 in 1.5): GET.WORKSPACE(14) is the
+    // screen's height less the bars, 305 of the Mac Plus's 342 pixels (`Window Message 1.5`).
     private const int MenuBarHeight = 20, FormulaBarHeight = 16, BarsHeight = MenuBarHeight + FormulaBarHeight + 1;
+
+    /// <summary>The height MESSAGE's line takes from the workspace (`Window Message 1.5`: 305 pixels, then 288).</summary>
+    public const int MessageLineHeight = FormulaBarHeight + 1;
+
+    // A window's title bar and the line above it.
+    private const int TitleBarHeight = 18;
+
+    /// <summary>Where a zoomed window's contents start: below the bars and MESSAGE's line, if it shows, and a title bar.</summary>
+    public static int WorkspaceTop(bool message) => BarsHeight + TitleBarHeight + (message ? MessageLineHeight : 0);
+
+    /// <summary>The workspace's height as GET.WORKSPACE(14) reports it, less MESSAGE's line if it shows.</summary>
+    public static int WorkspaceHeight(int workspaceHeight, bool message) => workspaceHeight - (message ? MessageLineHeight : 0);
+
+    /// <summary>The screen's last pixel row, from the workspace's height without MESSAGE's line.</summary>
+    public static int ScreenBottom(int workspaceHeight) => workspaceHeight + BarsHeight;
 
     // The standard window's height is a whole number of rows and this much more: the heading row's line and the
     // horizontal scroll bar; and it leaves this much of the screen below the rows it counts.
@@ -40,15 +52,16 @@ internal static class WindowLayout
 
     /// <summary>
     /// The standard window for a sheet, given the screen's width and the workspace's height as GET.WORKSPACE reports
-    /// them: as many rows as fit below <see cref="WindowsTop"/>, and the sheet's columns
-    /// from A that fit the screen, the last that overruns it left out but for the first; centred on the screen. Also
-    /// the rows and columns it is made with, which the lower and right panes keep (spec §13).
+    /// them without MESSAGE's line, and the workspace's top: as many rows as fit below the pixel above that top, and
+    /// the sheet's columns from A that fit the screen, the last that overruns it left out but for the first; centred
+    /// between that pixel and the screen's bottom. Also the rows and columns it is made with, which the lower and right
+    /// panes keep (spec §13).
     /// </summary>
-    public static (WindowRect Rect, int Rows, int Columns) Standard(ExcelSheetState state, int headingWidth, int screenWidth, int workspaceHeight)
+    public static (WindowRect Rect, int Rows, int Columns) Standard(ExcelSheetState state, int headingWidth, int screenWidth, int workspaceHeight, int workspaceTop)
     {
-        int screenHeight = workspaceHeight + BarsHeight;
+        int screenHeight = ScreenBottom(workspaceHeight), above = workspaceTop - 1;
         int rowHeight = state.CachedRowHeight;
-        int rows = (screenHeight - WindowsTop - RowsMargin) / rowHeight;
+        int rows = (screenHeight - above - RowsMargin) / rowHeight;
         int height = rows * rowHeight + HeightBeyondRows;
         int frame = headingWidth + WindowGeometry.ScrollBar;
         int room = screenWidth - frame - ColumnsMargin, widths = 0, columns = 0;
@@ -58,7 +71,7 @@ internal static class WindowLayout
         }
 
         int width = columns > 1 ? frame + widths - state.GetColumnWidth(columns - 1) - 1 : room;
-        int left = (screenWidth - (width + 1)) >> 1, top = (screenHeight + WindowsTop - (height + 1)) >> 1;
+        int left = (screenWidth - (width + 1)) >> 1, top = (screenHeight + above - height) >> 1;
         return (new WindowRect((short)top, (short)left, (short)(top + height), (short)(left + width)), rows, columns);
     }
 
@@ -68,7 +81,7 @@ internal static class WindowLayout
     /// </summary>
     public static WindowRect Place(WindowRect standard, IReadOnlyCollection<WindowRect> open, int screenWidth, int workspaceHeight)
     {
-        int screenHeight = workspaceHeight + BarsHeight;
+        int screenHeight = ScreenBottom(workspaceHeight);
         int top = standard.Top, left = standard.Left;
         while (left < screenWidth / 2 && top < screenHeight / 2 && Starts(open, top, left))
         {
@@ -93,9 +106,9 @@ internal static class WindowLayout
     }
 
     /// <summary>
-    /// The screen a zoomed window fills: from a pixel below <see cref="WindowsTop"/> to the bottom, the whole width
-    /// (the left edge and width **(inferred)**: five columns of Window V Input showed whole).
+    /// The screen a zoomed window fills: from the workspace's top to a pixel past the screen's bottom, the whole width
+    /// (17.0c in 1.00).
     /// </summary>
-    public static WindowRect Zoomed(int screenWidth, int workspaceHeight)
-        => new(WindowsTop, 0, (short)(workspaceHeight + BarsHeight + 1), (short)screenWidth);
+    public static WindowRect Zoomed(int screenWidth, int workspaceHeight, int workspaceTop)
+        => new((short)workspaceTop, 0, (short)(ScreenBottom(workspaceHeight) + 1), (short)screenWidth);
 }

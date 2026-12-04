@@ -3778,6 +3778,7 @@ public class ExperimentTests
     [InlineData("window-zoom.txt", "Z")]
     [InlineData("window-new.txt", "N")]
     [InlineData("window-display.txt", "P")]
+    [InlineData("window-message.txt", "M")]
     public void WindowCommands_DoWhatExcelDid(string list, string title)
     {
         // Excel 1.00's Driver ran the window commands on Window V Input (tests/Data/window-*.txt), saving it after most
@@ -3845,6 +3846,30 @@ public class ExperimentTests
             + $"lower rows {window.TopRowLowerPanes}-{window.BottomRowLowerPanes}, right columns {window.LeftColumnRightPanes}-{window.RightColumnRightPanes} "
             + $"whole to {window.LastWholeColumnRightPanes}; phases {window.GetPatternPhase(0)}{window.GetPatternPhase(1)}{window.GetPatternPhase(2)}{window.GetPatternPhase(3)}; "
             + $"selection {string.Join(",", window.Selection)} at {window.ActiveRow},{window.ActiveColumn}";
+
+    [Fact]
+    public void Message_TakesItsLineFromTheWorkspace()
+    {
+        // Excel 1.5's Driver asked GET.WORKSPACE(14) on a Mac Plus before MESSAGE(TRUE,"Hello"), while its line showed and
+        // after MESSAGE(FALSE) took it away, and saved the sheet (Window Message 1.5): 305, 288 and 305 pixels.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=GET.WORKSPACE(14)", "=MESSAGE(TRUE,\"Hello\")", "=GET.WORKSPACE(14)", "=MESSAGE(FALSE)", "=GET.WORKSPACE(14)", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros, ExcelVersion.Excel150));
+        }
+
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = Load("Excel 1.5/Window Message 1.5") };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.Add("Test:WM");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(["305", "TRUE", "288", "TRUE", "305"], Enumerable.Range(0, 5).Select(row => runner.GetMacroValue(new ExcelCellAddress(row, 0)).ToString()));
+    }
 
     [Fact]
     public void WindowCommands_ActivateAsExcelDid()

@@ -385,7 +385,13 @@ public sealed class ExcelMacroRunner
 
     // Where a window shows on the screen: the screen FULL zoomed it to, or null for its own rectangle.
     internal WindowRect? ScreenRect(ExcelWindow window)
-        => ZoomedWindows.Contains(window) && Mac is { ScreenWidth: int width, ScreenHeight: int height } ? WindowLayout.Zoomed(width, height) : null;
+        => ZoomedWindows.Contains(window) && Mac is { ScreenWidth: int width, ScreenHeight: int height } ? WindowLayout.Zoomed(width, height, WorkspaceTop) : null;
+
+    // Whether MESSAGE(TRUE) shows its line below the formula bar, taking it from the workspace (61.0c in 1.00).
+    internal bool MessageShown { get; set; }
+
+    // Where the workspace's windows start: a zoomed window's contents, and the standard window's pixel above.
+    internal int WorkspaceTop => WindowLayout.WorkspaceTop(MessageShown);
 
     // Whether SHOW.CLIPBOARD put the Clipboard's window in front of the documents' (`Window Commands`).
     internal bool ClipboardShown { get; set; }
@@ -748,9 +754,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         switch (number)
         {
-            case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Message or FunctionNumber.Beep:
-                // ERROR, ECHO, MESSAGE and BEEP change nothing in the documents.
+            case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Beep:
+                // ERROR, ECHO and BEEP change nothing in the documents.
                 return Operand.Of(true);
+            case FunctionNumber.Message:
+                return Message(e, arguments);
             case FunctionNumber.Windows or FunctionNumber.Documents:
                 return WindowList(sorted: number == FunctionNumber.Documents);
             case FunctionNumber.Links:
