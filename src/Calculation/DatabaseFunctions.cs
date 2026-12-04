@@ -177,7 +177,7 @@ internal static partial class WorksheetFunctions
     /// TRUE, FALSE or an error) or else text. Text with no operator matches the start of a record's text; with none,
     /// = or &lt;&gt; it may hold the wildcards ? and *. "=" alone matches an empty cell and "&lt;&gt;" alone any other.
     /// </summary>
-    private static Criterion Compile(ExcelValue cell)
+    private static Criterion Compile(FormulaEvaluator e, ExcelValue cell)
     {
         switch (cell.Kind)
         {
@@ -240,7 +240,7 @@ internal static partial class WorksheetFunctions
             return new Criterion(CriterionKind.Nothing, 0);
         }
 
-        if (TryConstant(rest, out var constant))
+        if (TryConstant(e, rest, out var constant))
         {
             return constant.Kind == ExcelValueKind.Number
                 ? new Criterion(CriterionKind.Number, mask, constant.Number)
@@ -252,9 +252,9 @@ internal static partial class WorksheetFunctions
         return new Criterion(CriterionKind.Text, mask, Text: rest.ToString(), Prefix: prefix, Wildcards: wildcards);
     }
 
-    // Text read as one constant as a typed entry is (11.13): a number as VALUE reads it (spaces, a sign, $, commas, %),
-    // TRUE, FALSE or an error.
-    private static bool TryConstant(ReadOnlySpan<char> text, out ExcelValue value)
+    // Text read as one constant as a typed entry is (11.13): a number or date as the release's VALUE reads it (spaces, a
+    // sign, $, commas, %; `Criteria Typed` in 1.00, 1.01, 1.03 and 1.5), TRUE, FALSE or an error.
+    private static bool TryConstant(FormulaEvaluator e, ReadOnlySpan<char> text, out ExcelValue value)
     {
         value = default;
         string trimmed = text.Trim(' ').ToString();
@@ -263,7 +263,7 @@ internal static partial class WorksheetFunctions
             return false;
         }
 
-        if (ExcelNumberText.TryParse(trimmed, out double number))
+        if (ExcelNumberText.TryParse(trimmed, e.Version, e.LocalNow.Year, out double number, out _))
         {
             value = ExcelValue.FromNumber(number);
             return true;
@@ -306,7 +306,7 @@ internal static partial class WorksheetFunctions
                 elsewhere |= !cell.IsEmpty && columns[c] < 0 && criteria.Source is not null;
                 compiled[(r - 1) * width + c] = cell.IsEmpty ? new Criterion(CriterionKind.Any, 0)
                     : columns[c] < 0 ? new Criterion(CriterionKind.Computed, 0)
-                    : Compile(cell);
+                    : Compile(e, cell);
             }
         }
 

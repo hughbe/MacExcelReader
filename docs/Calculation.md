@@ -137,7 +137,8 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   `Jan 31,84`); a day and a month d-mmm in the clock's year (`1-Jan`, `31 Jan`); a month and a year mmm-yy (`Jan-84`,
   `Jan, 1984`, `Dec 99`, and `Jan 31`, January 1931); two numbers are no date (`1/31`). A time is h:mm or h:mm:ss in
   whole seconds (`12:00:30.5` is text), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or without a date and a
-  space before it. VALUE and arithmetic read every form as FORMULA does (`Value Typed`, `Arithmetic Typed`). Hours run
+  space before it. VALUE, arithmetic and a database's criteria read every form as FORMULA does (`Value Typed`,
+  `Arithmetic Typed`, `Criteria Typed`), in every release. Hours run
   to 23 (`24:00` is refused), and
   dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
   1.00; `Functions 1.5 Info` and `Edges`, Excel 1.5).
@@ -879,7 +880,8 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
   change in manual calculation stays out of date (PUa). CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
   recalculate nothing (F2a–F6b).
 * **With calculation manual** a change recalculates nothing (PSa). Then CALCULATION(1), back to automatic, recalculates
-  every formula, the change's dependents and the rest (`=1` saved as 0 comes out 1, PWa), and so does SAVE.AS before
+  every formula, the change's dependents and the rest (`=1` saved as 0 comes out 1, PWa), as does CALCULATION(2)
+  (PCa), and so does SAVE.AS before
   saving (PSa); with no change since calculation went manual, neither recalculates anything (PZa, PVa).
 
 The runner keeps a fingerprint of each document's cells and names before a command, notes the cells FORMULA enters,
@@ -894,8 +896,5 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* How Excel 1.01 and later read a database's criteria text: the runner reads it as Excel 1.00 does **(assumed)**.
-* What CALCULATION(2), automatic except tables, does after a change in manual calculation: the runner treats it as
-  CALCULATION(1) **(assumed)**.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
 * Whether Excel 1.5's GET.WORKSPACE(14) is the screen's height less the 37 pixels above a zoomed window's title bar.
