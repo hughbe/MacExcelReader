@@ -902,4 +902,6 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
+* The scroll commands (VLINE, HLINE, VPAGE, HPAGE, VSCROLL, HSCROLL) in a split window, and FORMULA.GOTO of text naming
+  another document or with a split window's other panes active, which no experiment has shown.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
