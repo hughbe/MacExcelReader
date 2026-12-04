@@ -214,11 +214,12 @@ internal sealed partial class CommandSession
     /// FORMULA.GOTO(reference): selects the reference, the first cell of its last area active, and scrolls the window
     /// only as far as it must to show that area whole: up or left to put it at the top or left edge, down or right to put
     /// it on the last whole row or column, the pattern phase following the scroll (spec §13, <see cref="Scroll"/>). A
-    /// reference on another document makes that document active first. Text is a name or an R1C1 reference, relative
-    /// to the active cell (<c>"Rng"</c>, <c>"R100C26"</c>, <c>"R[5]C[3]"</c>); other text, A1 references included, is an
-    /// error. With none it does nothing (1e.11 in 1.00, `Last Commands`, `Goto Commands`, `Goto Frozen`: Z100 shows rows
-    /// 82–100 and columns U–Z, then B2 rows 2–20 and columns B–G). Text naming another document, and an area larger than
-    /// the pane, are not carried out.
+    /// reference on another document makes that document active first. Text is a name or an R1C1 reference, or several
+    /// joined by commas, relative to the front document's active cell (<c>"Rng"</c>, <c>"R100C26"</c>,
+    /// <c>"R[5]C[3]"</c>, <c>"R2C2,R40C5"</c>), on the open document a quoted title before a <c>!</c> names
+    /// (<c>"'Test:Sheet'!Rng"</c>); other text, A1 references, unquoted titles and documents not open included, is
+    /// #REF! and changes nothing (`Goto Text`). An area larger than the pane shows from its top left. With none it does nothing (1e.11 in 1.00, `Last Commands`, `Goto Commands`, `Goto Frozen`: Z100 shows rows
+    /// 82–100 and columns U–Z, then B2 rows 2–20 and columns B–G).
     /// </summary>
     private Operand FormulaGoto(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -250,20 +251,12 @@ internal sealed partial class CommandSession
         }
         else if (referenceArgument.Kind == OperandKind.Value && referenceArgument.Value.Kind == ExcelValueKind.Text)
         {
-            string text = referenceArgument.Value.Text!;
-            if (text.Contains('!'))
+            if (!TryTextAreas(referenceArgument.Value.Text!, active, areas))
             {
-                return Operand.Missing;
+                return Operand.Of(ExcelError.Reference);
             }
 
-            if (TryR1C1Area(text, active, out var area) || TryNamedArea(active, text, out area))
-            {
-                areas.Add(area);
-            }
-            else
-            {
-                return Operand.Of(ExcelError.Value);
-            }
+            target = areas[0].Source!;
         }
         else
         {
@@ -309,24 +302,72 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // An R1C1 reference to one area, its relative parts from the active cell.
-    private bool TryR1C1Area(string text, ExcelCalculator active, out CellArea area)
+    // FORMULA.GOTO's text: an R1C1 reference or a name, perhaps after an open document's title and "!", the title quoted
+    // when it is not a plain name ('Test:OT saved'!R100C26); relative parts count from the active document's active
+    // cell (`Goto Text Other`: 'Test:GSd'!R[2]C[1] from C3 went to D5 whatever GSd's own active cell).
+    private bool TryTextAreas(string text, ExcelCalculator active, List<CellArea> areas)
     {
-        area = default;
-        if (!R1C1Formula.TryToA1("=" + text, Runner.ActiveCell, out string a1, out int references) || references != 1
-            || !ExcelRange.TryParse(a1.TrimStart('=').Replace("$", "", StringComparison.Ordinal), out var range))
+        var target = active;
+        int bang = text.LastIndexOf('!');
+        if (bang >= 0)
+        {
+            var title = text.AsSpan(0, bang);
+            if (title.Length > 2 && title[0] == '\'' && title[^1] == '\'')
+            {
+                title = title[1..^1].ToString().Replace("''", "'", StringComparison.Ordinal);
+            }
+            else if (title.IsEmpty || title.ContainsAny(":' "))
+            {
+                return false;
+            }
+
+            if (Runner.DocumentTitled(title.ToString()) is not { } document)
+            {
+                return false;
+            }
+
+            target = Runner.CalculatorFor(document);
+            text = text[(bang + 1)..];
+        }
+
+        if (TryNamedArea(target, text, out var area))
+        {
+            areas.Add(area);
+            return true;
+        }
+
+        return TryR1C1Areas(text, target, areas);
+    }
+
+    // An R1C1 reference, or several joined by commas (`Goto Text Other`: "R2C2,R40C5" selected both), its relative parts
+    // from the active cell.
+    private bool TryR1C1Areas(string text, ExcelCalculator target, List<CellArea> areas)
+    {
+        if (!R1C1Formula.TryToA1("=" + text, Runner.ActiveCell, out string a1, out int references) || references < 1)
         {
             return false;
         }
 
-        area = new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn) { Source = active };
-        return true;
+        foreach (var part in a1.TrimStart('=').Replace("$", "", StringComparison.Ordinal).Split(','))
+        {
+            if (!ExcelRange.TryParse(part, out var range))
+            {
+                areas.Clear();
+                return false;
+            }
+
+            areas.Add(new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn) { Source = target });
+        }
+
+        return areas.Count == references;
     }
 
-    // Scrolls the window's active pane only as far as it must to show an area whole (WindowPane says which pane and how
-    // the window's record follows); false for an area larger than the pane, or a pane Excel's experiments have not
-    // scrolled. A target in frozen rows or columns does not move the pane that way (`Goto Commands`, `Last Commands`,
-    // `Goto Frozen`).
+    // Scrolls the window's active pane only as far as it must to show an area (WindowPane says which pane and how the
+    // window's record follows): its last row and column come to the nearer edge if out of view, then its first row and
+    // column the same way, so an area larger than the pane shows from its top left (1e.0b in 1.00, `Goto Text Other`:
+    // Z100:AD200 from A1 shows rows 100–118 and columns Y–AD). False for a pane Excel's experiments have not scrolled.
+    // A target in frozen rows or columns does not move the pane that way (`Goto Commands`, `Last Commands`, `Goto
+    // Frozen`).
     internal static bool Scroll(ExcelWindow window, ExcelSheetState state, CellArea area, WindowRect? screen)
     {
         if (!WindowPane.TryGet(window, state, out var pane, screen))
@@ -334,9 +375,8 @@ internal sealed partial class CommandSession
             return false;
         }
 
-        int x0 = pane.CellsLeft, edge = pane.RightEdge, firstRow = pane.FirstRow, firstColumn = pane.FirstColumn;
-        if (area.Rows > pane.WholeRows || x0 + pane.Widths(area.FirstColumn, area.LastColumn) - 1 > edge
-            || area.FirstRow < firstRow && area.LastRow >= firstRow || area.FirstColumn < firstColumn && area.LastColumn >= firstColumn)
+        int firstRow = pane.FirstRow, firstColumn = pane.FirstColumn;
+        if (area.FirstRow < firstRow && area.LastRow >= firstRow || area.FirstColumn < firstColumn && area.LastColumn >= firstColumn)
         {
             return false;
         }
@@ -344,30 +384,12 @@ internal sealed partial class CommandSession
         int top = pane.Top, left = pane.Left;
         if (area.FirstRow >= firstRow)
         {
-            if (area.FirstRow < top)
-            {
-                top = area.FirstRow;
-            }
-            else if (area.LastRow > top + pane.WholeRows - 1)
-            {
-                top = area.LastRow - pane.WholeRows + 1;
-            }
+            top = pane.RowToEdge(pane.RowToEdge(top, area.LastRow), area.FirstRow);
         }
 
         if (area.FirstColumn >= firstColumn)
         {
-            if (area.FirstColumn < left)
-            {
-                left = area.FirstColumn;
-            }
-            else if (x0 + pane.Widths(left, area.LastColumn) - 1 > edge)
-            {
-                left = area.LastColumn;
-                while (left > firstColumn && x0 + pane.Widths(left - 1, area.LastColumn) - 1 <= edge)
-                {
-                    left--;
-                }
-            }
+            left = pane.ColumnToEdge(pane.ColumnToEdge(left, area.LastColumn), area.FirstColumn);
         }
 
         pane.Show(top, left);

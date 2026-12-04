@@ -253,6 +253,37 @@ internal readonly struct WindowPane
         return (top, left);
     }
 
+    /// <summary>
+    /// Gets the top row that brings a row into view at the nearer edge: the top when above it, the last whole row when
+    /// below; a row in view leaves the top as it is.
+    /// </summary>
+    public int RowToEdge(int top, int row) => row < top ? row : row >= top + WholeRows ? row - WholeRows + 1 : top;
+
+    /// <summary>
+    /// Gets the left column that brings a column into view at the nearer edge: the left when left of it, else as few
+    /// columns before it as still show it whole; a column shown whole leaves the left as it is.
+    /// </summary>
+    public int ColumnToEdge(int left, int column)
+    {
+        if (column < left)
+        {
+            return column;
+        }
+
+        if (CellsLeft + Widths(left, column) - 1 <= RightEdge)
+        {
+            return left;
+        }
+
+        left = column;
+        while (left > FirstColumn && CellsLeft + Widths(left - 1, column) - 1 <= RightEdge)
+        {
+            left--;
+        }
+
+        return left;
+    }
+
     // The pixel the cells start at with a row the last showing: past row headings as wide as its number needs.
     private int CellsLeftFor(int lastRow) => Frozen ? CellsLeft : PaneLeft + (RowHeadings ? HeadingWidthFor(_state.BoldDigitWidth, lastRow) : 0);
 

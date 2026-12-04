@@ -4040,6 +4040,77 @@ public class ExperimentTests
         Assert.Equal((window.TopRow, window.LeftColumn, window.ActiveRow, window.ActiveColumn, window.GetPatternPhase(0)), (ours.TopRow, ours.LeftColumn, ours.ActiveRow, ours.ActiveColumn, ours.GetPatternPhase(0)));
     }
 
+    [Theory]
+    [InlineData("a", "\"'Test:GSa'!R100C26\"", "TRUE", "GSa")]
+    [InlineData("b", "\"'Test:GTb'!Rng\"", "TRUE", "GTb")]
+    [InlineData("c", "\"'Test:GSc'!Rng\"", "TRUE", "GSc")]
+    [InlineData("d", "\"'Test:GSd'!R[2]C[1]\"", "TRUE", "GSd")]
+    [InlineData("e", "\"GSe!R1C1\"", "#REF!", "GTe")]
+    [InlineData("f", "\"'Test:Nope'!R1C1\"", "#REF!", "GTf")]
+    [InlineData("g", "\"'Test:GSg'!$A$1\"", "#REF!", "GTg")]
+    [InlineData("h", "\"!R3C3\"", "#REF!", "GTh")]
+    [InlineData("i", "\"'Test:GSi'!R1C1:R60C3\"", "TRUE", "GSi")]
+    [InlineData("j", "!$A$1:$Z$100", "TRUE", "GTj")]
+    [InlineData("k", "\"R2C2,R40C5\"", "TRUE", "GTk")]
+    [InlineData("l", "\"Test:GSl!R1C1\"", "#REF!", "GTl")]
+    [InlineData("m", "\"'Test:GTm'!R[2]C[1]\"", "TRUE", "GTm")]
+    [InlineData("n", "\"'Test:GSn'!R1C1:R3C60\"", "TRUE", "GSn")]
+    [InlineData("o", "\"Nope\"", "#REF!", "GTo")]
+    [InlineData("p", "\"$A$1\"", "#REF!", "GTp")]
+    [InlineData("q", "\"'Test:GSq'!Nope\"", "#REF!", "GTq")]
+    [InlineData("r", "!$Z$100:$AD$200", "TRUE", "GTr")]
+    [InlineData("s", "\"'Test:GSs'!R100C26:R200C30\"", "TRUE", "GSs")]
+    [InlineData("t", "\"'Test:GSt'!R100C26\"", "TRUE", "GSt")]
+    public void FormulaGoto_ReadsTextAndLargeAreasAsExcelDid(string name, string target, string result, string front)
+    {
+        // Excel 1.00 (Goto Commands/Text): on GS, a name Rng for J50 and E5 selected; then OPEN of GT, Rng there for Z100
+        // and C3 selected, and FORMULA.GOTO of the target from GT, then SAVE of the front document. Text names an open
+        // document before "!", quoted when it is not a plain name, and an R1C1 reference or a name on it; relative
+        // parts count from the front document's active cell. Anything else gives #REF! and changes nothing. An area
+        // larger than the window shows from its top left.
+        var (source, other) = (CreateGotoSheet(new ExcelCellAddress(4, 4), "=$J$50"), CreateGotoSheet(new ExcelCellAddress(2, 2), "=$Z$100"));
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        macros.Cells[0, 0].SetFormula(ExcelFormula.Parse($"=FORMULA.GOTO({target})", macros));
+        macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var (sourceTitle, otherTitle) = ("Test:GS" + name, "Test:GT" + name);
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = other,
+            DocumentResolver = title => title == sourceTitle ? source : title == otherTitle ? other : null,
+        };
+        runner.Windows.AddRange([otherTitle, sourceTitle, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(result, runner.GetMacroValue(new ExcelCellAddress(0, 0)).ToString());
+        Assert.Equal("Test:" + front, runner.Windows[0]);
+        Assert.Same(front.StartsWith("GS", StringComparison.Ordinal) ? source : other, runner.ActiveDocument);
+
+        var excel = Load("Excel 1.00/Goto Commands/Text/" + front).Windows[0];
+        var ours = runner.ActiveDocument!.Windows[0];
+        Assert.Equal(excel.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(excel.ActiveRow, excel.ActiveColumn), runner.ActiveCell);
+        Assert.Equal(
+            (excel.TopRow, excel.BottomRow, excel.LeftColumn, excel.RightColumn, excel.LastWholeColumn, excel.GetPatternPhase(0), excel.GetPatternPhase(1), excel.GetPatternPhase(2)),
+            (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2)));
+    }
+
+    // A blank sheet with a cell selected and a name Rng.
+    private static ExcelDocument CreateGotoSheet(ExcelCellAddress active, string rng)
+    {
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var name = new ExcelDefinedName("Rng");
+        name.SetDefinition(rng, default, sheet);
+        sheet.Names.Add(name);
+        var window = sheet.Windows[0];
+        (window.ActiveRow, window.ActiveColumn) = ((ushort)active.Row, (byte)active.Column);
+        window.Selection.Clear();
+        window.Selection.Add(new ExcelRange(active.Row, active.Column, active.Row, active.Column));
+        return sheet;
+    }
+
     [Fact]
     public void ExportText_IsWhatExcelSavedAsText()
     {

@@ -499,9 +499,15 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   Commands`: Z100 shows rows 82–100 and columns U–Z, Z102 after it rows 84–102, B2 after it rows 2–20 and columns
   B–G; AB40:AC45 rows 27–45 and columns X–AC; the union D1, F30 makes F30 active and shows rows 12–30). The rows
   that show are those GET.WINDOW counts, and the scroll moves the window as the window commands below do. With no argument it does nothing. Text is a name or an R1C1 reference,
-  relative to the active cell: `"Rng"` and `"R100C26"` go to Z100, `"R[5]C[3]"` from A1 to D6, and A1 text or a name
-  the document lacks is an error that changes nothing. A reference on another document makes it the active one and
-  goes there the same way (`Goto Commands`). In a split window the active pane scrolls, bounded by its split bars,
+  or several joined by commas, relative to the front document's active cell: `"Rng"` and `"R100C26"` go to Z100,
+  `"R[5]C[3]"` from A1 to D6, and `"R2C2,R40C5"` selects B2 and E40, E40 active, showing rows 22–40. Before a `!`, a
+  quoted title names an open document whose window comes to the front: `"'Test:GS'!R100C26"` goes to its Z100, and
+  `"'Test:GT'!Rng"` uses GT's name. Anything else is #REF! and changes nothing: A1 text (`"$A$1"`,
+  `"'Test:GS'!$A$1"`), a name the document lacks, a title not in quotes (`"GS!R1C1"`, `"Test:GS!R1C1"`), an empty
+  one (`"!R3C3"`) and a document not open. A reference on another document makes it the active one and goes there
+  the same way (`Goto Commands`, `Goto Commands/Text`). An area larger than the pane shows from its top left, as the
+  scroll first brings its last row and column into view and then its first (`1e.0b`): `Z100:AD200` shows rows
+  100–118 and columns Y–AD, and `R1C1:R60C3` from A1 does not scroll. In a split window the active pane scrolls, bounded by its split bars,
   even to a cell another pane shows (`Window Commands` QA13 to QD13: Z100 with the upper right pane active shows its
   rows 93–101 and columns X–AA, with the lower left active its rows 91–101 and columns Y–AA); with frozen panes
   (Excel 1.5) the lower-right one, from a pixel past each freeze line, a target in the frozen rows or columns not
@@ -672,8 +678,7 @@ The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Ma
 
 The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
 with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
-argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs), nor, as no
-experiment has shown it, FORMULA.GOTO of text naming another document.
+argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs).
 
 Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
 below).
@@ -918,5 +923,4 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* FORMULA.GOTO of text naming another document, which no experiment has shown.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
