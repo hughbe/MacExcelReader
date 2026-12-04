@@ -218,6 +218,15 @@ internal sealed partial class CommandSession
 
         StoreSelection();
 
+        // With calculation manual, saving a sheet changed since it was last recalculated recalculates every formula
+        // first; one unchanged it saves as it is (`Recalculation` PSa, PVa).
+        if (document.Kind == ExcelDocumentKind.Worksheet && document.State.CalculationMode == ExcelCalculationMode.Manual
+            && Runner.HasChanges(document))
+        {
+            Runner.RecalculateAll(document);
+            Runner.RecalculateChanges(Runner.CalculatorFor(document));
+        }
+
         // A zoomed window saves as it is unzoomed: its own rectangle and what that shows (`Window Commands`, Z).
         ShowZoomed(document, zoomed: false);
         byte[] bytes;

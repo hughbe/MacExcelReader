@@ -469,6 +469,36 @@ public sealed class ExcelMacroRunner
         _names.Remove(document);
     }
 
+    // Whether a document's cells or names changed since it was last recalculated.
+    internal bool HasChanges(ExcelDocument document)
+    {
+        if (!_contents.TryGetValue(document, out var before))
+        {
+            return false;
+        }
+
+        if (_entered.TryGetValue(document, out var entered) && entered.Count > 0)
+        {
+            return true;
+        }
+
+        var now = Fingerprints(document);
+        if (now.Count != before.Count)
+        {
+            return true;
+        }
+
+        foreach (var (key, fingerprint) in now)
+        {
+            if (!before.TryGetValue(key, out ulong old) || old != fingerprint)
+            {
+                return true;
+            }
+        }
+
+        return _names.TryGetValue(document, out var names) && !names.AsSpan().SequenceEqual(NameFingerprints(document));
+    }
+
     // Cells a command entered since the last recalculation: entering a cell changes it even when it holds what it held
     // (`Recalculation` U3).
     private readonly Dictionary<ExcelDocument, HashSet<int>> _entered = [];
@@ -953,17 +983,17 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(true);
         }
 
-        Enter(document.Cells[Runner.ActiveCell], value, e.LocalNow.Year);
+        Enter(document.Cells[Runner.ActiveCell], value, e.Version, e.LocalNow.Year);
         Runner.Entered(document, Runner.ActiveCell);
         Recalculate(active);
         return Operand.Of(true);
     }
 
     // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in.
-    private static void Enter(ExcelCell cell, ExcelValue value, int year)
+    private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, int year)
     {
         int format = 0;
-        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, year, out format) : value);
+        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, version, year, out format) : value);
         if (format != 0)
         {
             cell.NumberFormat = format;
@@ -972,7 +1002,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
     // Text typed into a cell or a dialog: TRUE or FALSE, an error value (`Sort`: FORMULA("#N/A")), a number, a date or
     // a time with the built-in format of the form it was typed in (`Typed Formats`), or else the text.
-    private static ExcelValue TypedValue(string text, int year, out int format)
+    private static ExcelValue TypedValue(string text, ExcelVersion version, int year, out int format)
     {
         format = 0;
         if (BooleanText.TryParse(text, out bool logical))
@@ -985,7 +1015,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return ExcelValue.FromError(error);
         }
 
-        return ExcelNumberText.TryParse(text, year, out double number, out format) ? number : text;
+        return ExcelNumberText.TryParse(text, version, year, out double number, out format) ? number : text;
     }
 
     // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the documents' names, each once, in name order.
@@ -1068,7 +1098,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     {
         var (xOrWidth, yOrHeight, windowArgument) = arguments;
         if (active is null || active.Document.Windows.Count == 0 || arguments.Length < 2 || (windowArgument.IsGiven())
-            || !FormulaEvaluator.TryNumber(e.ToValue(xOrWidth), out double first, out _) || !FormulaEvaluator.TryNumber(e.ToValue(yOrHeight), out double second, out _))
+            || !e.TryNumber(e.ToValue(xOrWidth), out double first, out _) || !e.TryNumber(e.ToValue(yOrHeight), out double second, out _))
         {
             return Operand.Missing;
         }
@@ -1097,7 +1127,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     {
         var (messageArgument, typeArgument) = arguments;
         if (Runner.Alert is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(messageArgument), out string message, out _)
-            || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double type, out _))
+            || !e.TryNumber(e.ToValue(typeArgument), out double type, out _))
         {
             return Operand.Missing;
         }
@@ -1117,7 +1147,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     {
         var (promptArgument, typeArgument, titleArgument) = arguments;
         if (Runner.Input is null || active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(promptArgument), out string prompt, out _)
-            || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _))
+            || !e.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _))
         {
             return Operand.Missing;
         }
@@ -1187,7 +1217,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Operand.Of(ExcelError.Value);
             }
 
-            return Typed(FormulaEvaluator.ConvertToType(worked, type), worked);
+            return Typed(e.ConvertToType(worked, type), worked);
         }
 
         if (type == ExcelValueTypes.None)
@@ -1201,7 +1231,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(area.Source == e.Calculator ? area with { Source = active } : area);
         }
 
-        if (type.HasFlag(ExcelValueTypes.Array) && TryArrayConstant(answer, e.LocalNow.Year, out var array))
+        if (type.HasFlag(ExcelValueTypes.Array) && TryArrayConstant(answer, e.Version, e.LocalNow.Year, out var array))
         {
             return Operand.Of(array);
         }
@@ -1211,8 +1241,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(answer);
         }
 
-        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, e.LocalNow.Year, out _);
-        return Typed(FormulaEvaluator.ConvertToType(value, type), value);
+        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, e.Version, e.LocalNow.Year, out _);
+        return Typed(e.ConvertToType(value, type), value);
 
         // A conversion that fails is no answer: Excel asks again.
         static Operand Typed(ExcelValue converted, ExcelValue original)
@@ -1221,7 +1251,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
     // An array typed in braces: rows parted by semicolons and elements by commas, each read as a typed entry, text in
     // quotes as it is.
-    private static bool TryArrayConstant(string text, int year, out ExcelValue[,] array)
+    private static bool TryArrayConstant(string text, ExcelVersion version, int year, out ExcelValue[,] array)
     {
         array = new ExcelValue[0, 0];
         var span = text.AsSpan().Trim(' ');
@@ -1246,7 +1276,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 string element = cells[r][c].Trim(' ');
                 array[r, c] = element.Length >= 2 && element[0] == '"' && element[^1] == '"' ? element[1..^1].Replace("\"\"", "\"")
                     : ExcelErrorExtensions.TryParse(element, out var error) ? ExcelValue.FromError(error)
-                    : TypedValue(element, year, out _);
+                    : TypedValue(element, version, year, out _);
             }
         }
 
@@ -1346,7 +1376,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     {
         var (typeArgument, _) = arguments;
 
-        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _)
+        if (active is null || arguments.Length == 0 || !e.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _)
             || (ClearType)(int)typeNumber is not (ClearType.All or ClearType.Formats or ClearType.Formulas) || typeNumber != Math.Truncate(typeNumber))
         {
             return Operand.Missing;
@@ -1432,7 +1462,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             rows = wholeRows;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
-        else if (shiftArgument.IsGiven() && FormulaEvaluator.TryNumber(e.ToValue(shiftArgument), out double shift, out _)
+        else if (shiftArgument.IsGiven() && e.TryNumber(e.ToValue(shiftArgument), out double shift, out _)
             && shift == Math.Truncate(shift) && (ShiftDirection)(int)shift is ShiftDirection.Sideways or ShiftDirection.Vertically)
         {
             rows = (ShiftDirection)(int)shift == ShiftDirection.Vertically;
@@ -1466,7 +1496,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         var value = e.ToValue(valueArgument);
-        if (text ? value.Kind != ExcelValueKind.Text : !FormulaEvaluator.TryNumber(value, out double number, out _) || number is < 1 or > 5)
+        if (text ? value.Kind != ExcelValueKind.Text : !e.TryNumber(value, out double number, out _) || number is < 1 or > 5)
         {
             return Operand.Missing;
         }

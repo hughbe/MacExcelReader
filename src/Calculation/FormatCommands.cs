@@ -18,7 +18,7 @@ internal sealed partial class CommandSession
         }
 
         double width = StandardColumnWidth;
-        if (arguments.Length > 0 && !FormulaEvaluator.TryNumber(e.ToValue(widthArgument), out width, out _))
+        if (arguments.Length > 0 && !e.TryNumber(e.ToValue(widthArgument), out width, out _))
         {
             return Operand.Missing;
         }
@@ -120,7 +120,7 @@ internal sealed partial class CommandSession
         var (nameArgument, sizeArgument) = arguments;
         if (active is null || arguments.Length < 2
             || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font
-            || !FormulaEvaluator.TryNumber(e.ToValue(sizeArgument), out double size, out _) || size != Math.Truncate(size)
+            || !e.TryNumber(e.ToValue(sizeArgument), out double size, out _) || size != Math.Truncate(size)
             || !active.Document.State.SetStandardFont(font, (int)size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
         {
             return Operand.Missing;
@@ -229,7 +229,7 @@ internal sealed partial class CommandSession
                     }
                     else
                     {
-                        Enter(document.Cells[address], value, e.LocalNow.Year);
+                        Enter(document.Cells[address], value, e.Version, e.LocalNow.Year);
                     }
                 }
             }
@@ -281,7 +281,7 @@ internal sealed partial class CommandSession
         }
 
         double step = 1;
-        if (stepArgument.IsGiven() && !FormulaEvaluator.TryNumber(e.ToValue(stepArgument), out step, out _))
+        if (stepArgument.IsGiven() && !e.TryNumber(e.ToValue(stepArgument), out step, out _))
         {
             return Operand.Missing;
         }
@@ -289,7 +289,7 @@ internal sealed partial class CommandSession
         double? stop = null;
         if (stopArgument.IsGiven())
         {
-            if (!FormulaEvaluator.TryNumber(e.ToValue(stopArgument), out double last, out _))
+            if (!e.TryNumber(e.ToValue(stopArgument), out double last, out _))
             {
                 return Operand.Missing;
             }
@@ -569,7 +569,7 @@ internal sealed partial class CommandSession
                 double? maxIterations = null, maxChange = null;
                 if (third.IsGiven())
                 {
-                    if (!FormulaEvaluator.TryNumber(e.ToValue(third), out double count, out _) || count is < 1 or > short.MaxValue)
+                    if (!e.TryNumber(e.ToValue(third), out double count, out _) || count is < 1 or > short.MaxValue)
                     {
                         return Operand.Missing;
                     }
@@ -579,7 +579,7 @@ internal sealed partial class CommandSession
 
                 if (fourth.IsGiven())
                 {
-                    if (!FormulaEvaluator.TryNumber(e.ToValue(fourth), out double change, out _))
+                    if (!e.TryNumber(e.ToValue(fourth), out double change, out _))
                     {
                         return Operand.Missing;
                     }
@@ -605,12 +605,9 @@ internal sealed partial class CommandSession
                 }
 
                 // PRECISION(FALSE) recalculates every formula, even with calculation manual and precision already as
-                // displayed (`Recalculation` PM1, PX2a); PRECISION(TRUE) with full precision nothing (PT1), and after
-                // precision as displayed every formula **(assumed)**.
-                if (number == FunctionNumber.Precision)
-                {
-                    recalculateAll = !on || !active.Document.State.FullPrecision;
-                }
+                // displayed (`Recalculation` PM1, PX2a); PRECISION(TRUE) nothing, with full precision or after precision
+                // as displayed (PT1, PUa).
+                recalculateAll = number == FunctionNumber.Precision && !on;
 
                 apply = number == FunctionNumber.Precision
                     ? state => state.FullPrecision = on
@@ -621,11 +618,14 @@ internal sealed partial class CommandSession
 
         foreach (var document in Runner.OpenDocuments)
         {
+            bool wasManual = document.State.CalculationMode == ExcelCalculationMode.Manual;
             apply!(document.State);
             Runner.Changed.Add(document);
 
-            // CALCULATION and A1.R1C1 recalculate nothing (`Recalculation` F2a, F3a).
-            if (recalculateAll && document.Kind != ExcelDocumentKind.MacroSheet)
+            // CALCULATION and A1.R1C1 recalculate nothing (`Recalculation` F2a, F3a, PZa), but leaving manual calculation
+            // with a change made meanwhile recalculates every formula, the change's dependents and the rest (PWa).
+            bool leavesManual = wasManual && document.State.CalculationMode != ExcelCalculationMode.Manual && Runner.HasChanges(document);
+            if ((recalculateAll || leavesManual) && document.Kind != ExcelDocumentKind.MacroSheet)
             {
                 Runner.RecalculateAll(document);
                 Runner.RecalculateChanges(Runner.CalculatorFor(document));
@@ -686,7 +686,7 @@ internal sealed partial class CommandSession
     private static bool TryCode(FormulaEvaluator e, in Operand argument, int first, int last, out int code)
     {
         code = 0;
-        if (!argument.IsGiven() || !FormulaEvaluator.TryNumber(e.ToValue(argument), out double number, out _)
+        if (!argument.IsGiven() || !e.TryNumber(e.ToValue(argument), out double number, out _)
             || number != Math.Truncate(number) || number < first || number > last)
         {
             return false;

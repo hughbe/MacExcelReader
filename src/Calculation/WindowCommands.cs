@@ -301,7 +301,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        if (!FormulaEvaluator.TryNumber(e.ToValue(countArgument), out double count, out var error))
+        if (!e.TryNumber(e.ToValue(countArgument), out double count, out var error))
         {
             return Operand.Of(error);
         }
@@ -359,7 +359,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        if (!FormulaEvaluator.TryNumber(e.ToValue(positionArgument), out double position, out var error))
+        if (!e.TryNumber(e.ToValue(positionArgument), out double position, out var error))
         {
             return Operand.Of(error);
         }

@@ -166,7 +166,7 @@ internal static partial class WorksheetFunctions
 
     private static bool TryNumber(FormulaEvaluator e, in Operand operand, out double number, out Operand error)
     {
-        if (FormulaEvaluator.TryNumber(e.ToValue(operand), out number, out var code))
+        if (e.TryNumber(e.ToValue(operand), out number, out var code))
         {
             error = default;
             return true;
@@ -257,7 +257,7 @@ internal static partial class WorksheetFunctions
                 }
                 else if (direct && value.Kind != ExcelValueKind.Empty)
                 {
-                    if (!FormulaEvaluator.TryNumber(value, out double number, out error))
+                    if (!e.TryNumber(value, out double number, out error))
                     {
                         return false;
                     }
@@ -640,7 +640,7 @@ internal static partial class WorksheetFunctions
         {
             ExcelValueKind.Number => Operand.Of(value),
             ExcelValueKind.Error => Operand.Of(value),
-            ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, out double number) => Operand.Of(number),
+            ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, e.Version, e.LocalNow.Year, out double number, out _) => Operand.Of(number),
             ExcelValueKind.Empty => Operand.Of(0.0),
             _ => Operand.Of(ExcelError.Value),
         };
@@ -684,7 +684,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        if (!FormulaEvaluator.TryNumber(value, out double number, out var code))
+        if (!e.TryNumber(value, out double number, out var code))
         {
             return value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
         }

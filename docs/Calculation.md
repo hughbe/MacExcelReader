@@ -137,12 +137,19 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   `Jan 31,84`); a day and a month d-mmm in the clock's year (`1-Jan`, `31 Jan`); a month and a year mmm-yy (`Jan-84`,
   `Jan, 1984`, `Dec 99`, and `Jan 31`, January 1931); two numbers are no date (`1/31`). A time is h:mm or h:mm:ss in
   whole seconds (`12:00:30.5` is text), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or without a date and a
-  space before it. The forms beyond `Joins and Times` were entered with FORMULA; that VALUE and DATEVALUE read them
-  the same is **(inferred)**. Hours run to 23 (`24:00` is refused), and
+  space before it. VALUE and arithmetic read every form as FORMULA does (`Value Typed`, `Arithmetic Typed`). Hours run
+  to 23 (`24:00` is refused), and
   dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
   1.00; `Functions 1.5 Info` and `Edges`, Excel 1.5).
+* Later releases read dates in other forms (`Arithmetic Typed 1.01`, `1.03`, `1.04` and `1.5`, the same 64 texts
+  added to 0). Excel 1.01 takes spaces alone after two parts (`31 Jan 1984` is a date) and a month, a day and a year
+  only as `Jan 31, 1984`, the comma straight after the day and a space after it, so `Jan 31,1984` and `Jan-31-84` are
+  text, as is `Jan, 1984`. Excel 1.03 (1.04 the same) reads two numbers as m/d in the clock's year (`1/31`), and a
+  month and a number as that day in the clock's year when it is one (`Jan 31`, `Jan 1`), otherwise as mmm-yy (`Dec
+  99`, `Jan 1984`). Excel 1.5 reads dates as 1.03 does, and its DATEVALUE as its VALUE (`Value Typed 1.5`, `Datevalue
+  Typed 1.5`).
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
-  `" 12 "`, `"(5)"` **(inferred)**, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
+  `" 12 "`, `"(5)"`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
@@ -305,7 +312,8 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `Sort` samples), a date or time (Text and conversion, below), or else text. A number or logical value given as such
   is entered as it is. Typed, a number is (`Typed Entries`): in parentheses or after a sign, negative or not, then a
   dollar sign, or after it a sign, each followed by any spaces (`- 5`, `$ 5`, `$-5`, `($5)`; `-(5)` is text); then
-  digits with commas anywhere among them (`1,23` is 123), a decimal point and an exponent; then, without a dollar
+  digits with commas anywhere among them (`1,23` is 123; Excel 1.5 takes a comma only before three digits, so `1,23`
+  is text), a decimal point and an exponent; then, without a dollar
   sign, a percent sign after any spaces (`5 %`; `5%%` and `$12%` are text). A dollar sign gives it the built-in format
   `$#,##0 ;($#,##0)`, or `$#,##0.00 ;($#,##0.00)` when typed with a decimal point (`$5.00`, `$5.`); a percent sign
   `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
@@ -430,7 +438,8 @@ macro sheet is in `tests/Data/format-commands.txt`):
   (`Goto Commands`). Excel 1.00's CREATE.NAMES takes no bottom row or right column. `SET.DATABASE()` and `SET.CRITERIA()` define `Database` and `Criteria` as the selection.
 * `CALCULATION(type, iteration, maximum iterations, maximum change)`, `PRECISION(full)` and `A1.R1C1(A1)` change
   Excel's own settings, which every document saves: a document opened after them saves them too. The runner sets
-  them on every document it has open, and with manual calculation no longer recalculates after a change.
+  them on every document it has open, and with manual calculation no longer recalculates after a change
+  ("What a change recalculates").
 * `DISPLAY(formulas, gridlines, headings)` sets the active window's three, which then shows the rows and columns that
   fit: a row and the headings' width more without headings, and the columns at twice their width with formulas shown
   (`Window Commands` P01 and P08). `PROTECT.DOCUMENT(TRUE)` protects the document with no password.
@@ -865,9 +874,13 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
   PASTE** recalculate what a change does, the formulas whose references they moved among them: cutting D1 to F1
   recalculates `=D1`, now `=F1`, and nothing else (SC1, SX1).
 * **CALCULATE.NOW** recalculates only the formulas waiting, not stale ones (R06). **PRECISION(FALSE)** recalculates
-  every formula, even with calculation manual (PM1) or precision already as displayed (PX2a); PRECISION(TRUE) with full
-  precision recalculates nothing (PT1). CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
+  every formula, even with calculation manual (PM1) or precision already as displayed (PX2a); PRECISION(TRUE)
+  recalculates nothing, with full precision (PT1) or after precision as displayed, where `=D1` left out of date by a
+  change in manual calculation stays out of date (PUa). CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
   recalculate nothing (F2a–F6b).
+* **With calculation manual** a change recalculates nothing (PSa). Then CALCULATION(1), back to automatic, recalculates
+  every formula, the change's dependents and the rest (`=1` saved as 0 comes out 1, PWa), and so does SAVE.AS before
+  saving (PSa); with no change since calculation went manual, neither recalculates anything (PZa, PVa).
 
 The runner keeps a fingerprint of each document's cells and names before a command, notes the cells FORMULA enters,
 and recalculates what the differences touch (`ExcelCalculator.Recalculate(changed)`).
@@ -881,8 +894,8 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
   `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
   tables.
-* What PRECISION(TRUE) recalculates after precision as displayed: PRECISION(FALSE) and opening a sheet then both
-  recalculate everything, so no experiment has left a stale formula for it to show. The runner recalculates everything
-  **(assumed)**.
+* How Excel 1.01 and later read a database's criteria text: the runner reads it as Excel 1.00 does **(assumed)**.
+* What CALCULATION(2), automatic except tables, does after a change in manual calculation: the runner treats it as
+  CALCULATION(1) **(assumed)**.
 * Where a new chart's window goes when other windows are open, and how TRUE and errors read among text categories.
 * Whether Excel 1.5's GET.WORKSPACE(14) is the screen's height less the 37 pixels above a zoomed window's title bar.

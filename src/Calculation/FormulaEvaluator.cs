@@ -1332,14 +1332,14 @@ internal sealed class FormulaEvaluator
     // ARGUMENT's and RESULT's type when none is given: a number, text or a logical value.
     internal const ExcelValueTypes AnyValue = ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical;
 
-    private static ExcelValue ConvertMacroValue(in MacroArgument argument, ExcelValueTypes type)
+    private ExcelValue ConvertMacroValue(in MacroArgument argument, ExcelValueTypes type)
         => argument.Missing ? ExcelValue.FromError(ExcelError.NotAvailable) : ConvertToType(argument.Value, type);
 
     /// <summary>
     /// A value as ARGUMENT's or RESULT's type wants it (1 number, 2 text, 4 logical, added together): an error, or a
     /// value of an accepted kind, stays; anything else is converted to the first accepted kind it can be, or #VALUE!.
     /// </summary>
-    public static ExcelValue ConvertToType(ExcelValue value, ExcelValueTypes type)
+    public ExcelValue ConvertToType(ExcelValue value, ExcelValueTypes type)
     {
         var kind = value.Kind switch
         {
@@ -1429,8 +1429,9 @@ internal sealed class FormulaEvaluator
     }
 
     /// <summary>A value as a number: TRUE and FALSE are 1 and 0, an empty cell 0, and text that reads as a number
-    /// that number; other text is #VALUE!.</summary>
-    public static bool TryNumber(ExcelValue value, out double number, out ExcelError error)
+    /// that number, as the release's VALUE reads it (`Arithmetic Typed`, `Arithmetic Typed 1.5`); other text is
+    /// #VALUE!.</summary>
+    public bool TryNumber(ExcelValue value, out double number, out ExcelError error)
     {
         error = default;
         number = 0;
@@ -1445,7 +1446,7 @@ internal sealed class FormulaEvaluator
             case ExcelValueKind.Empty:
                 return true;
             case ExcelValueKind.Text:
-                if (ExcelNumberText.TryParse(value.Text, out number))
+                if (ExcelNumberText.TryParse(value.Text, Version, LocalNow.Year, out number, out _))
                 {
                     return true;
                 }
@@ -1685,7 +1686,7 @@ internal sealed class FormulaEvaluator
         };
     }
 
-    private void Negate() => Unary(static value
+    private void Negate() => Unary(value
         => TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromError(error));
 
     private void Percent() => Unary(value
