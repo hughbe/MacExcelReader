@@ -618,7 +618,11 @@ public sealed class ChartAxis
 
     private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + offset), value);
 
-    /// <summary>Gets or sets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels.</summary>
+    /// <summary>
+    /// Gets or sets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels. A pie chart keeps
+    /// the room its labels took: the category axis's, what came off each side of the pie; the value axis's, what came off
+    /// above it.
+    /// </summary>
     public short TickLabelsAt { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }
 
     /// <summary>Gets or sets where Excel last drew the axis line, in twips, from the crossing settings.</summary>

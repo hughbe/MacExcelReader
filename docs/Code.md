@@ -249,6 +249,7 @@ release is given.
 * `30.1b` in 1.00: …LEGEND and Chart > Add Legend set it
 * `37.03` in 1.00: …the area being laid out divided by 70
 * `37.3e` in 1.00: …0 when the axis has no tick labels
+* `56.09` in 1.00: …what came off above it
 * `37.02`, `37.22`: …in twips, worked out from the crossing settings
 * `0f.05` in 1.00: …New makes the same record whatever the range
 

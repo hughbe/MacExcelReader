@@ -466,20 +466,21 @@ public sealed class ChartDocument
 
     /// <summary>
     /// Gets the series a chart plots: all of them for a lone chart; with an overlay, the main chart has those before
-    /// the overlay's first series (<see cref="Chart.FirstOverlaySeries"/>, counted from 1) and the overlay the rest.
+    /// the overlay's first series (<see cref="Chart.FirstOverlaySeries"/>, counted from 1) and the overlay the rest. A
+    /// pie plots only the first of its series (<c>37.13</c>), and counts as a chart of one series.
     /// </summary>
     public IReadOnlyList<ChartSeries> GetSeries(Chart chart) => SeriesOf(chart).ToArray();
 
     internal ReadOnlySpan<ChartSeries> SeriesOf(Chart chart)
     {
         var all = CollectionsMarshal.AsSpan(Series);
-        if (OverlayChart is not { } overlay)
+        if (OverlayChart is { } overlay)
         {
-            return all;
+            int first = Math.Clamp(overlay.FirstOverlaySeries - 1, 0, all.Length);
+            all = chart == overlay ? all[first..] : all[..first];
         }
 
-        int first = Math.Clamp(overlay.FirstOverlaySeries - 1, 0, all.Length);
-        return chart == overlay ? all[first..] : all[..first];
+        return chart.Type == ChartType.Pie && all.Length > 1 ? all[..1] : all;
     }
 
     /// <summary>
@@ -594,8 +595,8 @@ public sealed class ChartDocument
     /// <summary>
     /// Lays the main chart out as Excel 1.00 does when it draws it in its window, and writes back what Excel saves from
     /// that drawing (docs/Display.md, "Laying out a chart"): the chart and plot areas, the margins, the gap above the
-    /// plot area, the tick lengths, the axes' lines, the automatic scales, the legend's box and the titles' boxes. A pie
-    /// chart, or one without series, is left as it is.
+    /// plot area, the tick lengths, the axes' lines, the automatic scales, the legend's box, the titles' boxes and a pie's
+    /// labels' room. A chart without series is left as it is.
     /// </summary>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="version">The release drawing it.</param>
@@ -619,22 +620,48 @@ public sealed class ChartDocument
         UpdateLayout(fonts, printing.Device, version);
     }
 
+    /// <summary>
+    /// Leaves the main chart as Excel 1.00's COPY.CHART(2), as shown when printed, leaves it, and so saves it
+    /// (docs/Display.md, "Printing a chart"): the chart is drawn for the printer, which places its title, then laid out
+    /// again with the printer's dots still mapped onto the twips but the fonts at their own sizes (<c>5a.0c</c>), which
+    /// writes back the rest, the scales among them, and resizes the title without moving it.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayoutAfterCopyAsPrinted(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        ArgumentNullException.ThrowIfNull(printing);
+        UpdateLayout(fonts, printing.Device, version);
+        var title = MainChart.Texts.FirstOrDefault(t => t.Kind == ChartTextKind.ChartTitle);
+        var placed = title?.Area.Box;
+        UpdateLayout(fonts, printing.DeviceAfterCopy, version);
+        if (title is not null && placed is { } box)
+        {
+            title.Area.Box = title.Area.Box with { Top = box.Top, Left = box.Left };
+        }
+    }
+
     // 37.03, 37.08: the counts of labels against the provisional plot area decide the scales, from which the labels
     // are measured and the plot area laid out.
     internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version)
     {
         UpdateSharedScales();
         var chart = MainChart;
-        if (!HasScales(chart))
+        if (SeriesOf(chart).IsEmpty)
         {
             return;
         }
 
-        var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
-        UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
-        if (chart.XScale is not null)
+        if (HasScales(chart))
         {
-            UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
+            var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+            UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
+            if (chart.XScale is not null)
+            {
+                UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
+            }
         }
 
         var engine = new ChartLayoutEngine(this, chart, fonts, version, device);

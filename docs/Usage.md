@@ -643,11 +643,14 @@ byte[] page = ChartRenderer.GetPrintedPage(chart, fonts, printing, "Chart1", Dat
 
 `UpdateLayout` lays a chart out as Excel 1.00 draws it, on screen or for the printer, and writes back what Excel saves
 from the drawing: the areas and margins, the gap above the plot area, the tick lengths, the axes' lines, the
-automatic scales, and the titles' and legend's boxes. A chart Excel 1.00 saved comes out byte for byte as it was:
+automatic scales, the titles' and legend's boxes, and for a pie the room its labels took (in the axes' `TickLabelsAt`).
+A pie plots only its first series, which `GetSeries` gives alone. A chart Excel 1.00 saved comes out byte for byte as
+it was:
 
 ```csharp
 chart.UpdateLayout(fonts);                          // as drawn in its window
 chart.UpdateLayout(fonts, printing);                // as drawn for the printer
+chart.UpdateLayoutAfterCopyAsPrinted(fonts, printing);   // as COPY.CHART(2) leaves it
 chart.MainChart.ValueAxis.TickLength = 40;          // the fields it writes are settable: TickLabelsAt, LineAt,
 chart.MainChart.DrawingMargins = (208, 302);        // DrawingMargins (top, left), ChartArea.Box …
 ```

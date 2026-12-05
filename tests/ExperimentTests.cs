@@ -3707,13 +3707,21 @@ public class ExperimentTests
         }
     }
 
+    // Charts Excel last drew in a window: not those saved after COPY.CHART(2), whose scales the layout after the copy
+    // decides (CopyChartAsPrinted_WritesBackWhatExcelSaves).
+    public static TheoryData<string> AxisChartsOnScreen() => new(AllSamples()
+        .Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01 && !IsCopiedAsPrinted(path) && ChartDocument.Load(SampleFile(path)).MainChart.Type != ChartType.Pie));
+
+    private static bool IsCopiedAsPrinted(string path)
+        => Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) || Path.GetFileName(path) == "Copy Chart As Printed";
+
     [Theory]
-    [MemberData(nameof(AxisCharts))]
+    [MemberData(nameof(AxisChartsOnScreen))]
     public void Scale_LabelSpacesAreExcels(string path)
     {
         // Needs Excel's fonts (MACEXCEL_SYSTEM). The number of tick labels that fit, worked back from the layout Excel
-        // saved and the axes' fonts (37.0a, 37.09, 37.0e), gives Excel's scales for every chart sample, the windows
-        // too small for 10 intervals and the Geneva 9 and New York 9 labels among them.
+        // saved and the axes' fonts (37.0a, 37.09, 37.0e), gives Excel's scales for every chart sample Excel last drew
+        // in its window, the windows too small for 10 intervals and the Geneva 9 and New York 9 labels among them.
         if (SystemFonts.Value is not { } fonts)
         {
             return;
@@ -3766,7 +3774,7 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        return chart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
+        return document.Series.Count > 0 && document.OverlayChart is null
             && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
     }));
 
@@ -3795,8 +3803,7 @@ public class ExperimentTests
         Assert.Equal(shown.MainChart.ChartArea.Box, printed.MainChart.ChartArea.Box);
     }
 
-    public static TheoryData<string> ChartsCopiedAsPrinted() => new(AllSamples().Where(path =>
-        Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) || Path.GetFileName(path) == "Copy Chart As Printed"));
+    public static TheoryData<string> ChartsCopiedAsPrinted() => new(AllSamples().Where(IsCopiedAsPrinted));
 
     [Theory]
     [MemberData(nameof(ChartsCopiedAsPrinted))]
@@ -3819,6 +3826,29 @@ public class ExperimentTests
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
         Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
         Assert.Equal(chart.GapAbovePlot, layout.GapAbovePlot);
+    }
+
+    [Theory]
+    [MemberData(nameof(ChartsCopiedAsPrinted))]
+    public void CopyChartAsPrinted_WritesBackWhatExcelSaves(string path)
+    {
+        // Needs Excel's fonts. Drawn for the printer and laid out again after the copy, every chart Excel 1.00 saved
+        // after COPY.CHART(2) comes out byte for byte as saved: the scales the second layout's labels decide, its boxes,
+        // and the title where the printed drawing put it. The charts had no page setup when copied (Page Setup's
+        // defaults), and keep the one Excel saved.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var saved = File.ReadAllBytes(SampleFile(path));
+        var document = ChartDocument.Read(saved);
+        var setup = document.PageSetup;
+        document.PageSetup = null;
+        var printing = ChartPrinting.Create(document, fonts);
+        document.PageSetup = setup;
+        document.UpdateLayoutAfterCopyAsPrinted(fonts, printing);
+        Assert.Equal(saved, document.ToArray());
     }
 
     [Fact]
@@ -3859,6 +3889,43 @@ public class ExperimentTests
         // The picture itself: the chart laid out for the printer and recorded as Excel draws it, each tick label erased
         // and clipped to its box, comes out as Excel's byte for byte.
         Assert.Equal(picture, ChartRenderer.GetPrintedPicture(document, fonts, printing));
+    }
+
+    [Theory]
+    [InlineData("Copy Printed Pie")]
+    [InlineData("Copy Printed Pie Legend")]
+    [InlineData("Copy Printed Pie Labels")]
+    [InlineData("Copy Printed Area")]
+    [InlineData("Copy Printed Stacked Area")]
+    [InlineData("Copy Printed Area Legend")]
+    [InlineData("Copy Printed Markers")]
+    [InlineData("Copy Printed Scatter")]
+    public void CopyChartAsPrinted_RecordsShapesAsExcelDoes(string name)
+    {
+        // Needs Excel's fonts. The pictures COPY.CHART(2) put on the Clipboard, read from the Mac's memory: pie slices
+        // as arcs (FillArc with the slice's pattern where it is filled, then FrameArc), areas as polygons, line and scatter markers as
+        // CopyBits of their 8 by 8 mask (srcBic) and image (srcOr), a pie laid out in the square left after its labels'
+        // room, the legend's keys and entries, the stacked area's legend in reverse, and data labels drawn last. Each
+        // comes out byte for byte.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile($"Excel 1.00/Chart Print/{name}"));
+        document.PageSetup = null;
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", $"{name}.pict"));
+        Assert.Equal(expected, ChartRenderer.GetPrintedPicture(document, fonts, ChartPrinting.Create(document, fonts)));
+    }
+
+    [Fact]
+    public void Pie_PlotsOnlyItsFirstSeries()
+    {
+        // A pie chart plots one series (37.13): Excel 1.00 made a chart of three series a pie and drew one pie, the
+        // first series', under the automatic title a chart of one series takes.
+        var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Main Pie Of Three Series"));
+        Assert.Equal(3, document.Series.Count);
+        Assert.Equal([document.Series[0]], document.GetSeries(document.MainChart));
     }
 
     [Fact]

@@ -6,8 +6,8 @@ namespace MacExcelReader.Rendering;
 /// A QuickDraw port that records what is drawn in it as a version 1 picture, as the Mac Plus ROM's <c>OpenPicture</c>
 /// does (docs/Display.md, "Printing and Print Preview"): each drawing call first records the clip region if it changed, then the
 /// text or pen settings it uses if they changed, then the call itself in its shortest form, against what the
-/// picture last recorded. Only what Excel's page and chart drawing use is supported: rectangular clips, text, lines and
-/// framed and filled rectangles.
+/// picture last recorded. Only what Excel's page and chart drawing use is supported: rectangular clips, text, lines,
+/// framed and filled rectangles and arcs, and filled polygons.
 /// </summary>
 internal sealed class PictureRecorder
 {
@@ -158,12 +158,7 @@ internal sealed class PictureRecorder
     {
         r = r.Offset(_originH, _originV);
         RecordClip();
-        if (pattern != _savedFillPat)
-        {
-            _savedFillPat = pattern;
-            _data.Add(0x0A);
-            Pattern(pattern);
-        }
+        RecordFillPattern(pattern);
 
         if (r == _lastRect)
         {
@@ -174,6 +169,101 @@ internal sealed class PictureRecorder
         _lastRect = r;
         _data.Add(0x34);
         Rect(r);
+    }
+
+    // StdArc's frame verb, in the "same" form when the rectangle is the one last recorded: the oval's rectangle and the
+    // start and arc angles as given.
+    public void FrameArc(QdRect r, int startAngle, int arcAngle)
+    {
+        r = r.Offset(_originH, _originV);
+        RecordClip();
+        RecordPen();
+        Arc(0x60, r, startAngle, arcAngle);
+    }
+
+    // StdArc's fill verb with the pattern given.
+    public void FillArc(QdRect r, int startAngle, int arcAngle, ulong pattern)
+    {
+        r = r.Offset(_originH, _originV);
+        RecordClip();
+        RecordFillPattern(pattern);
+        Arc(0x64, r, startAngle, arcAngle);
+    }
+
+    private void Arc(byte verb, QdRect r, int startAngle, int arcAngle)
+    {
+        if (r == _lastRect)
+        {
+            _data.Add((byte)(verb | 0x08));
+        }
+        else
+        {
+            _lastRect = r;
+            _data.Add(verb);
+            Rect(r);
+        }
+
+        Word(startAngle);
+        Word(arcAngle);
+    }
+
+    // StdPoly's fill verb with the pattern given: the polygon's size, its bounding box (to its highest point, not a
+    // pixel past it) and its points, v before h.
+    public void FillPoly(ReadOnlySpan<(int H, int V)> points, ulong pattern)
+    {
+        RecordClip();
+        RecordFillPattern(pattern);
+        int top = int.MaxValue, left = int.MaxValue, bottom = int.MinValue, right = int.MinValue;
+        foreach (var (h, v) in points)
+        {
+            (top, left, bottom, right) = (Math.Min(top, v + _originV), Math.Min(left, h + _originH), Math.Max(bottom, v + _originV), Math.Max(right, h + _originH));
+        }
+
+        _data.Add(0x74);
+        Word(10 + 4 * points.Length);
+        Rect(new QdRect(top, left, bottom, right));
+        foreach (var (h, v) in points)
+        {
+            Point(v + _originV, h + _originH);
+        }
+    }
+
+    /// <summary>
+    /// Records a CopyBits from a bitmap a byte of pixels wide and as many rows high as <paramref name="rows"/> has
+    /// (<c>BitsRect</c>, as Excel's chart markers are copied, <c>53.08</c>): rowBytes 2, the bitmap's bounds and the
+    /// source rectangle the eight pixels from 8 across, each row its byte and a zero byte, into <paramref name="destination"/>
+    /// in the transfer mode given (1 srcOr, 3 srcBic).
+    /// </summary>
+    public void CopyBits(ReadOnlySpan<byte> rows, QdRect destination, int mode)
+    {
+        RecordClip();
+        _data.Add(0x90);
+        Word(MarkerRowBytes);
+        var bounds = new QdRect(0, MarkerLeft, rows.Length, MarkerLeft + 8);
+        Rect(bounds);
+        Rect(bounds);
+        Rect(destination.Offset(_originH, _originV));
+        Word(mode);
+        foreach (byte row in rows)
+        {
+            _data.Add(row);
+            _data.Add(0);
+        }
+    }
+
+    // The bitmap Excel copies a marker from: two bytes a row, its pixels starting 8 across.
+    private const int MarkerRowBytes = 2;
+
+    private const int MarkerLeft = 8;
+
+    private void RecordFillPattern(ulong pattern)
+    {
+        if (pattern != _savedFillPat)
+        {
+            _savedFillPat = pattern;
+            _data.Add(0x0A);
+            Pattern(pattern);
+        }
     }
 
     // StdText: the text's settings that changed, then the pen's place against where the last text started, as a

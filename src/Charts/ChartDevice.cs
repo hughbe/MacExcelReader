@@ -10,8 +10,10 @@ internal sealed class ChartDevice
 {
     private readonly Func<int, int, int>? _fontSize;
 
-    public ChartDevice(int twipsWide, int twipsHigh, int dotsWide, int dotsHigh, int keyNumerator = 1, int keyDenominator = 1, Func<int, int, int>? fontSize = null)
+    public ChartDevice(int twipsWide, int twipsHigh, int dotsWide, int dotsHigh, int keyNumerator = 1, int keyDenominator = 1, Func<int, int, int>? fontSize = null,
+        (int Across, int Down)? seriesClip = null)
     {
+        (SeriesClipAcross, SeriesClipDown) = seriesClip ?? (3 * dotsWide * 20 / Math.Max(1, twipsWide), 3 * dotsHigh * 20 / Math.Max(1, twipsHigh));
         TwipsWide = Math.Max(1, twipsWide);
         TwipsHigh = Math.Max(1, twipsHigh);
         DotsWide = Math.Max(1, dotsWide);
@@ -37,6 +39,15 @@ internal sealed class ChartDevice
     public int KeyNumerator { get; }
 
     public int KeyDenominator { get; }
+
+    /// <summary>
+    /// How far the series' clip reaches past the plot area's right side (a scatter chart's) and foot (a line, area or
+    /// scatter chart's), in dots (31.03): three of the device's pixels, 20 twips each, at the device's own resolution.
+    /// On screen that is 3 pixels; on the ImageWriter 3 dots down and 3 across (60 twips at 72 and 80 dots an inch).
+    /// </summary>
+    public int SeriesClipAcross { get; }
+
+    public int SeriesClipDown { get; }
 
     /// <summary>A horizontal length in dots as twips (32.01).</summary>
     public int TwipsAcross(int dots) => (int)((long)dots * TwipsWide / DotsWide);

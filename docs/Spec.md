@@ -2049,7 +2049,7 @@ Scatter → 5.
 | 0 | Word: tick marks and tick labels (below) |
 | 2 | Font descriptor for the tick labels |
 | 6 | Word: tick-mark length in twips, worked out when the chart is drawn as the smaller side of the area being laid out divided by 70 |
-| 8 | Word: where the tick labels are drawn, in twips, worked out from the tick-label position when the chart is drawn; 0 when the axis has no tick labels |
+| 8 | Word: where the tick labels are drawn, in twips, worked out from the tick-label position when the chart is drawn; 0 when the axis has no tick labels. A pie chart, which has no axes, keeps here the room its labels took: the category axis's holds what came off each side of the pie, the value axis's what came off above it (docs/Display.md, "Laying out a chart"). |
 | 10 | Word: where the axis line is drawn, in twips, worked out from the crossing settings. In `PROFIT CHART`, whose value axis crosses before the first category, the value axis's is the plot area's left edge. |
 | 12 | **Axis line** format; 0 pattern = axis hidden. Bits 9–2 of its word at +2 hold the saved Macintosh font number. |
 | 16 | **Major gridlines** format. Bits 9–2 of its word at +2 hold the saved font size. |

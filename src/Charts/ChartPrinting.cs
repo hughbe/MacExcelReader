@@ -73,8 +73,12 @@ public sealed class ChartPrinting
         PageWidth = dotsWide;
 
         int gcd = Gcd(HorizontalResolution, VerticalResolution);
+        // 30.22, 31.03: the series' clip reaches three of the printer's pixels further, each the larger of a dot's twips
+        // across and down, measured against the space at the printer's resolution.
+        int pixel = Math.Max(Twips / HorizontalResolution, Twips / VerticalResolution);
+        var seriesClip = (MulDiv(3 * pixel, dotsWide, twipsWide), MulDiv(3 * pixel, dotsHigh, twipsHigh));
         Device = new ChartDevice(screenWide, screenHigh, right - left, bottom - top, VerticalResolution / gcd, HorizontalResolution / gcd,
-            FitToPage && Printer != ChartPrinterKind.Other ? FontSize : null);
+            FitToPage && Printer != ChartPrinterKind.Other ? FontSize : null, seriesClip);
         DeviceAfterCopy = new ChartDevice(screenWide, screenHigh, right - left, bottom - top);
     }
 

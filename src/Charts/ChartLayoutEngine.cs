@@ -80,6 +80,11 @@ internal sealed class ChartLayoutEngine
         int belowTitle = rect.Top;
         Legend(ref rect, area);
         int tick = Math.Min(rect.Height, rect.Width) / 70;
+        if (_chart.Type == ChartType.Pie)
+        {
+            return LayOutPie(rect, area, top, left, tick, belowTitle);
+        }
+
         AxisTitles(ref rect, area);
         var provisional = rect;
         int valueSpaces = Count(category: false, provisional.Height, provisional.Width);
@@ -112,6 +117,174 @@ internal sealed class ChartLayoutEngine
         return new ChartLayout(area, top, left, plot, (short)tick, valueSpaces, categorySpaces, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
     }
 
+    // 37.03's pass for a pie with its labels: the room the title and legend leave is the plot area (37.10); with
+    // series, the labels' room comes off it (56.09) and the pie takes the largest square in the middle (56.03).
+    private ChartLayout LayOutPie(Rect rect, ChartBox area, int top, int left, int tick, int belowTitle)
+    {
+        _pieLabelRoom = null;
+        if (_document.SeriesOf(_chart).IsEmpty)
+        {
+            return new ChartLayout(area, top, left, new ChartBox((short)rect.Bottom, (short)rect.Left, (short)rect.Height, (short)rect.Width),
+                (short)tick, 0, 0, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
+        }
+
+        // 56.09: across, the widest label and a sixteenth of the room; down, half the tallest label (a category label
+        // and a value label stacked when the slices have both) and a sixteenth of the room, at least 300 twips. Each
+        // comes off both sides.
+        var (down, across) = PieLabelSize(area);
+        across += rect.Width / 16;
+        down = Math.Max(down / 2 + rect.Height / 16, PieLeastLabelRoom);
+        int above = rect.Top;
+        Shrink(ref rect, area, down, vertical: true, highSide: true);
+        above -= rect.Top;
+        Shrink(ref rect, area, down, vertical: true, highSide: false);
+        Shrink(ref rect, area, across, vertical: false, highSide: true);
+        Shrink(ref rect, area, across, vertical: false, highSide: false);
+        _pieLabelRoom = (across, above);
+
+        // 56.03: no smaller than two pixels.
+        int size = Math.Max(Math.Min(rect.Width, rect.Height), 2 * ScreenPixel);
+        var plot = new ChartBox((short)((rect.Top + rect.Bottom - size) / 2), (short)((rect.Left + rect.Right - size) / 2), (short)size, (short)size);
+        return new ChartLayout(area, top, left, plot, (short)tick, 0, 0, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
+    }
+
+    // 56.09: the least room a pie's labels take above and below it.
+    private const int PieLeastLabelRoom = 300;
+
+    // What the last pie layout took off for its labels (56.09): across each side, and above, which Excel saves.
+    private (int Across, int Above)? _pieLabelRoom;
+
+    // The box of a pie's widest and tallest labels, in twips: the categories' labels in the category axis's font when a
+    // slice has a series label (37.2b, every category in a fifth of the chart area's width), and its data labels when
+    // one has point labels (56.0a), each laid out as a text object (33.1d).
+    private Extent PieLabelSize(ChartBox area)
+    {
+        bool seriesLabels = false, pointLabels = false;
+        int count = CategoryCount();
+        for (int i = 0; i < count; i++)
+        {
+            var format = PointFormat(i);
+            seriesLabels |= format.SeriesLabel;
+            pointLabels |= format.PointLabels;
+        }
+
+        int slot = area.Width / 5;
+        int height = 0, width = 0;
+        if (seriesLabels)
+        {
+            (height, width) = MeasurePieCategories(slot);
+        }
+
+        if (pointLabels)
+        {
+            var labels = MeasurePieValues(slot);
+            width = Math.Max(width, labels.Width);
+            height += labels.Height;
+        }
+
+        return new Extent(height, width);
+    }
+
+    // 37.2b for a pie: every category's label wrapped in the slot.
+    private Extent MeasurePieCategories(int slot)
+    {
+        var first = _document.SeriesOf(_chart)[0];
+        int step = Math.Max(1, (int)_chart.CategoriesBetweenTickLabels);
+        if (first.SeriesType != ChartSeriesType.Text && first.CategoriesHeldAs == ChartReferenceKind.None)
+        {
+            return MeasureLongestNumber(_categoryFont, slot, 1, CategoryCount() / step * step, 1);
+        }
+
+        int room = _device.DotsAcross(slot);
+        int format = first.GetCategoryFormat(_document.OpenedVersion);
+        Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
+        int lines = 0, widest = 0;
+        for (int i = 0; i < first.PointCount; i++)
+        {
+            scoped ReadOnlySpan<char> text;
+            if (first.SeriesType == ChartSeriesType.Text)
+            {
+                text = i < first.CategoryTexts.Count ? first.CategoryTexts[i] : default;
+            }
+            else
+            {
+                double value = i < first.CategoryValues.Count ? first.CategoryValues[i].ToDouble() : i + 1;
+                text = format == 0
+                    ? number[..FormatInRoom(value, Math.Max(room, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
+                    : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version);
+            }
+
+            var (labelLines, labelWidth) = Wrap(text, room, _categoryFont);
+            lines = Math.Max(lines, labelLines);
+            widest = Math.Max(widest, labelWidth);
+        }
+
+        return Box(lines, widest, _categoryFont);
+    }
+
+    // 56.0a: each slice's point label wrapped in the slot.
+    private Extent MeasurePieValues(int slot)
+    {
+        var font = GetTextFont(_chart.PointLabelTemplate);
+        int room = _device.DotsAcross(slot);
+        int height = 0, width = 0;
+        int count = CategoryCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (!PointFormat(i).PointLabels)
+            {
+                continue;
+            }
+
+            var (lines, textWidth) = Wrap(PieValueLabel(i), room, font);
+            var box = Box(Math.Max(1, lines), textWidth, font);
+            height = Math.Max(height, box.Height);
+            width = Math.Max(width, box.Width);
+        }
+
+        return new Extent(height, width);
+    }
+
+    /// <summary>
+    /// A pie slice's point label (56.0b, 56.0c): its value in the series' format, or with percentages its share of the
+    /// total in 0.00% (`Draw Pie Percent Thirds`: 33.33%).
+    /// </summary>
+    internal string PieValueLabel(int index)
+    {
+        var series = _document.SeriesOf(_chart)[0];
+        var values = series.Values;
+        double value = index < values.Count ? values[index].ToDouble() : 0;
+        if (PointFormat(index).PercentLabels)
+        {
+            double total = 0;
+            foreach (var each in values)
+            {
+                total += Math.Abs(each.ToDouble());
+            }
+
+            double share = total == 0 ? 0 : Math.Abs(value) * 100 / total;
+            return Math.Round(share, 2, MidpointRounding.AwayFromZero).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "%";
+        }
+
+        Span<char> number = stackalloc char[256];
+        int length = FormatNumberLabel(value, 1000, GetTextFont(_chart.PointLabelTemplate), series.GetValueFormat(_document.OpenedVersion), number, _document.NumberFormatSource, _version);
+        return number[..length].ToString();
+    }
+
+    // A series' format, or for a pie a slice's: its own, or the chart's default.
+    private ChartPointFormat PointFormat(int index)
+    {
+        foreach (var format in _chart.PointFormats)
+        {
+            if (format.SeriesOrPoint == index)
+            {
+                return format;
+            }
+        }
+
+        return _chart.DefaultSeriesFormat;
+    }
+
     // What the last LayOut found for the titles and the legend, which Save places: the chart title's box, each axis
     // title's box and the edge of the room it was laid out against, and the legend's size and the room before it.
     private Extent _titleBox;
@@ -134,6 +307,13 @@ internal sealed class ChartLayoutEngine
         chart.ValueAxis.TickLength = layout.TickLength;
         chart.CategoryAxis.TickLength = layout.TickLength;
         var plot = layout.PlotArea;
+        if (_pieLabelRoom is { } labels)
+        {
+            // 56.09 keeps the room it took for a pie's labels where an axis keeps its labels' place.
+            chart.CategoryAxis.TickLabelsAt = (short)labels.Across;
+            chart.ValueAxis.TickLabelsAt = (short)labels.Above;
+        }
+
         chart.CategoryAxis.LineAt = AxisLine(chart.CategoryAxis, categoryHere: true, vertical: !chart.IsBar, plot);
         chart.ValueAxis.LineAt = AxisLine(chart.ValueAxis, categoryHere: false, vertical: chart.IsBar, plot);
         var area = layout.ChartArea;
@@ -412,17 +592,18 @@ internal sealed class ChartLayoutEngine
     {
         var font = GetLegendFont();
         int spacing = _chart.LegendSpacing;
-        int key = LegendKey(font);
         bool categories = LegendShowsCategories();
         int entries = categories ? CategoryCount() : CountLegendSeries();
         int limit = stacked ? area.Width / 3 : Math.Max(area.Width / 5, (area.Width - spacing) / Math.Max(1, entries) - spacing);
+        // 33.1d: the key takes no more than the room.
+        int key = Math.Min(_device.DotsAcross(limit), LegendKey(font));
 
         // Each entry's box (57.01): the text wrapped beside its key, a pixel of margin all round.
         int total = 0, tallest = 0, widest = 0;
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(20)];
         for (int i = 0; i < entries; i++)
         {
-            int boxHeight = LegendEntryHeight(i, _device.DotsAcross(limit) - key, number, out int boxWidth);
+            var (boxHeight, boxWidth) = LegendEntrySize(i, key, _device.DotsAcross(limit) - key, number);
             total = Math.Min(total + spacing + boxHeight, short.MaxValue);
             tallest = Math.Max(tallest, boxHeight);
             widest = Math.Max(widest, boxWidth);
@@ -438,20 +619,27 @@ internal sealed class ChartLayoutEngine
         return new LegendLayout(spacing, key, _device.DotsAcross(limit) - key, entries, categories, widest, tallest, total, columns);
     }
 
-    // An entry's box in twips: its text wrapped in the room beside its key, a pixel of margin all round.
-    private int LegendEntryHeight(int index, int room, Span<char> number, out int width)
+    /// <summary>
+    /// A legend entry's box in twips (33.1d): its text wrapped in the room beside its key, the key's width and a pixel of
+    /// margin all round.
+    /// </summary>
+    internal (int Height, int Width) LegendEntrySize(int index, int key, int room, Span<char> number)
     {
         var font = GetLegendFont();
-        int key = LegendKey(font);
         scoped ReadOnlySpan<char> text = LegendShowsCategories() ? CategoryLabel(index, number) : LegendSeriesName(index);
         var (lines, textWidth) = Wrap(text, room, font);
-        width = _device.TwipsAcross(textWidth + key + 2);
-        return _device.TwipsDown((lines == 0 ? font.Font.Ascent : lines * font.LineHeight) + 2);
+        return (_device.TwipsDown((lines == 0 ? font.Font.Ascent : lines * font.LineHeight) + 2), _device.TwipsAcross(textWidth + key + 2));
     }
 
-    // A legend entry's key (33.1d): the font's ascent, scaled from the device's vertical dots to its horizontal ones as
-    // the drawing's resolutions stand (g240c+4, +6), and its widest character.
-    private int LegendKey(LabelFont font) => font.Font.Ascent * _device.KeyNumerator / _device.KeyDenominator + font.Font.WidMax;
+    // The room a legend entry's key takes in its box (33.1d): the key's width (below) less its pixel, and the font's
+    // widest character, a pixel more in bold (GetFontInfo).
+    private int LegendKey(LabelFont font) => LegendKeyWidth(font.Font.Ascent) - 1 + font.Font.WidMax + (font.Bold ? 1 : 0);
+
+    /// <summary>
+    /// The width of a legend entry's key (33.16): the font's ascent, scaled from the device's vertical dots to its
+    /// horizontal ones as the drawing's resolutions stand (g240c+4, +6), and a pixel.
+    /// </summary>
+    internal int LegendKeyWidth(int ascent) => ascent * _device.KeyNumerator / _device.KeyDenominator + 1;
 
     /// <summary>A legend entry's text: a series' name, or a category's label.</summary>
     internal ReadOnlySpan<char> LegendText(int index, Span<char> number)

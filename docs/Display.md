@@ -639,7 +639,9 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    chart area high. A legend of fixed size keeps its saved box. The box and a pixel (20 twips) come off the bottom,
    the top or the right, with the legend's shadow (a fortieth of the chart area's smaller side) on top of them
    (`57.04`, `38.02`; `Draw Legend Thick Shadow`); a corner legend takes them off the right and the top, unless it is more than half the chart
-   area high, when it goes on the right.
+   area high, when it goes on the right. The key is the legend font's ascent scaled by the device's vertical
+   resolution over its horizontal one (1 on screen) and a pixel, then its widest character, a pixel more in bold,
+   less a pixel; no wider than the room.
 5. **The tick length** of both axes is the smaller side of what is left, divided by 70.
 6. **The axis titles** (`37.05`, `37.06`), the category axis's first: a title beside the plot area (the value
    axis's, or a bar chart's category axis's) is laid out in a fifth of the chart area's width and takes its box's
@@ -653,6 +655,17 @@ running upwards from the chart area's foot (so a box's top field is its lower ed
    letter, each window differs by 104 to 416 pixels.
 7. **The provisional plot area** is what is left: Excel counts the tick labels that fit against it (`37.0a`, below),
    works out the scales, and takes the labels' room off it (`37.0e`) to leave the plot area.
+
+**A pie** has no axis titles or tick labels: the room the title and legend leave is the plot area (`37.10`), and a
+pie with series takes its labels' room off it (`56.09`). If any slice has series labels (point format bit 11), they
+measure the widest and tallest category label, each wrapped in a fifth of the chart area's width in the category
+axis's font (`37.2b`); if any has point labels (bit 10), the widest and the heights added up of the slices' value
+labels in the point label's font (`56.0a`), the two stacked when there are both. Across that is the widest label and a
+sixteenth of the room's width; down, half the height and a sixteenth of the room's height, at least 300 twips. Excel
+takes the height off the top and then the foot, the width off the right and then the left, and the pie is the largest
+square in what is left, at least 2 pixels, in its middle (`56.03`). It saves the width it took in the category axis's
+tick-label word and what came off the top in the value axis's (spec §16.5). A pie plots one series, its first
+(`37.13`), so a pie of three series is titled as a chart of one (`Main Pie Of Three Series`).
 
 Each step takes its room off one side (`37.0f`), but never leaves less than a quarter of the chart area's width or
 height; below the plot area the top first moves up as far as the chart area allows. Laid out this way, every chart
@@ -674,10 +687,10 @@ the room's foot. The legend (`57.04`, `57.05`) stands in the room it took: at th
 with its foot 20 twips and its shadow up; at the top centred across it at its top; in the corner or on the right at the
 room's top, its shadow and 20 twips in from the room's right edge. Then a legend at the top or bottom no wider than
 the plot area is centred across the plot area, and one on the right no taller than it is centred on it up and down;
-the box is kept within the chart area. Laid out and written back so, all 326 charts Excel 1.00 saved without an
-overlay come out byte for byte as saved (`ChartDocument.UpdateLayout`, `UpdateLayout_SavesWhatExcelSaves`). The
-library leaves a pie chart, and one without series, as it is, and lays out only the main chart of one with an
-overlay.
+the box is kept within the chart area. Laid out and written back so, all 351 charts Excel 1.00 saved without an
+overlay, pies among them, come out byte for byte as saved (`ChartDocument.UpdateLayout`,
+`UpdateLayout_SavesWhatExcelSaves`). The library leaves a chart without series as it is, and lays out only the main
+chart of one with an overlay.
 
 ## Drawing a chart
 
@@ -728,8 +741,9 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   value.
 
 **Markers** (`53.08`) are 8-pixel bitmaps from Excel's resources, from 4 pixels left of and above the point to 3
-right of and below it: Excel clears a mask a pixel larger than the marker, then draws the marker (CopyBits, srcBic
-then srcOr), so lines stop a pixel short of it. The star has no mask. Automatic markers and patterns go through the
+right of and below it: Excel clears a mask a pixel larger than the marker, then draws the marker, so lines stop a
+pixel short of it. Each is a CopyBits of a bitmap 8 rows of 2 bytes, the second 0, bounded at (0, 8, 8, 16): the mask
+in srcBic, then the marker in srcOr. The star has no mask. Automatic markers and patterns go through the
 markers and patterns in turn, series by series (`3c.03`), the overlay's series first: the main chart's count on
 from the overlay's.
 
@@ -750,6 +764,9 @@ DrawLine works it out, steps to another pixel (PutLine). The border (`55.01`) ru
 the last point; down the right side a pen in, from the last point (a pen lower when the tops fall to it) to a pen
 above the base; and down the left side from the first point to a pen above the base. It does not run along the
 base, so an area whose values are all on the axis shows only its tops (`Draw Zero Stacked Area`).
+
+**Invisible lines** (`38.00`): a line whose pattern is 0 takes a pen of weight −1, no pixels wide, and Excel still
+draws it, leaving the pen's pattern as it was; it shows on screen as nothing, but a picture records it.
 
 **Clipping** (`31.03`, `31.06`): the series are clipped to the plot area within the chart area, its foot taken 60
 twips (three pixels' worth at 72 dots an inch) lower for line, area and scatter charts, and a scatter chart's right
@@ -810,15 +827,18 @@ and down, `38.01`), each starting half of that left of and above its point (`38.
 a wider pen as the pen's rectangle down and right of each point of the one-pixel line.
 
 **The legend** (`57.00`) lays its entries out as the layout does (above): stacked a spacing apart down from the
-top of its box on the right or in the corner, or across in columns as wide as the widest entry and the spacing.
-An entry's box starts a spacing in from the legend's; its key fills the first half of the key's width (the
-legend font's ascent and widest character) a pixel in: a box of the series' pattern as high as the ascent, framed,
-for columns, bars, areas and pie slices; a line through the series' marker, half an ascent above the baseline, for
-lines; the marker alone for scatter charts. The text starts a pixel short of the key's width in, its first baseline
-a pixel and an ascent below the box's top.
+top of its box on the right or in the corner, or across in columns as wide as the widest entry and the spacing. A
+stacked chart of more than one series lists its series in reverse, the top one first, as they are stacked. Each
+entry is clipped to its box, which starts a spacing in from the legend's. Its key (`33.16`) stands a pixel in, as
+wide as the ascent scaled as the layout scales it and a pixel: a box of the series' pattern as high as the ascent,
+framed, for columns, bars, areas and pie slices; a line through the series' marker, at half the ascent below the
+top rounded down, for lines; the marker alone for scatter charts. The text starts the key's width less a pixel and
+an M further in, its first baseline a pixel and an ascent below the box's top.
 
 **Data labels** (`33.0d`, `33.10`) copy the chart's built-in text objects: −2 for a series' label (point format bit
-11), −1 for each point's (bit 10). Each is laid out in a fifth of the chart area's width and placed at a point by
+11), −1 for each point's (bit 10). Whether a chart has them is its default series format's (`31.0c`): with bit 11
+set, series labels, otherwise with bit 10, point labels; a slice's own format decides only whether its value shows as
+a percentage. They are drawn last, after the titles and the legend (`31.03`). Each is laid out in a fifth of the chart area's width and placed at a point by
 its chart type (`33.05`), then aligned on it (`33.08`): centred, starting there or ending there across, and with
 its foot there, centred or its top there up and down.
 
@@ -946,7 +966,10 @@ printed font. A label beside an axis is centred on its tick as `33.08` centres a
 below, rounded down; a label's box is its text's width, italic's extra and two dots, as twips, and its line is
 centred in the box's dots less one each side. Laid out for the printer and recorded so, `Copy Printed Title` comes
 out as Excel's picture byte for byte (`ChartRenderer.GetPrintedPicture`; `RenderPrinted` draws it as a bitmap, a
-pixel a dot). Pie slices, areas and other polygons are drawn but not recorded.
+pixel a dot). Pie slices are recorded as arcs (FillArc with the slice's pattern where it is filled, then FrameArc and its
+radii as lines), areas as polygons (FillPoly) and markers as their two CopyBits, and the 8 `Copy Printed` pictures of pies with and without a legend or
+labels, areas, a stacked area, line markers and a scatter chart come out as Excel's byte for byte
+(`CopyChartAsPrinted_RecordsShapesAsExcelDoes`).
 
 **The page** (`51.34`). Printing a chart prints each copy on a page of its own, whatever pages PRINT asks for: the
 header, then the chart in its rectangle, then the footer, each band drawn as a sheet's are ("Printing and Print
@@ -961,11 +984,12 @@ with the title left where the printed drawing placed it, only its size the windo
 
 **COPY.CHART(2)** then lays the chart out again (`5a.0c`) with the printer's dots still mapped onto the twips but the
 fonts at their own sizes and the legend key at its screen scale, and leaves it so: Excel saves that layout, 2949 by
-5137 twips of plot area where the screen's is 2773 by 5061 (`Copy Chart As Printed`), and the 12 `Copy Printed`
-samples of column, line and bar charts, labels in five fonts, a title and legend, axis titles and two window sizes
-give it back (`ChartDocument.LayOutAfterCopyAsPrinted`). The layout does not move the titles: `Copy Printed Title`'s
-stands where the printed drawing put it, as wide as 'Sales' is in Chicago 19, centred over the printed plot area, and
-only its box's size is the new layout's. COPY.CHART(1), as shown on screen, leaves the screen's layout (`Copy Shown
+5137 twips of plot area where the screen's is 2773 by 5061 (`Copy Chart As Printed`), with the scales that layout's
+labels decide. The layout does not move the titles: `Copy Printed Title`'s stands where the printed drawing put it,
+as wide as 'Sales' is in Chicago 19, centred over the printed plot area, and only its box's size is the new
+layout's. Drawn for the printer and then laid out so, all 21 charts Excel saved after COPY.CHART(2), column, line,
+bar, pie, area and scatter charts, labels in five fonts, titles, legends, axis titles and two window sizes, come out
+byte for byte as saved (`ChartDocument.UpdateLayoutAfterCopyAsPrinted`, `CopyChartAsPrinted_WritesBackWhatExcelSaves`). COPY.CHART(1), as shown on screen, leaves the screen's layout (`Copy Shown
 Column`).
 
 ## Open questions
