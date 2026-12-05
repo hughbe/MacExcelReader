@@ -4335,6 +4335,7 @@ public class ExperimentTests
         var saved = ExcelDocument.Read(bytes).State;
         var state = ExcelDocument.Read(bytes).State;
         Assert.True(state.SetStandardFont(saved.StandardFont, saved.StandardFontSize));
+        path = path.Replace('\\', '/');
         if (path.EndsWith("/Expenses", StringComparison.Ordinal))
         {
             Assert.Equal((12, 8), (saved.MaxCharacterWidth, (int)saved.DigitWidth));
