@@ -180,15 +180,18 @@ have kept, rather than the found value's own: `MATCH("x",{1,2,"x"},0)` is 1, `MA
 before it the place is right. Excel 1.01 and later give 3, 3 and 8 (`Calc Types` and `Text Formats Plain` samples;
 docs/Calculation.md).
 
-## LOOKUP reads a result array it should not (Excel 1.00, 1.03)
+## LOOKUP reads a result array it should not (Excel 1.00 to 1.5)
 
 `LOOKUP(value, lookup, result)` with an array as the result gives the place found only when the result lies the same
-way as an array lookup vector and is long enough. After a lookup vector that is a reference, or with a result lying
-the other way or too short, it reads from what is left over in memory: `LOOKUP(2,{1;2;3},{10,20,30})` was #VALUE! on
-a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20;30})` #VALUE! and 30,
-`LOOKUP(3,{1,2,3},{10,20})` 1 and `LOOKUP(2,{1,2,3},{10;20;30})` 5.5E−302. Sheets of a hundred lookups with some of
-these among them stopped Excel 1.00 and 1.03 with a system error (ID = 02) as they recalculated, though each formula
-alone did not (docs/Calculation.md).
+way as an array lookup vector and is long enough. After a lookup vector that is a reference, down a result of one
+row, or past the result's end, it reads from what is left over in memory: `LOOKUP(2,{1;2;3},{10,20,30})` was #VALUE!
+on a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20;30})` #VALUE! and 30,
+`LOOKUP(1,{1},{5,6})` empty text and 1, `LOOKUP(1,{1;2},{5})` #VALUE! and 1, `LOOKUP(3,{1,2,3},{10,20})` 1 and
+`LOOKUP(2,{1,2,3},{10;20;30})` 5.5E−302; `LOOKUP(D1,E1:E3,{10,20,30})` gave text made of bytes from memory. Across a
+result of one column the first place gives the second element (`LOOKUP(1,{1,2},{5;6;7})` is 6) and later ones read
+past its end. Sheets of a hundred lookups with some of these among them stopped Excel 1.00 and 1.03 with a system
+error (ID = 02) as they recalculated, though each formula alone did not, and sheets of six saved with every cell lost
+(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5).
 
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 

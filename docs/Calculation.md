@@ -95,6 +95,10 @@ to the rules on lookups, `AND` and `OR`, `TEXT`, `NPV` and overflow below.
   given directly is converted (`NPV(0.1,TRUE)` and `NPV(0.1,"1")` count 1, `NPV(0.1,"a")` is #VALUE!); with no
   numbers at all `NPV` is 0, or #DIV/0! at a rate of −1 (`Calc Types`). `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
   negative; `STDEV` is its square root.
+* `SUM` of one argument, which the compiler writes as an attribute (spec §15.2), takes only numbers given directly in
+  Excel 1.5: `SUM(TRUE)`, `SUM(FALSE)`, `SUM("3")` and `SUM(IF(TRUE,TRUE))` are #VALUE!, where `SUM(TRUE,1)` is 2 and
+  `SUM("3",1)` 4. Excel 1.00 to 1.04 convert the value as `SUM` of more arguments does (1 and 3). A reference or an
+  array gives only its numbers in every release (`Sum One`, `Sum Match` in `Lookups`).
 * `RATE` and `IRR` (`4a.02`) share a secant search. A guess (0.1 if left out, 0 if its place is empty) of −1 or
   less is #VALUE!. f is worked out at the guess x₀ and at x₁ = x₀ ± 0.001, minus for f(x₀) below 0; then the two
   points take turns, the older replaced by x − (x − x_old)·f(x)/(f(x) − f(x_old)) from the newer x. Where the two
@@ -1179,7 +1183,7 @@ as 1.03), the same in every release but for `MATCH`:
 * `LOOKUP`, `VLOOKUP` and `HLOOKUP` give the value they find, not a reference to its cell, though `INDEX` gives a
   reference: `ISREF(LOOKUP(2,E1:E3,D1:D3))` is FALSE, `ROWS` of a lookup #VALUE!, `NPV(0.05,LOOKUP(3,E1:E3,D1:D3))`
   of the text in D3 #VALUE!, and `SUM(LOOKUP(4,{1,2,3,4},D1:D4))` of the TRUE in D4 1 (#VALUE! in Excel 1.5, as for
-  `SUM(TRUE)`; "SUM with one argument"). An empty cell found gives 0.
+  `SUM(TRUE)`). An empty cell found gives 0.
 
 * `LOOKUP`, `VLOOKUP`, `HLOOKUP` and `MATCH` search only the values of the looked-up value's type, passing over the
   others and empty cells: `LOOKUP("c",{"a",1,"b"})` is `b`, `LOOKUP(1.5,{1,"a",2})` 1, and `LOOKUP(TRUE,{1,2,3})`,
@@ -1192,8 +1196,9 @@ as 1.03), the same in every release but for `MATCH`:
   place in the last row or column. With three it gives the place found in the result vector: a reference is followed
   along its row if it has one row, otherwise down its column, even past its end (`LOOKUP(3,E1:E3,D1:D2)` is D3's
   value, `LOOKUP(2,{1,2,3},D1)` E1's). A result of more than one row and column is #N/A. An array result after an
-  array lookup vector is read along the lookup's direction: down its column, or across its last row
-  (`LOOKUP(2,{1;2;3},{10;20;30})` is 20, `LOOKUP(1,{1,2},{5;6})` 6). Otherwise what Excel gives depends on what is
+  array lookup vector is read along the lookup's direction (`LOOKUP(2,{1;2;3},{10;20;30})` is 20). Across an array
+  of one column, the first place gives its second element, in every release (`LOOKUP(1,{1,2},{5;6;7})` is 6), and
+  later places read past its end. Otherwise what Excel gives depends on what is
   left over in memory: after a lookup vector that is a reference, down an array of one row, or past an array's end,
   the same formula gave different results on different sheets (`LOOKUP(2,{1;2;3},{10,20,30})` #VALUE! and 20,
   `LOOKUP(1,{1},{5,6})` 1 and empty text, `LOOKUP(1,{1;2},{5})` 1 and #VALUE!), and sheets of such lookups have
@@ -1203,7 +1208,8 @@ as 1.03), the same in every release but for `MATCH`:
   #VALUE! and one past the table #REF!, for a reference as for an array.
 * `MATCH` of a table of more than one row and column is #N/A. A type above 0 (2 and 0.5 too) finds the last value not
   greater, below 0 the last not smaller, and 0 the first equal, where empty text is equal to any text
-  (`MATCH("",{"a","b"},0)` is 1, though `MATCH("a",{"ab","a"},0)` is 2). Excel 1.00 gives for type 0 one more than the place of
+  (`MATCH("",{"a","b"},0)` is 1, though `MATCH("a",{"ab","a"},0)` is 2). On one sheet Excel 1.5 gave 2 for
+  `MATCH("",{"x";""},0)`, which it gave as 1 on two others **(unknown)**. Excel 1.00 gives for type 0 one more than the place of
   the last value of the looked-up type before the one found, rather than its own place: `MATCH("x",{1,2,"x"},0)` is 1,
   `MATCH(3,G1:G3,0)` with G2 empty 2, and `MATCH(FALSE,D1:D8,0)` 5 for the FALSE in D8 after TRUE in D4. Without other
   types or empty cells before it the two are the same. Excel 1.01 and later give the value's own place (Excel bugs;

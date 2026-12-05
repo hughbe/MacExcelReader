@@ -8,7 +8,8 @@
 # The Database 03 lines are Excel's bug: a criteria header formula recalculated after the function is read by its old result (docs/ExcelBugs.md).
 # The Functions 1.5 Math PPMT line is Excel's bug: PPMT in the first period with payments at the start takes an earlier formula's payment (docs/ExcelBugs.md).
 # The Array Editing Sort Array Column Off Sheet lines are Excel's quirk: SORT moves an array formula whose reference it deleted and leaves its values (docs/ExcelBugs.md).
-# The Calc Random LOOKUP lines are Excel's bug: LOOKUP reads a result array past its end from what is left over in memory (docs/ExcelBugs.md).
+# The Calc Random and Lookups LOOKUP lines are Excel's bug: LOOKUP reads a result array past its end, or down one of one row, from what is left over in memory (docs/ExcelBugs.md).
+# The Lookups MATCH line is Excel 1.5 once taking empty text as unequal to x, which it took as equal on two other sheets (unknown why).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
@@ -86,6 +87,11 @@ Excel 1.00/Last Commands/Table One Argument After	B4	=1	ours 3FF0000000000000 1	
 Excel 1.00/Last Commands/Table One Argument First	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Link Open	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Literals	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.00/Lookups/Lookup Extra	B3	=LOOKUP(2,{1,2},{5;6})	ours #VALUE!	Excel 4000000000000000 2
+Excel 1.00/Lookups/Lookup One 04	B2	=LOOKUP(1,{1},{5,6})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.00/Lookups/Lookup One 05	B2	=LOOKUP(1,{1;2},{5})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.00/Lookups/Lookup Shapes	B6	=LOOKUP(2,{1,2;3,4},{10,20})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.00/Lookups/Sum Match 04	B7	=LOOKUP(2,{1,2,3},{5;6;7})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.00/Macro Info/Alpha saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Macro Info/Zed saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Open Commands/Border And Names	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
@@ -355,6 +361,9 @@ Excel 1.00/Window Commands/Z05	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000
 Excel 1.01/System Code 1	A2	=A1*2	ours 4055000000000000 84	Excel 0000000000000000 0
 Excel 1.03/Column Widths	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Errors	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.03/Lookups/Lookup Extra	B3	=LOOKUP(2,{1,2},{5;6})	ours #VALUE!	Excel 4000000000000000 2
+Excel 1.03/Lookups/Lookup One 04	B2	=LOOKUP(1,{1},{5,6})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.03/Lookups/Lookup One 05	B2	=LOOKUP(1,{1;2},{5})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.03/Memory Error	B2	=1/0	ours #DIV/0!	Excel 0000000000000000 0
 Excel 1.03/Memory Error	B3	=SQRT(-1)	ours #NUM!	Excel 0000000000000000 0
 Excel 1.03/Memory Error	B4	=NA()	ours #N/A	Excel 0000000000000000 0
@@ -369,6 +378,7 @@ Excel 1.03/Table Row Input	C5	=2	ours 4000000000000000 2	Excel 0000000000000000 
 Excel 1.03/Union Growth/Areas Of Intersection 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Union Growth/Areas Of Union 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Union Growth/Select Union 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.04/Lookups/Sum Match 04	B7	=LOOKUP(2,{1,2,3},{5;6;7})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.04/Union Growth/Areas Of Intersection 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.04/Union Growth/Areas Of Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.04/Union Growth/Select Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
@@ -412,6 +422,12 @@ Excel 1.5/Grow Areas 1.5	B4	=AREAS(D20)	ours 3FF0000000000000 1	Excel 0000000000
 Excel 1.5/Grow Cell 1.5	B4	=CELL("width",D20)	ours 4024000000000000 10	Excel 0000000000000000 0
 Excel 1.5/Grow Isref 1.5	B4	=ISREF(D20)	ours TRUE	Excel 0000000000000000 0
 Excel 1.5/Grow Row 1.5	B4	=ROW(D20)	ours 4034000000000000 20	Excel 0000000000000000 0
+Excel 1.5/Lookups/Lookup Extra	B3	=LOOKUP(2,{1,2},{5;6})	ours #VALUE!	Excel 4000000000000000 2
+Excel 1.5/Lookups/Lookup One 04	B2	=LOOKUP(1,{1},{5,6})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.5/Lookups/Lookup One 05	B2	=LOOKUP(1,{1;2},{5})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.5/Lookups/Lookup Shapes	B6	=LOOKUP(2,{1,2;3,4},{10,20})	ours #VALUE!	Excel 3FF0000000000000 1
+Excel 1.5/Lookups/Lookup Values 01	B7	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Sum Match 04	B7	=LOOKUP(2,{1,2,3},{5;6;7})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.5/Macro Loops/LW saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Macro Open Items/OW saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Print Commands/Break A1 1.5	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0

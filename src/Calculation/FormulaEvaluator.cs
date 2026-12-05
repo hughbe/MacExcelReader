@@ -283,8 +283,19 @@ internal sealed class FormulaEvaluator
                     byte flags = expression[p];
                     if ((flags & 0x10) != 0)
                     {
-                        CallClass = TokenClass.Value;
-                        Call(FunctionNumber.Sum, 1);
+                        // Excel 1.5's takes only numbers given directly: SUM(TRUE) and SUM("3") are #VALUE!, where
+                        // SUM(TRUE,1) is 2 and earlier releases give 1 and 3 (`Sum One`).
+                        ref var argument = ref _stack[_count - 1];
+                        if (Version >= ExcelVersion.Excel150 && !argument.IsArrayLike && argument.Kind != OperandKind.Reference
+                            && ToValue(argument).Kind is ExcelValueKind.Boolean or ExcelValueKind.Text)
+                        {
+                            argument = Operand.Of(ExcelError.Value);
+                        }
+                        else
+                        {
+                            CallClass = TokenClass.Value;
+                            Call(FunctionNumber.Sum, 1);
+                        }
                     }
 
                     // IF works out only the branch its condition takes, as Excel's jumps do (spec §15.2): the other

@@ -945,15 +945,16 @@ internal static partial class WorksheetFunctions
                 : Operand.Of(ExcelError.Reference);
         }
 
-        // An array is read along the lookup vector's direction, across its last row (LOOKUP(1,{1,2},{5;6}) is 6). After a
-        // lookup vector that is a reference, down an array of one row (LOOKUP(1,{1},{5}), LOOKUP(2,{1;2;3},{10,20,30}))
-        // or past its end, Excel reads what is left over in memory, and this gives #VALUE! there.
+        // An array is read along the lookup vector's direction. Across an array of one column, the first place gives its
+        // second element (LOOKUP(1,{1,2},{5;6;7}) is 6) and every later place reads past its end (`Lookup Values`). After a lookup vector that is a reference, down
+        // an array of one row (LOOKUP(1,{1},{5}), LOOKUP(2,{1;2;3},{10,20,30})) or past its end, Excel reads what is left
+        // over in memory, and this gives #VALUE! there.
         if (vector.IsReference || (vertical && result.Rows == 1))
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        int r = vertical ? found : result.Rows - 1, c = vertical ? 0 : found;
+        int r = vertical ? found : result.Rows > 1 ? found * result.Rows + 1 : 0, c = vertical || result.Rows > 1 ? 0 : found;
         return r < result.Rows && c < result.Columns ? Operand.Of(result[r, c]) : Operand.Of(ExcelError.Value);
     }
 
