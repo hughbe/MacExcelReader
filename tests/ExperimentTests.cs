@@ -3304,6 +3304,7 @@ public class ExperimentTests
     [InlineData(9)]
     [InlineData(10)]
     [InlineData(11)]
+    [InlineData(12)]
     public void DialogBox_IsWhatExcel15Gave(int run)
     {
         // Excel 1.5 ran Go (tests/Data/dialog-box-<run>.txt) on DW, each DIALOG.BOX answered by the harness: Return, or
@@ -3372,7 +3373,8 @@ public class ExperimentTests
             8 => ["L64", "G63", "U64", "B63", "Fl", "Big"],          // 64 items at most, groups' frames among them
             9 => ["Ints"],
             10 => ["Nk", "Ns"],
-            _ => ["Fmt"],
+            11 => ["Fmt"],
+            _ => [],                                            // =1/0, which brought up no alert with alerts on
         };
         Assert.Equal(titles, asked);
         Assert.True(ran);

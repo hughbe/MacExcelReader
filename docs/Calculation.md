@@ -565,7 +565,11 @@ learns what is open from `ExcelMacroRunner.Windows`):
     (formulas) and 8 (references).
   * A table on a macro sheet is written without recalculating the macro sheet; on a worksheet the change
     recalculates what it touches.
-  * Whether a refusal brings up an alert without `ERROR(FALSE)` is **(unknown)**.
+  * With error checking on (no `ERROR(FALSE)`), a refusal reports itself as a failing command does (`67.0b`): a
+    refused cell of the table first brings up "Illegal dialog value at" and the cell (`DM saved!E15` for a type
+    of 21), then "Macro error at cell", which offers Continue, Halt and Step; Return halts the macro. A table too
+    narrow brings up the second alone. A formula giving an error (`=1/0`) brings up neither (`Dialog Box` 12). The
+    runner runs a macro as under `ERROR(FALSE)` (below).
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
   1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
   x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken as a word
@@ -1414,3 +1418,6 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * The runner does not print or preview a chart: how Excel lays out a chart drawn for printing is open (Display).
+* The runner runs every macro as under `ERROR(FALSE)`. With error checking on, Excel reports a failing command with
+  "Macro error at cell" (`67.0b` in 1.5) and lets the person continue, halt or step; which of the commands' refusals
+  go through it is **(unknown)**, settled so far only for DIALOG.BOX's.
