@@ -40,7 +40,8 @@ internal sealed partial class CommandSession
         if (!TryOption(e, inArgument, search.Values, out bool values) || !TryOption(e, atArgument, search.Part, out bool part)
             || !TryOption(e, byArgument, search.ByColumns, out bool byColumns) || !TryOption(e, directionArgument, search.Backward, out bool backward))
         {
-            return Operand.Missing;
+            // A code out of range gives #VALUE! (1e.16 in 1.00; `Command Arguments`).
+            return Operand.Of(ExcelError.Value);
         }
 
         Runner.LastSearch = search with { Values = values, Part = part, ByColumns = byColumns, Backward = backward };
@@ -168,13 +169,19 @@ internal sealed partial class CommandSession
     /// <summary>
     /// TABLE(row input, column input): makes a table (<see cref="ExcelDocument.SetTable"/>) of the selection's cells below
     /// its first row and right of its first column, the inputs single cells on the active document (`Tables`). TABLE
-    /// with one argument, which takes a second input from memory (Excel bugs), and a protected document are not carried
-    /// out.
+    /// with one argument, which takes a second input from memory (Excel bugs), is not carried out; a protected document
+    /// gives #VALUE! (4b.05 in 1.00).
     /// </summary>
     private Operand Table(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (rowArgument, columnArgument) = arguments;
-        if (active is null || active.Document.State.IsProtected || arguments.Length != 2 || Runner.Selection.Count != 1)
+        // A protected document gives #VALUE! (4b.05 in 1.00).
+        if (active?.Document.State.IsProtected == true)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || arguments.Length != 2 || Runner.Selection.Count != 1)
         {
             return Operand.Missing;
         }
@@ -230,7 +237,7 @@ internal sealed partial class CommandSession
     /// #REF! and changes nothing (`Goto Text`). An area larger than the pane shows from its top left. With none it does nothing (1e.11 in 1.00, `Last Commands`, `Goto Commands`, `Goto Frozen`: Z100 shows rows
     /// 82–100 and columns U–Z, then B2 rows 2–20 and columns B–G).
     /// </summary>
-    private Operand FormulaGoto(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    private Operand FormulaGoto(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (referenceArgument, _) = arguments;
         if (active is null)
@@ -258,9 +265,11 @@ internal sealed partial class CommandSession
                 areas.Add(referenceArgument.GetArea(i));
             }
         }
-        else if (referenceArgument.Kind == OperandKind.Value && referenceArgument.Value.Kind == ExcelValueKind.Text)
+        else if (referenceArgument.Kind == OperandKind.Value && FormulaEvaluator.TryText(referenceArgument.Value, out string text, out _))
         {
-            if (!TryTextAreas(referenceArgument.Value.Text!, active, areas))
+            // A number or logical value is taken as its text, which names no reference (`Command Arguments`:
+            // FORMULA.GOTO(99) gives #REF!).
+            if (!TryTextAreas(text, active, areas))
             {
                 return Operand.Of(ExcelError.Reference);
             }

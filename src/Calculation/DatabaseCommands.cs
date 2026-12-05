@@ -27,11 +27,17 @@ internal sealed partial class CommandSession
     /// then text ignoring case, FALSE, TRUE and errors, all equal; descending the reverse; blanks go last either way.
     /// Lines whose keys are all equal keep their order (2a.01). The cells move whole (CellEditing.Reorder); whole rows
     /// or columns sort as far as the sheet's grid reaches, and whole columns put in order take their widths with them
-    /// (`Edge Commands`). A protected document or a selection of several ranges refuses it.
+    /// (`Edge Commands`). A protected document gives #VALUE!; a selection of several ranges is not carried out.
     /// </summary>
     private Operand Sort(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || active.Document.State.IsProtected || Runner.Selection.Count != 1)
+        // A protected document gives #VALUE! (2c.02 in 1.00).
+        if (active?.Document.State.IsProtected == true)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || Runner.Selection.Count != 1)
         {
             return Operand.Missing;
         }
@@ -40,9 +46,10 @@ internal sealed partial class CommandSession
         bool rows = true;
         if (arguments.Length > 0 && arguments[0].IsGiven())
         {
+            // A code out of range gives #VALUE! (2c.02 in 1.00; `Command Arguments`).
             if (!TryCode(e, arguments[0], 1, 2, out int by))
             {
-                return Operand.Missing;
+                return Operand.Of(ExcelError.Value);
             }
 
             rows = by == 1;
@@ -60,7 +67,7 @@ internal sealed partial class CommandSession
             {
                 if (!TryCode(e, orderArgument, 1, 2, out int code))
                 {
-                    return Operand.Missing;
+                    return Operand.Of(ExcelError.Value);
                 }
 
                 descending = code == 2;
@@ -242,6 +249,11 @@ internal sealed partial class CommandSession
         return database.Rows >= 2 && criteria.Rows >= 2;
     }
 
+    // Whether the active document lacks the Database or Criteria name, which the database commands refuse with #VALUE!
+    // (4c.13 in 1.00; `Command Arguments`: DATA.FIND(99) and EXTRACT(99) on a sheet with neither).
+    private static bool NoDatabase(ExcelCalculator active)
+        => FindName(active.Document, DatabaseName) is not { Definition.IsEmpty: false } || FindName(active.Document, CriteriaName) is not { Definition.IsEmpty: false };
+
     private static bool TryNamedArea(ExcelCalculator active, string nameText, out CellArea area)
     {
         area = default;
@@ -277,9 +289,9 @@ internal sealed partial class CommandSession
             return Operand.Of(true);
         }
 
-        if (!TryDatabase(active, out var database, out _))
+        if (NoDatabase(active))
         {
-            return Operand.Missing;
+            return Operand.Of(ExcelError.Value);
         }
 
         if (!TryFindRecord(e, active, forward: true, out bool found))
@@ -341,7 +353,12 @@ internal sealed partial class CommandSession
     {
         var (uniqueArgument, _) = arguments;
         bool unique = Logical(e, uniqueArgument) ?? false;
-        if (active is null || active.Document.State.IsProtected || Runner.Selection.Count != 1
+        if (active is not null && (active.Document.State.IsProtected || NoDatabase(active)))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || Runner.Selection.Count != 1
             || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
         {
             return Operand.Missing;
@@ -458,7 +475,13 @@ internal sealed partial class CommandSession
     /// </summary>
     private Operand DataDelete(FormulaEvaluator e, ExcelCalculator? active)
     {
-        if (active is null || active.Document.State.IsProtected
+        // A protected document, or one without a database, gives #VALUE! (4c.14 in 1.00).
+        if (active?.Document.State.IsProtected == true || active is not null && NoDatabase(active))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null
             || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
         {
             return Operand.Missing;

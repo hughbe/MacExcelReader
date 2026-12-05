@@ -818,6 +818,14 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 {
                     return number is FunctionNumber.Links or FunctionNumber.Files or FunctionNumber.Directory ? given : Operand.Of(ExcelError.Value);
                 }
+
+                // Each argument given is converted to a type the table gives it before the command sees it, so one that
+                // converts to none gives #VALUE!, even one the command never looks at (`Command Arguments`:
+                // STYLE("a"); `Printer Setup`: PRINTER.SETUP(1,"a","b")).
+                if (arguments[i].IsGiven() && !Converts(e, arguments[i], type))
+                {
+                    return Operand.Of(ExcelError.Value);
+                }
             }
         }
 
@@ -887,7 +895,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
 
             case FunctionNumber.Select:
-                return Select(arguments, active);
+                return Select(e, arguments, active);
             case FunctionNumber.Formula:
                 return Formula(e, arguments, active);
             case FunctionNumber.DefineName:
@@ -1006,7 +1014,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.Table:
                 return Table(arguments, active);
             case FunctionNumber.FormulaGoto:
-                return FormulaGoto(arguments, active);
+                return FormulaGoto(e, arguments, active);
             case FunctionNumber.New:
                 return New(e, arguments);
             case FunctionNumber.Open:
@@ -1064,26 +1072,66 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
     }
 
+    // Whether an argument converts to one of the types the function table gives it: any value to text, a number,
+    // logical value or text that reads as one to a number, and one that reads as TRUE or FALSE to a logical value. A
+    // reference where the table takes one, and an argument that takes none of these types, is the command's to check.
+    private static bool Converts(FormulaEvaluator e, in Operand argument, ExcelValueTypes type)
+    {
+        const ExcelValueTypes Values = ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical;
+        if ((type & Values) == 0 || type.HasFlag(ExcelValueTypes.Text) || argument.Kind == OperandKind.Reference && type.HasFlag(ExcelValueTypes.Reference))
+        {
+            return true;
+        }
+
+        var value = e.ToValue(argument);
+        return type.HasFlag(ExcelValueTypes.Number) && e.TryNumber(value, out _, out _)
+            || type.HasFlag(ExcelValueTypes.Logical) && FormulaEvaluator.TryBoolean(value, out _, out _);
+    }
+
     private static CellArea Area(ExcelCellAddress cell, ExcelCalculator source) => new(cell.Row, cell.Row, cell.Column, cell.Column) { Source = source };
 
     // SELECT(cells, active cell): the selection and active cell of the active document, which the cells must be on,
-    // the active cell scrolled into view.
-    private Operand Select(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    // the active cell scrolled into view. The cells may be given as text, an R1C1 reference relative to the active cell
+    // or a name, as FORMULA.GOTO takes it; a number or logical value is taken as its text. Text naming no cells gives
+    // #REF! (1a.0c in 1.00; `Command Arguments`: SELECT(99) and SELECT("a")).
+    private Operand Select(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (cells, activeCellArgument) = arguments;
-        if (active is null || arguments.Length == 0 || cells.Kind != OperandKind.Reference || cells.GetArea(0).Source != active)
+        if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        var selection = new ExcelRange[cells.AreaCount];
+        var areas = new List<CellArea>();
+        if (cells.Kind == OperandKind.Reference)
+        {
+            for (int i = 0; i < cells.AreaCount; i++)
+            {
+                areas.Add(cells.GetArea(i));
+            }
+        }
+        else if (cells.Kind == OperandKind.Value && FormulaEvaluator.TryText(cells.Value, out string text, out _))
+        {
+            if (!TryTextAreas(text, active, areas))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+        }
+
+        // An active cell given as text is not carried out.
+        if (areas.Count == 0 || areas.Exists(area => area.Source != active) || activeCellArgument.IsGiven() && activeCellArgument.Kind != OperandKind.Reference)
+        {
+            return Operand.Missing;
+        }
+
+        var selection = new ExcelRange[areas.Count];
         for (int i = 0; i < selection.Length; i++)
         {
-            var area = cells.GetArea(i);
+            var area = areas[i];
             selection[i] = new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn);
         }
 
-        var first = cells.GetArea(0);
+        var first = areas[0];
         var cell = new ExcelCellAddress(first.FirstRow, first.FirstColumn);
         if (arguments.Length > 1 && activeCellArgument.Kind == OperandKind.Reference)
         {
@@ -1572,6 +1620,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private Operand DefineName(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (nameArgument, refersTo) = arguments;
+
+        // A protected document gives #VALUE! (14.11 in 1.00; `Command Arguments`).
+        if (active?.Document.State.IsProtected == true)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
@@ -1638,6 +1693,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private Operand DeleteName(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (nameArgument, _) = arguments;
+
+        // A protected document gives #VALUE! (14.11 in 1.00; `Command Arguments`).
+        if (active?.Document.State.IsProtected == true)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
 
         if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
@@ -1846,15 +1907,25 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Done(active, outcome);
     }
 
-    // FORMAT.NUMBER(format text): the selection's cells take the format, found or added.
+    // FORMAT.NUMBER(format text): the selection's cells take the format, found or added. Text the release does not take
+    // as a format gives #VALUE! (`Command Arguments`: FORMAT.NUMBER(99) in 1.00; Excel 1.5 takes 99 as a format).
     private Operand FormatNumber(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || arguments.Length == 0 || e.ToValue(arguments[0]) is not { Kind: ExcelValueKind.Text } format)
+        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(arguments[0]), out string text, out _))
         {
             return Operand.Missing;
         }
 
-        int index = FormatIndex(active.Document, format);
+        if (!TryParseFormat(text, out _))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (FormatIndex(active.Document, text) is not { } index)
+        {
+            return Operand.Missing;
+        }
+
         foreach (var cell in SelectedCells(active.Document))
         {
             cell.NumberFormat = index;
@@ -1863,10 +1934,26 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
-    // The index of a number format: a built-in one, one the document has, or a new one added to it.
-    private static int FormatIndex(ExcelDocument document, ExcelValue text)
+    // Format text as the running release's Format Number compiles it, or false when it refuses the text.
+    private bool TryParseFormat(string text, out ExcelNumberFormat format)
     {
-        var format = ExcelNumberFormat.Parse(text.Text!);
+        try
+        {
+            format = ExcelNumberFormat.Parse(text, Runner.Version);
+            return true;
+        }
+        catch (FormatException)
+        {
+            format = default!;
+            return false;
+        }
+    }
+
+    // The index of a number format: a built-in one, one the document has, or a new one added to it; null when the
+    // document can hold no more, or not one only Excel 1.5 reads.
+    private int? FormatIndex(ExcelDocument document, string text)
+    {
+        var format = ExcelNumberFormat.Parse(text, Runner.Version, document.Version >= ExcelFormatVersion.Version18);
         var builtIn = ExcelNumberFormat.BuiltIn;
         for (int i = 0; i < builtIn.Count; i++)
         {
@@ -1884,7 +1971,14 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
         }
 
-        return document.AddNumberFormat(text.Text!);
+        try
+        {
+            return document.AddNumberFormat(text, Runner.Version);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     // A logical argument, or null when it is left out or not one.

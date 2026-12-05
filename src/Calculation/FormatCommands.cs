@@ -8,13 +8,18 @@ internal sealed partial class CommandSession
 {
     // COLUMN.WIDTH(width, columns): the columns of the reference, or of the selection, set to the width in characters
     // (ExcelSheetState.SetColumnWidthInCharacters), 10 with none given. A protected document, or a width over 765
-    // pixels, is refused (07.1e in 1.00).
+    // pixels, gives #VALUE! (07.1e in 1.00).
     private Operand ColumnWidth(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (widthArgument, columnsArgument) = arguments;
-        if (active is null || active.Document.State.IsProtected)
+        if (active is null)
         {
             return Operand.Missing;
+        }
+
+        if (active.Document.State.IsProtected)
+        {
+            return Operand.Of(ExcelError.Value);
         }
 
         double width = StandardColumnWidth;
@@ -36,7 +41,7 @@ internal sealed partial class CommandSession
                 var area = columnsArgument.GetArea(i);
                 if (!state.SetColumnWidthInCharacters(area.FirstColumn, area.LastColumn, width))
                 {
-                    return Operand.Missing;
+                    return Operand.Of(ExcelError.Value);
                 }
             }
         }
@@ -46,7 +51,7 @@ internal sealed partial class CommandSession
             {
                 if (!state.SetColumnWidthInCharacters(range.FirstColumn, range.LastColumn, width))
                 {
-                    return Operand.Missing;
+                    return Operand.Of(ExcelError.Value);
                 }
             }
         }
@@ -136,8 +141,13 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font
-            || !active.Document.State.SetStandardFont(font, size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
+        // A font the System does not have gives #VALUE! (`Command Arguments`: FONT("Nowhere",10)).
+        if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!active.Document.State.SetStandardFont(font, size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
         {
             return Operand.Missing;
         }
@@ -158,8 +168,8 @@ internal sealed partial class CommandSession
     }
 
     // DELETE.FORMAT(text): removes a number format the document added; the cells that had it become General, and those
-    // with a later one keep theirs (`Format Commands`). A built-in format, or one the document lacks, is not carried
-    // out.
+    // with a later one keep theirs (`Format Commands`). A built-in format is not carried out, nor in Excel 1.00 one the
+    // document lacks.
     private Operand DeleteFormat(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
@@ -168,12 +178,19 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        // Text Excel 1.00 does not take as a format gives #VALUE!, and in Excel 1.5 a format the document lacks gives
+        // TRUE and removes nothing (`Command Arguments`: DELETE.FORMAT(99) and DELETE.FORMAT("a")).
+        bool is15 = Runner.Version >= ExcelVersion.Excel150;
+        if (!TryParseFormat(text, out var format))
+        {
+            return is15 ? Operand.Missing : Operand.Of(ExcelError.Value);
+        }
+
         var document = active.Document;
-        var format = ExcelNumberFormat.Parse(text);
         int index = document.NumberFormats.FindIndex(f => f.Equals(format));
         if (index < 0)
         {
-            return Operand.Missing;
+            return is15 && !ExcelNumberFormat.BuiltIn.Contains(format) ? Operand.Of(true) : Operand.Missing;
         }
 
         int deleted = ExcelNumberFormat.BuiltIn.Count + index;
@@ -196,11 +213,16 @@ internal sealed partial class CommandSession
     }
 
     // PASTE.SPECIAL(paste, operation): what COPY took, at the selection (CellEditing.PasteSpecial). A worksheet's
-    // ignores a third argument, and a protected document refuses it (3e.02 in 1.00 and 1.5).
+    // ignores a third argument, and a protected document gives #VALUE! (3e.02 in 1.00 and 1.5).
     private Operand PasteSpecial(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (partArgument, operationArgument) = arguments;
-        if (active is null || active.Document.State.IsProtected || Runner.Clipboard is not var (source, range, cut) || cut || source != active.Document)
+        if (active?.Document.State.IsProtected == true)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || Runner.Clipboard is not var (source, range, cut) || cut || source != active.Document)
         {
             return Operand.Missing;
         }
@@ -210,7 +232,7 @@ internal sealed partial class CommandSession
         if (partArgument.IsGiven() && !TryCode(e, partArgument, PastePart.All, PastePart.Formats, out part)
             || operationArgument.IsGiven() && !TryCode(e, operationArgument, PasteOperation.None, PasteOperation.Divide, out operation))
         {
-            return Operand.Missing;
+            return Operand.Of(ExcelError.Value);
         }
 
         ref var arithmetic = ref e.Arithmetic;
@@ -301,10 +323,22 @@ internal sealed partial class CommandSession
     private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (inArgument, typeArgument, unitArgument, stepArgument, stopArgument) = arguments;
-        var unit = DateUnit.Day;
-        if (active is null || !TryCode(e, inArgument, SeriesIn.Rows, SeriesIn.Columns, out var direction)
-            || !TryCode(e, typeArgument, SeriesType.Linear, SeriesType.Date, out var type)
+        var (unit, direction, type) = (DateUnit.Day, SeriesIn.Rows, SeriesType.Linear);
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        // A code out of range gives #VALUE!, each checked in turn (4b.07 in 1.00; `Command Arguments`: DATA.SERIES(99)).
+        if (inArgument.IsGiven() && !TryCode(e, inArgument, SeriesIn.Rows, SeriesIn.Columns, out direction)
+            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SeriesType.Linear, SeriesType.Date, out type)
             || unitArgument.IsGiven() && !TryCode(e, unitArgument, DateUnit.Day, DateUnit.Year, out unit))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        // Left out, the direction and type are the Data Series dialog's last, which the runner does not know.
+        if (!inArgument.IsGiven() || !typeArgument.IsGiven())
         {
             return Operand.Missing;
         }
@@ -463,7 +497,8 @@ internal sealed partial class CommandSession
         int firstRow = range.FirstRow + (top ? 1 : 0), firstColumn = range.FirstColumn + (left ? 1 : 0);
         if (firstRow > range.LastRow || firstColumn > range.LastColumn)
         {
-            return Operand.Missing;
+            // Labels and nothing to name, as from one cell, give #VALUE! (`Command Arguments`: CREATE.NAMES(99) on H30).
+            return Operand.Of(ExcelError.Value);
         }
 
         if (top && left && !NameFromLabel(active, range.FirstRow, range.FirstColumn, new CellArea(firstRow, range.LastRow, firstColumn, range.LastColumn)))
@@ -598,41 +633,54 @@ internal sealed partial class CommandSession
         {
             case FunctionNumber.Calculation:
             {
-                // CALCULATION(1 automatic, 2 automatic except tables or 3 manual, iteration, maximum iterations from 1 to
-                // 32767, maximum change), the type and count taken as words (27.07 in 1.00): one out of range gives #VALUE!.
+                // CALCULATION(1 automatic, 2 automatic except tables or 3 manual, iteration, maximum iterations, maximum
+                // change) (27.07 in 1.00): the type a word from 1 to 3; with iteration on, given or kept, the count a word
+                // from 1 to 32767 and the change a number not below 0, neither looked at with iteration off
+                // (`Command Arguments`: CALCULATION(1,FALSE,0)). One out of range gives #VALUE!; a count that passes is
+                // kept even when the change then fails.
                 const int Automatic = 1, ExceptTables = 2, Manual = 3;
-                int current = active.Document.State.CalculationMode switch
+                var state = active.Document.State;
+                int current = state.CalculationMode switch
                 {
                     ExcelCalculationMode.Automatic => Automatic,
                     ExcelCalculationMode.AutomaticExceptTables => ExceptTables,
                     _ => Manual,
                 };
-                if (!TryWord(e, first, current, Automatic, Manual, out int type)
-                    || !TryWord(e, third, active.Document.State.MaxIterations, 1, short.MaxValue, out int maxIterations))
+                if (!TryWord(e, first, current, Automatic, Manual, out int type))
                 {
                     return Operand.Of(ExcelError.Value);
                 }
 
                 var mode = type switch { Automatic => ExcelCalculationMode.Automatic, ExceptTables => ExcelCalculationMode.AutomaticExceptTables, _ => ExcelCalculationMode.Manual };
-                bool? iteration = Logical(e, second);
-                double? maxChange = null;
-
-                if (fourth.IsGiven())
+                bool iteration = Logical(e, second) ?? state.Iteration;
+                int maxIterations = state.MaxIterations;
+                double maxChange = state.MaxChange;
+                if (iteration)
                 {
-                    if (!e.TryNumber(e.ToValue(fourth), out double change, out _))
+                    if (!TryWord(e, third, maxIterations, 1, short.MaxValue, out maxIterations))
                     {
-                        return Operand.Missing;
+                        return Operand.Of(ExcelError.Value);
                     }
 
-                    maxChange = change;
+                    if (fourth.IsGiven() && (!e.TryNumber(e.ToValue(fourth), out maxChange, out _) || maxChange < 0))
+                    {
+                        int kept = maxIterations;
+                        foreach (var document in Runner.OpenDocuments)
+                        {
+                            document.State.MaxIterations = (ushort)kept;
+                            Runner.Changed.Add(document);
+                        }
+
+                        return Operand.Of(ExcelError.Value);
+                    }
                 }
 
                 apply = state =>
                 {
                     state.CalculationMode = mode;
-                    state.Iteration = iteration ?? state.Iteration;
+                    state.Iteration = iteration;
                     state.MaxIterations = (ushort)maxIterations;
-                    state.MaxChange = maxChange ?? state.MaxChange;
+                    state.MaxChange = maxChange;
                 };
                 break;
             }

@@ -31,9 +31,10 @@ internal sealed partial class CommandSession
     {
         var (typeArgument, _) = arguments;
         var type = NewDocumentType.Worksheet;
+        // A type out of range gives #VALUE! (17.23 in 1.00; `Command Arguments`).
         if (typeArgument.IsGiven() && !TryCode(e, typeArgument, NewDocumentType.Worksheet, NewDocumentType.MacroSheet, out type))
         {
-            return Operand.Missing;
+            return Operand.Of(ExcelError.Value);
         }
 
         if (type == NewDocumentType.Chart)
@@ -185,12 +186,18 @@ internal sealed partial class CommandSession
     private Operand SaveAs(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, typeArgument) = arguments;
+        // A type out of range gives #VALUE! (47.07 in 1.00).
         var type = SaveFileType.Normal;
+        if (typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (Runner.ActiveChart is { } chart)
         {
             // A chart saves only as a chart.
             if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string chartName, out _)
-                || typeArgument.IsGiven() && (!TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type) || type != SaveFileType.Normal)
+                || type != SaveFileType.Normal
                 || !WriteChart(chartName, chart))
             {
                 return Operand.Missing;
@@ -202,7 +209,6 @@ internal sealed partial class CommandSession
 
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0
             || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _)
-            || typeArgument.IsGiven() && !TryCode(e, typeArgument, SaveFileType.Normal, SaveFileType.Wks, out type)
             || !Write(name, document, type))
         {
             return Operand.Missing;

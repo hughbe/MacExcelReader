@@ -2794,6 +2794,32 @@ public class ExperimentTests
             (sheet.State.PrintTitleColumnsWidth, sheet.State.PrintTitleRowCount, sheet.State.GetColumnWidth(0)));
     }
 
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void CommandArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands the runner carries out numbers out of range and text that is not
+        // a number, on Constant Cells (tests/Data/command-arguments.txt): the runner gives what each gave, rather than
+        // leaving one not carried out, and saves the sheet Excel saved ("Command Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("command-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:SW", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Command Arguments" : "Excel 1.5/Command Arguments");
+        var ours = ExcelDocument.Read(disk["Test:SW1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.State.IsProtected, ours.State.IsProtected);
+        Assert.Equal((excel.State.CalculationMode, excel.State.Iteration, excel.State.MaxIterations, excel.State.MaxChange),
+            (ours.State.CalculationMode, ours.State.Iteration, ours.State.MaxIterations, ours.State.MaxChange));
+        Assert.Equal(excel.State.FullPrecision, ours.State.FullPrecision);
+        Assert.Equal(excel.State.ReferenceStyle, ours.State.ReferenceStyle);
+    }
+
     // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
     // sheet given or a new one, checking the runner gives the same.
     private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)
@@ -3983,6 +4009,15 @@ public class ExperimentTests
         if (path.EndsWith("/Expenses", StringComparison.Ordinal))
         {
             Assert.Equal((12, 8), (saved.MaxCharacterWidth, (int)saved.DigitWidth));
+            return;
+        }
+
+        // Excel 1.5's Command Arguments set Geneva 99 under the System of the Excel 1.04 disk, which has Geneva only in
+        // 9, 10 and 12, so the Font Manager scaled it from another size than 1.00's System, whose metrics the library
+        // holds, would.
+        if (path == "Excel 1.5/Command Arguments")
+        {
+            Assert.Equal((3, 99), ((int)saved.StandardFont, (int)saved.StandardFontSize));
             return;
         }
 

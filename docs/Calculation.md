@@ -348,6 +348,27 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `#DIV/0!`, in Excel 1.00 and 1.5). LINKS, FILES and DIRECTORY, which only read, give the error back as worksheet
   functions do (the eighth byte of each entry in 1.00's function table, PCOD 0 at `0x1B8C`, is `0x22` for LINKS,
   WINDOWS and DOCUMENTS, `0x1c` for the commands, and `0x20` for ERROR and ECHO). Where the argument takes errors the command carries on: DEFINE.NAME's value defines the name as `=#N/A`.
+* Excel converts each argument given to a command to the types its function table entry takes (spec §15.3) before
+  the command runs, so text that is not a number, where only a number or logical value will do, gives #VALUE! even
+  for an argument the command never reads: `STYLE("a")`, `PRECISION("a")`, `CALCULATION(1,"a")`, `MOVE("a",5)`,
+  `ERROR("a")`. A number where a logical value is wanted is TRUE unless 0, so `STYLE(99)`, `DISPLAY(99)` and
+  `PROTECT.DOCUMENT(99)` give TRUE. Beyond that (`Command Arguments`: the commands the runner carries out, given
+  numbers out of range and text, on Constant Cells in Excel 1.00 and 1.5):
+  * A protected document refuses SORT, EXTRACT, DATA.DELETE, TABLE, COLUMN.WIDTH, PASTE.SPECIAL, DEFINE.NAME and
+    DELETE.NAME with #VALUE! (each tests protection first: `2c.02`, `4c.15`, `4c.14`, `4b.05`, `07.1e`, `3e.02` and
+    `14.11` in 1.00). DATA.FIND and EXTRACT give #VALUE! when the document has no `Database` or no `Criteria` name
+    (`4c.13`).
+  * SELECT and FORMULA.GOTO take a number as its text, which names no cells, so `SELECT(99)` and `FORMULA.GOTO(99)`
+    give #REF! as `SELECT("a")` does. SELECT, like FORMULA.GOTO, takes its cells as R1C1 text relative to the active
+    cell or as a name (`61.10`, the routine both read a reference with).
+  * `FONT("Nowhere",10)` gives #VALUE! for a font the System lacks, and FONT's size is a word from 4 to 127.
+    `CREATE.NAMES` with labels and nothing left to name, as from a single cell, gives #VALUE!. A width over 765
+    pixels gives `COLUMN.WIDTH` #VALUE!.
+  * `CALCULATION` looks at the maximum iterations (a word from 1 to 32767) and the maximum change (a number not below
+    0) only with iteration on, given or already set: `CALCULATION(1,FALSE,0)` gives TRUE (`27.07`). A count that
+    passes is kept even when the change then gives #VALUE!.
+  * `DELETE.FORMAT` of text Excel 1.00 does not take as a format (`99`, `"a"`) gives #VALUE!. Excel 1.5 takes both
+    as formats, and gives TRUE for a format the document lacks, removing nothing.
   Examples: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was, and so does `FORMULA(G5)` with G5
   holding `#REF!`, a reference the argument takes as its value (`Open Commands`).
 
