@@ -473,8 +473,12 @@ document.Unprotect("secret");   // false, leaving it protected, for a wrong pass
 
 `document.Windows` holds the saved windows (position, active cell, selection, display options, splits, each pane's
 first and last rows and columns and the last column shown whole, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
-`RowPageBreaks` and `ColumnPageBreaks` the manual page breaks, and `PrintSetup` the header, footer, margins
-and print options.
+`RowPageBreaks` and `ColumnPageBreaks` the manual page breaks (each the row or column before the break, in order),
+and `PrintSetup` the header, footer, margins and print options. `ExcelPrintSetup.CreateDefault()` gives Page Setup's
+defaults for a document with none, and `UpdatePrintableArea()` stores the printable rectangle new margins leave,
+returning false when they leave none. The state's `HasPrintArea`, `PrintAreaIsOneRange`, `PrintAreaRange`,
+`PrintTitleColumnsWidth` and `PrintTitleRowCount` are what Excel works out from the `Print_Area` and `Print_Titles`
+names; the macro runner keeps them up to date.
 
 ## Creating and editing documents
 

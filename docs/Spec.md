@@ -412,12 +412,12 @@ table).
 | 0x256 | long | | Pointer into the document's own record (its offset 38), set by Open and read throughout the application. Open sets it. |
 | 0x25A | long | 0 | Head of the row page-break list in memory (rebuilt from §14) |
 | 0x25E | long | 0 | Head of the column page-break list in memory (rebuilt from §14) |
-| 0x262 | word | 0 | Cached: 1 if a print area is defined |
-| 0x264 | word | 0 | Cached: pixel width of the print-title columns |
+| 0x262 | word | 0 | Cached: 1 if `Print_Area` refers to cells |
+| 0x264 | word | 0 | Cached: width in pixels of the print-title columns, the sum of the widths of `Print_Titles`'s whole columns |
 | 0x266 | long | | Pointer used by the print-title and print code. Open resets it. |
-| 0x26A | word | 0 | Cached: number of print-title rows |
-| 0x26C | word | 0 | Cached print-titles value |
-| 0x26E | 6 bytes | 0 | Cached print-titles range (first row word, last row word, first column byte, last column byte) |
+| 0x26A | word | 0 | Cached: number of print-title rows, those of `Print_Titles`'s whole rows |
+| 0x26C | word | 0 | Cached: 1 if the print area is one range |
+| 0x26E | 6 bytes | 0 | Cached: that range (first row word, last row word, first column byte, last column byte); a print area of several ranges leaves the last one-range area's here |
 | 0x274 | word | | **Last column** of the grid; see §6.1 |
 
 Calculation mode (`0x002`):
@@ -429,8 +429,11 @@ Calculation mode (`0x002`):
 | 1 | Automatic |
 
 Offsets 0x262–0x273 are all derived from the `Print_Area` and `Print_Titles` names by one routine, which is
-re-run whenever a name or a column width changes; a writer can leave them zero. Open does not re-run it: it keeps
-the file's values until then (only New clears them).
+re-run whenever a name, a column width or the print area or titles change, and after an edit that moves references
+([Calculation](Calculation.md), "Command macros"); a writer can leave them zero. It reads the names in the third and
+fourth slots of the name table, where a new sheet's built-in names put them, whatever they are called. Print titles
+that are not whole rows, whole columns or one of each count as none. Open does not re-run it: it keeps the file's
+values until then (only New clears them).
 
 **Calculation settings.** Offsets 0x000–0x013 (maximum iterations, calculation mode, precision, reference
 style, maximum change and iteration) are settings of Excel as a whole, not of a sheet. Save writes the ones in

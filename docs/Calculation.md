@@ -718,6 +718,37 @@ Excel 1.5 splits a window and freezes its panes from a macro (`Split Panes`: 62 
 
 Whole columns inserted or deleted take their widths with them, and the columns inserted, or left at the right by those
 deleted, are the standard width, ten digits and 5 pixels (`4d.03` and `4d.06` in 1.00, `54.03` and `54.06` in 1.5).
+INSERT and EDIT.DELETE take a selection of the whole sheet as whole columns (`4d.07` in 1.00, `Print Commands` PB27).
+
+The print commands (`Print Commands`, 86 cases in Excel 1.00 and the same in Excel 1.5, which does the same in every
+case but for the printer driver's version in a new print record, docs/Display.md):
+
+* `SET.PAGE.BREAK()` (`50.00`) adds a manual page break above the active cell and one left of it, none above row 1
+  or left of column A, each list kept in order and holding a break once (spec §14): from C5, column break 1 and row
+  break 3, and from D6 with C5:E8 selected, 2 and 4 (PB01–PB09). `REMOVE.PAGE.BREAK()` (`50.01`) removes both, giving
+  #VALUE! when there is neither (`0c.17`), so from C7 it removes the column break C5 set and leaves its row break
+  (PB10–PB13).
+* A break belongs to the row or column after it: inserting or deleting whole rows or columns moves it with that row or
+  column, and deleting that one deletes the break (`50.06`, `50.07`): row 2 deleted moves row break 3 to 2, row 4
+  deleted (the break's own number) moves it too, row 5 deleted removes it (PB14–PB27). Shifting part of rows or
+  columns and moving cells, whole rows included, leave the breaks where they are.
+* `SET.PRINT.AREA()` (`51.35`) defines `Print_Area` as the selection, every range of it, through the name code
+  (`14.1a`): `$A$1:$B$2,$D$4:$E$5` (PA01–PA05). `SET.PRINT.TITLES()` (`51.36`) defines `Print_Titles` when the
+  selection can be print titles (`51.37`): at most two ranges, each whole rows or whole columns, two of them not both
+  rows or both columns, the whole sheet counting as both; otherwise #VALUE! (PT01–PT08).
+* After either, a name defined or deleted (`14.19`), a column width, or an edit that moves references (`4f.02`),
+  Excel works out the state's print fields again from the names in the third and fourth slots of the name table,
+  whatever they are called (`51.38`, `51.39`; spec §6): whether `Print_Area` refers to cells and, when one range,
+  that range; the width of the title columns, the sum of their widths; and the number of title rows. Titles that
+  cannot be titles count as none (PC01–PC09). SET.DATABASE and SET.CRITERIA do not (`14.1a` alone).
+* `PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` (`51.04`) sets what is given, starting
+  from Page Setup's defaults (docs/Display.md) on a document with no print record, and stores the printable rectangle
+  the margins leave: the paper less each margin's dots, truncated (0.79 inch is 56 dots down), within the page
+  (PS28–PS30). Text and logical values serve as numbers (`"0.5"`, TRUE as 1), and numbers as text (header `1`); empty
+  text is no header. A negative margin, margins that leave no room (left 8 inches on US Letter, or 4.3 each side), a
+  margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
+  document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
+  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15).
 
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
@@ -1023,5 +1054,6 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the print and chart commands, and of the window commands MOVE and SIZE of a chart: a function macro that
-  uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
+  not above: PRINT and PRINTER.SETUP, the chart commands, and of the window commands MOVE and SIZE of a chart: a
+  function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
+* The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).

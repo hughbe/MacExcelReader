@@ -337,7 +337,9 @@ byte for byte as Excel 1.00 records it (checked against pictures cut out of the 
 the header and footer and whether headings and gridlines print. A sheet with none prints with Page Setup's
 defaults: header `&f`, footer `Page &p`, margins 0.75, 0.75, 1 and 1 inch, headings and gridlines on, and the
 ImageWriter driver's own record: US Letter at 80 dots per inch across and 72 down, page (0, 0, 752, 640) on paper
-(−36, −20, 756, 660). The ImageWriter on Excel 1.00's Data disk offers, in its part of the Page Setup dialog:
+(−36, −20, 756, 660). Excel holds no record of its own: the Printing Manager's glue it links asks the driver's `PDEF`
+code for one, so the record's first word is the driver's version, 2 for the ImageWriter driver of Excel 1.00's Data
+disk and 3 for the one on the Excel 1.04 disk (`Print Commands` 1.5), the rest the same. The ImageWriter on Excel 1.00's Data disk offers, in its part of the Page Setup dialog:
 
 | Paper and options | Printer's dots per inch | Page | Paper | Paper's dots per inch | Preview scale |
 |---|---|---|---|---|---|
@@ -357,9 +359,9 @@ percent reduction lays the page out at twice the dots, which the preview convert
 half the size on the same paper.
 
 **Where things go** (`51.3d`, `51.14`). The paper's resolution is its size over its size in 1/120 inch (the record's
-`iPageH` and `iPageV`): 80 × 72 for the ImageWriter. Each margin is inches × that resolution, rounded to the
-nearest dot (halves to even: 0.30625 inch is 24 dots across, 0.3125 is 22 down) and at least 0, and the
-**printable rectangle** is the paper less the margins, within the page: (36, 40, 684, 600) by default. The header
+`iPageH` and `iPageV`): 80 × 72 for the ImageWriter. Each margin is inches × that resolution, truncated to
+whole dots (0.79 inch is 56 dots down, 0.31 is 24 across: `Print Commands` PS28, PS29) and at least 0, and the
+**printable rectangle** is the paper less the margins, within the page: (36, 40, 684, 600) by default, which Page Setup also stores (spec §14). The header
 and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page, (0, 40, 720, 600)
 whatever the margins.
 

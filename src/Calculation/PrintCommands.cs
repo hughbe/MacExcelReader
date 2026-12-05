@@ -1,0 +1,252 @@
+namespace MacExcelReader;
+
+/// <summary>
+/// The print commands (docs/Calculation.md, "Print commands"; `Print Commands`): manual page breaks, the print area and
+/// titles, and Page Setup.
+/// </summary>
+internal sealed partial class CommandSession
+{
+    /// <summary>
+    /// SET.PAGE.BREAK() (50.00 in 1.00): a manual page break above the active cell and one left of it, kept in order
+    /// and once each; none above row 1 or left of column A (`Print Commands` PB01–PB09).
+    /// </summary>
+    private Operand SetPageBreak(ExcelCalculator? active)
+    {
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        var (document, cell) = (active.Document, Runner.ActiveCell);
+        if (cell.Row > 0)
+        {
+            AddBreak(document.RowPageBreaks, (ushort)(cell.Row - 1));
+        }
+
+        if (cell.Column > 0)
+        {
+            AddBreak(document.ColumnPageBreaks, (byte)(cell.Column - 1));
+        }
+
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+
+        static void AddBreak<T>(List<T> breaks, T before)
+        {
+            int at = breaks.BinarySearch(before);
+            if (at < 0)
+            {
+                breaks.Insert(~at, before);
+            }
+        }
+    }
+
+    /// <summary>
+    /// REMOVE.PAGE.BREAK() (50.01 in 1.00): removes the manual page breaks above and left of the active cell; #VALUE!
+    /// when there is neither (`Print Commands` PB10–PB13).
+    /// </summary>
+    private Operand RemovePageBreak(ExcelCalculator? active)
+    {
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        var (document, cell) = (active.Document, Runner.ActiveCell);
+        int row = cell.Row > 0 ? document.RowPageBreaks.BinarySearch((ushort)(cell.Row - 1)) : -1;
+        int column = cell.Column > 0 ? document.ColumnPageBreaks.BinarySearch((byte)(cell.Column - 1)) : -1;
+        if (row < 0 && column < 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (row >= 0)
+        {
+            document.RowPageBreaks.RemoveAt(row);
+        }
+
+        if (column >= 0)
+        {
+            document.ColumnPageBreaks.RemoveAt(column);
+        }
+
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// Moves the manual page breaks with the whole rows or columns inserted or deleted (50.06, 50.07 in 1.00): a break
+    /// goes with the row or column after it, and goes when that one is deleted. Moving cells, whole rows included, and
+    /// shifting part of a row or column move none (`Print Commands` PB14–PB27).
+    /// </summary>
+    private static void ShiftPageBreaks(ExcelDocument document, bool rows, int at, int count)
+    {
+        if (rows)
+        {
+            Shift(document.RowPageBreaks, at, count, ExcelCellGrid.MaxRows, value => value, value => (ushort)value);
+        }
+        else
+        {
+            Shift(document.ColumnPageBreaks, at, count, ExcelCellGrid.MaxColumns, value => value, value => (byte)value);
+        }
+
+        static void Shift<T>(List<T> breaks, int at, int count, int limit, Func<T, int> read, Func<int, T> write)
+        {
+            int kept = 0;
+            for (int i = 0; i < breaks.Count; i++)
+            {
+                // The break's row or column: the one after it.
+                int after = read(breaks[i]) + 1;
+                if (after >= at)
+                {
+                    if (count < 0 && after < at - count)
+                    {
+                        continue;
+                    }
+
+                    after += count;
+                    if (after >= limit)
+                    {
+                        continue;
+                    }
+                }
+
+                breaks[kept++] = write(after - 1);
+            }
+
+            breaks.RemoveRange(kept, breaks.Count - kept);
+        }
+    }
+
+    /// <summary>
+    /// SET.PRINT.AREA() (51.35 in 1.00): defines <c>Print_Area</c> as the selection, every range of it (`Print Commands`
+    /// PA01–PA05).
+    /// </summary>
+    private Operand SetPrintArea(ExcelCalculator? active)
+        => active is null ? Operand.Missing : DefinePrintName(active, PrintNames.PrintArea, Runner.Selection);
+
+    /// <summary>
+    /// SET.PRINT.TITLES() (51.36 in 1.00): defines <c>Print_Titles</c> as the selection when it can be print titles,
+    /// whole rows, whole columns or one of each; #VALUE! otherwise (`Print Commands` PT01–PT08).
+    /// </summary>
+    private Operand SetPrintTitles(ExcelCalculator? active)
+    {
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        return PrintNames.AreTitles(Runner.Selection) ? DefinePrintName(active, PrintNames.PrintTitles, Runner.Selection) : Operand.Of(ExcelError.Value);
+    }
+
+    private Operand DefinePrintName(ExcelCalculator active, string nameText, IReadOnlyList<ExcelRange> ranges)
+    {
+        var document = active.Document;
+        var name = FindName(document, nameText);
+        if (name is null)
+        {
+            name = new ExcelDefinedName(nameText);
+            document.Names.Add(name);
+        }
+
+        var text = new System.Text.StringBuilder("=");
+        for (int i = 0; i < ranges.Count; i++)
+        {
+            var range = ranges[i];
+            text.Append(i == 0 ? "" : ",").Append(Absolute(new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn)));
+        }
+
+        name.SetDefinition(text.ToString(), default, document);
+        PrintNames.Update(document);
+        Recalculate(active);
+        return Operand.Of(true);
+    }
+
+    /// <summary>
+    /// PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines) (51.04 in 1.00): sets what is given,
+    /// starting from Page Setup's defaults on a document with none, and the printable area the margins leave. #VALUE!,
+    /// changing nothing, for a margin that is negative or not a number, margins that leave no room, or headings or
+    /// gridlines that are not logical. Given gridlines also become the printer message, as the text TRUE or FALSE
+    /// (docs/ExcelBugs.md; `Print Commands` PS01–PS37).
+    /// </summary>
+    private Operand PageSetup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (headerArgument, footerArgument, leftArgument, rightArgument, topArgument, bottomArgument, headingsArgument, gridlinesArgument) = arguments;
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        var document = active.Document;
+        var current = document.PrintSetup;
+        var setup = current is null ? ExcelPrintSetup.CreateDefault() : new ExcelPrintSetup(current.Record.ToArray())
+        {
+            Header = current.Header,
+            Footer = current.Footer,
+            PrinterMessage = current.PrinterMessage,
+        };
+
+        if (!TryText(headerArgument, out string? header) || !TryText(footerArgument, out string? footer)
+            || !TryMargin(leftArgument, setup.LeftMargin, out double left) || !TryMargin(rightArgument, setup.RightMargin, out double right)
+            || !TryMargin(topArgument, setup.TopMargin, out double top) || !TryMargin(bottomArgument, setup.BottomMargin, out double bottom)
+            || !TryLogical(headingsArgument, setup.PrintHeadings, out bool headings) || !TryLogical(gridlinesArgument, setup.PrintGridlines, out bool gridlines))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        (setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin) = (left, right, top, bottom);
+        if (!setup.UpdatePrintableArea())
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (headerArgument.IsGiven())
+        {
+            setup.Header = header;
+        }
+
+        if (footerArgument.IsGiven())
+        {
+            setup.Footer = footer;
+        }
+        (setup.PrintHeadings, setup.PrintGridlines) = (headings, gridlines);
+        if (gridlinesArgument.IsGiven())
+        {
+            setup.PrinterMessage = gridlines ? "TRUE" : "FALSE";
+        }
+
+        document.PrintSetup = setup;
+        Runner.Changed.Add(document);
+        return Operand.Of(true);
+
+        // Empty text is no header or footer.
+        bool TryText(in Operand argument, out string? text)
+        {
+            text = null;
+            if (!argument.IsGiven())
+            {
+                return true;
+            }
+
+            if (!FormulaEvaluator.TryText(e.ToValue(argument), out string value, out _))
+            {
+                return false;
+            }
+
+            text = value.Length == 0 ? null : value;
+            return true;
+        }
+
+        bool TryMargin(in Operand argument, double now, out double margin)
+        {
+            margin = now;
+            return !argument.IsGiven() || e.TryNumber(e.ToValue(argument), out margin, out _) && margin >= 0;
+        }
+
+        bool TryLogical(in Operand argument, bool now, out bool value)
+        {
+            value = now;
+            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), out value, out _);
+        }
+    }
+}

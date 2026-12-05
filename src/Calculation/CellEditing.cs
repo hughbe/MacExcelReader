@@ -574,10 +574,12 @@ internal static class CellEditing
         }
 
         int limit = rows ? document.Cells.RowCount : document.Cells.ColumnCount;
-        bandLast = Math.Min(bandLast, (rows ? document.Cells.ColumnCount : document.Cells.RowCount) - 1);
+
+        // The cells move only as far as the grid goes; references across the whole band move with them.
+        int cellsLast = Math.Min(bandLast, (rows ? document.Cells.ColumnCount : document.Cells.RowCount) - 1);
         void Move(int from, int to)
         {
-            for (int b = bandFirst; b <= bandLast; b++)
+            for (int b = bandFirst; b <= cellsLast; b++)
             {
                 var (fromRow, fromColumn) = rows ? (from, b) : (b, from);
                 var (toRow, toColumn) = rows ? (to, b) : (b, to);
@@ -601,7 +603,7 @@ internal static class CellEditing
         {
             for (int line = at; line < Math.Min(at - count, limit); line++)
             {
-                for (int b = bandFirst; b <= bandLast; b++)
+                for (int b = bandFirst; b <= cellsLast; b++)
                 {
                     Reset(document, rows ? line : b, rows ? b : line);
                 }

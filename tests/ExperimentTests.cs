@@ -2505,6 +2505,81 @@ public class ExperimentTests
             (ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.LeftColumnRightPanes, ours.RightColumnRightPanes, ours.LastWholeColumnRightPanes));
     }
 
+    public static TheoryData<string, string> PrintCommandsCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "print-commands.txt")).Where(l => !l.StartsWith('#')))
+        {
+            string name = line.Split('\t')[0];
+            data.Add("1.00", name);
+            data.Add("1.5", name);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PrintCommandsCases))]
+    public void PrintCommands_AreWhatExcelDid(string release, string name)
+    {
+        // Excel 1.00 and 1.5 set and removed page breaks, then inserted, deleted and moved cells around them; set the
+        // print area and titles and changed what they follow; and ran PAGE.SETUP with every argument, in and out of range
+        // (tests/Data/print-commands.txt). Each command gives what Excel's gave, and the page breaks, the print names and
+        // the fields worked out from them, the print record and the cells are as Excel saved them.
+        bool is15 = release == "1.5";
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "print-commands.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load(is15 ? $"Excel 1.5/Print Commands/{name} 1.5" : "Excel 1.00/Print Commands/" + name);
+        Assert.Equal(excel.ColumnPageBreaks, sheet.ColumnPageBreaks);
+        Assert.Equal(excel.RowPageBreaks, sheet.RowPageBreaks);
+        Assert.Equal(Definitions(excel), Definitions(sheet));
+        var (theirs, ours) = (excel.State, sheet.State);
+        Assert.Equal(
+            (theirs.HasPrintArea, theirs.PrintAreaIsOneRange, theirs.PrintAreaRange, theirs.PrintTitleColumnsWidth, theirs.PrintTitleRowCount),
+            (ours.HasPrintArea, ours.PrintAreaIsOneRange, ours.PrintAreaRange, ours.PrintTitleColumnsWidth, ours.PrintTitleRowCount));
+        Assert.Equal(excel.PrintSetup is null, sheet.PrintSetup is null);
+        if (excel.PrintSetup is { } expected && sheet.PrintSetup is { } actual)
+        {
+            // Page Setup's default print record comes from the printer driver, whose version leads it: 2 for the
+            // ImageWriter driver of 1.00's System, 3 for the one 1.5 ran under.
+            int version = is15 ? sizeof(ushort) : 0;
+            Assert.Equal(Convert.ToHexString(expected.PrintRecord[version..]), Convert.ToHexString(actual.PrintRecord[version..]));
+            Assert.Equal(
+                (expected.Header, expected.Footer, expected.PrinterMessage, expected.LeftMargin, expected.RightMargin, expected.TopMargin, expected.BottomMargin),
+                (actual.Header, actual.Footer, actual.PrinterMessage, actual.LeftMargin, actual.RightMargin, actual.TopMargin, actual.BottomMargin));
+            Assert.Equal(
+                (expected.PrintHeadings, expected.PrintGridlines, expected.PrintableArea, expected.TtyLeftMargin, expected.TtyPrintWidth, expected.TtyTopMargin, expected.TtyPrintLength),
+                (actual.PrintHeadings, actual.PrintGridlines, actual.PrintableArea, actual.TtyLeftMargin, actual.TtyPrintWidth, actual.TtyTopMargin, actual.TtyPrintLength));
+        }
+
+        AssertSameCells(excel, sheet);
+        for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
+        {
+            Assert.Equal(excel.State.GetColumnWidth(column), sheet.State.GetColumnWidth(column));
+        }
+
+        static string[] Definitions(ExcelDocument document) => [.. document.Names.Select(n => n.Name + "=" + n.GetDefinitionText(document))];
+    }
+
     [Fact]
     public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
     {

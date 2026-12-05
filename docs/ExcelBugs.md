@@ -315,3 +315,13 @@ Seen in Excel 1.5 under MAME, December 2026 (`Split Panes` SP05).
 start at, then gives #VALUE! for a negative row count (`0f.47` in 1.5) without splitting: `SPLIT(2,-1)` on an
 unsplit window leaves it unsplit but its right panes starting at column C, where a later split down shows them from.
 The runner does the same.
+
+## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).
+
+`PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` takes its eighth argument for the Print
+Gridlines box and also stores it, as the text `TRUE` or `FALSE`, as the printer message, the set-up string Excel
+sends a TTY printer (spec §14): `PAGE.SETUP(,,,,,,1,0)` turns gridlines off and saves the message `FALSE`. With the
+eighth argument left out the message stays as it was. The code that hands a macro's arguments to Page Setup's dialog
+items (`51.04`, `51.09` in 1.00) has not been read for the cause. The runner does the same.

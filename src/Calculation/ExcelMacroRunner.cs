@@ -753,7 +753,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.ShowClipboard or FunctionNumber.Vline or FunctionNumber.Hline or FunctionNumber.Vpage or
             FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
-            FunctionNumber.FreezePanes;
+            FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
+            FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -966,6 +967,16 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Split(e, arguments);
             case FunctionNumber.FreezePanes:
                 return FreezePanes(e, arguments);
+            case FunctionNumber.SetPageBreak:
+                return SetPageBreak(active);
+            case FunctionNumber.RemovePageBreak:
+                return RemovePageBreak(active);
+            case FunctionNumber.SetPrintArea:
+                return SetPrintArea(active);
+            case FunctionNumber.SetPrintTitles:
+                return SetPrintTitles(active);
+            case FunctionNumber.PageSetup:
+                return PageSetup(e, arguments, active);
             default:
                 return Operand.Missing;
         }
@@ -1404,6 +1415,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
         }
 
+        PrintNames.Update(document);
         Recalculate(active);
         return Operand.Of(true);
     }
@@ -1424,6 +1436,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         name.Definition = ReadOnlyMemory<byte>.Empty;
+        PrintNames.Update(active.Document);
         Recalculate(active);
         return Operand.Of(true);
     }
@@ -1518,7 +1531,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         var done = CellEditing.Paste(source, range, Runner.Selection[0], cut);
         if (cut)
         {
+            // Moving cells moves the names' references, the print names' among them (4e.04 in 1.00).
             Runner.Clipboard = null;
+            PrintNames.Update(active.Document);
         }
 
         return Done(active, done);
@@ -1566,7 +1581,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         int bandFirst, bandLast;
         if (wholeRows || wholeColumns)
         {
-            rows = wholeRows;
+            // The whole sheet is whole columns (4d.07 in 1.00; `Print Commands` PB27).
+            rows = !wholeColumns;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
         else if (shiftArgument.IsGiven() && e.TryNumber(e.ToValue(shiftArgument), out double shift, out _)
@@ -1588,10 +1604,17 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Done(active, outcome);
         }
 
-        if (wholeColumns && !wholeRows)
+        if (wholeRows || wholeColumns)
         {
-            ShiftColumnWidths(active.Document.State, at, insert ? count : -count);
+            if (!rows)
+            {
+                ShiftColumnWidths(active.Document.State, at, insert ? count : -count);
+            }
+
+            ShiftPageBreaks(active.Document, rows, at, insert ? count : -count);
         }
+
+        PrintNames.Update(active.Document);
 
         // Inserting or deleting recalculates every formula, even when it moves nothing (`Recalculation` SI1–SM1).
         Runner.RecalculateAll(active.Document);

@@ -36,6 +36,18 @@ internal static class Arguments
         sixth = At(arguments, 5);
     }
 
+    public static void Deconstruct(this ReadOnlySpan<Operand> arguments, out Operand first, out Operand second, out Operand third, out Operand fourth, out Operand fifth, out Operand sixth, out Operand seventh)
+    {
+        (first, second, third, fourth, fifth, sixth) = arguments;
+        seventh = At(arguments, 6);
+    }
+
+    public static void Deconstruct(this ReadOnlySpan<Operand> arguments, out Operand first, out Operand second, out Operand third, out Operand fourth, out Operand fifth, out Operand sixth, out Operand seventh, out Operand eighth)
+    {
+        (first, second, third, fourth, fifth, sixth, seventh) = arguments;
+        eighth = At(arguments, 7);
+    }
+
     // Whether an argument was given: present and not left empty.
     public static bool IsGiven(this in Operand argument) => argument.Kind != OperandKind.Missing;
 

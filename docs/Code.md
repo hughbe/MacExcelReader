@@ -101,6 +101,10 @@ release is given.
 * `3f.04`: …FFFF Head of the list of all tables
 * `1d.06`: …0x03C word Used when a table is unlinked
 * `17.16`, `23.01`: …Pointer used by the print-title and print code
+* `51.39`: …Cached: 1 if `Print_Area` refers to cells
+* `51.37`: …the sum of the widths of `Print_Titles`'s whole columns
+* `51.39`: …Cached: 1 if the print area is one range
+* `51.38`, `51.39`: …are all derived from the `Print_Area` and `Print_Titles` names
 * `10.0b`: …the file's values until then (only New clears them
 * `46.06`: …into a scratch buffer and drops them
 * `09.1c`: …It also recomputes the font metrics at 0x248–0x254

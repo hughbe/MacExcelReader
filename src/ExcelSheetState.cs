@@ -416,6 +416,38 @@ public sealed class ExcelSheetState
     /// <summary>Gets the cached height of the standard font's line, ascent plus descent (0x24A).</summary>
     public ushort CachedLineHeight => GetWord(LineHeightOffset);
 
+    /// <summary>
+    /// Gets or sets whether the <c>Print_Area</c> name refers to cells (0x262, spec §6), which Excel works out again
+    /// whenever a name or a column width changes.
+    /// </summary>
+    public bool HasPrintArea { get => GetWord(0x262) != 0; set => SetWord(0x262, (ushort)(value ? 1 : 0)); }
+
+    /// <summary>
+    /// Gets or sets the width in pixels of the print-title columns (0x264): the columns of <c>Print_Titles</c>'s whole
+    /// columns, or 0.
+    /// </summary>
+    public ushort PrintTitleColumnsWidth { get => GetWord(0x264); set => SetWord(0x264, value); }
+
+    /// <summary>Gets or sets the number of print-title rows (0x26A): the rows of <c>Print_Titles</c>'s whole rows, or 0.</summary>
+    public ushort PrintTitleRowCount { get => GetWord(0x26A); set => SetWord(0x26A, value); }
+
+    /// <summary>Gets or sets whether the print area is one range (0x26C), the one <see cref="PrintAreaRange"/> holds.</summary>
+    public bool PrintAreaIsOneRange { get => GetWord(0x26C) != 0; set => SetWord(0x26C, (ushort)(value ? 1 : 0)); }
+
+    /// <summary>
+    /// Gets or sets the print area's range when it is one (0x26E): kept from the last print area of one range otherwise.
+    /// </summary>
+    public ExcelRange PrintAreaRange
+    {
+        get => new(GetWord(0x26E), RawData[0x272], GetWord(0x270), RawData[0x273]);
+        set
+        {
+            SetWord(0x26E, (ushort)value.FirstRow);
+            SetWord(0x270, (ushort)value.LastRow);
+            SetWord(0x272, (ushort)(value.FirstColumn << 8 | value.LastColumn));
+        }
+    }
+
     // The extent words as stored (spec §6.1): rows and columns of cells, and whether a blank margin follows them.
     internal int GridRows => GetWord(LastRowOffset);
 

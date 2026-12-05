@@ -598,6 +598,8 @@ sealed class DumpCommand : Command<FileSettings>
             .Where(c => state.GetColumnWidth(c) != 75)
             .Select(c => $"{ExcelCellAddress.ColumnName(c)}={state.GetColumnWidth(c)}");
         settingsTable.AddRow("Column widths", "75 except " + (string.Join(", ", widths) is { Length: > 0 } w ? w : "(none)"));
+        settingsTable.AddRow("Cached print area", !state.HasPrintArea ? "none" : state.PrintAreaIsOneRange ? $"one range, {state.PrintAreaRange}" : "several ranges");
+        settingsTable.AddRow("Cached print titles", $"{state.PrintTitleRowCount} rows, columns {state.PrintTitleColumnsWidth} pixels wide");
         AnsiConsole.Write(settingsTable);
 
         if (document.HasExternalDocumentTable && document.ExternalDocuments.Count == 0)
@@ -653,6 +655,9 @@ sealed class DumpCommand : Command<FileSettings>
             table.AddRow("Printer message", Program.Escape(print.PrinterMessage ?? "(none)"));
             table.AddRow("Margins (inches)", string.Create(CultureInfo.InvariantCulture, $"left {print.LeftMargin}, right {print.RightMargin}, top {print.TopMargin}, bottom {print.BottomMargin}"));
             table.AddRow("Print headings / gridlines", $"{Program.YesNo(print.PrintHeadings)} / {Program.YesNo(print.PrintGridlines)}");
+            var (top, left, bottom, right) = print.PrintableArea;
+            table.AddRow("Printable area", $"top {top}, left {left}, bottom {bottom}, right {right}");
+            table.AddRow("TTY settings", $"left margin {print.TtyLeftMargin}, width {print.TtyPrintWidth}, top margin {print.TtyTopMargin}, length {print.TtyPrintLength}");
             AnsiConsole.Write(table);
         }
         else

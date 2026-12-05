@@ -18,6 +18,41 @@ public sealed class ExcelPrintSetup
     }
 
     /// <summary>
+    /// Creates the print setup Page Setup gives a document that has none (docs/Display.md, "Printing and Print
+    /// Preview"): the ImageWriter driver's US Letter record, margins of 0.75, 0.75, 1 and 1 inch, headings and
+    /// gridlines printed, header <c>&amp;f</c> and footer <c>Page &amp;p</c>, and the TTY settings 9, 80, 4 and 57
+    /// (`Print Commands` PS02).
+    /// </summary>
+    public static ExcelPrintSetup CreateDefault()
+    {
+        var setup = new ExcelPrintSetup();
+        setup.SetPrintRecord(Rendering.ExcelPrintPreview.DefaultPrintRecord);
+        (setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin) = (0.75, 0.75, 1, 1);
+        setup.PrintHeadings = setup.PrintGridlines = true;
+        (setup.TtyLeftMargin, setup.TtyPrintWidth, setup.TtyTopMargin, setup.TtyPrintLength) = (9, 80, 4, 57);
+        (setup.Header, setup.Footer) = ("&f", "Page &p");
+        setup.UpdatePrintableArea();
+        return setup;
+    }
+
+    /// <summary>
+    /// Sets the printable area (offset 102) to what the margins leave on the print record's paper, within its page, as
+    /// Page Setup does: each margin truncated to the paper's dots (`Print Commands` PS01, PS28–PS30).
+    /// </summary>
+    /// <returns>False, leaving the area as it was, when the margins leave no room: Page Setup refuses them.</returns>
+    public bool UpdatePrintableArea()
+    {
+        var area = Rendering.ExcelPrintLayout.PrintableRect(PrintRecord, LeftMargin, RightMargin, TopMargin, BottomMargin);
+        if (area.Top >= area.Bottom || area.Left >= area.Right)
+        {
+            return false;
+        }
+
+        PrintableArea = ((short)area.Top, (short)area.Left, (short)area.Bottom, (short)area.Right);
+        return true;
+    }
+
+    /// <summary>
     /// Creates a print setup from a raw 122-byte record.
     /// </summary>
     public ExcelPrintSetup(byte[] record)
