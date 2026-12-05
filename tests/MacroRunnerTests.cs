@@ -302,4 +302,26 @@ public class MacroRunnerTests
         Assert.All(jobs, job => Assert.False(job.Preview));
         Assert.Equal(Rendering.ExcelPrintPreview.GetPagePicture(sheet, 2, new() { Title = "Worksheet1", Time = jobs[0].Time }), jobs[0].GetPicture(jobs[0].Pages[0]));
     }
+
+    [Fact]
+    public void Print_HandsTheHostTheActiveChartsPage()
+    {
+        // A chart prints on one page whatever PRINT's range, every copy its page 1 (51.07, 51.34 in 1.00); the host draws
+        // it with the System's fonts.
+        var (runner, sheet) = Build("=SELECT(!$A$1:$B$3)", "=NEW(2)", "=PRINT(2,5,9,3)", "=RETURN()");
+        sheet.Cells["A2"].SetNumber(20);
+        sheet.Cells["B1"].SetNumber(30);
+        sheet.Cells["B2"].SetNumber(40);
+        runner.Windows.Add("Sales");
+        var jobs = new List<ExcelPrintJob>();
+        runner.Print = jobs.Add;
+        Assert.True(runner.Run("Go"));
+        var job = Assert.Single(jobs);
+        Assert.Same(runner.ActiveChart, job.Chart);
+        Assert.Null(job.Document);
+        Assert.Equal(1, Assert.Single(job.Pages).Number);
+        Assert.Equal(3, job.Copies);
+        Assert.Equal("Chart1", job.Title);
+        Assert.Throws<InvalidOperationException>(() => job.GetPicture(job.Pages[0]));
+    }
 }

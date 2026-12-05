@@ -1059,8 +1059,12 @@ case but for the printer driver's version in a new print record, docs/Display.md
     3 of three, `PRINT(2,2,3,1,FALSE,TRUE)` from "Preview: Page 2" to 3, and a range past the last page, pages 5 to 9,
     nothing at all; each gives TRUE, closed with Cancel. The pictures in Excel's memory were the library's byte for
     byte (`Print Macro`).
+  * A chart prints on one page whatever the range (`51.34`): each copy the header, the chart and the footer, page 1
+    (Display, "Printing a chart"). Print Preview refuses a chart with an alert (`0x1D2` in 1.00).
   * The runner hands the pages to the host's `Print` as an `ExcelPrintJob`: the pages, copies, feed, whether it is a
-    preview, and each page's picture. A range with no pages hands nothing.
+    preview, and each page's picture. A range with no pages hands nothing. A chart's job has its `Chart` and one page,
+    whose picture `GetChartPicture` draws with the System's fonts; the runner does not carry out PRINT's preview of a
+    chart.
 
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less

@@ -665,6 +665,20 @@ Last, `37.03` saves how far the plot area's upper edge lies below the room the b
 word 6): the legend's and the labels' room above the plot area, or 0 when the plot area reaches the title's room. All
 325 charts Excel 1.00 saved that the library lays out as saved give it back (`ChartLayout.GapAbovePlot`).
 
+**What the drawing leaves.** Excel saves the layout it last drew with: the chart and plot areas and the margins, the
+gap above the plot area, both axes' tick lengths, where each axis's line stands (`37.02`, `37.22`, from the crossing
+settings), the automatic scales (above), and the boxes of the titles and the legend, placed as they are drawn. The
+title stands as "Labels and titles" (below) puts it, with its position code 5. An axis title beside the plot area is
+centred on it up and down, 20 twips right of the room's left edge; one below it is centred across it, 20 twips above
+the room's foot. The legend (`57.04`, `57.05`) stands in the room it took: at the bottom centred across that room
+with its foot 20 twips and its shadow up; at the top centred across it at its top; in the corner or on the right at the
+room's top, its shadow and 20 twips in from the room's right edge. Then a legend at the top or bottom no wider than
+the plot area is centred across the plot area, and one on the right no taller than it is centred on it up and down;
+the box is kept within the chart area. Laid out and written back so, all 326 charts Excel 1.00 saved without an
+overlay come out byte for byte as saved (`ChartDocument.UpdateLayout`, `UpdateLayout_SavesWhatExcelSaves`). The
+library leaves a pie chart, and one without series, as it is, and lays out only the main chart of one with an
+overlay.
+
 ## Drawing a chart
 
 Excel 1.00 draws a chart in twips and maps each point to the window's pixels as it goes (`32.04`): across, a twip
@@ -888,8 +902,8 @@ captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixe
 
 Excel 1.00 prints a chart, and COPY.CHART(2) copies it as shown when printed, by drawing it once in the printer's
 dots (`30.21` from the print code `51.34`; `5a.0c`, which calls the print code itself, `51.28`, for COPY.CHART). Print
-Preview refuses a chart with an alert (`0x1D2`, `0x1C7` in 1.5), so a chart's printed drawing is seen only on paper
-or in COPY.CHART(2)'s picture (`Copy Printed Title`).
+Preview refuses a chart with an alert (`0x1D2`, `0x1C7` in 1.5; `51.07` in 1.00), so a chart's printed drawing is
+seen only on paper or in COPY.CHART(2)'s picture (`Copy Printed Title`).
 
 **The page.** A chart's page setup (spec §16.6) gives the print record, the margins and Fit to Page. A chart without
 one prints with Page Setup's defaults (`51.16`): the ImageWriter, US Letter, margins of 0.75 inch left and right and
@@ -925,6 +939,21 @@ pixels, the 20 twips beside an axis title and the legend, a 0's width in the sma
 (`ChartDocument.LayOut` with a `ChartPrinting`). Titles are placed from that layout as the chart is drawn (`33.05`,
 above).
 
+**The drawing** is the screen's ("Drawing a chart", above) in the rectangle's dots, with the same QuickDraw calls, so
+COPY.CHART(2)'s picture records them: the clip, each axis's line and ticks, each column filled and framed, then each
+label in turn, clipped to its box (the box mapped and 19 twips more each way), erased in white and drawn in its
+printed font. A label beside an axis is centred on its tick as `33.08` centres a box, its foot half its height
+below, rounded down; a label's box is its text's width, italic's extra and two dots, as twips, and its line is
+centred in the box's dots less one each side. Laid out for the printer and recorded so, `Copy Printed Title` comes
+out as Excel's picture byte for byte (`ChartRenderer.GetPrintedPicture`; `RenderPrinted` draws it as a bitmap, a
+pixel a dot). Pie slices, areas and other polygons are drawn but not recorded.
+
+**The page** (`51.34`). Printing a chart prints each copy on a page of its own, whatever pages PRINT asks for: the
+header, then the chart in its rectangle, then the footer, each band drawn as a sheet's are ("Printing and Print
+Preview", above) but in the application font at its default size, Geneva 12, which Excel sets before each. Page
+Setup's defaults (`51.16`) give a chart the header `&f` and footer `Page &p`, and the page number is 1 on every copy
+(`ChartRenderer.GetPrintedPage`). A macro's PRINT hands the host that page (`ExcelPrintJob.GetChartPicture`).
+
 **COPY.CHART(2)** then lays the chart out again (`5a.0c`) with the printer's dots still mapped onto the twips but the
 fonts at their own sizes and the legend key at its screen scale, and leaves it so: Excel saves that layout, 2949 by
 5137 twips of plot area where the screen's is 2773 by 5061 (`Copy Chart As Printed`), and the 12 `Copy Printed`
@@ -936,10 +965,8 @@ Column`).
 
 ## Open questions
 
-* How Excel's printed drawing places the value axis: in `Copy Printed Title`'s picture the plot area's left edge and
-  foot lie about a dot from where the library's printed layout puts them (x 55 and y 244 in the picture), with the
-  fonts' widths and heights agreeing. Until that is settled the library does not draw a printed chart, and the runner
-  prints no chart.
+* What the printed page of a chart holds beyond what the code shows: Print Preview refuses charts, so no printed page
+  has been captured, and the page the library records is read from `51.34` and the `Copy Printed Title` drawing.
 * Why a chart's page setup, once Excel has printed or copied the chart as printed without one, has margins of 1, 9,
   0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
   chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the

@@ -45,6 +45,105 @@ public static class ChartRenderer
         return bitmap;
     }
 
+    /// <summary>
+    /// Records a chart as Excel 1.00 draws it for the printer, as the QuickDraw picture COPY.CHART(2) puts on the
+    /// Clipboard (docs/Display.md, "Printing a chart"): the chart laid out for the printer (<see
+    /// cref="ChartDocument.UpdateLayout(MacFontSet, ChartPrinting, ExcelVersion)"/>, on a copy) and drawn in the dots of
+    /// <see cref="ChartPrinting.Rectangle"/>, its fonts at the sizes <see cref="ChartPrinting.FontSize"/> gives. The
+    /// picture's frame is the rectangle moved to 0, 0.
+    /// </summary>
+    /// <param name="document">The chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">The printer and page, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release that draws it.</param>
+    public static byte[] GetPrintedPicture(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        var (_, picture) = DrawPrinted(document, fonts, printing, version);
+        return picture;
+    }
+
+    /// <summary>
+    /// Draws a chart as Excel 1.00 prints it (docs/Display.md, "Printing a chart"), one pixel of the bitmap a printer
+    /// dot: the picture of <see cref="GetPrintedPicture"/>, as the printer draws it.
+    /// </summary>
+    /// <param name="document">The chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">The printer and page, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release that draws it.</param>
+    public static MonoBitmap RenderPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        var (bitmap, _) = DrawPrinted(document, fonts, printing, version);
+        return bitmap;
+    }
+
+    /// <summary>
+    /// Records the page Excel 1.00 prints for a chart (<c>51.34</c>; docs/Display.md, "Printing a chart") as a QuickDraw
+    /// picture framed by the print record's page rectangle, in the printer's dots: the header in the application font
+    /// at its default size, the chart drawn as <see cref="GetPrintedPicture"/> draws it in <see
+    /// cref="ChartPrinting.Rectangle"/>, then the footer. Excel prints a chart on one page, so <c>&amp;p</c> is 1.
+    /// </summary>
+    /// <param name="document">The chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">The printer and page, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="title">The window title the header and footer print for <c>&amp;f</c>.</param>
+    /// <param name="time">The time they print for <c>&amp;d</c> and <c>&amp;t</c>.</param>
+    /// <param name="version">The release that draws it.</param>
+    public static byte[] GetPrintedPage(ChartDocument document, MacFontSet fonts, ChartPrinting printing, string title, DateTime time, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var recorder = new PictureRecorder();
+        var (page, paper, horizontal, vertical) = ExcelPrintLayout.Geometry(printing.PrintRecord);
+
+        // 51.34 sets the application font at size 0, Geneva 12, before the header and again before the footer, which
+        // go where a sheet's do.
+        ArgumentNullException.ThrowIfNull(fonts);
+        var font = fonts.GetFont(Geneva, DefaultFontSize);
+        var headerFooter = new PrintHeaderFooter(paper.Inset(horizontal * 3 / 4, vertical / 2).Intersect(page), font?.Ascent ?? 0, font?.Descent ?? 0,
+            DefaultFontSize, (text, face) => font?.MeasureText(text, (face & 1) != 0) ?? 0);
+        recorder.TextFont(ApplicationFont);
+        recorder.TextSize(0);
+        headerFooter.Draw(recorder, printing.Header, true, 1, title, time);
+        var (top, left, _, _) = printing.Rectangle;
+        recorder.SetOrigin(left, top);
+        DrawPrinted(document, fonts, printing, version, recorder);
+        recorder.SetOrigin(0, 0);
+        recorder.TextFont(ApplicationFont);
+        recorder.TextSize(0);
+        headerFooter.Draw(recorder, printing.Footer, false, 1, title, time);
+        return recorder.ToPicture(page);
+    }
+
+    // The application font, Geneva, and the size 0 stands for.
+    private const int ApplicationFont = 1, Geneva = 3, DefaultFontSize = 12;
+
+    private static (MonoBitmap Bitmap, byte[] Picture) DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version)
+    {
+        var recorder = new PictureRecorder();
+        var bitmap = DrawPrinted(document, fonts, printing, version, recorder);
+        return (bitmap, recorder.ToPicture(new QdRect(0, 0, bitmap.Height, bitmap.Width)));
+    }
+
+    private static MonoBitmap DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version, PictureRecorder recorder)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(fonts);
+        ArgumentNullException.ThrowIfNull(printing);
+        var copy = ChartDocument.Read(document.ToArray());
+        copy.NumberFormatSource = document.NumberFormatSource;
+        copy.UpdateLayout(fonts, printing.Device, version);
+        var (top, left, bottom, right) = printing.Rectangle;
+        int width = Math.Max(1, right - left), height = Math.Max(1, bottom - top);
+        var bitmap = new MonoBitmap(width, height);
+        var canvas = new Canvas(bitmap, 0, 0, width, height, copy.ChartWidth, copy.ChartHeight) { Recorder = recorder };
+        new ChartPainter(copy, copy.MainChart, fonts, canvas, version, printing.Device).Paint();
+        if (copy.OverlayChart is { } overlay && copy.GetSeries(overlay).Count > 0)
+        {
+            new ChartPainter(copy, overlay, fonts, canvas, version, printing.Device).Paint();
+        }
+
+        return bitmap;
+    }
+
     // The window's content size, from the chart file's window block (spec §16.1): its size words.
     private static (int Width, int Height) WindowSize(ChartDocument document)
     {
@@ -104,7 +203,26 @@ public static class ChartRenderer
         private static readonly (int, int, int, int) NoClip = (int.MinValue / 2, int.MinValue / 2, int.MaxValue / 2, int.MaxValue / 2);
 
         /// <summary>Clips what follows to a rectangle, or (with no rectangle) stops clipping.</summary>
-        public void Clip((int Left, int Top, int Right, int Bottom)? clip) => _clip = clip ?? NoClip;
+        public void Clip((int Left, int Top, int Right, int Bottom)? clip)
+        {
+            _clip = clip ?? NoClip;
+            if (Recorder is { } recorder)
+            {
+                var (left, top, right, bottom) = clip ?? Unclipped;
+                recorder.ClipRect(new QdRect(top, left, bottom, right));
+            }
+        }
+
+        /// <summary>A port that records each QuickDraw call the canvas is given, as Excel's drawing makes it.</summary>
+        public PictureRecorder? Recorder { get; init; }
+
+        /// <summary>The clip a recorded drawing has when the canvas does not clip: the chart area's rectangle.</summary>
+        public (int Left, int Top, int Right, int Bottom) Unclipped { get; set; }
+
+        // How deep the canvas is in one of its own calls, which record themselves and not the calls they make.
+        private int _inner;
+
+        private PictureRecorder? Recording => _inner == 0 ? Recorder : null;
 
         private bool Clipped(ref int left, ref int top, ref int right, ref int bottom)
         {
@@ -117,6 +235,7 @@ public static class ChartRenderer
 
         public void Fill(int left, int top, int right, int bottom, bool black)
         {
+            Recording?.FillRect(new QdRect(top, left, bottom, right), black ? PictureRecorder.Black : PictureRecorder.White);
             if (!Clipped(ref left, ref top, ref right, ref bottom))
             {
                 _bitmap.FillRect(_x + left, _y + top, _x + right, _y + bottom, black);
@@ -131,14 +250,23 @@ public static class ChartRenderer
                 return;
             }
 
+            if (Recording is { } recorder)
+            {
+                recorder.PenNormal();
+                recorder.FrameRect(new QdRect(top, left, bottom, right));
+            }
+
+            _inner++;
             Fill(left, top, right, top + 1, true);
             Fill(left, bottom - 1, right, bottom, true);
             Fill(left, top, left + 1, bottom, true);
             Fill(right - 1, top, right, bottom, true);
+            _inner--;
         }
 
         public void Pattern(int left, int top, int right, int bottom, ulong pattern)
         {
+            Recording?.FillRect(new QdRect(top, left, bottom, right), pattern);
             if (!Clipped(ref left, ref top, ref right, ref bottom))
             {
                 _bitmap.FillPattern(_x + left, _y + top, _x + right, _y + bottom, pattern, -_x, -_y);
@@ -188,6 +316,21 @@ public static class ChartRenderer
         public (int Width, int Height) PenSize { get; set; } = (1, 1);
 
         public void Line(int x1, int y1, int x2, int y2, ulong pen = Solid)
+        {
+            if (Recording is { } recorder)
+            {
+                recorder.PenSize(PenSize.Width, PenSize.Height);
+                recorder.PenPat(pen);
+                recorder.MoveTo(x1, y1);
+                recorder.LineTo(x2, y2);
+            }
+
+            _inner++;
+            DrawLine(x1, y1, x2, y2, pen);
+            _inner--;
+        }
+
+        private void DrawLine(int x1, int y1, int x2, int y2, ulong pen)
         {
             if (PenSize.Width <= 0 || PenSize.Height <= 0)
             {
@@ -268,6 +411,13 @@ public static class ChartRenderer
         /// only works out the region, which <see cref="ClipToRegion"/> then clips lines to.
         /// </summary>
         public void FillPolygon(ReadOnlySpan<(int X, int Y)> points, ulong? pattern)
+        {
+            _inner++;
+            FillPolygonCore(points, pattern);
+            _inner--;
+        }
+
+        private void FillPolygonCore(ReadOnlySpan<(int X, int Y)> points, ulong? pattern)
         {
             _region = new List<(int Y, int Left, int Right)>();
             if (points.Length < 3)
@@ -390,6 +540,13 @@ public static class ChartRenderer
         /// fixed point from its slope.
         /// </summary>
         public void Arc(int left, int top, int right, int bottom, int startAngle, int arcAngle, bool hollow, ulong pattern)
+        {
+            _inner++;
+            ArcCore(left, top, right, bottom, startAngle, arcAngle, hollow, pattern);
+            _inner--;
+        }
+
+        private void ArcCore(int left, int top, int right, int bottom, int startAngle, int arcAngle, bool hollow, ulong pattern)
         {
             int width = right - left, height = bottom - top;
             if (width <= 0 || height <= 0 || arcAngle == 0)
@@ -551,7 +708,19 @@ public static class ChartRenderer
         private static int FixRatio(int numerator, int denominator) => (int)(((long)numerator << 16) / denominator);
 
         public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic = false)
-            => font.DrawText(_bitmap, _x + x, _y + baseline, text, bold, italic);
+        {
+            int width = font.DrawText(_bitmap, _x + x, _y + baseline, text, bold, italic);
+            if (Recording is { } recorder)
+            {
+                recorder.TextFont(font.Family);
+                recorder.TextSize(font.Size);
+                recorder.TextFace((bold ? 1 : 0) | (italic ? 2 : 0));
+                recorder.MoveTo(x, baseline);
+                recorder.DrawText(text, width);
+            }
+
+            return width;
+        }
     }
 
     // Draws one chart (the main chart or the overlay) into the canvas.
@@ -565,6 +734,9 @@ public static class ChartRenderer
 
         public void Paint()
         {
+            // Excel draws the chart clipped to the chart area's rectangle (31.03).
+            canvas.Unclipped = AreaRectangle(document.MainChart.ChartArea.Box);
+            canvas.Clip(null);
             if (chart.Type == ChartType.Pie)
             {
                 _engine = new ChartLayoutEngine(document, chart, fonts, version, device);
@@ -607,7 +779,7 @@ public static class ChartRenderer
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
                         text.Area.Border.Pattern != ChartPattern.None ? PenSize(text.Area.Border.Weight).Width : 0,
-                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White));
+                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White), WrapRoom(text));
                 }
 
                 titled |= text.Kind == ChartTextKind.ChartTitle;
@@ -627,8 +799,23 @@ public static class ChartRenderer
                 var border = chart.ChartArea.Border;
                 int inset = border.Pattern != ChartPattern.None ? ((int)border.Weight + 2) * ScreenPixel : 0;
                 var box = new ChartBox((short)(area.Height - inset - boxHeight), (short)(plot.Left + (plot.Width - boxWidth) / 2), (short)boxHeight, (short)boxWidth);
-                DrawTextBox(series[0].Name, box, style, ChartHorizontalAlignment.Center);
+                DrawTextBox(series[0].Name, box, style, ChartHorizontalAlignment.Center, wrapRoom: device.DotsAcross(area.Width * 4 / 5));
             }
+        }
+
+        // The room, in pixels, a title's lines were wrapped in when it was laid out (37.05–37.07): four-fifths of the
+        // chart area's width for the chart title, a fifth beside the plot area or half below it for an axis title (the
+        // other for vertical text); free text wraps in its box.
+        private int WrapRoom(ChartText text)
+        {
+            int width = chart.ChartArea.Box.Width;
+            return text.Kind switch
+            {
+                ChartTextKind.ChartTitle => device.DotsAcross(width * 4 / 5),
+                ChartTextKind.ValueAxisTitle or ChartTextKind.CategoryAxisTitle
+                    => device.DotsAcross(width / (((text.Kind == ChartTextKind.ValueAxisTitle) ^ chart.IsBar ^ text.IsVertical) ? 5 : 2)),
+                _ => -1,
+            };
         }
 
         // The chart area (the main chart's) and the plot area, before anything else (31.03).
@@ -697,12 +884,20 @@ public static class ChartRenderer
         // A text object (33.1b): each line aligned a pixel inside its box, the first baseline a pixel and an ascent
         // below the top, each erasing behind itself (33.0a) unless the box is filled solid or white. Vertical text
         // stacks its characters a line apart in a column an M wide (33.09).
-        private void DrawTextBox(string content, ChartBox box, LabelFont style, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0, bool erase = true)
+        private void DrawTextBox(string content, ChartBox box, LabelFont style, ChartHorizontalAlignment alignment, bool vertical = false, ChartVerticalAlignment verticalAlignment = ChartVerticalAlignment.Top, int pen = 0, bool erase = true, int wrapRoom = -1)
+        {
+            var clip = AreaRectangle(box);
+            canvas.Clip(clip);
+            DrawTextInBox(content, box, style, alignment, vertical, verticalAlignment, pen, erase, wrapRoom, clip.Right);
+            canvas.Clip(null);
+        }
+
+        // The text of a text object, its lines as they were wrapped when the object was laid out (in its room in pixels;
+        // free text in its box), each aligned in the box's pixels.
+        private void DrawTextInBox(string content, ChartBox box, LabelFont style, ChartHorizontalAlignment alignment, bool vertical, ChartVerticalAlignment verticalAlignment, int pen, bool erase, int wrapRoom, int clipRight)
         {
             var (font, bold, italic) = style;
             var (left, top) = TextPoint(box.Left, box.Top + box.Height);
-            // Excel draws the text clipped to its box (33.1b in 1.00, 33.1d in 1.5), rounded out to whole pixels (38.04).
-            int clipRight = left + canvas.Across(box.Width + device.TwipsAcross(1) - 1);
 
             // A border moves the text in by its pen and narrows its room (33.1b).
             left += pen;
@@ -710,7 +905,7 @@ public static class ChartRenderer
             int inner = device.DotsAcross(box.Width) - 2 - 2 * pen;
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             Span<Range> lines = stackalloc Range[64];
-            int count = vertical ? content.Length : ChartLayoutEngine.Wrap(content, inner, style, lines).Lines;
+            int count = vertical ? content.Length : ChartLayoutEngine.Wrap(content, wrapRoom >= 0 ? wrapRoom : inner, style, lines).Lines;
             // Free text is aligned up and down in its room, the box less a pixel and the border (33.03).
             int room = canvas.Down(box.Height) - 1 - 2 * pen, textHeight = count * lineHeight;
             top += verticalAlignment switch
@@ -964,16 +1159,21 @@ public static class ChartRenderer
         {
             var font = style.Font;
             var plot = chart.PlotArea.Box;
-            var (_, boxWidth) = _engine.GetTickLabelSize(axis == ChartAxisKind.Category);
             int tick = (axis == ChartAxisKind.Value ? chart.ValueAxis : chart.CategoryAxis).TickLength;
-            var (boxLeft, _) = TextPoint(plot.Left - 2 * tick - boxWidth, 0);
-            int right = boxLeft + device.DotsAcross(boxWidth) - 1;
-            int boxHeight = device.TwipsDown(font.Ascent + font.Descent + font.Leading + 2);
-            var (_, top) = TextPoint(0, y + boxHeight / 2);
-            // The label's box is as wide as its text, trailing spaces included, and its line is centred in it by its width
-            // without them (33.1d, 33.1f), so a trailing space moves the text right by half its width.
+            // The label's box is as wide as its text, trailing spaces included, and a pixel each side, ending two tick
+            // lengths left of the plot area; its line is centred in the box's pixels by its width without them (33.1d,
+            // 33.1f), so a trailing space moves the text right by half its width.
             int whole = ChartLayoutEngine.MeasureLine(label, style), trimmed = ChartLayoutEngine.MeasureLine(label.TrimEnd(' '), style);
-            TextLine(style, right - whole - style.ItalicExtra + (whole - trimmed + 1) / 2, top + 1 + font.Ascent, label, clipRight: right + 1);
+            int boxWidth = device.TwipsAcross(whole + style.ItalicExtra + 2);
+            int boxHeight = device.TwipsDown(font.Ascent + font.Descent + font.Leading + 2);
+            // Centred on the label's place as 33.08 centres a box: half its height, truncated, below.
+            var box = new ChartBox((short)(y - boxHeight / 2), (short)(plot.Left - 2 * tick - boxWidth), (short)boxHeight, (short)boxWidth);
+            var (left, top) = TextPoint(box.Left, box.Top + boxHeight);
+            var clip = AreaRectangle(box);
+            canvas.Clip(clip);
+            int inner = device.DotsAcross(boxWidth) - 2;
+            TextLine(style, left + 1 + (inner + 1 - trimmed - style.ItalicExtra) / 2, top + 1 + font.Ascent, label, clipRight: clip.Right);
+            canvas.Clip(null);
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
@@ -995,14 +1195,20 @@ public static class ChartRenderer
                 TickLabelPosition.High => plot.Top + plot.Height + 2 * axis.TickLength + boxHeight,
                 _ => axis.LineAt - 2 * axis.TickLength,
             };
-            var (_, top) = TextPoint(0, topAt);
-            var (boxLeft, _) = TextPoint(x - device.TwipsAcross(width + 2) / 2, 0);
+            int boxWidth = device.TwipsAcross(width + 2);
+            var box = new ChartBox((short)(topAt - boxHeight), (short)(x - boxWidth / 2), (short)boxHeight, (short)boxWidth);
+            var (boxLeft, top) = TextPoint(box.Left, topAt);
+            var clip = AreaRectangle(box);
+            canvas.Clip(clip);
+            int inner = device.DotsAcross(boxWidth) - 2;
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
                 int lineWidth = ChartLayoutEngine.MeasureLine(line, style) + style.ItalicExtra;
-                TextLine(style, boxLeft + 1 + (width - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, clipRight: boxLeft + width + 2);
+                TextLine(style, boxLeft + 1 + (inner - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, clipRight: clip.Right);
             }
+
+            canvas.Clip(null);
         }
 
         // The middle of a category along the category axis: centred in its share when the value axis crosses between
@@ -1558,7 +1764,7 @@ public static class ChartRenderer
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
             var (boxLeft, boxTop) = TextPoint(left, bottom + boxHeight);
-            DrawTextBox(text, box, style, template.HorizontalAlignment);
+            DrawTextBox(text, box, style, template.HorizontalAlignment, wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
         }
 
         // 56.04: a slice's radii and edge. Each radius runs from the centre to the edge, both nudged by the pen

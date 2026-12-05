@@ -112,6 +112,107 @@ internal sealed class ChartLayoutEngine
         return new ChartLayout(area, top, left, plot, (short)tick, valueSpaces, categorySpaces, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
     }
 
+    // What the last LayOut found for the titles and the legend, which Save places: the chart title's box, each axis
+    // title's box and the edge of the room it was laid out against, and the legend's size and the room before it.
+    private Extent _titleBox;
+    private readonly (ChartText? Text, Extent Box, bool Beside, int Edge)[] _axisTitles = new (ChartText?, Extent, bool, int)[2];
+    private (int Height, int Width, Rect Room)? _legend;
+
+    /// <summary>
+    /// Writes a layout from <see cref="LayOut"/> into the chart as Excel does when it draws it: the chart and plot
+    /// areas, the margins, the gap above the plot area (37.03, 37.10), the tick lengths, where each axis's line stands
+    /// (37.02, 37.22), the legend's box (57.04, 57.05), and each title's box, placed as Excel places it when it draws the
+    /// title (33.05).
+    /// </summary>
+    internal void Save(ChartLayout layout)
+    {
+        var chart = _chart;
+        chart.ChartArea.Box = layout.ChartArea;
+        chart.DrawingMargins = ((short)layout.TopMargin, (short)layout.LeftMargin);
+        chart.PlotArea.Box = layout.PlotArea;
+        chart.GapAbovePlot = layout.GapAbovePlot;
+        chart.ValueAxis.TickLength = layout.TickLength;
+        chart.CategoryAxis.TickLength = layout.TickLength;
+        var plot = layout.PlotArea;
+        chart.CategoryAxis.LineAt = AxisLine(chart.CategoryAxis, categoryHere: true, vertical: !chart.IsBar, plot);
+        chart.ValueAxis.LineAt = AxisLine(chart.ValueAxis, categoryHere: false, vertical: chart.IsBar, plot);
+        var area = layout.ChartArea;
+        foreach (var text in chart.Texts)
+        {
+            if (text.Kind == ChartTextKind.ChartTitle && !text.IsAutomaticText && text.Text is { Length: > 0 })
+            {
+                // 33.05: centred over the plot area, its foot on the gap above it and 5% of the chart area's height up,
+                // raised by half its shadow.
+                text.HorizontalPosition = TitlePosition;
+                int shadow = Shadow(text.Area, area);
+                text.Area.Box = new ChartBox(
+                    (short)(plot.Top + plot.Height + layout.GapAbovePlot + area.Height * TitlePosition / 100 + (shadow >> 1)),
+                    (short)((2 * plot.Left + plot.Width) / 2 - (_titleBox.Width >> 1)), (short)_titleBox.Height, (short)_titleBox.Width);
+                break;
+            }
+        }
+
+        foreach (var (text, box, beside, edge) in _axisTitles)
+        {
+            if (text is null)
+            {
+                continue;
+            }
+
+            // 33.05, 33.06: a pixel in from the edge of the room it took, centred along the plot area.
+            text.Area.Box = beside
+                ? new ChartBox((short)((2 * plot.Top + plot.Height) / 2 - (box.Height >> 1)), (short)(edge + ScreenPixel), (short)box.Height, (short)box.Width)
+                : new ChartBox((short)(edge + ScreenPixel), (short)((2 * plot.Left + plot.Width) / 2 - (box.Width >> 1)), (short)box.Height, (short)box.Width);
+        }
+
+        if (_legend is { } legend)
+        {
+            chart.LegendArea.Box = LegendBox(legend.Height, legend.Width, legend.Room, plot, area);
+        }
+    }
+
+    // The position 33.05 gives a chart title: 5% of the chart area's height.
+    private const int TitlePosition = 5;
+
+    // 37.22: an axis's line, its distance from the plot area's foot or left edge along the other axis.
+    private short AxisLine(ChartAxis axis, bool categoryHere, bool vertical, ChartBox plot)
+        => (short)((vertical ? plot.Top : plot.Left) + AxisDistance(axis, categoryHere, vertical, vertical ? plot.Height : plot.Width, fromSaved: false));
+
+    // 57.04 puts the legend at the edge of the room it took: at the top of it, or in the corner and on the right its
+    // shadow and a pixel in from the right, or at the bottom its shadow and a pixel up, centred across the room; 57.05
+    // centres it along the plot area, at the top or bottom across it and on the right up and down, when it is no longer
+    // than the plot area, and keeps it on the chart area.
+    private ChartBox LegendBox(int height, int width, Rect room, ChartBox plot, ChartBox area)
+    {
+        height = Math.Min(height, area.Height);
+        int shadow = _chart.LegendArea.HasShadow ? Math.Min(area.Height, area.Width) / 40 : 0;
+        int top, left;
+        switch (_chart.LegendPosition)
+        {
+            case LegendPosition.Bottom:
+                (top, left) = (room.Bottom + shadow + ScreenPixel, (room.Left + room.Right - width) / 2);
+                break;
+            case LegendPosition.Top:
+                (top, left) = (room.Top - height, (room.Left + room.Right - width) / 2);
+                break;
+            default:
+                (top, left) = (room.Top - height, room.Right - width - shadow - ScreenPixel);
+                break;
+        }
+
+        switch (_chart.LegendPosition)
+        {
+            case LegendPosition.Bottom or LegendPosition.Top when width <= plot.Width:
+                left = (plot.Width - width) / 2 + plot.Left;
+                break;
+            case LegendPosition.Vertical when height <= plot.Height:
+                top = (plot.Height - height) / 2 + plot.Top;
+                break;
+        }
+
+        return new ChartBox((short)Math.Max(top, 0), (short)Math.Max(left, 0), (short)height, (short)width);
+    }
+
     /// <summary>The number of tick labels Excel reckoned fit, worked back from the plot area it saved.</summary>
     public int GetLabelSpacesFromSaved(bool category)
     {
@@ -223,9 +324,14 @@ internal sealed class ChartLayoutEngine
             font = title is null ? AutomaticTitleFont : GetTextFont(title);
         }
 
+        if (title is not null)
+        {
+            _titleBox = TextBox(title, content, area.Width * 4 / 5, font);
+        }
+
         int box = title is null
             ? _device.TwipsDown(Wrap(content, _device.DotsAcross(area.Width * 4 / 5), font).Lines * font.LineHeight + 2)
-            : TextBox(title, content, area.Width * 4 / 5, font).Height + Shadow(title.Area, area);
+            : _titleBox.Height + Shadow(title.Area, area);
         Shrink(ref rect, area, box + area.Height * 5 / 100, vertical: true, highSide: true);
     }
 
@@ -253,6 +359,8 @@ internal sealed class ChartLayoutEngine
         {
             (height, width) = LegendSize(area, position is LegendPosition.Vertical or LegendPosition.Corner);
         }
+
+        _legend = (height, width, rect);
 
         // The legend takes its box, its shadow (a fortieth of the chart area's smaller side) and a pixel (57.04, 38.02).
         int shadow = _chart.LegendArea.HasShadow ? Math.Min(area.Height, area.Width) / 40 : 0;
@@ -438,6 +546,7 @@ internal sealed class ChartLayoutEngine
 
         var box = TextBox(title, content, area.Width / (beside ^ title.IsVertical ? 5 : 2), GetTextFont(title));
         int shadow = Shadow(title.Area, area);
+        _axisTitles[kind == ChartTextKind.CategoryAxisTitle ? 0 : 1] = (title, box, beside, beside ? rect.Left : rect.Bottom);
         if (beside)
         {
             Shrink(ref rect, area, box.Width + shadow + ScreenPixel, vertical: false, highSide: false);

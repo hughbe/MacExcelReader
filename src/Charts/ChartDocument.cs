@@ -592,6 +592,56 @@ public sealed class ChartDocument
     }
 
     /// <summary>
+    /// Lays the main chart out as Excel 1.00 does when it draws it in its window, and writes back what Excel saves from
+    /// that drawing (docs/Display.md, "Laying out a chart"): the chart and plot areas, the margins, the gap above the
+    /// plot area, the tick lengths, the axes' lines, the automatic scales, the legend's box and the titles' boxes. A pie
+    /// chart, or one without series, is left as it is.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        UpdateLayout(fonts, ChartDevice.Screen, version);
+    }
+
+    /// <summary>
+    /// Lays the main chart out as Excel 1.00 does when it prints it (docs/Display.md, "Printing a chart"), and writes
+    /// back what that drawing leaves, as <see cref="UpdateLayout(Rendering.MacFontSet, ExcelVersion)"/> does on screen.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        ArgumentNullException.ThrowIfNull(printing);
+        UpdateLayout(fonts, printing.Device, version);
+    }
+
+    // 37.03, 37.08: the counts of labels against the provisional plot area decide the scales, from which the labels
+    // are measured and the plot area laid out.
+    internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version)
+    {
+        UpdateSharedScales();
+        var chart = MainChart;
+        if (!HasScales(chart))
+        {
+            return;
+        }
+
+        var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+        UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
+        if (chart.XScale is not null)
+        {
+            UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
+        }
+
+        var engine = new ChartLayoutEngine(this, chart, fonts, version, device);
+        engine.Save(engine.LayOut());
+    }
+
+    /// <summary>
     /// Gets the size, in twips, of the box Excel 1.00 lays out for an axis's largest tick label (<c>37.09</c>): its
     /// lines of text and widest line with a pixel of margin all round. Number labels run from the scale's minimum to its
     /// maximum in major units, in General, on one line each. Category labels wrap to a category's share of the plot

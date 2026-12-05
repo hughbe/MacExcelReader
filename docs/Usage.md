@@ -431,7 +431,9 @@ runner.Print = job =>                                      // PRINT: the pages i
 {
     for (int copy = 0; copy < job.Copies; copy++)
         foreach (ExcelPrintPage page in job.Pages)
-            Send(job.GetPicture(page));                     // the page's QuickDraw picture, as Excel draws it
+            Send(job.Chart is null
+                ? job.GetPicture(page)                      // the page's QuickDraw picture, as Excel draws it
+                : job.GetChartPicture(fonts));              // a chart's one page, drawn in the System's fonts
 };                                                         // job.Preview: Excel 1.5's preview argument
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
 Console.WriteLine(runner.ActiveCell);
@@ -634,6 +636,20 @@ int titleSize = printing.FontSize(family: 0, size: 12);               // 19 on t
 var printed = chart.LayOut(chart.MainChart, fonts, printing);
 var saved = chart.LayOutAfterCopyAsPrinted(chart.MainChart, fonts, printing);
 bool fit = chart.PageSetup?.FitToPage ?? true;                        // Fit to Page, or Screen Size
+byte[] picture = ChartRenderer.GetPrintedPicture(chart, fonts, printing);   // COPY.CHART(2)'s QuickDraw picture
+MonoBitmap drawn = ChartRenderer.RenderPrinted(chart, fonts, printing);     // the same, a pixel a printer's dot
+byte[] page = ChartRenderer.GetPrintedPage(chart, fonts, printing, "Chart1", DateTime.Now);   // with header and footer
+```
+
+`UpdateLayout` lays a chart out as Excel 1.00 draws it, on screen or for the printer, and writes back what Excel saves
+from the drawing: the areas and margins, the gap above the plot area, the tick lengths, the axes' lines, the
+automatic scales, and the titles' and legend's boxes. A chart Excel 1.00 saved comes out byte for byte as it was:
+
+```csharp
+chart.UpdateLayout(fonts);                          // as drawn in its window
+chart.UpdateLayout(fonts, printing);                // as drawn for the printer
+chart.MainChart.ValueAxis.TickLength = 40;          // the fields it writes are settable: TickLabelsAt, LineAt,
+chart.MainChart.DrawingMargins = (208, 302);        // DrawingMargins (top, left), ChartArea.Box …
 ```
 
 `ChartAxisKind.Category` is a scatter chart's X axis where a method takes an axis. `GetLabelFont` gives an axis's

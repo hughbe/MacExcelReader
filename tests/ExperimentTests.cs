@@ -1,4 +1,5 @@
 using MacExcelReader.Charts;
+using MacExcelReader.Rendering;
 using static MacExcelReader.Tests.TestData;
 
 namespace MacExcelReader.Tests;
@@ -3854,6 +3855,36 @@ public class ExperimentTests
         var title = chart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
         Assert.Equal(printed.PlotArea.Top + printed.PlotArea.Height + printed.GapAbovePlot + printed.ChartArea.Height * 5 / 100, title.Top);
         Assert.Equal((2 * printed.PlotArea.Left + printed.PlotArea.Width) / 2 - (577 >> 1), title.Left);
+
+        // The picture itself: the chart laid out for the printer and recorded as Excel draws it, each tick label erased
+        // and clipped to its box, comes out as Excel's byte for byte.
+        Assert.Equal(picture, ChartRenderer.GetPrintedPicture(document, fonts, printing));
+
+        // Printed, the same drawing stands at the rectangle's corner on the page (frame 0, 0, 752, 640), between the
+        // header and footer in Geneva 12 (51.34).
+        var page = ChartRenderer.GetPrintedPage(document, fonts, printing, "Chart1", new DateTime(2026, 12, 5));
+        Assert.Equal([0, 0, 0, 0, 2, 0xF0, 2, 0x80], page[2..10]);
+        Assert.True(page.AsSpan().IndexOf("Chart1"u8) > 0);
+        Assert.Equal([.. "Page 1"u8, 0xFF], page[^7..]);
+    }
+
+    [Theory]
+    [MemberData(nameof(PlainCharts))]
+    public void UpdateLayout_SavesWhatExcelSaves(string path)
+    {
+        // Needs Excel's fonts. Drawing a chart writes back what the drawing worked out (37.03, 37.10, 33.05, 57.04): the
+        // areas and margins, the gap above the plot area, the tick lengths, the axes' lines, the scales and the title,
+        // axis title and legend boxes. Laid out and written back so, every chart Excel 1.00 saved without an overlay
+        // comes out byte for byte as Excel saved it.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var saved = File.ReadAllBytes(SampleFile(path));
+        var document = ChartDocument.Read(saved);
+        document.UpdateLayout(fonts);
+        Assert.Equal(saved, document.ToArray());
     }
 
     [Theory]

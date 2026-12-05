@@ -6,8 +6,8 @@ namespace MacExcelReader.Rendering;
 /// A QuickDraw port that records what is drawn in it as a version 1 picture, as the Mac Plus ROM's <c>OpenPicture</c>
 /// does (docs/Display.md, "Printing and Print Preview"): each drawing call first records the clip region if it changed, then the
 /// text or pen settings it uses if they changed, then the call itself in its shortest form, against what the
-/// picture last recorded. Only what Excel's page drawing uses is supported: rectangular clips, text, lines and
-/// framed rectangles.
+/// picture last recorded. Only what Excel's page and chart drawing use is supported: rectangular clips, text, lines and
+/// framed and filled rectangles.
 /// </summary>
 internal sealed class PictureRecorder
 {
@@ -21,12 +21,13 @@ internal sealed class PictureRecorder
     private QdRect _clip;
     private int _txFont, _txFace, _txMode = 1, _txSize, _pnMode = PatCopy;
     private ulong _pnPat = Black;
-    private int _penH, _penV;
+    private int _penH, _penV, _penWidth = 1, _penHeight = 1;
 
     // What the picture last recorded: DrawPicture's defaults to begin with, and no clip.
     private QdRect? _savedClip;
     private int _savedFont, _savedFace, _savedMode = 1, _savedSize, _savedPnMode = PatCopy;
-    private ulong _savedPnPat = Black;
+    private ulong _savedPnPat = Black, _savedFillPat = Black;
+    private int _savedPenWidth = 1, _savedPenHeight = 1;
     private int _textH, _textV, _lineEndH, _lineEndV;
     private QdRect _lastRect;
 
@@ -36,13 +37,19 @@ internal sealed class PictureRecorder
         _data.Add(0x01);
     }
 
-    public void ClipRect(QdRect r) => _clip = r;
+    // Where the drawing's (0, 0) lies in the picture: what follows is moved by it, as SetOrigin(-h, -v) would.
+    private int _originH, _originV;
 
-    public QdRect Clip => _clip;
+    /// <summary>Moves what is drawn from now on by <paramref name="h"/> and <paramref name="v"/> in the picture.</summary>
+    public void SetOrigin(int h, int v) => (_originH, _originV) = (h, v);
 
-    public int PenH => _penH;
+    public void ClipRect(QdRect r) => _clip = r.Offset(_originH, _originV);
 
-    public int PenV => _penV;
+    public QdRect Clip => _clip.Offset(-_originH, -_originV);
+
+    public int PenH => _penH - _originH;
+
+    public int PenV => _penV - _originV;
 
     public void TextFont(int font) => _txFont = font;
 
@@ -60,20 +67,25 @@ internal sealed class PictureRecorder
     {
         _pnMode = PatCopy;
         _pnPat = Black;
+        (_penWidth, _penHeight) = (1, 1);
     }
+
+    public void PenSize(int width, int height) => (_penWidth, _penHeight) = (width, height);
 
     public void MoveTo(int h, int v)
     {
-        _penH = h;
-        _penV = v;
+        _penH = h + _originH;
+        _penV = v + _originV;
     }
 
-    public void Line(int dh, int dv) => LineTo(_penH + dh, _penV + dv);
+    public void Line(int dh, int dv) => LineTo(PenH + dh, PenV + dv);
 
     // StdLine: from the pen, in the "from" form when the pen is where the last line ended, and in the short form when
     // both distances fit a signed byte.
     public void LineTo(int h, int v)
     {
+        h += _originH;
+        v += _originV;
         RecordClip();
         RecordPen();
         int dh = h - _penH, dv = v - _penV;
@@ -104,6 +116,7 @@ internal sealed class PictureRecorder
     // StdRect's frame verb, in the "same" form when the rectangle is the one last recorded.
     public void FrameRect(QdRect r)
     {
+        r = r.Offset(_originH, _originV);
         RecordClip();
         RecordPen();
         if (r == _lastRect)
@@ -114,6 +127,29 @@ internal sealed class PictureRecorder
 
         _lastRect = r;
         _data.Add(0x30);
+        Rect(r);
+    }
+
+    // StdRect's fill verb with the pattern given, in the "same" form when the rectangle is the one last recorded.
+    public void FillRect(QdRect r, ulong pattern)
+    {
+        r = r.Offset(_originH, _originV);
+        RecordClip();
+        if (pattern != _savedFillPat)
+        {
+            _savedFillPat = pattern;
+            _data.Add(0x0A);
+            Pattern(pattern);
+        }
+
+        if (r == _lastRect)
+        {
+            _data.Add(0x3C);
+            return;
+        }
+
+        _lastRect = r;
+        _data.Add(0x34);
         Rect(r);
     }
 
@@ -219,9 +255,16 @@ internal sealed class PictureRecorder
         Rect(_clip);
     }
 
-    // The pen's settings a line or a frame uses: its size (always 1 here), mode and pattern.
+    // The pen's settings a line or a frame uses: its size, mode and pattern.
     private void RecordPen()
     {
+        if (_penWidth != _savedPenWidth || _penHeight != _savedPenHeight)
+        {
+            (_savedPenWidth, _savedPenHeight) = (_penWidth, _penHeight);
+            _data.Add(0x07);
+            Point(_penHeight, _penWidth);
+        }
+
         if (_pnMode != _savedPnMode)
         {
             _savedPnMode = _pnMode;
@@ -233,10 +276,15 @@ internal sealed class PictureRecorder
         {
             _savedPnPat = _pnPat;
             _data.Add(0x09);
-            for (int i = 7; i >= 0; i--)
-            {
-                _data.Add((byte)(_pnPat >> (8 * i)));
-            }
+            Pattern(_pnPat);
+        }
+    }
+
+    private void Pattern(ulong pattern)
+    {
+        for (int i = 7; i >= 0; i--)
+        {
+            _data.Add((byte)(pattern >> (8 * i)));
         }
     }
 

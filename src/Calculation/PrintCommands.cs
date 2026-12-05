@@ -315,7 +315,8 @@ internal sealed partial class CommandSession
     /// and what is not looked at. One out of range gives #VALUE!. Printing gives a document without Page Setup's
     /// settings the defaults, as PAGE.SETUP does, and TRUE (`Print Commands`). The pages, every one for each copy, go to
     /// the host's Print as Excel draws them (`51.18`, `51.1c`; `Print Macro`); nothing comes up when the range is past
-    /// the last page. The runner does not print or preview a chart.
+    /// the last page. A chart prints on one page, which the host draws with the System's fonts (<see
+/// cref="ExcelPrintJob.GetChartPicture"/>); the runner does not preview one.
     /// </summary>
     private Operand Print(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -353,6 +354,20 @@ internal sealed partial class CommandSession
         }
 
         bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool previewing, out _) && previewing;
+        if (Runner.ActiveChart is { } chart)
+        {
+            // A chart prints on one page whatever the range, each copy its page 1 (51.34). Print Preview refuses a
+            // chart with an alert, which the runner does not carry out.
+            if (preview)
+            {
+                return Operand.Missing;
+            }
+
+            Runner.ManualFeed = feed == CutSheets;
+            Runner.Print?.Invoke(new ExcelPrintJob(chart, Runner.Windows.Count > 0 ? Runner.Windows[0] : "Chart1", e.LocalNow, copies, Runner.ManualFeed));
+            return Operand.Of(true);
+        }
+
         if (active is null)
         {
             return Operand.Missing;

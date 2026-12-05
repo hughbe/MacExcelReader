@@ -163,7 +163,15 @@ public sealed class Chart
     /// Gets the top and left margins, in twips, of the chart's drawing rectangle, which Excel centres in the window's
     /// drawing size when it draws the chart (record offsets 14 and 16).
     /// </summary>
-    public (short Top, short Left) DrawingMargins => (unchecked((short)GetWord(14)), unchecked((short)GetWord(16)));
+    public (short Top, short Left) DrawingMargins
+    {
+        get => (unchecked((short)GetWord(14)), unchecked((short)GetWord(16)));
+        set
+        {
+            SetWord(14, unchecked((ushort)value.Top));
+            SetWord(16, unchecked((ushort)value.Left));
+        }
+    }
 
     /// <summary>Gets the chart area's format: border, background and the box Excel last drew it in.</summary>
     public ChartAreaFormat ChartArea => _chartArea ??= new(Data, 24);
@@ -606,14 +614,18 @@ public sealed class ChartAxis
 
     private ChartLineFormat? _minorGridlines;
 
-    /// <summary>Gets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels.</summary>
-    public short TickLabelsAt => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 8)));
+    private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset));
 
-    /// <summary>Gets where Excel last drew the axis line, in twips, from the crossing settings.</summary>
-    public short LineAt => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 10)));
+    private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + offset), value);
 
-    /// <summary>Gets the tick-mark length in twips, which Excel works out when it draws the chart.</summary>
-    public short TickLength => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 6)));
+    /// <summary>Gets or sets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels.</summary>
+    public short TickLabelsAt { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }
+
+    /// <summary>Gets or sets where Excel last drew the axis line, in twips, from the crossing settings.</summary>
+    public short LineAt { get => unchecked((short)GetWord(10)); set => SetWord(10, unchecked((ushort)value)); }
+
+    /// <summary>Gets or sets the tick-mark length in twips, which Excel works out when it draws the chart.</summary>
+    public short TickLength { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets the tick labels' font descriptor (spec §16.4).</summary>
     public ChartFontDescriptor Font => _font ??= new(_data, _offset + 2);
@@ -737,8 +749,18 @@ public sealed class ChartAreaFormat
     /// <summary>Gets or sets whether a text box sizes itself automatically (bit 14 of the word at offset 6).</summary>
     public bool AutomaticSize { get => (GetWord(6) & 0x4000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x4000 : GetWord(6) & ~0x4000)); }
 
-    /// <summary>Gets the box in twips, as Excel last laid it out when it drew the chart.</summary>
-    public ChartBox Box => new(unchecked((short)GetWord(8)), unchecked((short)GetWord(10)), unchecked((short)GetWord(12)), unchecked((short)GetWord(14)));
+    /// <summary>Gets or sets the box in twips, as Excel last laid it out when it drew the chart.</summary>
+    public ChartBox Box
+    {
+        get => new(unchecked((short)GetWord(8)), unchecked((short)GetWord(10)), unchecked((short)GetWord(12)), unchecked((short)GetWord(14)));
+        set
+        {
+            SetWord(8, unchecked((ushort)value.Top));
+            SetWord(10, unchecked((ushort)value.Left));
+            SetWord(12, unchecked((ushort)value.Height));
+            SetWord(14, unchecked((ushort)value.Width));
+        }
+    }
 }
 
 /// <summary>

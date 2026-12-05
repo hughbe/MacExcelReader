@@ -37,6 +37,12 @@ public sealed class ChartPrinting
         VerticalResolution = Math.Max(1, (int)BinaryPrimitives.ReadInt16BigEndian(record[4..]));
         HorizontalResolution = Math.Max(1, (int)BinaryPrimitives.ReadInt16BigEndian(record[6..]));
         Printer = (ChartPrinterKind)record[24] is ChartPrinterKind.ImageWriter or ChartPrinterKind.LaserWriter ? (ChartPrinterKind)record[24] : ChartPrinterKind.Other;
+        PrintRecord = record.ToArray();
+
+        // Page Setup's defaults give a chart the header and footer they give a sheet (51.16).
+        var defaults = setup is null ? ExcelPrintSetup.CreateDefault() : null;
+        Header = setup?.Header ?? defaults!.Header ?? string.Empty;
+        Footer = setup?.Footer ?? defaults!.Footer ?? string.Empty;
 
         // A chart with no page setup is given Page Setup's defaults, Fit to Page among them (51.16).
         FitToPage = setup?.FitToPage ?? true;
@@ -79,6 +85,15 @@ public sealed class ChartPrinting
 
     /// <summary>Gets the printer's resolution down, in dots per inch: 72 for the ImageWriter.</summary>
     public int VerticalResolution { get; }
+
+    /// <summary>Gets the header printed above the chart, in the codes a sheet's takes (<c>&amp;f</c> by default).</summary>
+    public string Header { get; }
+
+    /// <summary>Gets the footer printed below the chart (<c>Page &amp;p</c> by default).</summary>
+    public string Footer { get; }
+
+    // The print record the page is printed with: the chart's, or Page Setup's default.
+    internal byte[] PrintRecord { get; }
 
     /// <summary>Gets the printer, which decides the sizes fonts are drawn at.</summary>
     public ChartPrinterKind Printer { get; }

@@ -49,7 +49,10 @@ The library targets .NET 9 and has no dependencies.
   scales are worked out as Excel 1.00 draws them, to the bit. `ChartDocument.CreateFromRange` charts a range of a
   sheet as Excel 1.00's New does: its series, names, categories, values and formats. `ChartPrinting` gives how
   Excel 1.00 prints a chart: the rectangle of the page it fills, the sizes its fonts print at, and the layout it
-  prints with and the one COPY.CHART(2) leaves behind.
+  prints with and the one COPY.CHART(2) leaves behind. `ChartRenderer.GetPrintedPicture` records the chart as the
+  QuickDraw picture COPY.CHART(2) copies, byte for byte as Excel's, and `GetPrintedPage` the page it prints;
+  `UpdateLayout` writes back what drawing a chart leaves, which gives back all 326 charts Excel 1.00 saved without an
+  overlay byte for byte.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
@@ -241,7 +244,7 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   another document and function macro (RAND from Excel's own generator, NOW from a clock you can set, linked
   documents from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
   DEFINE.NAME, the editing and formatting commands, FONT, COLUMN.WIDTH, PASTE.SPECIAL, DATA.SERIES, CREATE.NAMES, SORT, TABLE, FORMULA.GOTO,
-  FORMULA.FIND, the database, file, window and print commands (PRINT handing the host the pages Excel prints), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
+  FORMULA.FIND, the database, file, window and print commands (PRINT handing the host the pages Excel prints, a chart's included), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
   1.5's loops, GET.CELL, GET.DOCUMENT, REFTEXT, TEXTREF, INDIRECT and DIALOG.BOX, answered by the host as INPUT and ALERT are), and the differences are listed in `tests/Data/calc-differences.txt`. Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.

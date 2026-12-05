@@ -26,6 +26,7 @@ internal sealed class ExcelPrintLayout
     private readonly (int First, int Last)? _titleRows, _titleColumns;
 
     private readonly ExcelVersion _version;
+    private readonly PrintHeaderFooter _headerFooter;
 
     public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100)
     {
@@ -57,6 +58,7 @@ internal sealed class ExcelPrintLayout
 
         // The header and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page.
         HeaderArea = Paper.Inset(hRes * 3 / 4, vRes / 2).Intersect(Page);
+        _headerFooter = new PrintHeaderFooter(HeaderArea, _ascent, _descent, state.StandardFontSize, TextWidth);
 
         _areas.AddRange(PrintNames.PrintAreaRanges(document) ?? []);
         foreach (var range in PrintNames.PrintTitleRanges(document) ?? [])
@@ -320,130 +322,13 @@ internal sealed class ExcelPrintLayout
         return port.ToPicture(Page);
     }
 
-    // The header or footer (51.2b–51.2e): a band as tall as the standard font's ascent + descent + 1 at the top or
-    // foot of the header area, its text in up to three sections.
+    // The header or footer (51.2b–51.2e) in the standard font.
     private void HeaderOrFooter(PictureRecorder port, string? text, bool header, int pageNumber, string title, DateTime time)
-    {
-        if (text is null)
-        {
-            return;
-        }
+        => _headerFooter.Draw(port, text, header, pageNumber, title, time);
 
-        int bandHeight = _ascent + _descent + 1;
-        var band = header
-            ? HeaderArea with { Bottom = HeaderArea.Top + bandHeight }
-            : HeaderArea with { Top = HeaderArea.Bottom - bandHeight };
-
-        // The codes: &L, &C and &R end the section so far and start one aligned left, centred or right, plain again;
-        // &B and &I make the whole section bold or italic; &P is the page number, &F the window's title, &D and &T
-        // the date and time; && is an &. Other letters after & are dropped. Sections start centred.
-        port.TextFace(0);
-        var section = new StringBuilder();
-        char alignment = 'C';
-        int face = 0;
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (section.Length >= 255)
-            {
-                break;
-            }
-
-            char c = text[i];
-            if (c != '&' || i == text.Length - 1)
-            {
-                section.Append(c);
-                continue;
-            }
-
-            char code = char.ToUpperInvariant(text[++i]);
-            switch (code)
-            {
-                case '&':
-                    section.Append('&');
-                    break;
-                case 'B':
-                    face |= 1;
-                    break;
-                case 'I':
-                    face |= 2;
-                    break;
-                case 'L' or 'C' or 'R':
-                    Section(port, band, section.ToString(), alignment, face);
-                    section.Clear();
-                    alignment = code;
-                    face = 0;
-                    break;
-                case 'P':
-                    if (section.Length < 250)
-                    {
-                        section.Append(pageNumber.ToString(CultureInfo.InvariantCulture));
-                    }
-
-                    break;
-                case 'F':
-                    Append(section, title);
-                    break;
-                case 'D':
-                    Append(section, time.ToString("M/d/yy", CultureInfo.InvariantCulture));
-                    break;
-                case 'T':
-                    Append(section, time.ToString("h:mm tt", CultureInfo.InvariantCulture));
-                    break;
-            }
-        }
-
-        Section(port, band, section.ToString(), alignment, face);
-    }
-
-    private static void Append(StringBuilder section, string text) => section.Append(text.AsSpan(0, Math.Min(text.Length, 255 - section.Length)));
-
-    // One section: clipped to the band, 2 pixels in from its left or right edge or centred, on a baseline one ascent
-    // below its top (51.2d, 51.2e).
-    private void Section(PictureRecorder port, QdRect band, string text, char alignment, int face)
-    {
-        port.ClipRect(band);
-        port.TextFace(face);
-        int width = TextWidth(text, face);
-        int x = alignment switch
-        {
-            'L' => 2,
-            'R' => band.Width - width - 2,
-            _ => (band.Width - width) / 2,
-        };
-
-        port.MoveTo(band.Left + x, band.Top + _ascent);
-        DrawString(port, text, face);
-    }
-
-    // DrawText through the patch the System on Excel 1.00's Data disk puts in front of StdText: text of more than 16
-    // characters goes in pieces of 48 (16 from size 14 up), each from where the last ended, and a piece wholly left or
-    // right of the clip is left out.
+    // DrawText through the System's patch (PrintHeaderFooter.DrawString) in the standard font.
     private void DrawString(PictureRecorder port, string text, int face)
-    {
-        if (text.Length <= 16)
-        {
-            port.DrawText(text, TextWidth(text, face));
-            return;
-        }
-
-        int piece = _document.State.StandardFontSize >= 14 ? 16 : 48;
-        int h = port.PenH, v = port.PenV;
-        var clip = port.Clip;
-        for (int start = 0; start < text.Length; start += piece)
-        {
-            var part = text.AsSpan(start, Math.Min(piece, text.Length - start));
-            int end = h + TextWidth(part, face);
-            if (Math.Min(end, clip.Right) >= Math.Max(h, clip.Left))
-            {
-                port.MoveTo(h, v);
-                port.DrawText(part, end - h);
-            }
-
-            h = end;
-        }
-
-        port.MoveTo(h, v);
-    }
+        => _headerFooter.DrawString(port, text, face);
 
     // TextWidth in the standard font: bold adds a pixel a character; italic adds nothing.
     private int TextWidth(ReadOnlySpan<char> text, int face)
