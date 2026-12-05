@@ -342,7 +342,8 @@ internal static partial class WorksheetFunctions
         return variance.IsError ? variance : Operand.Of(ExcelMath.Sqrt(ref e.Arithmetic, variance.Value.Number));
     }
 
-    // COUNT counts the numbers among its arguments, and TRUE and FALSE typed as arguments (docs/Calculation.md).
+    // COUNT counts the numbers among its arguments, and any value given directly that converts to a number: TRUE and
+    // FALSE, and text that reads as one ("5", "$5", "1/2/84"), in every release (docs/Calculation.md; `Count Text`).
     private static Operand Count(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var values = t_values ??= [];
@@ -353,7 +354,8 @@ internal static partial class WorksheetFunctions
             Values(e, argument, values);
             foreach (var (value, direct) in values)
             {
-                if (value.Kind == ExcelValueKind.Number || (direct && value.Kind == ExcelValueKind.Boolean))
+                if (value.Kind == ExcelValueKind.Number
+                    || (direct && value.Kind is ExcelValueKind.Boolean or ExcelValueKind.Text && e.TryNumber(value, out _, out _)))
                 {
                     count++;
                 }

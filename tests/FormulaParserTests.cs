@@ -216,6 +216,7 @@ public class FormulaParserTests
             string text = formula.ToText(document);
             ReadOnlySpan<byte> expected;
             byte[] actual;
+            string? parsedText = null;
             if (formula.IsArrayFormula)
             {
                 expected = formula.SharedExpression;
@@ -226,6 +227,7 @@ public class FormulaParserTests
                 expected = formula.Expression;
                 var parsed = ExcelFormula.Parse(text, document, version);
                 actual = parsed.Expression.ToArray();
+                parsedText = parsed.ToText(document);
                 Assert.Equal(formula.FixupWords.ToArray(), parsed.FixupWords.ToArray());
             }
 
@@ -234,7 +236,8 @@ public class FormulaParserTests
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
                     || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
                     || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
-                    || (WithoutNegativeZero(expected.ToArray()).Length != expected.Length && new ExcelFormula(actual).ToText(document) == text)
+                    // Excel keeps a typed -0 as a number constant, which makes an IF around it jump further.
+                    || (WithoutNegativeZero(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document)) == text)
                     || (formula.IsArrayFormula && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }

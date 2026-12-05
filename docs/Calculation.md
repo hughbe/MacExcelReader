@@ -15,15 +15,15 @@ recalculation instead (its state word 0x018 set to 1, `recalc 1` in the formula 
 formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on formulas that are not waiting.
 
 Besides formulas written to test one function, random formulas nesting the functions in one another, of every type
-and with arguments of the wrong type among them, were built from fixed seeds: 2,400 of the 1.00 functions calculated
-by Excel 1.00 (`tests/Data/calc-random-1.00.txt` and `calc-random-s2-1.00.txt` to `calc-random-s4-1.00.txt`; the
+and with arguments of the wrong type among them, were built from fixed seeds: 2,900 of the 1.00 functions calculated
+by Excel 1.00 (`tests/Data/calc-random-1.00.txt` and `calc-random-s2-1.00.txt` to `calc-random-s4-1.00.txt`, `calc-random-s8-1.00.txt`; the
 `Calc Random` samples), 600 each calculated by the French Excel 1.01, 1.03 and 1.04 (`calc-random-s7-1.01.txt`,
-`calc-random-s5-1.03.txt`, `calc-random-s6-1.04.txt`) and 1,767 of the 1.5 functions
-calculated by Excel 1.5 (`calc-random-1.5.txt`, `calc-random-s16-1.5.txt`, `calc-random-s17-1.5.txt`). `ExcelCalculator`
+`calc-random-s5-1.03.txt`, `calc-random-s6-1.04.txt`) and 2,356 of the 1.5 functions
+calculated by Excel 1.5 (`calc-random-1.5.txt`, `calc-random-s16-1.5.txt` to `calc-random-s18-1.5.txt`). `ExcelCalculator`
 gives every one as Excel did but lookups that read memory and a `PPMT` that takes an earlier formula's payment
 (Excel bugs); those it did not at first led to the
 rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, powers of negative zero, `SEARCH`, `LOG`,
-1.03's `DATE` and date parts, and the French `DOLLAR` and logical values below. They also showed that a branch `IF`
+1.03's `DATE` and date parts, `COUNT` of number text, and the French `DOLLAR` and logical values below. They also showed that a branch `IF`
 does not take must still pass over its array constants: their elements are stored after the formula in order, so
 the next array would otherwise read the skipped one's.
 
@@ -1242,7 +1242,9 @@ as 1.03), the same in every release but for `MATCH`:
 ## Errors
 
 * An operator returns the error of its first operand that has one: `1/0+NA()` is #DIV/0! and `NA()+1/0` is #N/A.
-* `COUNT(1,"a",TRUE,1/0)` is 2: it counts the number and TRUE.
+* `COUNT(1,"a",TRUE,1/0)` is 2: it counts the number and TRUE. A value given directly counts when it converts to a
+  number, so text that reads as one counts too (`COUNT("5")`, `COUNT("$5")`, `COUNT("1/2/84")` are 1; `"a"`, `""` and
+  `"TRUE"` are not), where text in a cell or an array never does (`Count Text`, the same in 1.00, 1.03 and 1.5).
 * `INDEX` outside its array is #REF!; a row or column of 0 is every row or column, in every release: `INDEX(D1:E4,0,2)`
   is the reference E1:E4 (`ROWS` 4, `SUM` its numbers, as a value the cell in the formula's row or #VALUE!) and
   `INDEX({1,2;3,4},0,2)` the array {2;4} (`Index Zero`); `IRR` that does not converge is #NUM!; `STDEV` of one value is #DIV/0!.
