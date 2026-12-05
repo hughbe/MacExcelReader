@@ -451,7 +451,9 @@ foreach (var name in document.Names)
 Name definitions are parsed expressions too; name tokens inside them refer to other names by 1-based index
 into `document.Names`. Excel keeps the names in alphabetical order, ignoring case and accents, and finds a name
 typed in a formula by searching that order, so saving sorts names that changed and renumbers the formulas and
-definitions that use them. `document.SortNames()` does it on demand. `document.ExternalDocuments` lists the other documents
+definitions that use them. `document.SortNames()` does it on demand. Excel saves no undefined name that nothing
+uses, other than its five built-in ones (`ExcelDocument.BuiltInNames`): `document.RemoveUnusedNames()` drops them and
+renumbers the rest, as the macro runner does before it saves. `document.ExternalDocuments` lists the other documents
 the sheet links to; each entry's `Names` are the names the sheet uses from that document.
 
 Excel 1.5 can save **version-18** files (`document.Version` is 18) when a document uses something older

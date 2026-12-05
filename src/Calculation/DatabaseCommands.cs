@@ -83,16 +83,24 @@ internal sealed partial class CommandSession
                 continue;
             }
 
-            if (key.Kind != OperandKind.Reference || key.GetArea(0).Source != active)
+            // A key is read as SELECT reads its cells (2c.02 in 1.00): text as an R1C1 reference from the active cell or a
+            // name, and one naming no cells gives #REF!. A key outside the selection gives #VALUE! (2c.03).
+            var areas = new List<CellArea>();
+            if (!TryReferenceAreas(key, active, areas))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+
+            var cell = areas[0];
+            if (cell.Source != active)
             {
                 return Operand.Missing;
             }
 
-            var cell = key.GetArea(0);
             int line = rows ? cell.FirstColumn : cell.FirstRow;
             if (rows ? line < range.FirstColumn || line > range.LastColumn : line < range.FirstRow || line > range.LastRow)
             {
-                return Operand.Missing;
+                return Operand.Of(ExcelError.Value);
             }
 
             var sortKey = new SortKey(line, descending);

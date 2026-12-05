@@ -31,14 +31,20 @@ internal sealed partial class CommandSession
         var state = active.Document.State;
         if (columnsArgument.IsGiven())
         {
-            if (columnsArgument.Kind != OperandKind.Reference || columnsArgument.GetArea(0).Source != active)
+            // Text naming no cells gives #REF! (`Reference Arguments`: COLUMN.WIDTH(12,"a")).
+            var areas = new List<CellArea>();
+            if (!TryReferenceAreas(columnsArgument, active, areas))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+
+            if (areas.Exists(area => area.Source != active))
             {
                 return Operand.Missing;
             }
 
-            for (int i = 0; i < columnsArgument.AreaCount; i++)
+            foreach (var area in areas)
             {
-                var area = columnsArgument.GetArea(i);
                 if (!state.SetColumnWidthInCharacters(area.FirstColumn, area.LastColumn, width))
                 {
                     return Operand.Of(ExcelError.Value);
@@ -222,7 +228,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || Runner.Clipboard is not var (source, range, cut) || cut || source != active.Document)
+        if (active is null)
         {
             return Operand.Missing;
         }
@@ -233,6 +239,17 @@ internal sealed partial class CommandSession
             || operationArgument.IsGiven() && !TryCode(e, operationArgument, PasteOperation.None, PasteOperation.Divide, out operation))
         {
             return Operand.Of(ExcelError.Value);
+        }
+
+        // With nothing copied it gives #VALUE! (`Reference Arguments`: PASTE.SPECIAL(1)).
+        if (Runner.Clipboard is not var (source, range, cut))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (cut || source != active.Document)
+        {
+            return Operand.Missing;
         }
 
         ref var arithmetic = ref e.Arithmetic;

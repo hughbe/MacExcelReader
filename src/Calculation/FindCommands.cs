@@ -181,14 +181,28 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || arguments.Length != 2 || Runner.Selection.Count != 1)
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        // The inputs are read first, text naming no cells giving #REF! (`Command Arguments`: TABLE(99), TABLE("a")).
+        var rowAreas = new List<CellArea>();
+        var columnAreas = new List<CellArea>();
+        if (rowArgument.IsGiven() && !TryReferenceAreas(rowArgument, active, rowAreas)
+            || columnArgument.IsGiven() && !TryReferenceAreas(columnArgument, active, columnAreas))
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        if (arguments.Length != 2 || Runner.Selection.Count != 1)
         {
             return Operand.Missing;
         }
 
         var selection = Runner.Selection[0];
         if (selection.LastRow == selection.FirstRow || selection.LastColumn == selection.FirstColumn
-            || !TryInput(rowArgument, active, out var rowInput) || !TryInput(columnArgument, active, out var columnInput)
+            || !TryInput(rowAreas, active, out var rowInput) || !TryInput(columnAreas, active, out var columnInput)
             || rowInput is null && columnInput is null)
         {
             return Operand.Missing;
@@ -209,15 +223,15 @@ internal sealed partial class CommandSession
     }
 
     // A table input: a single cell on the active document, or none when left out.
-    private static bool TryInput(in Operand argument, ExcelCalculator active, out ExcelCellAddress? input)
+    private static bool TryInput(List<CellArea> areas, ExcelCalculator active, out ExcelCellAddress? input)
     {
         input = null;
-        if (!argument.IsGiven())
+        if (areas.Count == 0)
         {
             return true;
         }
 
-        if (argument.Kind != OperandKind.Reference || argument.AreaCount != 1 || argument.GetArea(0) is not { IsCell: true } area || area.Source != active)
+        if (areas is not [{ IsCell: true } area] || area.Source != active)
         {
             return false;
         }
@@ -323,7 +337,7 @@ internal sealed partial class CommandSession
     // FORMULA.GOTO's text: an R1C1 reference or a name, perhaps after an open document's title and "!", the title quoted
     // when it is not a plain name ('Test:OT saved'!R100C26); relative parts count from the active document's active
     // cell (`Goto Text Other`: 'Test:GSd'!R[2]C[1] from C3 went to D5 whatever GSd's own active cell).
-    private bool TryTextAreas(string text, ExcelCalculator active, List<CellArea> areas)
+    private bool TryTextAreas(string text, ExcelCalculator active, List<CellArea> areas, ExcelCellAddress? from = null)
     {
         var target = active;
         int bang = text.LastIndexOf('!');
@@ -354,14 +368,32 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        return TryR1C1Areas(text, target, areas);
+        return TryR1C1Areas(text, target, areas, from ?? Runner.ActiveCell);
+    }
+
+    // A reference argument as the commands read one (61.10 in 1.00): a reference's areas, or text (a number or logical
+    // value taken as its text) as FORMULA.GOTO reads it, relative parts from the cell given or the active cell. False,
+    // which the commands give as #REF!, for text that names no cells.
+    private bool TryReferenceAreas(in Operand argument, ExcelCalculator active, List<CellArea> areas, ExcelCellAddress? from = null)
+    {
+        if (argument.Kind == OperandKind.Reference)
+        {
+            for (int i = 0; i < argument.AreaCount; i++)
+            {
+                areas.Add(argument.GetArea(i));
+            }
+
+            return true;
+        }
+
+        return argument.Kind == OperandKind.Value && FormulaEvaluator.TryText(argument.Value, out string text, out _) && TryTextAreas(text, active, areas, from);
     }
 
     // An R1C1 reference, or several joined by commas (`Goto Text Other`: "R2C2,R40C5" selected both), its relative parts
     // from the active cell.
-    private bool TryR1C1Areas(string text, ExcelCalculator target, List<CellArea> areas)
+    private static bool TryR1C1Areas(string text, ExcelCalculator target, List<CellArea> areas, ExcelCellAddress from)
     {
-        if (!R1C1Formula.TryToA1("=" + text, Runner.ActiveCell, out string a1, out int references) || references < 1)
+        if (!R1C1Formula.TryToA1("=" + text, from, out string a1, out int references) || references < 1)
         {
             return false;
         }

@@ -245,6 +245,8 @@ internal sealed partial class CommandSession
         byte[] bytes;
         if (type == SaveFileType.Normal)
         {
+            // A name DELETE.NAME left undefined that nothing uses any more is not saved (`Name Removal`).
+            document.RemoveUnusedNames();
             bytes = document.ToArray();
         }
         else

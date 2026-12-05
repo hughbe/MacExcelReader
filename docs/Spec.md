@@ -886,6 +886,11 @@ Excel compares names letter by letter, ignoring case and accents: the French 1.0
 | `ÿ` | Y |
 | Every other character from `0x80` up: `ß`, symbols, and the capitals `0xE5`–`0xF4` (`Â`, `Ê`, `Á` …) that later Systems added | Not allowed: `DEFINE.NAME` gives an error |
 
+A name with no definition is saved while a formula or another name's definition uses it; the five built-in names
+(below) always are. One that DELETE.NAME left undefined and nothing uses is not saved, the other names renumbered
+(`Name Removal`: `Used`, deleted and then its only formula cleared, is gone); that an undefined name nothing uses is
+dropped however it came to be undefined is **(inferred)**.
+
 Names that compare equal are one name: defining `aéx` when `aex` exists redefines it and renames it `aéx`, in
 its place (`Name Equivalents`, where `aæx`, as AAEX, comes before `AÄX`, as AAX).
 

@@ -1103,23 +1103,21 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         var areas = new List<CellArea>();
-        if (cells.Kind == OperandKind.Reference)
+        if (!TryReferenceAreas(cells, active, areas))
         {
-            for (int i = 0; i < cells.AreaCount; i++)
-            {
-                areas.Add(cells.GetArea(i));
-            }
-        }
-        else if (cells.Kind == OperandKind.Value && FormulaEvaluator.TryText(cells.Value, out string text, out _))
-        {
-            if (!TryTextAreas(text, active, areas))
-            {
-                return Operand.Of(ExcelError.Reference);
-            }
+            return Operand.Of(ExcelError.Reference);
         }
 
-        // An active cell given as text is not carried out.
-        if (areas.Count == 0 || areas.Exists(area => area.Source != active) || activeCellArgument.IsGiven() && activeCellArgument.Kind != OperandKind.Reference)
+        // The active cell's text counts from the selection's first cell (`Reference Arguments`: "R[1]C[1]" with
+        // "R1C1:R2C2" is B2).
+        var activeAreas = new List<CellArea>();
+        if (areas.Count > 0 && activeCellArgument.IsGiven()
+            && !TryReferenceAreas(activeCellArgument, active, activeAreas, new ExcelCellAddress(areas[0].FirstRow, areas[0].FirstColumn)))
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        if (areas.Count == 0 || areas.Exists(area => area.Source != active) || activeAreas.Exists(area => area.Source != active))
         {
             return Operand.Missing;
         }
@@ -1133,9 +1131,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         var first = areas[0];
         var cell = new ExcelCellAddress(first.FirstRow, first.FirstColumn);
-        if (arguments.Length > 1 && activeCellArgument.Kind == OperandKind.Reference)
+        if (activeAreas.Count > 0)
         {
-            cell = new ExcelCellAddress(activeCellArgument.GetArea(0).FirstRow, activeCellArgument.GetArea(0).FirstColumn);
+            cell = new ExcelCellAddress(activeAreas[0].FirstRow, activeAreas[0].FirstColumn);
         }
 
         Runner.Selection = selection;
@@ -1181,7 +1179,16 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(true);
         }
 
-        Enter(document.Cells[Runner.ActiveCell], value, e.Version, e.LocalNow.Year);
+        // Empty text empties the cell, its formats kept, as typing nothing does (`Name Removal`: FORMULA("") on =Used*3).
+        if (value.Kind == ExcelValueKind.Text && value.Text!.Length == 0)
+        {
+            document.Cells.Find(Runner.ActiveCell.Row, Runner.ActiveCell.Column)?.Clear();
+        }
+        else
+        {
+            Enter(document.Cells[Runner.ActiveCell], value, e.Version, e.LocalNow.Year);
+        }
+
         Runner.Entered(document, Runner.ActiveCell);
         Recalculate(active);
         return Operand.Of(true);
@@ -1632,6 +1639,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
+        // Text that is not a name gives #VALUE! (`Reference Arguments`: DEFINE.NAME(99,1), DEFINE.NAME("",1)).
+        if (!IsLabelName(nameText))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var document = active.Document;
         string? definition = null;
         var value = default(ExcelValue);
@@ -1705,9 +1718,16 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
+        // Text that is not a name gives #VALUE!, and a name the document lacks TRUE (`Reference Arguments`:
+        // DELETE.NAME(99), DELETE.NAME("nothere")).
+        if (!IsLabelName(nameText))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (FindName(active.Document, nameText) is not { } name)
         {
-            return Operand.Of(false);
+            return Operand.Of(true);
         }
 
         name.Definition = ReadOnlyMemory<byte>.Empty;

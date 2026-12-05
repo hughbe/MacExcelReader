@@ -2820,6 +2820,51 @@ public class ExperimentTests
         Assert.Equal(excel.State.ReferenceStyle, ours.State.ReferenceStyle);
     }
 
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ReferenceArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands that read a reference text, numbers and cells outside what they
+        // work on, and DEFINE.NAME and DELETE.NAME text that is not a name, on Constant Cells unprotected
+        // (tests/Data/reference-arguments.txt): SORT's keys, TABLE's inputs, COLUMN.WIDTH's columns and SELECT's cells
+        // take R1C1 text, SELECT's active cell counting from the selection's first cell, and text naming no cells gives
+        // #REF!. The runner gives what each gave and saves the sheet Excel saved ("Reference Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("reference-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:SX", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Reference Arguments" : "Excel 1.5/Reference Arguments");
+        var ours = ExcelDocument.Read(disk["Test:SX1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.State.GetColumnWidth(9), ours.State.GetColumnWidth(9));
+        Assert.Equal(string.Join(",", excel.Names.Select(n => n.Name).Order()), string.Join(",", ours.Names.Select(n => n.Name).Order()));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void RemovedNames_AreNotSaved(ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 deleted names in use and not, the built-in ones among them, then cleared a formula using
+        // one (tests/Data/name-removal.txt): the saved sheet keeps the built-in names and the names a formula or
+        // definition still uses, undefined, and drops the rest ("Name Removal").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("name-removal.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Windows.AddRange(["Test:DN", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Name Removal" : "Excel 1.5/Name Removal");
+        var ours = ExcelDocument.Read(disk["Test:DN1"]);
+        Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+        AssertSameCells(excel, ours);
+    }
+
     // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
     // sheet given or a new one, checking the runner gives the same.
     private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)

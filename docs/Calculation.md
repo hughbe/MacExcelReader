@@ -329,9 +329,16 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
   time gets the built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` and
   `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
-  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm.
+  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. Empty text empties the
+  cell and keeps its formats (`Name Removal`).
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
-  formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves the name with no definition, so formulas using it are #NAME?.
+  formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves
+  the name with no definition, so formulas using it are #NAME?, and gives TRUE for a name the document lacks. Text
+  that is not a name (`99`, `""`) gives either #VALUE! (`Reference Arguments`). A name left undefined is saved while a
+  formula or another name's definition uses it, and the five built-in names always are; once nothing uses it, it is
+  gone from the file, the formulas' name tokens renumbered (spec §11; `Name Removal`: `Used`, deleted, then its
+  formula cleared, in Excel 1.00 and 1.5). The runner removes such names when it saves
+  (`ExcelDocument.RemoveUnusedNames`).
 * `CLEAR(1)` empties the selection, `CLEAR(2)` resets its formats (General, left as the type gives, not bold or
   italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
   `CALCULATE.NOW()` recalculates.
@@ -356,11 +363,15 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   numbers out of range and text, on Constant Cells in Excel 1.00 and 1.5):
   * A protected document refuses SORT, EXTRACT, DATA.DELETE, TABLE, COLUMN.WIDTH, PASTE.SPECIAL, DEFINE.NAME and
     DELETE.NAME with #VALUE! (each tests protection first: `2c.02`, `4c.15`, `4c.14`, `4b.05`, `07.1e`, `3e.02` and
-    `14.11` in 1.00). DATA.FIND and EXTRACT give #VALUE! when the document has no `Database` or no `Criteria` name
-    (`4c.13`).
-  * SELECT and FORMULA.GOTO take a number as its text, which names no cells, so `SELECT(99)` and `FORMULA.GOTO(99)`
-    give #REF! as `SELECT("a")` does. SELECT, like FORMULA.GOTO, takes its cells as R1C1 text relative to the active
-    cell or as a name (`61.10`, the routine both read a reference with).
+    `14.11` in 1.00). DATA.FIND, EXTRACT and DATA.DELETE give #VALUE! when the document has no `Database` or no
+    `Criteria` name (`4c.13`).
+  * SELECT, FORMULA.GOTO, SORT's keys, TABLE's inputs and COLUMN.WIDTH's columns read a reference through one routine
+    (`61.10`): a reference, or text as an R1C1 reference relative to the active cell or a name, a number or logical
+    value taken as its text. Text naming no cells gives #REF! (`SELECT(99)`, `SORT(1,"a")`, `TABLE(99)`,
+    `COLUMN.WIDTH(12,"a")`), before the command looks at anything else. SELECT's active cell given as text counts
+    from the selection's first cell: `SELECT("R1C1:R2C2","R[1]C[1]")` makes B2 active (`Reference Arguments`, on
+    Constant Cells unprotected, in Excel 1.00 and 1.5).
+  * A SORT key outside the selection gives #VALUE! (`2c.03`), and so does PASTE.SPECIAL with nothing copied.
   * `FONT("Nowhere",10)` gives #VALUE! for a font the System lacks, and FONT's size is a word from 4 to 127.
     `CREATE.NAMES` with labels and nothing left to name, as from a single cell, gives #VALUE!. A width over 765
     pixels gives `COLUMN.WIDTH` #VALUE!.

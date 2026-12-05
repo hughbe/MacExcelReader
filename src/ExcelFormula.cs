@@ -490,6 +490,9 @@ public sealed class ExcelFormula
     internal void RemapNames(ReadOnlySpan<ushort> map)
         => FormulaTokens.RemapNames(Expression, Writable[_fixupsOffset..], map, definition: false);
 
+    // Marks used[index] for each name (1-based) a name token refers to.
+    internal void MarkNames(Span<bool> used) => FormulaTokens.RemapNames(Expression, Fixups.ToArray(), default, definition: false, used);
+
     internal void Write(BigEndianWriter writer, int row, int column)
     {
         writer.WriteBytes(Record.Slice(0, 11));

@@ -2,6 +2,8 @@
 # docs/Calculation.md): sample, cell, formula, our result and Excel's, a number as its double's bits and General.
 # CalculatorTests checks that every other formula Excel calculated matches bit for bit, and that every one listed still
 # differs, so a fix removes its lines.
+# The lines Excel saved as 0 are formulas in sheets built with dumper sheet, saved with no result and not waiting to be
+# recalculated, which Excel keeps as they are when it opens them (docs/Calculation.md, "What a change recalculates").
 # The TEXT lines are Excel's bug: the exponent's count is a byte left on the stack by an earlier TEXT (docs/ExcelBugs.md).
 # The Database 03 lines are Excel's bug: a criteria header formula recalculated after the function is read by its old result (docs/ExcelBugs.md).
 # The Functions 1.5 Math PPMT line is Excel's bug: PPMT in the first period with payments at the start takes an earlier formula's payment (docs/ExcelBugs.md).

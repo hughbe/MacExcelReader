@@ -250,7 +250,7 @@ public sealed class ExcelDocument
     private static ExcelDocument Create(ExcelDocumentKind kind)
     {
         var document = new ExcelDocument(ExcelSheetState.CreateDefault()) { Kind = kind };
-        foreach (var name in new[] { "Criteria", "Database", "Print_Area", "Print_Titles", "Recorder" })
+        foreach (var name in BuiltInNames)
         {
             document.Names.Add(new ExcelDefinedName(name));
         }
@@ -1322,6 +1322,93 @@ public sealed class ExcelDocument
 
         Names.Clear();
         Names.AddRange(names);
+    }
+
+    /// <summary>
+    /// The names Excel gives every new document and adds to any it opens without them (spec §11).
+    /// </summary>
+    public static IReadOnlyList<string> BuiltInNames { get; } = ["Criteria", "Database", "Print_Area", "Print_Titles", "Recorder"];
+
+    /// <summary>
+    /// Removes every name with no definition that no formula or definition of this document refers to, other than the
+    /// built-in names, renumbering the name tokens to match: Excel saves no such name, so a name DELETE.NAME left
+    /// undefined goes once nothing uses it (spec §11).
+    /// </summary>
+    /// <returns>How many names were removed.</returns>
+    public int RemoveUnusedNames()
+    {
+        var used = new bool[Names.Count + 1];
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                entry.GetCell().Formula!.MarkNames(used);
+            }
+        }
+
+        foreach (var name in Names)
+        {
+            if (name.Definition.Length > 0)
+            {
+                FormulaTokens.RemapNames(name.Definition.Span, name.Definition.ToArray(), default, definition: true, used);
+            }
+        }
+
+        // map[old 1-based index] = new 1-based index, 0 for a name removed.
+        var map = new ushort[Names.Count + 1];
+        var kept = new List<ExcelDefinedName>(Names.Count);
+        for (int i = 0; i < Names.Count; i++)
+        {
+            var name = Names[i];
+            if (name.Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(name.Name))
+            {
+                continue;
+            }
+
+            kept.Add(name);
+            map[i + 1] = (ushort)kept.Count;
+        }
+
+        int removed = Names.Count - kept.Count;
+        if (removed == 0)
+        {
+            return 0;
+        }
+
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                entry.GetCell().Formula!.RemapNames(map);
+            }
+        }
+
+        foreach (var name in kept)
+        {
+            if (name.Definition.Length > 0)
+            {
+                var definition = name.Definition.ToArray();
+                FormulaTokens.RemapNames(definition, definition, map, definition: true);
+                name.Definition = definition;
+            }
+        }
+
+        Names.Clear();
+        Names.AddRange(kept);
+        return removed;
+
+        static bool IsBuiltInName(string text)
+        {
+            foreach (string builtIn in BuiltInNames)
+            {
+                if (string.Equals(builtIn, text, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     /// <summary>
