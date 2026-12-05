@@ -2407,6 +2407,54 @@ public class ExperimentTests
         }
     }
 
+    public static TheoryData<string> ArrayEditingCases()
+    {
+        var data = new TheoryData<string>();
+        foreach (var line in File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "array-editing.txt")))
+        {
+            if (!line.StartsWith('#') && !line.StartsWith("setup\t", StringComparison.Ordinal))
+            {
+                data.Add(line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ArrayEditingCases))]
+    public void ArrayEditing_IsWhatExcelDid(string name)
+    {
+        // Excel 1.00 made an array formula and a table on a sheet, then edited it (tests/Data/array-editing.txt):
+        // inserted and deleted rows, columns and cells, cut, copied and pasted, cleared, entered, filled and sorted. Each
+        // command gives what Excel's gave, refused edits #VALUE! or TRUE, and the sheet is as Excel saved it.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "array-editing.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var fields = lines.Single(l => l[0] == name);
+        var (@case, setup, result) = (fields[1], fields[2], fields[3]);
+        string[] commands = [.. lines.Single(l => l[0] == "setup" && l[1] == setup)[2..], .. fields[4..]];
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < commands.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
+        }
+
+        macros.Cells[commands.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Array Editing Input")));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < commands.Length; i++)
+        {
+            string expected = i == commands.Length - 1 ? result : "TRUE";
+            Assert.Equal($"{@case} {commands[i]} {expected}", $"{@case} {commands[i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        AssertSameCells(Load("Excel 1.00/Array Editing/" + name), sheet);
+    }
+
     [Fact]
     public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
     {

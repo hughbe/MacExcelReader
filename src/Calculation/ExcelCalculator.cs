@@ -1,3 +1,5 @@
+using MacExcelReader.Internal;
+
 namespace MacExcelReader;
 
 /// <summary>
@@ -13,6 +15,11 @@ public sealed class ExcelCalculator
     private readonly ExcelDocument _document;
     private readonly Dictionary<int, ExcelValue> _results = [];
     private readonly HashSet<int> _inProgress = [];
+
+    // The formulas of a recalculation left as they were because they are in a circular reference or depend on one, and
+    // whether the formula being worked out has met one.
+    private readonly HashSet<int> _unresolved = [];
+    private bool _circular;
     private readonly List<FormulaEvaluator> _evaluators = [];
     private int _depth;
     private bool _recalculating;
@@ -98,6 +105,7 @@ public sealed class ExcelCalculator
     {
         _results.Clear();
         _inProgress.Clear();
+        _unresolved.Clear();
         _recalculating = true;
         int count = 0;
         try
@@ -390,12 +398,31 @@ public sealed class ExcelCalculator
     /// <param name="changed">The cells entered or cleared, even with what they held, and the formulas using a name that
     /// changed.</param>
     /// <returns>The number of formulas recalculated.</returns>
-    public int Recalculate(IEnumerable<ExcelCellAddress> changed)
+    public int Recalculate(IEnumerable<ExcelCellAddress> changed) => Recalculate(changed, kept: null);
+
+    // The same, the formulas in kept changing what depends on them but keeping their own results (an array formula SORT
+    // moved, `Array Editing` R04).
+    internal int Recalculate(IEnumerable<ExcelCellAddress> changed, HashSet<int>? kept)
     {
         ArgumentNullException.ThrowIfNull(changed);
         var dependencies = new DependencyCollector { Items = [] };
         _document.VisitReferences(ref dependencies);
+        _document.VisitSharedReferences(ref dependencies);
         var items = dependencies.Items;
+
+        // An array formula or table is worked out whole: any of its cells recalculated recalculates them all.
+        var blocks = new Dictionary<int, ExcelRange>();
+        foreach (var block in SharedFormulas.Blocks(_document))
+        {
+            for (int row = block.Range.FirstRow; row <= block.Range.LastRow; row++)
+            {
+                for (int column = block.Range.FirstColumn; column <= block.Range.LastColumn; column++)
+                {
+                    blocks[(row << 8) | column] = block.Range;
+                }
+            }
+        }
+
         var recalculate = new HashSet<int>();
         var queue = new Queue<int>();
         foreach (var cell in _document.Cells.NonEmptyCells)
@@ -434,6 +461,20 @@ public sealed class ExcelCalculator
         while (queue.TryDequeue(out int key))
         {
             int row = key >> 8, column = key & 0xFF;
+            if (recalculate.Contains(key) && blocks.TryGetValue(key, out var shared))
+            {
+                for (int r = shared.FirstRow; r <= shared.LastRow; r++)
+                {
+                    for (int c = shared.FirstColumn; c <= shared.LastColumn; c++)
+                    {
+                        if (recalculate.Add((r << 8) | c))
+                        {
+                            queue.Enqueue((r << 8) | c);
+                        }
+                    }
+                }
+            }
+
             if (!IsReferenced(items, row, column))
             {
                 continue;
@@ -450,8 +491,14 @@ public sealed class ExcelCalculator
             }
         }
 
+        if (kept is not null)
+        {
+            recalculate.ExceptWith(kept);
+        }
+
         _results.Clear();
         _inProgress.Clear();
+        _unresolved.Clear();
         _recalculating = true;
         _only = recalculate;
         int count = 0;
@@ -601,6 +648,11 @@ public sealed class ExcelCalculator
         }
     }
 
+    // Works out a formula during a recalculation. With iteration off a formula in a circular reference keeps what it
+    // held, and so does every formula that depends on one, as Excel leaves them (`Circular No Iteration`; `Array
+    // Editing` R20: =SUM($A$3:$H$8) entered in F5 stays 0, P13: moved inside its own area it keeps 6). An array formula
+    // is worked out all the same, from the values the cells in the loop hold (P13: {=A3:H8*2} over C3:C5, inside
+    // A3:H8 with F5, is 2, 0, 0), and what depends on it with it.
     private bool Compute(ExcelCellAddress address, out ExcelValue value)
     {
         int key = Key(address);
@@ -610,17 +662,27 @@ public sealed class ExcelCalculator
         }
 
         var cell = _document.Cells[address.Row, address.Column];
-        if (!_inProgress.Add(key))
+        if (_unresolved.Contains(key) || !_inProgress.Add(key))
         {
-            // A circular reference: Excel leaves the cells in the loop as they were.
+            _circular = true;
             value = cell.Value;
             return false;
         }
 
+        bool outer = _circular;
+        _circular = false;
         try
         {
             if (cell.Formula is { } formula && TryEvaluate(formula, address, out value))
             {
+                if (_circular && !formula.IsArrayFormula)
+                {
+                    _unresolved.Add(key);
+                    value = cell.Value;
+                    return false;
+                }
+
+                _circular = false;
                 _results[key] = value;
                 return true;
             }
@@ -630,6 +692,7 @@ public sealed class ExcelCalculator
         }
         finally
         {
+            _circular |= outer;
             _inProgress.Remove(key);
         }
     }

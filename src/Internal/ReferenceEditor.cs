@@ -13,24 +13,37 @@ internal static class ReferenceEditor
 
     /// <summary>
     /// A formula copied by rows and columns (FILL, COPY and PASTE): its relative references move with it; one moved
-    /// off the sheet is #REF!. Null for one the editor cannot copy (array formulas, tables, intersections it caches).
+    /// off the sheet is #REF!. Null for a cell of an array formula or table, which <see cref="SharedFormulas"/> copies.
     /// </summary>
     public static ExcelFormula? Copy(ExcelFormula formula, int rows, int columns)
     {
-        if (formula.IsArrayFormula || formula.IsTable || HasMemoryAreas(formula.Expression))
+        if (formula.IsArrayFormula || formula.IsTable)
         {
             return null;
         }
 
-        var expression = formula.Expression.ToArray();
-        foreach (var token in FormulaTokens.Enumerate(formula.Expression))
+        var (expression, fixups) = CopyExpression(formula.Expression, formula.Fixups, rows, columns);
+        var copy = new ExcelFormula(expression, fixups);
+        copy.SetResult(formula.Result);
+        return copy;
+    }
+
+    /// <summary>
+    /// An expression and its fix-ups copied by rows and columns: relative references move, one moved off the sheet
+    /// is #REF!, and each memory area's areas are worked out again (<see cref="RebuildMemoryAreas"/>).
+    /// </summary>
+    public static (byte[] Expression, byte[] Fixups) CopyExpression(ReadOnlySpan<byte> source, ReadOnlySpan<byte> fixups, int rows, int columns)
+    {
+        var expression = source.ToArray();
+        foreach (var token in FormulaTokens.Enumerate(source))
         {
             int p = token.Offset + 1;
             if (token.Code == 0x24)
             {
                 if (!MoveEnd(expression, p, expression[p + 2], rows, columns, out byte column))
                 {
-                    MakeDeleted(expression, token, 3);
+                    MakeDeleted(expression, token);
+                    expression.AsSpan(p, 3).Clear();
                     continue;
                 }
 
@@ -41,7 +54,8 @@ internal static class ReferenceEditor
                 if (!MoveEnd(expression, p, expression[p + 4], rows, columns, out byte first)
                     || !MoveEnd(expression, p + 2, expression[p + 5], rows, columns, out byte last))
                 {
-                    MakeDeleted(expression, token, 6);
+                    MakeDeleted(expression, token);
+                    expression.AsSpan(p, 6).Clear();
                     continue;
                 }
 
@@ -50,9 +64,7 @@ internal static class ReferenceEditor
             }
         }
 
-        var copy = new ExcelFormula(expression, formula.Fixups);
-        copy.SetResult(formula.Result);
-        return copy;
+        return (expression, RebuildMemoryAreas(expression, fixups));
     }
 
     // Moves one end of a reference: each relative part by the offset.
@@ -112,7 +124,7 @@ internal static class ReferenceEditor
             output ??= expression.ToArray();
             if (moved is not { } to)
             {
-                MakeDeleted(output, token, single ? 3 : 6);
+                MakeDeleted(output, token);
                 continue;
             }
 
@@ -140,11 +152,162 @@ internal static class ReferenceEditor
         return ((first | last) & RowWord.Flags) != 0;
     }
 
+    /// <summary>
+    /// The fix-ups with each memory area's areas worked out again from the references of its subexpression, as Excel
+    /// does when an edit moves them (`Array Editing` I15: <c>SUM(A3:A5 A4:A6)</c> with A3:A5 cut to H7 is
+    /// <c>SUM(H7:H9 A6:H8)</c>, its areas H7:H8). A subexpression the editor cannot work out keeps its areas.
+    /// </summary>
+    public static byte[] RebuildMemoryAreas(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups)
+    {
+        if (!HasMemoryAreas(expression))
+        {
+            return fixups.ToArray();
+        }
+
+        var output = new List<byte>(fixups.Length);
+        int position = 0;
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int start = position;
+            switch (token.Code)
+            {
+                case FormulaTokens.Name or FormulaTokens.ExternalSheet:
+                    FormulaTokens.Skip(fixups, ref position, 2);
+                    break;
+                case FormulaTokens.Array:
+                    FormulaTokens.SkipArrayBlock(fixups, ref position);
+                    break;
+                case FormulaTokens.MemoryArea:
+                    FormulaTokens.Skip(fixups, ref position, FormulaTokens.ReadWord(fixups, ref position) * AreaSize);
+                    int length = expression[token.Offset + MemoryLengthOffset];
+                    if (AreasOf(expression.Slice(token.Offset + token.Length, length)) is { } areas)
+                    {
+                        output.Add((byte)(areas.Count >> 8));
+                        output.Add((byte)areas.Count);
+                        foreach (var area in areas)
+                        {
+                            output.Add((byte)(area.FirstRow >> 8));
+                            output.Add((byte)area.FirstRow);
+                            output.Add((byte)(area.LastRow >> 8));
+                            output.Add((byte)area.LastRow);
+                            output.Add((byte)area.FirstColumn);
+                            output.Add((byte)area.LastColumn);
+                        }
+
+                        continue;
+                    }
+
+                    break;
+                default:
+                    continue;
+            }
+
+            output.AddRange(fixups[start..position]);
+        }
+
+        output.AddRange(fixups[position..]);
+        return [.. output];
+    }
+
+    // A memory area's fix-ups: a word counting its areas, then each area's first and last row words and first and last
+    // columns. Its token's operand byte giving the subexpression's length.
+    private const int AreaSize = 6, MemoryLengthOffset = 4;
+
+    // The operators a memory area's subexpression joins references with (spec §15.4).
+    private const byte IntersectionOperator = 0x0F, UnionOperator = 0x10, RangeOperator = 0x11, Parentheses = 0x15;
+
+    // The areas a memory area's subexpression stands for, as the compiler works them out: an intersection is every
+    // overlap of an area of the left with one of the right, a union both sides' areas (none when either has none), and
+    // a range the box around them. Null for anything else.
+    private static List<CellArea>? AreasOf(ReadOnlySpan<byte> subexpression)
+    {
+        var stack = new Stack<List<CellArea>>();
+        foreach (var token in FormulaTokens.Enumerate(subexpression))
+        {
+            int p = token.Offset + 1;
+            switch (token.Code)
+            {
+                case 0x24:
+                    stack.Push([CellArea.Of(RowWord.Row(BinaryPrimitives.ReadUInt16BigEndian(subexpression[p..])), subexpression[p + 2])]);
+                    break;
+                case 0x25:
+                {
+                    int firstRow = RowWord.Row(BinaryPrimitives.ReadUInt16BigEndian(subexpression[p..]));
+                    int lastRow = RowWord.Row(BinaryPrimitives.ReadUInt16BigEndian(subexpression[(p + 2)..]));
+                    int firstColumn = subexpression[p + 4], lastColumn = subexpression[p + 5];
+                    stack.Push([new CellArea(Math.Min(firstRow, lastRow), Math.Max(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstColumn, lastColumn))]);
+                    break;
+                }
+
+                case 0x2A or 0x2B:
+                    stack.Push([]);
+                    break;
+                case Parentheses:
+                    break;
+                case IntersectionOperator or UnionOperator or RangeOperator when stack.Count >= 2:
+                {
+                    var right = stack.Pop();
+                    var left = stack.Pop();
+                    stack.Push(Combine(token.Code, left, right));
+                    break;
+                }
+
+                default:
+                    return null;
+            }
+        }
+
+        return stack.Count == 1 ? stack.Pop() : null;
+    }
+
+    private static List<CellArea> Combine(byte operation, List<CellArea> left, List<CellArea> right)
+    {
+        if (operation != IntersectionOperator)
+        {
+            if (left.Count == 0 || right.Count == 0)
+            {
+                return [];
+            }
+
+            if (operation == UnionOperator)
+            {
+                return [.. left, .. right];
+            }
+
+            int firstRow = int.MaxValue, lastRow = 0, firstColumn = int.MaxValue, lastColumn = 0;
+            foreach (var area in (List<CellArea>)[.. left, .. right])
+            {
+                firstRow = Math.Min(firstRow, area.FirstRow);
+                lastRow = Math.Max(lastRow, area.LastRow);
+                firstColumn = Math.Min(firstColumn, area.FirstColumn);
+                lastColumn = Math.Max(lastColumn, area.LastColumn);
+            }
+
+            return [new CellArea(firstRow, lastRow, firstColumn, lastColumn)];
+        }
+
+        var overlaps = new List<CellArea>();
+        foreach (var x in left)
+        {
+            foreach (var y in right)
+            {
+                int firstRow = Math.Max(x.FirstRow, y.FirstRow), lastRow = Math.Min(x.LastRow, y.LastRow);
+                int firstColumn = Math.Max(x.FirstColumn, y.FirstColumn), lastColumn = Math.Min(x.LastColumn, y.LastColumn);
+                if (firstRow <= lastRow && firstColumn <= lastColumn)
+                {
+                    overlaps.Add(new CellArea(firstRow, lastRow, firstColumn, lastColumn));
+                }
+            }
+        }
+
+        return overlaps;
+    }
+
     public static bool HasMemoryAreas(ReadOnlySpan<byte> expression)
     {
         foreach (var token in FormulaTokens.Enumerate(expression))
         {
-            if (token.Code is 0x26 or 0x27)
+            if (token.Code == FormulaTokens.MemoryArea)
             {
                 return true;
             }
@@ -159,12 +322,12 @@ internal static class ReferenceEditor
         BinaryPrimitives.WriteUInt16BigEndian(expression.AsSpan(at), (ushort)((word & RowWord.Flags) | row));
     }
 
-    // A deleted reference of the same class: 2A for a cell, 2B for an area, its operands cleared.
-    private static void MakeDeleted(byte[] expression, FormulaToken token, int operands)
+    // A deleted reference of the same class: 2A for a cell, 2B for an area, keeping the operands it had, as Excel does
+    // (`Array Editing`: SUM(C3:C5) with C3:C5 deleted is 2B C0 02 C0 04 02 02).
+    private static void MakeDeleted(byte[] expression, FormulaToken token)
     {
         int classOffset = token.RawCode - token.Code;
         expression[token.Offset] = (byte)((token.Code is 0x24 or 0x2C ? 0x2A : 0x2B) + classOffset);
-        expression.AsSpan(token.Offset + 1, operands).Clear();
     }
 
     /// <summary>

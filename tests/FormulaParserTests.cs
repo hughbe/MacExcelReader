@@ -88,6 +88,17 @@ public class FormulaParserTests
             }
         }
 
+        // A reference deleted by an edit (2A, 2B), which keeps the bytes of the reference it was (`Array Editing`); text
+        // compiles #REF! to 2A 00 00 00.
+        var tokens = formula.IsArrayFormula && formula.IsSharedAnchor ? formula.SharedExpression : formula.Expression;
+        foreach (var token in FormulaTokens.Enumerate(tokens))
+        {
+            if (token.Code is 0x2A or 0x2B && (token.Code == 0x2B || tokens.Slice(token.Offset + 1, token.Length - 1).ContainsAnyExcept((byte)0)))
+            {
+                return true;
+            }
+        }
+
         // A number constant (1F) outside the range Excel takes typed, 1E-307 up to below 1E+306 (`Constant Edges`): the
         // library wrote "Calc 1" from tokens, and Excel calculated them, but no text compiles to them.
         foreach (var token in FormulaTokens.Enumerate(formula.Expression))

@@ -345,7 +345,10 @@ The editing commands were checked the same way (`Editing Commands`: the macro sh
   at its first cell. Empty cells copy as empty.
 * `CUT()` then `PASTE()` moves the cells to the selection's first cell, leaving the source empty, and every
   reference to an area inside what was cut moves with it: `=SUM(M1:M3)` and `=M2` become `=SUM(O5:O7)` and `=O6`
-  when M1:M3 is moved to O5. A reference reaching outside what was cut stays.
+  when M1:M3 is moved to O5. A reference reaching outside what was cut moves each of its two corners that was cut,
+  and is then the box around them (Excel bugs): `A3:A5` with A4:A6 cut to H7 is `A3:H8`, and `A4:A6` with A3:A5
+  cut to H7 is `A6:H8` (`Array Editing` P13, I15). An intersection Excel keeps in memory (spec §15) has its areas
+  worked out again from the moved references (`SUM(A3:A5 A4:A6)` in I15 keeps H7:H8).
 * `INSERT()` with whole rows or columns selected inserts that many before the first, and `EDIT.DELETE()` deletes
   them, moving the cells after them. With cells selected, `INSERT(1)` shifts the cells to their right across and
   `INSERT(2)` those below down, only in the selection's rows or columns, and `EDIT.DELETE(1)` and `(2)` shift them
@@ -680,9 +683,62 @@ The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Ma
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
 37).
 
-The runner refuses an editing command (`Run` returns false) on a document holding array formulas, tables or formulas
-with intersections Excel keeps in memory (spec §15), which it does not yet move. It does not carry out TABLE with one
-argument, which takes its second input from whatever an earlier procedure left on the stack (Excel bugs).
+The runner does not carry out TABLE with one argument, which takes its second input from whatever an earlier
+procedure left on the stack (Excel bugs).
+
+### Editing array formulas and tables
+
+An array formula or a table (spec §12.6) is changed whole or not at all. Before most edits Excel 1.00 checks the
+rectangle the edit changes (`03.13` in 1.00): an array or table that reaches across an edge of it, overlapping it
+without lying inside it, refuses the edit with the alert "Illegal array operation" or "Illegal table operation".
+Cells that move are checked for more: a table must move with the row above it, which holds its formulas, and the
+column to its left, which holds its values, so one may not start in the moved rectangle's top row or left column,
+nor in the row just below it or the column just right of it. Edits that work line by line check instead that no
+line splits an array or table (`2c.08` in 1.00): no table cell may be in the range, and an array must lie in a
+single row of it (a single column, when SORT puts columns in order). Some refused commands give #VALUE!, others TRUE;
+either way a refused edit changes nothing. Checked in Excel 1.00 with an array `{=A3:A5*2}` over C3:C5 and a table
+over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`Array Editing`, 112 cases):
+
+* `INSERT` checks the cells it moves, from the inserted cells to the end of the sheet in the band of rows or
+  columns that move; `EDIT.DELETE` the deleted cells, which may hold a whole array or table (I24, A04), and the cells
+  it moves. Refused, #VALUE! (A02, A14, T02, I01–I04, I16, I17, P05, P10, Q07).
+* `CUT` and `PASTE` checks the cut cells as cells that move and the cells pasted over, leaving out arrays and tables
+  inside the cut cells (I08 pastes C3:C5 on C4); refused, #VALUE! (A07, T04, I05, I06, I09, P24). An array or table
+  moved whole keeps working: its range, its cells' pointers to its first cell, an array's shared expression and a
+  table's inputs all follow (A06, A17, T05).
+* `COPY` and `PASTE` gives #VALUE! and changes nothing when the paste overlaps the copied cells other than at their
+  own place, whatever they hold (R24, R31: A3:A5 pasted at A4 or A5; P17 and Q05 paste onto themselves); why is
+  (unknown). Otherwise each copy is checked as it is pasted; a refused one stops the paste with the alert, the
+  copies before it stay, and `PASTE` still gives TRUE (A12, P01, P26, Q02). A copied part of an array pastes as an
+  array over the cells it lands on, its relative references moved by as far as its first cell is from the copied
+  array's: C4 of the array pasted at H7 is `{=F7:F9*2}` (A09). A copied table cell pastes as its value (P25, T12);
+  the formula row and input column copy as other cells.
+* `PASTE.SPECIAL` pastes formulas as `PASTE` does, arrays and table values included (R06, R09), and values as values
+  (I19, R08: values over a whole array replace it). With an operation (`2c.08` in 1.00, called from `3e.05`), a
+  paste landing on a table cell is refused, and so is one landing on any array cell when more than one cell was
+  copied (R10); with one cell copied, the operation combines the array's formula where it lands on the array's first
+  cell (R28, R30: 1 added to `{=A3:A5*2}` is `{=(A3:A5*2)+1}`) and leaves its other cells (R11). Refused, TRUE.
+* `FILL.DOWN` and `FILL.RIGHT` paste the first row (or column) into each of the others as `PASTE` does: from part of
+  an array each gets an array of its own (R01: C5 of the array filled into C6:C7 gives `{=A6:A8*2}` and
+  `{=A7:A9*2}`; R02: the whole array filled right is `{=B3:B5*2}` over D3:D5), and from a table its values (R03). The
+  filled cells are checked: part of an array or table there refuses the fill, which still gives TRUE (A16, I13); a
+  whole one is overwritten (I14, P12).
+* `CLEAR(1)` and `CLEAR(3)` of part of an array or table give #VALUE!; of a whole one they remove it (A10, A13, T07,
+  T08, P15, P22). `CLEAR(2)` and `FORMAT.NUMBER` change formats only and are not checked (I22, I23). `FORMULA` into
+  an array or table cell gives #VALUE! (A11, T11); into the formula row or input column it recalculates the table
+  (I12, T09, P16). `FORMULA.ARRAY` over a whole array replaces it, over part gives #VALUE! (I10, I11); so does
+  `FORMULA.FILL` (P21, P23). `TABLE` checks the table's cells, the selection less its first row and column
+  (`4b.06` in 1.00): over part of an array #VALUE! (R15), over a whole table it makes it again (R21).
+* `SORT` refuses a range that splits an array or table with #VALUE! (I20, I21); an array that moves whole goes
+  with its line, its relative references moving as a copy's do, and keeps the values it had, though what depends on
+  its cells is recalculated (R04: the array moved from column C to A is `{=#REF!*2}` still showing 2, 4, 6; R05).
+* `DATA.SERIES` refuses a selection that splits an array or table, its lines taken as rows whichever way the series
+  runs, and gives TRUE (`4c.14` in 1.00; R12, R23); a one-row array inside it is overwritten (R27).
+* `EXTRACT` empties an array reaching into the cells below the names, all of it (R14), and fills them as usual
+  (R13).
+
+The runner does all of this. It does not carry out (`Run` returns false) an operation pasting copied cells of an
+array or table, nor `EXTRACT` reaching a table, which were not tried.
 
 Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
 below).
@@ -855,7 +911,11 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
   recalculation can be interrupted.
 * **Circular references, iteration off.** Excel says "Can't resolve circular references" (no alert when a macro
   does it) and leaves the cells in the loop with the values they had; formulas that depend on them are not
-  calculated either (`Circ`: `A1 = B1+1`, `B1 = A1+1`, `A3 = A1*10` all stay 0).
+  calculated either (`Circ`: `A1 = B1+1`, `B1 = A1+1`, `A3 = A1*10` all stay 0). A formula referring to its own
+  cell is such a loop: `=SUM($A$3:$H$8)` entered in F5 stays 0, and moved there by a cut it keeps the 6 it had
+  (`Array Editing` R20, P13). An array formula is worked out all the same, from the values the cells in the loop
+  hold, and the formulas that depend on it with it: in P13 `{=A3:H8*2}` over C3:C5, inside its own area with F5,
+  is 2, 0, 0, and `=SUM(C3:C5)` 2.
 * **Iteration on.** Excel repeats the pass until, in one iteration, every value changes by strictly less than the
   maximum change, or until it has run the maximum number of iterations:
   * `A1 = A1+1` gives exactly 100 with the default settings, and 5 with a maximum of 5;
@@ -925,5 +985,4 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
   not above: the print and chart commands, and of the window commands MOVE and SIZE of a chart, and
   Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
-  `ExcelMacroRunner.Run` returns false at it. Nor does the runner yet edit a document holding array formulas or
-  tables.
+  `ExcelMacroRunner.Run` returns false at it.

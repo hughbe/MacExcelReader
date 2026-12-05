@@ -5,7 +5,11 @@
 # The TEXT lines are Excel's bug: the exponent's count is a byte left on the stack by an earlier TEXT (docs/ExcelBugs.md).
 # The Database 03 lines are Excel's bug: a criteria header formula recalculated after the function is read by its old result (docs/ExcelBugs.md).
 # The Functions 1.5 Math PPMT line is Excel's bug: PPMT in the first period with payments at the start takes an earlier formula's payment (docs/ExcelBugs.md).
+# The Array Editing Sort Array Column Off Sheet lines are Excel's quirk: SORT moves an array formula whose reference it deleted and leaves its values (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
+Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
+Excel 1.00/Array Editing/Sort Array Column Off Sheet	A5	{=#REF!*2}	ours #REF!	Excel 4018000000000000 6
 Excel 1.00/Command Macros/Command Macros	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Database 03	B98	=DCOUNT($D$1:$G$13,,$I$142:$I$143)	ours 401C000000000000 7	Excel 0000000000000000 0
 Excel 1.00/Database 03	B99	=DSUM($D$1:$G$13,"Qty",$I$142:$I$143)	ours 7E37E43C8800759C 1E+300	Excel 0000000000000000 0

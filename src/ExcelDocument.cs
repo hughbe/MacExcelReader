@@ -1036,6 +1036,45 @@ public sealed class ExcelDocument
         }
     }
 
+    // Visits what each array formula and table depends on, from its anchor: an array's shared expression's references,
+    // and a table's row of formulas above it, its column of values to the left and its input cells. Recalculation
+    // follows these; the referenced extent (GetReferencedExtent) does not.
+    internal void VisitSharedReferences<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
+        var following = new HashSet<int>();
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is not (ExcelCellType.Formula or ExcelCellType.NumericFormula)
+                || entry.GetCell().Formula is not { IsSharedAnchor: true, SharedRange: { } range } formula)
+            {
+                continue;
+            }
+
+            if (formula.IsArrayFormula)
+            {
+                if (!IsVolatile(formula.SharedExpression))
+                {
+                    AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, (entry.Row, entry.Column), following, ref visitor);
+                }
+
+                continue;
+            }
+
+            visitor.Visit(entry.Row, entry.Column, range.FirstRow - 1, range.FirstColumn - 1, range.FirstRow - 1, range.LastColumn, area: true);
+            visitor.Visit(entry.Row, entry.Column, range.FirstRow, range.FirstColumn - 1, range.LastRow, range.FirstColumn - 1, area: true);
+            if (formula.TableInputs is var (rowInput, columnInput))
+            {
+                foreach (var input in (ReadOnlySpan<ExcelCellAddress?>)[rowInput, columnInput])
+                {
+                    if (input is { } cell)
+                    {
+                        visitor.Visit(entry.Row, entry.Column, cell.Row, cell.Column, cell.Row, cell.Column, area: false);
+                    }
+                }
+            }
+        }
+    }
+
     internal static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
     private static bool UsesName(ReadOnlySpan<byte> expression)

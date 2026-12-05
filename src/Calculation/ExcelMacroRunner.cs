@@ -509,6 +509,37 @@ public sealed class ExcelMacroRunner
     // (`Recalculation` U3).
     private readonly Dictionary<ExcelDocument, HashSet<int>> _entered = [];
 
+    // The formulas an edit moved that keep their results when the document is next recalculated.
+    private readonly Dictionary<ExcelDocument, HashSet<int>> _kept = [];
+
+    internal void Kept(ExcelDocument document, ExcelRange range)
+    {
+        if (!_kept.TryGetValue(document, out var cells))
+        {
+            _kept[document] = cells = [];
+        }
+
+        for (int row = range.FirstRow; row <= range.LastRow; row++)
+        {
+            for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+            {
+                cells.Add((row << 8) | column);
+            }
+        }
+    }
+
+    // Cells entered, which are recalculated even when they hold what they held.
+    internal void Entered(ExcelDocument document, ExcelRange range)
+    {
+        for (int row = range.FirstRow; row <= range.LastRow; row++)
+        {
+            for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+            {
+                Entered(document, new ExcelCellAddress(row, column));
+            }
+        }
+    }
+
     internal void Entered(ExcelDocument document, ExcelCellAddress cell)
     {
         if (!_entered.TryGetValue(document, out var cells))
@@ -576,10 +607,11 @@ public sealed class ExcelMacroRunner
                 }
             }
 
-            calculator.Recalculate(changed);
+            calculator.Recalculate(changed, _kept.GetValueOrDefault(document));
         }
 
         _entered.Remove(document);
+        _kept.Remove(document);
         _contents[document] = Fingerprints(document);
         _names[document] = NameFingerprints(document);
     }
@@ -626,14 +658,20 @@ public sealed class ExcelMacroRunner
             ulong hash = Fnv(FnvOffset, (byte)type);
             if (type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
             {
-                // The expression, not the result a recalculation changes.
+                // The expression, not the result a recalculation changes; an array formula's or table's fix-ups too,
+                // which hold its shared expression or inputs.
                 if (document.Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length)
                 {
-                    hash = Fnv(hash, record.Slice(15, record[14]));
+                    var expression = record.Slice(15, record[14]);
+                    hash = Fnv(hash, expression);
+                    if (FormulaTokens.IsSharedReference(expression) && entry.GetCell().Formula is { } shared)
+                    {
+                        hash = Fnv(hash, shared.Fixups);
+                    }
                 }
                 else if (entry.GetCell().Formula is { } formula)
                 {
-                    hash = Fnv(hash, formula.Expression);
+                    hash = Fnv(Fnv(hash, formula.Expression), formula.Fixups);
                 }
             }
             else if (type != ExcelCellType.Empty)
@@ -976,6 +1014,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         var document = active.Document;
+        if (ChangesPartOfShared(document, [new ExcelRange(Runner.ActiveCell, Runner.ActiveCell)]))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var value = e.ToValue(valueArgument);
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
@@ -1391,6 +1434,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         var type = (ClearType)(int)typeNumber;
+        if (type != ClearType.Formats && ChangesPartOfShared(active.Document, Runner.Selection))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
 
         foreach (var range in Runner.Selection)
         {
@@ -1420,16 +1467,38 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
-    // A command that edited cells: unsupported when the editor could not, otherwise recalculated.
-    private Operand Done(ExcelCalculator active, bool done)
+    // A command that edited cells: TRUE, recalculated, unless Excel refused the edit with #VALUE! or the editor does
+    // not carry it out.
+    private Operand Done(ExcelCalculator active, EditOutcome outcome)
     {
-        if (!done)
+        switch (outcome)
         {
-            return Operand.Missing;
+            case EditOutcome.Illegal:
+                return Operand.Of(ExcelError.Value);
+            case EditOutcome.Unsupported:
+                return Operand.Missing;
+            case EditOutcome.Done:
+                Recalculate(active);
+                break;
         }
 
-        Recalculate(active);
         return Operand.Of(true);
+    }
+
+    // Whether an entry in the ranges would change part of an array formula or table, which Excel refuses with #VALUE!
+    // (`Array Editing` A10, A11, T07, T11, P22); the commands not tried there (DATA.SERIES, EXTRACT, TABLE) are not
+    // carried out.
+    private static bool ChangesPartOfShared(ExcelDocument document, IEnumerable<ExcelRange> ranges)
+    {
+        foreach (var range in ranges)
+        {
+            if (SharedFormulas.Crosses(document, range, SharedFormulas.Check.Change))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // PASTE: what COPY or CUT took, at the selection (see CellEditing.Paste).
@@ -1440,7 +1509,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
-        bool done = CellEditing.Paste(source, range, Runner.Selection[0], cut);
+        var done = CellEditing.Paste(source, range, Runner.Selection[0], cut);
         if (cut)
         {
             Runner.Clipboard = null;
@@ -1483,14 +1552,15 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         int at = rows ? range.FirstRow : range.FirstColumn;
         int count = rows ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
-        if (!CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast))
+        var outcome = CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast);
+        if (outcome != EditOutcome.Done)
         {
-            return Operand.Missing;
+            return Done(active, outcome);
         }
 
         // Inserting or deleting recalculates every formula, even when it moves nothing (`Recalculation` SI1–SM1).
         Runner.RecalculateAll(active.Document);
-        return Done(active, true);
+        return Done(active, outcome);
     }
 
     // FORMAT.NUMBER(text) and ALIGNMENT(type) on the selection.

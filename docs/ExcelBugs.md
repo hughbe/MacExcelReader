@@ -272,3 +272,37 @@ holds the widths of the document being calculated: the macro sheet whose formula
 column E of the worksheet 150 pixels wide and the macro sheet's columns all 75, a 493-pixel window showing A to E
 whole gave 6, the answer for the macro sheet's widths. The runner uses the window's own sheet and gives 5.
 
+
+## A cut moves a reference's corners apart (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` P13, I15).
+
+Cutting and pasting moves each corner of a reference that lies in the cut cells and leaves the other where it was,
+then takes the box around the two, so a reference that reaches outside the cut cells grows to cover cells it never
+did: `=SUM(A3:A5)` with A4:A6 cut to H7 is `=SUM(A3:H8)`, and `A4:A6` with A3:A5 cut to H7 is `A6:H8`. In P13 that
+put F5's `=SUM(A3:H8)` inside its own area. The runner does the same.
+
+## PASTE fails on cells overlapping what was copied (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` R24, R31, P18, I07).
+
+A macro's `PASTE` of copied cells whose paste overlaps them, other than exactly on top of them, gives #VALUE! and
+pastes nothing, even on a sheet with nothing but constants: A3:A5 copied and pasted at A4 or at A5 leaves the sheet
+as it was. What makes it fail is (unknown); pasting the cells onto themselves works. The runner does the same.
+
+## Refused pastes and fills still give TRUE (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` A12, A16, R10, R12).
+
+When `PASTE` of copied cells, `PASTE.SPECIAL`, `FILL.DOWN`, `FILL.RIGHT` or `DATA.SERIES` would change part of an
+array formula or table, Excel shows its alert and does nothing, but the command gives TRUE, as if it had worked
+(`PASTE`'s loop, `3e.04` in 1.00, returns the result it set before pasting). A macro cannot tell. `CUT` and `PASTE`, `INSERT`,
+`EDIT.DELETE`, `CLEAR`, `FORMULA`, `SORT` and `TABLE` give #VALUE! for the same refusal.
+
+## SORT leaves a moved array formula's values (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` R04).
+
+SORT recalculates the formulas it moves, but not an array formula moving with its line: `{=A3:A5*2}` moved from
+column C to column A by sorting columns is `{=#REF!*2}` and still shows 2, 4 and 6, while the formulas depending
+on its new cells are recalculated with those values. The runner does the same.

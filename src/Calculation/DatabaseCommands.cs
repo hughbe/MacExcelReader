@@ -1,3 +1,5 @@
+using MacExcelReader.Internal;
+
 namespace MacExcelReader;
 
 // SORT and the database commands (docs/Calculation.md, `Sort`, `Database Commands`).
@@ -148,7 +150,14 @@ internal sealed partial class CommandSession
             }
         }
 
-        return Done(active, CellEditing.Reorder(document, moved, rows, order));
+        var movedArrays = new List<ExcelRange>();
+        var outcome = CellEditing.Reorder(document, moved, rows, order, movedArrays);
+        foreach (var array in movedArrays)
+        {
+            Runner.Kept(document, array);
+        }
+
+        return Done(active, outcome);
     }
 
     // Two key cells in ascending order (2a.01): negative when the first goes first. Blank when a blank decided it,
@@ -365,6 +374,29 @@ internal sealed partial class CommandSession
             }
         }
 
+        // An array formula reaching into the cells emptied is emptied whole (`Array Editing` R13, R14); a table there is
+        // not something the runner tries.
+        var emptied = new ExcelRange(names.FirstRow + 1, names.FirstColumn, ExcelCellGrid.MaxRows - 1, names.LastColumn);
+        foreach (var block in SharedFormulas.Blocks(document))
+        {
+            var range = block.Range;
+            if (range.FirstRow <= emptied.LastRow && range.LastRow >= emptied.FirstRow && range.FirstColumn <= emptied.LastColumn && range.LastColumn >= emptied.FirstColumn)
+            {
+                if (block.Table)
+                {
+                    return Operand.Missing;
+                }
+
+                for (int row = range.FirstRow; row <= range.LastRow; row++)
+                {
+                    for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+                    {
+                        document.Cells.Find(row, column)?.Clear();
+                    }
+                }
+            }
+        }
+
         for (int c = 0; c < fields.Length; c++)
         {
             for (int row = names.FirstRow + 1; row < document.Cells.RowCount; row++)
@@ -434,7 +466,7 @@ internal sealed partial class CommandSession
 
         for (int r = matches.Length - 1; r >= 0; r--)
         {
-            if (matches[r] && !CellEditing.Shift(active.Document, rows: true, database.FirstRow + 1 + r, -1, database.FirstColumn, database.LastColumn))
+            if (matches[r] && CellEditing.Shift(active.Document, rows: true, database.FirstRow + 1 + r, -1, database.FirstColumn, database.LastColumn) != EditOutcome.Done)
             {
                 return Operand.Missing;
             }

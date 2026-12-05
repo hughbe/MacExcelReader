@@ -210,6 +210,11 @@ internal sealed partial class CommandSession
         }
 
         var document = active.Document;
+        if (ChangesPartOfShared(document, Runner.Selection))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var value = e.ToValue(valueArgument);
         foreach (var range in Runner.Selection)
         {
@@ -250,9 +255,15 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        if (ChangesPartOfShared(active.Document, [Runner.Selection[0]]))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         try
         {
             active.Document.SetArrayFormula(Runner.Selection[0], a1, active.Version);
+            Runner.Entered(active.Document, Runner.Selection[0]);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -278,6 +289,16 @@ internal sealed partial class CommandSession
             || unitArgument.IsGiven() && !TryCode(e, unitArgument, DateUnit.Day, DateUnit.Year, out unit))
         {
             return Operand.Missing;
+        }
+
+        // A table cell in the selection, or an array formula not inside one of its rows, refuses the series with an
+        // alert, the command still giving TRUE (`Array Editing` R12, R23); a whole one-row array is overwritten (R27).
+        foreach (var area in Runner.Selection)
+        {
+            if (SharedFormulas.SplitsLines(active.Document, area, rows: true))
+            {
+                return Operand.Of(true);
+            }
         }
 
         double step = 1;

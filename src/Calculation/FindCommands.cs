@@ -187,7 +187,16 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        active.Document.SetTable(new ExcelRange(selection.FirstRow + 1, selection.FirstColumn + 1, selection.LastRow, selection.LastColumn), rowInput, columnInput);
+        // The table's cells across part of an array formula or table give #VALUE! (`4b.06` in 1.00; `Array Editing`
+        // R15); over a whole table they replace it (R21).
+        var cells = new ExcelRange(selection.FirstRow + 1, selection.FirstColumn + 1, selection.LastRow, selection.LastColumn);
+        if (ChangesPartOfShared(active.Document, [cells]))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        active.Document.SetTable(cells, rowInput, columnInput);
+        Runner.Entered(active.Document, cells);
         Recalculate(active);
         return Operand.Of(true);
     }

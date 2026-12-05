@@ -1344,7 +1344,7 @@ not exist.
 | 27, 28 | 4 | Memory error and memory with no memory: forms of `26` that the compiler and recalculation write (§15.4). Operand bytes: 0, the error code (§12.4), a byte left over from memory, then the length as in `26`. The compiler writes `27` in place of a memory area that does not stand for exactly one area when a single value is needed: #NULL! (`00`) for no area, #VALUE! (`0F`) for more than one. Recalculation writes `28` when it cannot get memory for the area list. |
 | 29 | 1 | Memory function: the length in bytes of the subexpression that follows. Wraps a range or union that involves a function result or a name (§15.4). |
 | 2A | 3 | Deleted cell reference. The bytes look like the former row word and column (`2A 00 84 02`); nothing reads them. |
-| 2B | 6 | Deleted area reference |
+| 2B | 6 | Deleted area reference. Deleting the cells keeps the former area's bytes (`2B C0 02 C0 04 02 02`, `Array Editing`); nothing reads them. |
 | 2C | 3 | Cell reference inside a name definition. Relative parts are offsets from the cell the name is used in (§11). |
 | 2D | 6 | Area reference inside a name definition, with offsets as in `2C` |
 | 2E | 1 | Memory function inside a name definition (the definition form of `29`; `INVOICE TEMPLATE`) |
