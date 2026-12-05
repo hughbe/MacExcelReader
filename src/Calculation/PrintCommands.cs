@@ -228,7 +228,7 @@ internal sealed partial class CommandSession
                 return true;
             }
 
-            if (!FormulaEvaluator.TryText(e.ToValue(argument), out string value, out _))
+            if (!e.TryText(e.ToValue(argument), out string value, out _))
             {
                 return false;
             }

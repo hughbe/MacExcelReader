@@ -197,6 +197,28 @@ public class CalculatorTests
         }
     }
 
+    // A branch IF skips passes over its array constants, so the array after it reads its own elements (Calc Random
+    // 1.01 S7): LOOKUP(1,{2,4,8,16}) is #N/A, where reading {1;2;3} would give 1.
+    [Theory]
+    [InlineData("=LOOKUP(IF(FALSE,COLUMNS({1;2;3}),1),{2,4,8,16})", "#N/A")]
+    [InlineData("=SUM(IF(TRUE,1,SUM({5,6})),{10,20})", "31")]
+    [InlineData("=IF(FALSE,{1,2},{3,4})", "3")]
+    public void SkippedBranches_PassOverTheirArrays(string formula, string expected)
+        => Assert.Equal(expected, Evaluate(formula).ToString());
+
+    // The French Excel 1.01 writes logical values with its own names and DOLLAR with its own currency format.
+    [Theory]
+    [InlineData("=\"a\"&TRUE", "aVRAI")]
+    [InlineData("=LEN(FALSE)", "4")]
+    [InlineData("=DOLLAR(-1234.5)", "-1,234.50 $")]
+    [InlineData("=DOLLAR(5,0)", "5 $")]
+    public void French101_TextIsItsOwn(string formula, string expected)
+    {
+        var calculator = new ExcelCalculator(ExcelDocument.CreateWorksheet(), ExcelVersion.Excel101);
+        Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula), new ExcelCellAddress(0, 0), out var value));
+        Assert.Equal(expected, value.Kind == ExcelValueKind.Number ? value.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : value.ToString());
+    }
+
     // Excel's results as calc-1.00.txt records them: a double's bits, or an error.
     public static TheoryData<string, string> MeasuredFormulas()
     {

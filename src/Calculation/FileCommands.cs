@@ -87,7 +87,7 @@ internal sealed partial class CommandSession
     private Operand Open(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, _) = arguments;
-        if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _))
+        if (!e.TryText(e.ToValue(nameArgument), out string name, out _))
         {
             return Operand.Missing;
         }
@@ -111,7 +111,7 @@ internal sealed partial class CommandSession
                 continue;
             }
 
-            if (!FormulaEvaluator.TryText(e.ToValue(argument), out string name, out _))
+            if (!e.TryText(e.ToValue(argument), out string name, out _))
             {
                 return Operand.Missing;
             }
@@ -196,7 +196,7 @@ internal sealed partial class CommandSession
         if (Runner.ActiveChart is { } chart)
         {
             // A chart saves only as a chart.
-            if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string chartName, out _)
+            if (!e.TryText(e.ToValue(nameArgument), out string chartName, out _)
                 || type != SaveFileType.Normal
                 || !WriteChart(chartName, chart))
             {
@@ -208,7 +208,7 @@ internal sealed partial class CommandSession
         }
 
         if (Runner.ActiveDocument is not { } document || Runner.Windows.Count == 0
-            || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _)
+            || !e.TryText(e.ToValue(nameArgument), out string name, out _)
             || !Write(name, document, type))
         {
             return Operand.Missing;
@@ -362,7 +362,7 @@ internal sealed partial class CommandSession
     private Operand FileDelete(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, _) = arguments;
-        if (Runner.DeleteFile is not { } delete || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _))
+        if (Runner.DeleteFile is not { } delete || !e.TryText(e.ToValue(nameArgument), out string name, out _))
         {
             return Operand.Missing;
         }

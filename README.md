@@ -234,7 +234,7 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 ## Limitations
 
 - **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the formulas Excel
-  calculated in the samples, 13,817 of 13,846 come out bit for bit, 4,767 random ones among them, and the other 29
+  calculated in the samples, 14,832 of 14,861 come out bit for bit, 5,967 random ones among them, and the other 29
   are Excel's own bugs (lookups that read memory, a byte TEXT leaves on the stack, PPMT, SORT) but one. It works out every function of Excel 1.00 and 1.5, array formula, table, link to
   another document and function macro (RAND from Excel's own generator, NOW from a clock you can set, linked
   documents from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,

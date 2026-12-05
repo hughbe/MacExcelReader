@@ -30,7 +30,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        if (!FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out var error))
+        if (!e.TryText(e.ToValue(textArgument), out string text, out var error))
         {
             return Operand.Of(error);
         }
@@ -68,7 +68,7 @@ internal sealed partial class CommandSession
         int index = -1;
         if (textArgument.IsGiven())
         {
-            if (!FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out var error))
+            if (!e.TryText(e.ToValue(textArgument), out string text, out var error))
             {
                 return Operand.Of(error);
             }

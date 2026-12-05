@@ -563,6 +563,24 @@ internal static class FormulaDecompiler
                 FormulaTokens.Skip(_bytes, ref _position, FormulaTokens.ReadWord(_bytes, ref _position) * 6);
             }
         }
+
+        // Passes over the fix-ups of a token that is not worked out (a branch IF skips, a memory area's subexpression),
+        // so the tokens after it read their own.
+        public void Pass(scoped ReadOnlySpan<byte> expression, FormulaToken token)
+        {
+            switch (token.Code)
+            {
+                case FormulaTokens.Name or FormulaTokens.ExternalSheet:
+                    NextWord(expression, token);
+                    break;
+                case FormulaTokens.Array:
+                    TryNextArray(out _);
+                    break;
+                case FormulaTokens.MemoryArea:
+                    SkipMemoryArea();
+                    break;
+            }
+        }
     }
 
     /// <summary>

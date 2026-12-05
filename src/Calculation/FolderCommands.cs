@@ -26,7 +26,7 @@ internal sealed partial class CommandSession
         string path = EveryFile;
         if (pathArgument.IsGiven())
         {
-            if (!FormulaEvaluator.TryText(e.ToValue(pathArgument), out string text, out _))
+            if (!e.TryText(e.ToValue(pathArgument), out string text, out _))
             {
                 return Operand.Of(ExcelError.Value);
             }
@@ -67,7 +67,7 @@ internal sealed partial class CommandSession
         string? path = null;
         if (pathArgument.IsGiven())
         {
-            if (!FormulaEvaluator.TryText(e.ToValue(pathArgument), out path, out _) || path.Length == 0)
+            if (!e.TryText(e.ToValue(pathArgument), out path, out _) || path.Length == 0)
             {
                 return Operand.Of(ExcelError.Value);
             }

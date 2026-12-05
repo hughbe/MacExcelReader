@@ -178,7 +178,7 @@ internal static partial class WorksheetFunctions
 
     private static bool TryText(FormulaEvaluator e, in Operand operand, out string text, out Operand error)
     {
-        if (FormulaEvaluator.TryText(e.ToValue(operand), out text, out var code))
+        if (e.TryText(e.ToValue(operand), out text, out var code))
         {
             error = default;
             return true;
@@ -753,7 +753,10 @@ internal static partial class WorksheetFunctions
 
         int places = Math.Clamp((int)Math.Truncate(decimals), -127, 127);
         string body = places > 0 ? "#,##0." + new string('0', places) : "#,##0";
-        string text = dollar ? $"${body};(${body})" : body;
+        // Excel's function table gives FIXED and DOLLAR the built-in formats 4 and 6 (spec §7) with as many decimals as
+        // asked; the French Excel 1.01's format 6 puts the symbol after a space and a minus sign before a negative, so
+        // its DOLLAR(-100) is "-100.00 $" (`Calc Random 1.01 S7`).
+        string text = !dollar ? body : e.Version == ExcelVersion.Excel101 ? $"{body} $;-{body} $" : $"${body};(${body})";
         var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100);
         return Operand.Of(format.Format(RoundDecimal(number, places)));
     }

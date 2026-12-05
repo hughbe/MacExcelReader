@@ -1270,7 +1270,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         {
             document = active?.Document;
         }
-        else if (FormulaEvaluator.TryText(e.ToValue(documentArgument), out string text, out _))
+        else if (e.TryText(e.ToValue(documentArgument), out string text, out _))
         {
             document = Runner.Windows.Count > 0 && ExcelText.Equal(text, Runner.Windows[0]) ? Runner.ActiveDocument : Runner.Resolve(text);
         }
@@ -1469,7 +1469,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private Operand Alert(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (messageArgument, typeArgument) = arguments;
-        if (Runner.Alert is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(messageArgument), out string message, out _)
+        if (Runner.Alert is null || arguments.Length < 2 || !e.TryText(e.ToValue(messageArgument), out string message, out _)
             || !e.TryNumber(e.ToValue(typeArgument), out double type, out _))
         {
             return Operand.Missing;
@@ -1489,7 +1489,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private Operand Input(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (promptArgument, typeArgument, titleArgument) = arguments;
-        if (Runner.Input is null || active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(promptArgument), out string prompt, out _)
+        if (Runner.Input is null || active is null || arguments.Length < 2 || !e.TryText(e.ToValue(promptArgument), out string prompt, out _)
             || !e.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _))
         {
             return Operand.Missing;
@@ -1498,7 +1498,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         var type = (ExcelValueTypes)(int)typeNumber;
         string title = "Input";
         if (typeNumber < 0 || (type & ~InputTypes) != 0
-            || (titleArgument.IsGiven() && !FormulaEvaluator.TryText(e.ToValue(titleArgument), out title, out _)))
+            || (titleArgument.IsGiven() && !e.TryText(e.ToValue(titleArgument), out title, out _)))
         {
             return Operand.Missing;
         }
@@ -1640,7 +1640,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || arguments.Length < 2 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
+        if (active is null || arguments.Length < 2 || !e.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
         }
@@ -1726,7 +1726,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string nameText, out _))
+        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
         }
@@ -1944,7 +1944,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     // as a format gives #VALUE! (`Command Arguments`: FORMAT.NUMBER(99) in 1.00; Excel 1.5 takes 99 as a format).
     private Operand FormatNumber(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(arguments[0]), out string text, out _))
+        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(arguments[0]), out string text, out _))
         {
             return Operand.Missing;
         }

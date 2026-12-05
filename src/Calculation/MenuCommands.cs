@@ -269,5 +269,5 @@ internal sealed partial class CommandSession
     }
 
     private static string CellText(FormulaEvaluator e, in CellArea area, int row, int column)
-        => FormulaEvaluator.TryText(e.CellValue(area, row, column), out string text, out _) ? text : "";
+        => e.TryText(e.CellValue(area, row, column), out string text, out _) ? text : "";
 }

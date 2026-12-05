@@ -17,12 +17,15 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 Besides formulas written to test one function, random formulas nesting the functions in one another, of every type
 and with arguments of the wrong type among them, were built from fixed seeds: 2,400 of the 1.00 functions calculated
 by Excel 1.00 (`tests/Data/calc-random-1.00.txt` and `calc-random-s2-1.00.txt` to `calc-random-s4-1.00.txt`; the
-`Calc Random` samples), 600 calculated by Excel 1.03 (`calc-random-s5-1.03.txt`) and 1,767 of the 1.5 functions
+`Calc Random` samples), 600 each calculated by the French Excel 1.01, 1.03 and 1.04 (`calc-random-s7-1.01.txt`,
+`calc-random-s5-1.03.txt`, `calc-random-s6-1.04.txt`) and 1,767 of the 1.5 functions
 calculated by Excel 1.5 (`calc-random-1.5.txt`, `calc-random-s16-1.5.txt`, `calc-random-s17-1.5.txt`). `ExcelCalculator`
 gives every one as Excel did but lookups that read memory and a `PPMT` that takes an earlier formula's payment
 (Excel bugs); those it did not at first led to the
 rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, powers of negative zero, `SEARCH`, `LOG`,
-1.03's `DATE` and date parts below.
+1.03's `DATE` and date parts, and the French `DOLLAR` and logical values below. They also showed that a branch `IF`
+does not take must still pass over its array constants: their elements are stored after the formula in order, so
+the next array would otherwise read the skipped one's.
 
 ## Numbers
 
@@ -176,9 +179,13 @@ rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, power
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
   `" 12 "`, `"(5)"`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
-* Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
+* Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`. A logical
+  value becomes text under the names of the functions TRUE and FALSE (spec §15.3), so the French 1.01's join as `VRAI`
+  and `FAUX`, here and wherever a function takes it as text (`Calc Random 1.01 S7`).
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
-* `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses.
+* `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses. The function table gives them the built-in formats 4
+  and 6 (spec §7), `#,##0.00` and `$#,##0.00;($#,##0.00)`, with as many decimals as asked, so the French 1.01's
+  `DOLLAR` takes its own format 6: `DOLLAR(-100)` is `-100.00 $` (`Calc Random 1.01 S7`).
 * `TEXT` takes a logical value as its format in no release, and a number in Excel 1.01 and later only, as its text
   (`TEXT(1,5)` is `5`, #VALUE! in 1.00). Up to Excel 1.04 it formats only a number: TRUE and FALSE as 1 and 0 (from a
   cell too), text that reads as a number (`TEXT("1/2/84","0")` is `29221`) and an empty cell as 0; other text, `""`

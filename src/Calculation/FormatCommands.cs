@@ -145,7 +145,7 @@ internal sealed partial class CommandSession
         }
 
         // A font the System does not have gives #VALUE! (`Command Arguments`: FONT("Nowhere",10)).
-        if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font)
+        if (!e.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -176,7 +176,7 @@ internal sealed partial class CommandSession
     private Operand DeleteFormat(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
-        if (active is null || arguments.Length == 0 || !FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out _))
+        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(textArgument), out string text, out _))
         {
             return Operand.Missing;
         }
@@ -305,7 +305,7 @@ internal sealed partial class CommandSession
     private Operand FormulaArray(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
-        if (active is null || arguments.Length != 1 || !FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out _)
+        if (active is null || arguments.Length != 1 || !e.TryText(e.ToValue(textArgument), out string text, out _)
             || !text.StartsWith('=') || !R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _))
         {
             return Operand.Missing;

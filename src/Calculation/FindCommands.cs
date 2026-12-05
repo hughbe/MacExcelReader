@@ -29,7 +29,7 @@ internal sealed partial class CommandSession
         var search = Runner.LastSearch;
         if (textArgument.IsGiven())
         {
-            if (!FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out _))
+            if (!e.TryText(e.ToValue(textArgument), out string text, out _))
             {
                 return Operand.Missing;
             }
@@ -287,7 +287,7 @@ internal sealed partial class CommandSession
                 areas.Add(referenceArgument.GetArea(i));
             }
         }
-        else if (referenceArgument.Kind == OperandKind.Value && FormulaEvaluator.TryText(referenceArgument.Value, out string text, out _))
+        else if (referenceArgument.Kind == OperandKind.Value && e.TryText(referenceArgument.Value, out string text, out _))
         {
             // A number or logical value is taken as its text, which names no reference (`Command Arguments`:
             // FORMULA.GOTO(99) gives #REF!).
@@ -397,7 +397,7 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        return argument.Kind == OperandKind.Value && FormulaEvaluator.TryText(argument.Value, out string text, out _) && TryTextAreas(text, active, areas, from);
+        return argument.Kind == OperandKind.Value && FormulaEvaluator.TryText(argument.Value, active.Version, out string text, out _) && TryTextAreas(text, active, areas, from);
     }
 
     // An R1C1 reference, or several joined by commas (`Goto Text Other`: "R2C2,R40C5" selected both), its relative parts

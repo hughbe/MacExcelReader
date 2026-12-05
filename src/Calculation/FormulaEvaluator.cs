@@ -248,9 +248,11 @@ internal sealed class FormulaEvaluator
                 return;
             }
 
-            // The subexpression of a memory area Excel takes from its stored areas.
+            // A branch IF does not take, or the subexpression of a memory area Excel takes from its stored areas: its
+            // fix-ups are passed over, or an array constant after it would read a skipped one's.
             if (token.Offset < skipTo)
             {
+                fixups.Pass(expression, token);
                 continue;
             }
 
@@ -1471,7 +1473,10 @@ internal sealed class FormulaEvaluator
     }
 
     /// <summary>A value as text: a number as General shows it, TRUE or FALSE, an empty cell empty.</summary>
-    public static bool TryText(ExcelValue value, out string text, out ExcelError error)
+    /// <summary>A value as text, a logical value written as the evaluator's release writes it.</summary>
+    public bool TryText(ExcelValue value, out string text, out ExcelError error) => TryText(value, Version, out text, out error);
+
+    public static bool TryText(ExcelValue value, ExcelVersion version, out string text, out ExcelError error)
     {
         error = default;
         switch (value.Kind)
@@ -1483,7 +1488,7 @@ internal sealed class FormulaEvaluator
                 text = ExcelValueFormatter.FormatGeneral(value.Number);
                 return true;
             case ExcelValueKind.Boolean:
-                text = BooleanText.Of(value.Boolean);
+                text = BooleanText.Of(value.Boolean, version);
                 return true;
             case ExcelValueKind.Empty:
                 text = string.Empty;
@@ -1618,7 +1623,7 @@ internal sealed class FormulaEvaluator
         return _arithmetic.TakeError() is { } failed ? ExcelValue.FromError(failed) : result;
     }
 
-    private static ExcelValue Concatenate(ExcelValue left, ExcelValue right)
+    private ExcelValue Concatenate(ExcelValue left, ExcelValue right)
     {
         if (!TryText(left, out string a, out var error) || !TryText(right, out string b, out error))
         {
