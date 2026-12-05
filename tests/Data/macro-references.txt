@@ -1,0 +1,90 @@
+# OFFSET, references RETURN gives with and without RESULT(8), GET.FORMULA and GET.NAME (Excel 1.00; the Macro
+# References folder, with its FM saved). The macro sheet:
+# name v =#N/A
+# name Off =$C$1 macro
+# name OffC =$D$1 macro
+# name OffR =$E$1 macro
+# name OffN =$F$1 macro
+# name RetR =$G$1 macro
+# name RetR8 =$H$1 macro
+# name RetC8 =$I$1 macro
+# name RetC =$J$1 macro
+# name GetF =$K$1 macro
+# name GetN =$L$1 macro
+# name GetN2 =$M$1 macro
+# name Halt =$N$1 macro
+# name Der =$O$1 macro
+# cell C1 =ARGUMENT("v")
+# cell C2 =RETURN(SUM(OFFSET(Z1:Z2,v,0)))
+# cell D1 =ARGUMENT("v")
+# cell D2 =RETURN(SUM(OFFSET(Z1:Z2,0,v)))
+# cell E1 =ARGUMENT("v")
+# cell E2 =RETURN(OFFSET(Z1,v,0))
+# cell F1 =ARGUMENT("v")
+# cell F2 =RETURN(ROWS(OFFSET(Z1:Z3,v,0))*10+ROW(OFFSET(Z1:Z3,v,0)))
+# cell G1 =ARGUMENT("v")
+# cell G2 =RETURN(Z1:Z3)
+# cell H1 =RESULT(8)
+# cell H2 =ARGUMENT("v")
+# cell H3 =RETURN(Z2:Z4)
+# cell I1 =RESULT(8)
+# cell I2 =ARGUMENT("v")
+# cell I3 =RETURN(Z2)
+# cell J1 =ARGUMENT("v")
+# cell J2 =RETURN(Z2)
+# cell K1 =ARGUMENT("v")
+# cell K2 =RETURN(GET.FORMULA(OFFSET(Z5,v,0)))
+# cell L1 =ARGUMENT("v")
+# cell L2 =RETURN(GET.NAME("GetF"))
+# cell M1 =ARGUMENT("v")
+# cell M2 =RETURN(GET.NAME("v"))
+# cell N1 =ARGUMENT("v")
+# cell N2 =HALT()
+# cell N3 =RETURN(1)
+# cell O1 =ARGUMENT("v")
+# cell O2 =RETURN(DEREF(OFFSET(Z1,v,0)))
+# value Z1 1
+# value Z2 2
+# value Z3 3
+# value Z4 4
+# value Z5 5
+# cell Z6 =Z1+$Z$2
+# value Z7 hello
+# cell Z8 =SUM(Z1:Z3)*v
+# cell Z9 =GetF
+# ## Macros
+# =1
+recalc 1
+external "Test:FM saved" Der GetF GetN GetN2 Halt Off OffC OffN OffR RetC RetC8 RetR RetR8
+value Z1 91
+value Z2 92
+value Z3 93
+value Z4 94
+cell Y2 ='Test:FM saved'!RetR(0)
+cell Y3 ='Test:FM saved'!RetR8(0)
+cell X2 ='Test:FM saved'!RetC8(0)
+## Calls
+='Test:FM saved'!Off(0)
+='Test:FM saved'!Off(2)
+='Test:FM saved'!Off(-1)
+='Test:FM saved'!Off(16383)
+='Test:FM saved'!OffC(1)
+='Test:FM saved'!OffC(-26)
+='Test:FM saved'!OffR(1)
+='Test:FM saved'!OffN(1)
+='Test:FM saved'!OffN(-1)
+='Test:FM saved'!RetR(0)
+=SUM('Test:FM saved'!RetR(0))
+='Test:FM saved'!RetR8(0)
+=SUM('Test:FM saved'!RetR8(0))
+='Test:FM saved'!RetC8(0)
+='Test:FM saved'!RetC(0)
+='Test:FM saved'!GetF(1)
+='Test:FM saved'!GetF(2)
+='Test:FM saved'!GetF(3)
+='Test:FM saved'!GetF(4)
+='Test:FM saved'!GetF(10)
+='Test:FM saved'!GetN(0)
+='Test:FM saved'!GetN2(7)
+='Test:FM saved'!Halt(1)
+='Test:FM saved'!Der(2)

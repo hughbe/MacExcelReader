@@ -1,0 +1,89 @@
+# Function macros on the macro sheet FM, called from a worksheet (Function Macros, with FM saved beside it, in Excel 1.00,
+# 1.03 and 1.5). Built with dumper sheet, FM first and kept open (--keep-open); the worksheet links to 'FM saved',
+# and in Excel 1.00 to 'Test:FM saved', the volume being part of a document's name there. The macro sheet:
+# name x =#N/A
+# name amount =#N/A
+# name a =#N/A
+# name b =#N/A
+# name n =#N/A
+# name r =#N/A
+# name v =#N/A
+# name Sq =$D$1 macro
+# name Bonus =$E$1 macro
+# name Two =$F$1 macro
+# name Typed =$G$1 macro
+# name Ref =$H$1 macro
+# name Jump =$I$1 macro
+# name NoReturn =$J$1 macro
+# name Result =$K$1 macro
+# name Nested =$L$1 macro
+# name Peek =$N$1 macro
+# name Blank =$O$1 macro
+# name Text =$P$1 macro
+# cell D1 =ARGUMENT("x")
+# cell D2 =x*x
+# cell D3 =RETURN(D2)
+# cell E1 =ARGUMENT("amount",1)
+# cell E3 =MAX(0,amount-100)
+# cell E4 =RETURN(SUM(E3:E3)*2)
+# cell F1 =ARGUMENT("a")
+# cell F2 =ARGUMENT("b")
+# cell F3 =RETURN(a&"-"&b)
+# cell G1 =ARGUMENT("n",1)
+# cell G2 =RETURN(n+1)
+# cell H1 =ARGUMENT("r",8)
+# cell H2 =RETURN(SUM(r))
+# cell I1 =ARGUMENT("v")
+# cell I2 =IF(v>0,GOTO(I5))
+# cell I3 =RETURN("neg")
+# cell I5 =RETURN("pos")
+# cell J1 =ARGUMENT("v")
+# cell J2 =v*2
+# cell K1 =RESULT(1)
+# cell K2 =ARGUMENT("v")
+# cell K3 =RETURN(v)
+# cell L1 =ARGUMENT("v")
+# cell L2 =RETURN(Sq(v)+1)
+# cell N1 =ARGUMENT("v")
+# cell N2 =RETURN(D2+v)
+# cell O1 =ARGUMENT("v")
+# cell O3 =RETURN(v)
+# value P2 hello
+# cell P1 =ARGUMENT("v")
+# cell P3 =RETURN(P2)
+# ## Macros
+# =1
+recalc 1
+external "FM saved" Blank Bonus Jump Nested NoReturn Peek Ref Result Sq Text Two Typed
+value T1 1
+value T2 2
+value T3 3
+## Calls
+='FM saved'!Sq(3)
+='FM saved'!Peek(0)
+='FM saved'!Sq(-1.5)
+='FM saved'!Peek(1)
+='FM saved'!Bonus(250)
+='FM saved'!Bonus(50)
+='FM saved'!Two(1,2)
+='FM saved'!Two(1)
+='FM saved'!Two(1,2,3)
+='FM saved'!Typed("5")
+='FM saved'!Typed("abc")
+='FM saved'!Typed(TRUE)
+='FM saved'!Ref(T1:T3)
+='FM saved'!Jump(5)
+='FM saved'!Jump(-5)
+='FM saved'!NoReturn(4)
+='FM saved'!Result("x")
+='FM saved'!Result(7)
+='FM saved'!Nested(2)
+='FM saved'!Sq(2)*'FM saved'!Sq(3)
+=IF(FALSE,'FM saved'!Sq(1),0)
+='FM saved'!Sq()
+='FM saved'!Sq(1/0)
+='FM saved'!Sq(T1:T3)
+='FM saved'!Blank(8)
+='FM saved'!Text(0)
+='FM saved'!Sq("2")
+='FM saved'!Peek(0)

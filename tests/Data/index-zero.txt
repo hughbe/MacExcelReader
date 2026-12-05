@@ -1,0 +1,40 @@
+# INDEX with a row or column of 0, and powers of zero and negative zero (dumper sheet --worksheet --split 6),
+# recalculated and saved by Excel 1.00, 1.04 and 1.5, which agree (the Index Zero samples in Lookups;
+# docs/Calculation.md).
+recalc 1
+value D1 5
+value D2 -2.5
+value D3 abc
+value D4 TRUE
+value E1 1
+value E2 2
+value E3 3
+value E4 x
+=0^0
+=(-0)^0
+=-0^0
+=(0*-1)^0
+=(-1*0)^0
+=0^-0
+=1/(0*-1)
+=(0*-1)^1
+=(0*-1)^2
+=(0*-1)^0.5
+=INDEX(D1:E4,0,1)
+=SUM(INDEX(D1:E4,0,2))
+=ROWS(INDEX(D1:E4,0,2))
+=COLUMNS(INDEX(D1:E4,2,0))
+=INDEX({1,2;3,4},0,2)
+=SUM(INDEX({1,2;3,4},0,2))
+=INDEX({1,2;3,4},1,0)
+=SUM(INDEX({1,2;3,4},2,0))
+=INDEX(D1:E4,0,0)
+=SUM(INDEX(D1:E4,0,0))
+=INDEX(D1:D4,0)
+=INDEX({1,2,3},0)
+=INDEX(D1:E4,3,0)
+=ISREF(INDEX(D1:E4,0,1))
+=INDEX(D1:E4,0,3)
+=INDEX({1,2;3,4},0,3)
+=ROWS(INDEX({1,2;3,4},0,2))
+=INDEX(D1:D4,0,1)

@@ -255,7 +255,8 @@ Array formulas decompile from the cell that holds the shared formula, as `{=TREN
 `IsSharedAnchor`, `SharedAnchor` and `SharedRange` describe the range.
 
 Functions are identified by number (spec Appendix A). `ExcelFunctions.Get(n)` gives the name, argument
-counts and types, flags and the release that introduced it; `ExcelFunctions.Get(n, ExcelVersion.Excel150)`
+counts and types, flags (`IsMacroOnly`, `IsChartOnly` for SERIES, `HasDialogForm`, `IsVolatile`) and the release
+that introduced it; `ExcelFunctions.Get(n, ExcelVersion.Excel150)`
 gives a particular release's rules, and `ExcelFunctions.TryFindNumber("SUM", out int number)` goes the other way.
 
 ### Writing a formula
@@ -283,7 +284,12 @@ The leading `=` is optional. It supports:
 - defined names and calls to user-defined function macros (`=MYMACRO(1,2)`, `='Other Sheet'!MACRO(1)`);
 - external references (`Budget!A1`, `'My Budget'!A1`, `Budget!Total`) and the active sheet (`!A1`), which
   need a matching entry in `document.ExternalDocuments`, with the names used from it in that entry's
-  `Names`.
+  `Names`. Pass `addExternalDocuments: true` to have `Parse` add what is missing, as Excel does when a formula
+  naming it is typed (nothing is added if the text does not compile):
+
+  ```csharp
+  var formula = ExcelFormula.Parse("='My Budget'!Total*2", document, addExternalDocuments: true);
+  ```
 
 **Excel versions.** The encoding differs slightly between releases, and Excel 1.5 adds functions. Pass the
 release the file is for; the default, `ExcelVersion.Excel100`, produces formulas every Excel 1.x reads:
@@ -301,8 +307,16 @@ releases they cannot read it.
 document.SetArrayFormula(ExcelRange.Parse("C1:C5"), "{=B1:B5*2}");
 ```
 
+**Tables** work out the formulas above and beside a range with each row's and column's value in the inputs, as the
+TABLE command makes them:
+
+```csharp
+document.SetTable(ExcelRange.Parse("E11:J16"), rowInput: null, columnInput: ExcelCellAddress.Parse("X1"));
+```
+
 Pass the document whenever the formula uses names or external references; otherwise `null` is fine.
-Invalid text raises `ExcelFormulaSyntaxException`, whose `Position` is the zero-based offset of the problem.
+Invalid text raises `ExcelFormulaSyntaxException`, whose `Position` is the zero-based offset of the problem. So does
+SERIES (`IsChartOnly`), which Excel compiles only in a chart's series formulas, never in a sheet's cells.
 
 Name definitions store their indices inside the tokens, so they have their own entry point. They can also be
 unions without parentheses (`=$A$1,$C$3`) and array constants:
@@ -359,6 +373,86 @@ A formula that uses a defined name passes the name's 1-based index as a fix-up w
 `ExcelFunctions.Get(n)` describes each function: its argument counts, the types it accepts and returns
 (`ExcelValueTypes`), and whether it is macro-only, volatile or has a dialog-box form.
 
+## Calculating
+
+`ExcelCalculator` works out formulas as Excel 1.x does ([Calculation](Calculation.md)): the operators give the IEEE
+double Excel gives, a result outside the normal double range is #NUM! or 0, and each function follows Excel's rules,
+its square root one unit low where Excel's is. `TryEvaluate` works out one formula from the values its cells hold now;
+`Recalculate` works out every formula after the cells it depends on and stores the results. Excel itself recalculates
+less, and keeps a formula's stored result, even a wrong one, until a change touches it ([What a change
+recalculates](Calculation.md#what-a-change-recalculates)): `RecalculateOpened` recalculates what Excel does when it
+opens the document (everything when it was saved needing it or `State.FullPrecision` is false), and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
+formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
+A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
+external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved
+result:
+
+```csharp
+calculator.DocumentResolver = name => ExcelDocument.Load(Path.Combine(folder, name[(name.LastIndexOf(':') + 1)..]));
+```
+
+A call to a function macro on a macro sheet the resolver gives (`=Macros!Sq(4)`) runs it as Excel does: ARGUMENT,
+RESULT, RETURN and GOTO, each formula's result kept in its cell (in the calculator, not the document) for the next
+call. When you add a linked document's names yourself (`new ExcelExternalDocument("Macros") { Names = { … } }`), list
+them in name order, as Excel looks them up by it.
+
+`ExcelMacroRunner` runs a command macro on documents in memory, changing them as Excel would: `!A1` references in
+the macro are to `ActiveDocument`, which starts with the selection its window holds, `FORMULA` reads R1C1 text, FILL,
+COPY, CUT, PASTE, INSERT and EDIT.DELETE move references as Excel does, and each change recalculates what it touches, as Excel does.
+ACTIVATE and ACTIVATE.NEXT reorder `Windows`, and the scroll commands (VLINE, VPAGE, VSCROLL and the rest) move the
+active document's `Windows[0]` record as Excel's window moves.
+
+Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, and answer ALERT, INPUT and Excel 1.5's
+DIALOG.BOX yourself:
+
+```csharp
+var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };
+runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
+runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
+runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
+runner.DialogBox = dialog =>                                     // an ExcelDialogBox: its title, place and items
+{
+    dialog.Focus!.EditText = "typed";                            // as someone at the dialog would: EditText,
+    dialog.Items.First(item => item.Text == "Tick").IsChecked = true;   // IsChecked and Selected (an option
+    return dialog.Items.First(item => item.Type == ExcelDialogItemType.DefaultOkButton).Position;   // group's or a
+};                                                               // list's); the button's Position, or null for Cancel
+runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
+runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
+runner.TimeProvider = clock;                                      // NOW, and the year FORMULA("31 Jan") takes
+ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
+ChartDocument chart = runner.ChartsByTitle["Chart1"];             // NEW(2)'s charts; ActiveChart while in front
+runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT;
+runner.Mac.ScreenHeight = 305;                             // the workspace, with no MESSAGE line: NEW.WINDOW, FULL, MESSAGE
+runner.Mac.DocumentFolder = name => "Test";
+runner.Mac.ListFolder = folder => folder is "" ? [new("Budget"), new("Old", IsFolder: true)] : null;   // FILES (1.5)
+runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;                              // DIRECTORY (1.5)
+runner.Printer = workspace.Printer;                        // PRINTER.SETUP's choice, from a workspace; Default otherwise
+runner.Print = job =>                                      // PRINT: the pages in range, each copy in turn
+{
+    for (int copy = 0; copy < job.Copies; copy++)
+        foreach (ExcelPrintPage page in job.Pages)
+            Send(job.Chart is null
+                ? job.GetPicture(page)                      // the page's QuickDraw picture, as Excel draws it
+                : job.GetChartPicture(fonts));              // a chart's one page, drawn in the System's fonts
+};                                                         // job.Preview: Excel 1.5's preview argument
+bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
+Console.WriteLine(runner.ActiveCell);
+ExcelValue total = runner.GetMacroValue(ExcelCellAddress.Parse("Y1"));   // a macro cell's last result or SET.VALUE
+```
+
+```csharp
+var calculator = new ExcelCalculator(document);          // or new ExcelCalculator(document, ExcelVersion.Excel150)
+if (calculator.TryEvaluate(ExcelCellAddress.Parse("B27"), out ExcelValue value)) { … }
+calculator.TryEvaluate(ExcelFormula.Parse("=2^0.5*2^0.5"), default, out var two); // 1.9999999999999996, as Excel
+int recalculated = calculator.Recalculate();
+calculator.RecalculateOpened();                          // what opening the file recalculates
+calculator.Recalculate([ExcelCellAddress.Parse("D1")]);  // what Excel recalculates after D1 changes
+```
+
+`NOW` reads `calculator.TimeProvider` (the system clock unless set; pass a fixed one for repeatable results), and
+`RAND` takes the next number from the Macintosh's generator, whose state is `calculator.RandomSeed`: 1 when Excel
+starts, carried on from document to document in a session. `NextRandom()` advances it as RAND does.
+
 ## Names and external references
 
 ```csharp
@@ -372,12 +466,17 @@ foreach (var name in document.Names)
 Name definitions are parsed expressions too; name tokens inside them refer to other names by 1-based index
 into `document.Names`. Excel keeps the names in alphabetical order, ignoring case and accents, and finds a name
 typed in a formula by searching that order, so saving sorts names that changed and renumbers the formulas and
-definitions that use them. `document.SortNames()` does it on demand. `document.ExternalDocuments` lists the other documents
+definitions that use them. `document.SortNames()` does it on demand. Excel saves no undefined name that nothing
+uses, other than its five built-in ones (`ExcelDocument.BuiltInNames`): `document.RemoveUnusedNames()` drops them and
+renumbers the rest, as the macro runner does before it saves. `document.ExternalDocuments` lists the other documents
 the sheet links to; each entry's `Names` are the names the sheet uses from that document.
 
 Excel 1.5 can save **version-18** files (`document.Version` is 18) when a document uses something older
 releases cannot read; the library reads and writes them, including their longer number-format and window
-records. Setting `document.Version` converts the number formats to that version's form.
+records. Setting `document.Version` converts the number formats to that version's form. A window's
+`PanesFrozen`, `FrozenRow`, `FrozenColumn` and `GridlineColor` live in the longer window record: setting one on a
+window read from a version-17 file extends its record as Excel 1.5 does for a new window, and saving it frozen or
+coloured needs `document.Version` 18.
 
 ## Sheet settings, protection and printing
 
@@ -387,7 +486,11 @@ state.CalculationMode;    // ExcelCalculationMode.Automatic, AutomaticExceptTabl
 state.FullPrecision;      // false = precision as displayed
 state.Iteration; state.MaxIterations; state.MaxChange;
 state.GetColumnWidth(0); state.SetColumnWidth(0, 100);   // 0 hides a column
+state.GetColumnWidthInCharacters(0);                       // as GET.CELL gives it: (pixels - ColumnPadding) / DigitWidth
+state.SetColumnWidthInCharacters(1, 2, 2.5);              // as COLUMN.WIDTH does: B:C 23 pixels in Geneva 10
 state.StandardFont; state.StandardFontSize;
+state.DigitWidth; state.BoldDigitWidth; state.CachedRowHeight; state.MaxCharacterWidth;   // cached from the font
+state.SetStandardFont(4, 9);    // as FONT does: Monaco 9, its metrics cached and every column rescaled
 
 document.Protect("secret");     // as Protect Document does; the password is optional
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password
@@ -395,8 +498,12 @@ document.Unprotect("secret");   // false, leaving it protected, for a wrong pass
 
 `document.Windows` holds the saved windows (position, active cell, selection, display options, splits, each pane's
 first and last rows and columns and the last column shown whole, pattern phases, and in Excel 1.5 frozen panes and gridline colours),
-`RowPageBreaks` and `ColumnPageBreaks` the manual page breaks, and `PrintSetup` the header, footer, margins
-and print options.
+`RowPageBreaks` and `ColumnPageBreaks` the manual page breaks (each the row or column before the break, in order),
+and `PrintSetup` the header, footer, margins and print options. `ExcelPrintSetup.CreateDefault()` gives Page Setup's
+defaults for a document with none, and `UpdatePrintableArea()` stores the printable rectangle new margins leave,
+returning false when they leave none. The state's `HasPrintArea`, `PrintAreaIsOneRange`, `PrintAreaRange`,
+`PrintTitleColumnsWidth` and `PrintTitleRowCount` are what Excel works out from the `Print_Area` and `Print_Titles`
+names; the macro runner keeps them up to date.
 
 ## Creating and editing documents
 
@@ -413,6 +520,10 @@ sheet.Save("Totals");
 ```
 
 New documents use the defaults Excel 1.03 writes for an empty sheet. The grid grows as you assign cells.
+
+Saving grows a worksheet's cell table to every cell its formulas refer to, as Excel's Open does (spec §6.1).
+`CellTableFitsInMemory` is false when that table would be larger than Excel can hold, as for a formula such as
+`=IV16384`: Excel 1.x will not open such a sheet.
 
 Editing a file you read is safe: only the cells you touch are re-encoded, and everything the library does not
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
@@ -435,6 +546,22 @@ document.ExportSylk(output);
 
 The `O` record carries the document's reference style and calculation mode. These are global settings in Excel,
 so its own export shows whatever was in effect when it ran.
+
+## Exporting text and WKS
+
+`ExportText` writes what Save As's text type writes ([Text](Text.md)): each row's values as displayed, separated by
+tabs, rows ending in carriage returns. `ExportWks` writes what its WKS type writes ([WKS](Wks.md)): a Lotus 1-2-3
+worksheet, with formulas translated into Lotus's where Lotus has the functions and written as their values where it
+does not. It returns false when something could not be written as it is, where Excel warns.
+
+```csharp
+var text = new ArrayBufferWriter<byte>();
+document.ExportText(text);                    // give it Finder type TEXT
+
+var wks = new ArrayBufferWriter<byte>();
+bool complete = document.ExportWks(wks);      // give it Finder type LWKS; false if a formula became its value,
+                                              // a label was cut or a name was left out
+```
 
 ## Charts
 
@@ -468,6 +595,17 @@ newChart.Series.Add(ChartSeries.Create("Sales", [1, 3, 2], "Data", "R2C1:R2C3", 
 newChart.Save("Sales Chart");
 ```
 
+Or chart a range of a sheet as Excel's New does ([Calculation](Calculation.md), "Command macros"): the range divides
+into series along its rows or columns, with names and categories from its labels, each series titled with the
+sheet's window title. `SetValueFormat` and `SetCategoryFormat` set a series' number format with its Microsoft Chart
+class and sub-code, as Excel saves them:
+
+```csharp
+var fromSheet = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:D4"), "Sales");
+var as15 = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:D4"), "Sales", ExcelVersion.Excel150); // 1.5's new chart
+fromSheet.Series[0].SetValueFormat(6);   // $#,##0.00: class 4, sub-code 2
+```
+
 A scale field marked automatic holds what Excel worked out when it last drew the chart. After changing the data,
 `UpdateAutomaticScales` works every automatic field out again as Excel 1.00 does, an overlay's shared scales
 included. How many tick labels fit along an axis decides the major unit: from a chart Excel has drawn, the library
@@ -482,8 +620,37 @@ var (min, max) = chart.GetDataRange(chart.MainChart);                     // the
 var (height, width) = chart.GetTickLabelSize(chart.MainChart, fonts, ChartAxisKind.Category);   // in twips
 ```
 
-`LayOut` gives the layout Excel draws a chart with (chart area, margins, plot area, tick length and the label
-counts), including for a chart Excel has not drawn, with its title, legend and axis titles.
+`LayOut` gives the layout Excel draws a chart with (chart area, margins, plot area, tick length, the label counts
+and the gap above the plot area the title stands on), including for a chart Excel has not drawn, with its title,
+legend and axis titles.
+
+`ChartPrinting` is how Excel 1.00 prints a chart for its page setup ([Display](Display.md), "Printing a chart"), or
+with Page Setup's defaults when it has none: the printer, Fit to Page, the rectangle of the page the drawing fills, in
+the printer's dots, and the size each font prints at. `LayOut` with it gives the printed layout, and
+`LayOutAfterCopyAsPrinted` the layout COPY.CHART(2) leaves and Excel saves:
+
+```csharp
+var printing = ChartPrinting.Create(chart, fonts);
+var (top, left, bottom, right) = printing.Rectangle;                 // 218, 40, 502, 600 for a 310 by 200 window
+int titleSize = printing.FontSize(family: 0, size: 12);               // 19 on the ImageWriter: Chicago 19
+var printed = chart.LayOut(chart.MainChart, fonts, printing);
+var saved = chart.LayOutAfterCopyAsPrinted(chart.MainChart, fonts, printing);
+bool fit = chart.PageSetup?.FitToPage ?? true;                        // Fit to Page, or Screen Size
+byte[] picture = ChartRenderer.GetPrintedPicture(chart, fonts, printing);   // COPY.CHART(2)'s QuickDraw picture
+MonoBitmap drawn = ChartRenderer.RenderPrinted(chart, fonts, printing);     // the same, a pixel a printer's dot
+byte[] page = ChartRenderer.GetPrintedPage(chart, fonts, printing, "Chart1", DateTime.Now);   // with header and footer
+```
+
+`UpdateLayout` lays a chart out as Excel 1.00 draws it, on screen or for the printer, and writes back what Excel saves
+from the drawing: the areas and margins, the gap above the plot area, the tick lengths, the axes' lines, the
+automatic scales, and the titles' and legend's boxes. A chart Excel 1.00 saved comes out byte for byte as it was:
+
+```csharp
+chart.UpdateLayout(fonts);                          // as drawn in its window
+chart.UpdateLayout(fonts, printing);                // as drawn for the printer
+chart.MainChart.ValueAxis.TickLength = 40;          // the fields it writes are settable: TickLabelsAt, LineAt,
+chart.MainChart.DrawingMargins = (208, 302);        // DrawingMargins (top, left), ChartArea.Box …
+```
 
 `ChartAxisKind.Category` is a scatter chart's X axis where a method takes an axis. `GetLabelFont` gives an axis's
 font as Excel opens it, from the hidden font or, for charts whose version lacks bit 2, the Microsoft Chart codes

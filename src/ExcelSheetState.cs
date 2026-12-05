@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using MacExcelReader.Internal;
 
 namespace MacExcelReader;
 
@@ -30,6 +31,11 @@ public sealed class ExcelSheetState
     private const int StandardFontOffset = 0x244;
     private const int StandardFontSizeOffset = 0x246;
     private const int LastColumnOffset = 0x274;
+    private const int LineHeightOffset = 0x24A;
+    private const int MaxWidthOffset = 0x250;
+
+    // The packed metric at 0x250 is the widest character's width times this, plus half the ascent.
+    private const int MaxWidthUnit = 255;
 
     // The block as read, a slice of the file, until a setter needs a copy of its own.
     private ReadOnlyMemory<byte> _source;
@@ -232,6 +238,64 @@ public sealed class ExcelSheetState
         set => SetWord(0x24E, value);
     }
 
+    /// <summary>
+    /// Gets or sets the cached width in pixels of the standard font's widest character (spec §6, 0x250), which Excel
+    /// keeps as this width × 255 plus <see cref="HalfAscent"/>; set <see cref="HalfAscent"/> first.
+    /// </summary>
+    public int MaxCharacterWidth
+    {
+        get => (GetWord(MaxWidthOffset) - HalfAscent) / MaxWidthUnit;
+        set => SetWord(MaxWidthOffset, (ushort)(value * MaxWidthUnit + HalfAscent));
+    }
+
+    /// <summary>
+    /// Sets the standard font as Excel's FONT command does (Format Font in Excel 1.00): the font and size, the metrics
+    /// Excel caches from them (0x248–0x254), and every column's width rescaled to the new width of <c>0</c>, rounded,
+    /// keeping its <see cref="ColumnPadding"/> and at most <see cref="MaxColumnWidth"/> pixels (docs/Display.md). False,
+    /// changing nothing, for a font the library has no metrics for: those of Excel 1.00's System, and sizes scaled from
+    /// them.
+    /// </summary>
+    /// <param name="font">The font family's number (3 = Geneva).</param>
+    /// <param name="size">The size in points.</param>
+    /// <param name="screenWidth">The screen's width in pixels, which sets a floor on the row height: 512 on the Mac
+    /// Plus, where it is 8 pixels.</param>
+    public bool SetStandardFont(int font, int size, int screenWidth = MacFont.MacPlusScreenWidth)
+    {
+        if (font is < 0 or > ushort.MaxValue || size is <= 0 or > ushort.MaxValue || MacFont.Find(font, size) is not { } metrics)
+        {
+            return false;
+        }
+
+        int oldDigit = DigitWidth;
+        StandardFont = (ushort)font;
+        StandardFontSize = (ushort)size;
+        int extra = metrics.IsReal ? 0 : 1;
+        HalfAscent = (ushort)(metrics.Ascent >> 1);
+        SetWord(LineHeightOffset, (ushort)(metrics.Ascent + metrics.Descent));
+        CachedRowHeight = (ushort)metrics.RowHeightOn(screenWidth);
+        CachedAscent = (ushort)metrics.Ascent;
+        MaxCharacterWidth = metrics.MaxWidth;
+        BoldDigitWidth = (ushort)(metrics.CharWidth((byte)'0', bold: true) + extra);
+        DigitWidth = (ushort)(metrics.CharWidth((byte)'0', bold: false) + extra);
+        if (oldDigit == 0)
+        {
+            return true;
+        }
+
+        for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
+        {
+            int width = GetColumnWidth(column);
+            if (width > 0)
+            {
+                // Integer division truncates toward zero, as Excel's does for a column narrower than the padding.
+                long scaled = ((long)(width - ColumnPadding) * DigitWidth + oldDigit / 2) / oldDigit + ColumnPadding;
+                SetColumnWidth(column, (ushort)Math.Min(scaled, MaxColumnWidth));
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Gets or sets the cached width in pixels of a bold 0 in the standard font (spec §6, 0x252).</summary>
     public ushort BoldDigitWidth
     {
@@ -247,6 +311,66 @@ public sealed class ExcelSheetState
         ArgumentOutOfRangeException.ThrowIfNegative(column);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, ExcelCellGrid.MaxColumns);
         return GetWord(ColumnWidthsOffset + 2 * column);
+    }
+
+    /// <summary>
+    /// The pixels a column adds to its characters: a column <i>w</i> characters wide is <i>w</i> times the width of
+    /// <c>0</c> (<see cref="DigitWidth"/>) plus this (spec §6).
+    /// </summary>
+    public const int ColumnPadding = 5;
+
+    /// <summary>
+    /// Gets the width of a column (0–255) in characters, as Excel 1.5's GET.CELL and CELL give it: its pixels less the
+    /// <see cref="ColumnPadding"/>, in widths of <c>0</c> rounded to the nearest whole one; 0 when that leaves nothing.
+    /// </summary>
+    public double GetColumnWidthInCharacters(int column)
+    {
+        int pixels = GetColumnWidth(column);
+        return pixels <= ColumnPadding || DigitWidth == 0 ? 0 : Math.Round((pixels - ColumnPadding) / (double)DigitWidth, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>The widest a column can be, in pixels.</summary>
+    public const int MaxColumnWidth = 765;
+
+    /// <summary>
+    /// Sets the width of columns in characters as COLUMN.WIDTH does: <paramref name="characters"/> widths of <c>0</c>
+    /// rounded to the nearest pixel (halves up), plus the <see cref="ColumnPadding"/>, or 0, which hides them, when that
+    /// rounds to nothing. <see cref="LastVisibleColumn"/> follows. False, changing nothing, for a width over
+    /// <see cref="MaxColumnWidth"/> pixels.
+    /// </summary>
+    public bool SetColumnWidthInCharacters(int firstColumn, int lastColumn, double characters)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(firstColumn);
+        ArgumentOutOfRangeException.ThrowIfLessThan(lastColumn, firstColumn);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(lastColumn, ExcelCellGrid.MaxColumns);
+        double pixels = Math.Floor(characters * DigitWidth + 0.5);
+        if (pixels > 0)
+        {
+            pixels += ColumnPadding;
+        }
+
+        if (pixels is < 0 or > MaxColumnWidth)
+        {
+            return false;
+        }
+
+        for (int column = firstColumn; column <= lastColumn; column++)
+        {
+            SetColumnWidth(column, (ushort)pixels);
+        }
+
+        // A width raises the last visible column to the last one set; hiding columns that reach it lowers it to the
+        // one before them, if that is lower (spec §6, 0x016).
+        if (pixels > 0)
+        {
+            LastVisibleColumn = (ushort)Math.Max(LastVisibleColumn, lastColumn);
+        }
+        else if (lastColumn >= LastVisibleColumn)
+        {
+            LastVisibleColumn = (ushort)Math.Max(0, Math.Min(firstColumn - 1, LastVisibleColumn));
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -290,7 +414,39 @@ public sealed class ExcelSheetState
     public ushort WindowCounter { get => GetWord(0x040); set => SetWord(0x040, value); }
 
     /// <summary>Gets the cached height of the standard font's line, ascent plus descent (0x24A).</summary>
-    public ushort CachedLineHeight => GetWord(0x24A);
+    public ushort CachedLineHeight => GetWord(LineHeightOffset);
+
+    /// <summary>
+    /// Gets or sets whether the <c>Print_Area</c> name refers to cells (0x262, spec §6), which Excel works out again
+    /// whenever a name or a column width changes.
+    /// </summary>
+    public bool HasPrintArea { get => GetWord(0x262) != 0; set => SetWord(0x262, (ushort)(value ? 1 : 0)); }
+
+    /// <summary>
+    /// Gets or sets the width in pixels of the print-title columns (0x264): the columns of <c>Print_Titles</c>'s whole
+    /// columns, or 0.
+    /// </summary>
+    public ushort PrintTitleColumnsWidth { get => GetWord(0x264); set => SetWord(0x264, value); }
+
+    /// <summary>Gets or sets the number of print-title rows (0x26A): the rows of <c>Print_Titles</c>'s whole rows, or 0.</summary>
+    public ushort PrintTitleRowCount { get => GetWord(0x26A); set => SetWord(0x26A, value); }
+
+    /// <summary>Gets or sets whether the print area is one range (0x26C), the one <see cref="PrintAreaRange"/> holds.</summary>
+    public bool PrintAreaIsOneRange { get => GetWord(0x26C) != 0; set => SetWord(0x26C, (ushort)(value ? 1 : 0)); }
+
+    /// <summary>
+    /// Gets or sets the print area's range when it is one (0x26E): kept from the last print area of one range otherwise.
+    /// </summary>
+    public ExcelRange PrintAreaRange
+    {
+        get => new(GetWord(0x26E), RawData[0x272], GetWord(0x270), RawData[0x273]);
+        set
+        {
+            SetWord(0x26E, (ushort)value.FirstRow);
+            SetWord(0x270, (ushort)value.LastRow);
+            SetWord(0x272, (ushort)(value.FirstColumn << 8 | value.LastColumn));
+        }
+    }
 
     // The extent words as stored (spec §6.1): rows and columns of cells, and whether a blank margin follows them.
     internal int GridRows => GetWord(LastRowOffset);
@@ -387,7 +543,7 @@ public sealed class ExcelSheetState
         state.SetWord(0x24A, 12);
         state.SetWord(0x24C, 13);
         state.SetWord(0x24E, 10);
-        state.SetWord(0x250, 0x0CF8);
+        state.SetWord(MaxWidthOffset, 13 * MaxWidthUnit + 5);
         state.SetWord(0x252, 8);
         state.SetWord(0x254, 7);
         return state;

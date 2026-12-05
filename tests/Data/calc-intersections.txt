@@ -1,0 +1,18 @@
+# Empty and overlapping intersections, recalculated and saved by Excel 1.00 and 1.03 (Calc Intersections, Calc Intersections 1.03).
+recalc 1
+cell D1 5
+cell E1 7
+cell D2 9
+## Intersections
+=D1 E1
+=Z50 Z51
+=D1:E2 D2:E3
+=D1:E2 F5:G6
+=SUM(D1:E2 F5:G6)
+=SUM(D1:E2 D2:E3)
+=ISERROR(D1 E1)
+=ISNA(D1 E1)
+=D1 E1+1
+=(D1 E1)
+=D1:D2 D2:E2
+=SUM(D1:E1 E1:E2)

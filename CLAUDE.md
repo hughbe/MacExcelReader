@@ -11,14 +11,14 @@ specification it is built from. The library is unreleased, so its API can change
   from the application's resource fork), and `minivmac/` for running the harness by hand, the backup to
   `excel-test run`, which runs it headless in MAME in every release from 1.00 to 1.5 (`--excel 1.03`).
 - `docs/Spec.md`: the format. `docs/Display.md`: how Excel formats values and draws cells and windows.
-  `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`: Excel's SYLK export. `docs/ExcelBugs.md`: Excel's
+  `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`, `docs/Text.md`, `docs/Wks.md`: Excel's SYLK, text and WKS exports. `docs/ExcelBugs.md`: Excel's
   own bugs and quirks. `docs/Testing.md`: the harness and the results of every experiment run.
 
 ## Working on the format
 
 - The spec describes the file format and how it changes across releases: the bytes, what they mean, and the rules
   that decide what Excel writes. What Excel does beyond the bytes goes in a document of its own, not the spec:
-  display and drawing in `docs/Display.md`, calculation in `docs/Calculation.md`, SYLK export in `docs/Sylk.md`,
+  display and drawing in `docs/Display.md`, calculation in `docs/Calculation.md`, the exports in `docs/Sylk.md`, `docs/Text.md` and `docs/Wks.md`,
   and a new document for anything else of that kind. Those documents follow the spec's conventions and cite its
   sections as "spec §7".
 - Work from Excel 1.00 first: decompile 1.00's p-code and run experiments in Excel 1.00, then describe what
@@ -78,6 +78,11 @@ specification it is built from. The library is unreleased, so its API can change
 - Tests use the public API only; the library has no `InternalsVisibleTo`. A test that needs something internal
   either shows missing public API, which should be added, or should test the behaviour through public calls.
 - Write modern, idiomatic C# that is careful with allocations (spans, `stackalloc`, no LINQ on hot paths).
+- Name every number Excel defines: function numbers (`FunctionNumber`), the type numbers functions and commands take
+  (`WindowInfo.LastColumn`, `ClearType.Formats`), value-type masks (`ExcelValueTypes`), token classes, and sizes such
+  as the scroll bar's width (`WindowGeometry.ScrollBar`) or the sheet's columns (`ExcelCellGrid.MaxColumns`). Use an
+  enum for a set of codes and a named constant for one value; never `case 9:` or `type & 8`. Name arguments too:
+  `var (text, start) = arguments;`, not `arguments[0]`.
 - When the API changes, update `docs/Usage.md`; when the format or behaviour changes, update the spec or the
   document it belongs in in the same change, so the docs never lag the code.
 - Random tests use stable seeds (`string.GetHashCode` changes with each process), so a failure reproduces.

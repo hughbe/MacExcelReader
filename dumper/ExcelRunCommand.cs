@@ -49,6 +49,11 @@ sealed class RunSettings : CommandSettings
     [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box, unless it is a check box already ticked. Repeatable.")]
     public string[] Click { get; init; } = [];
 
+    [CommandOption("--answer <TEXT>")]
+    [Description("While Driver runs, type this text into the next dialog that has a text field, such as INPUT's, before answering it with Return. Repeatable, in the order the dialogs come up; " +
+        "once the answers run out, such dialogs are answered with Return alone.")]
+    public string[] Answer { get; init; } = [];
+
     [CommandOption("--capture-modal <TITLE>")]
     [Description("While Driver runs, capture the window with this title when a command leaves it in front, such as Print Preview's \"Preview: Page 1\", then close it with its Cancel button, " +
         "or click its Next button when the next --capture-modal is its next page (\"Preview: Page 2\" after \"Preview: Page 1\"). TITLE=FILE names the PNG, as for --capture. " +
@@ -395,6 +400,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
+        config.AppendLine($"  answers = {{ {string.Join(", ", settings.Answer.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");
         foreach (var (title, x1, y1, x2, y2) in drags)
         {

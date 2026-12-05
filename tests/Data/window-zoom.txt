@@ -1,0 +1,20 @@
+# Excel 1.00 ran these on Window V Input (tests/Samples/Excel 1.00/Window Commands), titled Z; Z06 did not reach the disk
+# before the emulator stopped, so the last line names Z saved, which Driver saved straight after: each line is a command,
+# what it gave, and the file its SAVE.AS saved after it, if any. WINDOWS lines give COLUMNS(WINDOWS()) and the titles.
+=SELECT(!$C$1)	TRUE	
+=COLUMN.WIDTH(20)	TRUE	
+=SELECT(!$E$1)	TRUE	
+=COLUMN.WIDTH(4)	TRUE	
+=SELECT(!$H$1)	TRUE	
+=COLUMN.WIDTH(30)	TRUE	
+=SELECT(!$A$1)	TRUE	
+=SIZE(300,200)	TRUE	Z01
+=FULL(TRUE)	TRUE	
+=VPAGE(1)	TRUE	Z02
+=HPAGE(1)	TRUE	Z03
+=FULL(FALSE)	TRUE	
+=VPAGE(1)	TRUE	Z04
+=FULL()	TRUE	
+=VPAGE(1)	TRUE	Z05
+=FULL()	TRUE	
+=VPAGE(1)	TRUE	Z saved

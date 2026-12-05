@@ -196,9 +196,15 @@ public sealed class ExcelFormula
     /// The Excel release whose functions and encoding to use. Excel 1.00–1.03 (the default) produce formulas every
     /// Excel 1.x can read; Excel 1.5 adds functions and encodes a few things differently (spec §15.4).
     /// </param>
+    /// <param name="addExternalDocuments">
+    /// Whether another document, or a name in one, that the document's <see cref="ExcelDocument.ExternalDocuments"/>
+    /// lacks is added to it, as Excel adds it when a formula naming it is entered, rather than refused. Nothing is added
+    /// when the text is not a valid formula.
+    /// </param>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
-        => ExcelFormulaParser.Parse(text, document, version);
+    public static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
+        bool addExternalDocuments = false)
+        => ExcelFormulaParser.Parse(text, document, version, addExternalDocuments);
 
     /// <summary>
     /// Compiles the text of an array formula, without its braces, into the expression its cells share (spec §12.6),
@@ -483,6 +489,9 @@ public sealed class ExcelFormula
     // Renumbers the name tokens after the document's names are reordered (map[old] = new, 1-based).
     internal void RemapNames(ReadOnlySpan<ushort> map)
         => FormulaTokens.RemapNames(Expression, Writable[_fixupsOffset..], map, definition: false);
+
+    // Marks used[index] for each name (1-based) a name token refers to.
+    internal void MarkNames(Span<bool> used) => FormulaTokens.RemapNames(Expression, Fixups.ToArray(), default, definition: false, used);
 
     internal void Write(BigEndianWriter writer, int row, int column)
     {

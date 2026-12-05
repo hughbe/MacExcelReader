@@ -1,0 +1,221 @@
+# The last open cases, run by Excel 1.00 (the Last Commands folder: LM saved, and Excel's results, each from its own
+# sheet: Paste Logical Values from tests/Data/Paste Logical Input, Names From Labels from Label Names Input, the
+# rest from Format Blank Input). Each ran with =RUN("'Test:LM saved'!Name"); Paste, Dates, Border and Names write
+# what each step gave into column Z, and each Goto macro ends with its FORMULA.GOTO, so the window saves its scroll.
+# The macro sheet:
+external !
+name Paste =$C$1 command a
+name Dates =$D$1 command b
+name Border =$E$1 command c
+name Names =$F$1 command d
+name Goto1 =$G$1 command e
+name Goto2 =$H$1 command f
+name Goto3 =$I$1 command g
+name Goto4 =$J$1 command h
+name Goto5 =$K$1 command i
+name Goto6 =$L$1 command j
+name Goto7 =$M$1 command k
+## Macros
+=1
+cell C1 =SELECT(!$B$8)
+cell C2 =FORMULA("#N/A")
+cell C3 =SELECT(!$B$6:$B$9)
+cell C4 =COPY()
+cell C5 =SELECT(!$D$6)
+cell C6 =PASTE.SPECIAL(3,2)
+cell C7 =SELECT(!$B$6:$B$9)
+cell C8 =COPY()
+cell C9 =SELECT(!$E$6)
+cell C10 =PASTE.SPECIAL(1,2)
+cell C11 =SELECT(!$B$6:$B$9)
+cell C12 =COPY()
+cell C13 =SELECT(!$F$6)
+cell C14 =PASTE.SPECIAL(2,2)
+cell C15 =SELECT(!$B$6:$B$9)
+cell C16 =COPY()
+cell C17 =SELECT(!$G$6)
+cell C18 =PASTE.SPECIAL(3,3)
+cell C19 =CANCEL.COPY()
+cell C20 =SELECT(!$Z$1)
+cell C21 =FORMULA(C6)
+cell C22 =SELECT(!$Z$2)
+cell C23 =FORMULA(C10)
+cell C24 =SELECT(!$Z$3)
+cell C25 =FORMULA(C14)
+cell C26 =SELECT(!$Z$4)
+cell C27 =FORMULA(C18)
+cell C28 =RETURN()
+cell D1 =SELECT(!$D$1)
+cell D2 =FORMULA("1/31/84")
+cell D3 =SELECT(!$D$1:$D$5)
+cell D4 =DATA.SERIES(2,3,2,1.5)
+cell D5 =SELECT(!$E$1)
+cell D6 =FORMULA("1/31/84")
+cell D7 =SELECT(!$E$1:$E$5)
+cell D8 =DATA.SERIES(2,3,2,-0.5)
+cell D9 =SELECT(!$F$1)
+cell D10 =FORMULA("1/31/84")
+cell D11 =SELECT(!$F$1:$F$5)
+cell D12 =DATA.SERIES(2,3,3,-1.5)
+cell D13 =SELECT(!$G$1)
+cell D14 =FORMULA("1/31/84")
+cell D15 =SELECT(!$G$1:$G$5)
+cell D16 =DATA.SERIES(2,3,4,-0.5)
+cell D17 =SELECT(!$H$1)
+cell D18 =FORMULA("1/31/84")
+cell D19 =SELECT(!$H$1:$H$5)
+cell D20 =DATA.SERIES(2,3,2,0.5)
+cell D21 =SELECT(!$I$1)
+cell D22 =FORMULA("1/31/84")
+cell D23 =SELECT(!$I$1:$I$5)
+cell D24 =DATA.SERIES(2,3,2,2.7)
+cell D25 =SELECT(!$Z$1)
+cell D26 =FORMULA(D4)
+cell D27 =SELECT(!$Z$2)
+cell D28 =FORMULA(D8)
+cell D29 =SELECT(!$Z$3)
+cell D30 =FORMULA(D12)
+cell D31 =SELECT(!$Z$4)
+cell D32 =FORMULA(D16)
+cell D33 =SELECT(!$Z$5)
+cell D34 =FORMULA(D20)
+cell D35 =SELECT(!$Z$6)
+cell D36 =FORMULA(D24)
+cell D37 =RETURN()
+cell E1 =SELECT(!$D$2:$E$3)
+cell E2 =BORDER(FALSE,TRUE,TRUE,TRUE,TRUE)
+cell E3 =BORDER(TRUE,FALSE,FALSE,FALSE,FALSE)
+cell E4 =SELECT(!$G$2:$H$3)
+cell E5 =BORDER(TRUE,FALSE)
+cell E6 =SELECT(!$J$2:$K$3)
+cell E7 =BORDER(TRUE,TRUE,FALSE)
+cell E8 =SELECT(!$M$2)
+cell E9 =BORDER(TRUE,FALSE,TRUE,FALSE,TRUE)
+cell E10 =SELECT(!$Z$1)
+cell E11 =FORMULA(E2)
+cell E12 =SELECT(!$Z$2)
+cell E13 =FORMULA(E3)
+cell E14 =SELECT(!$Z$3)
+cell E15 =FORMULA(E5)
+cell E16 =SELECT(!$Z$4)
+cell E17 =FORMULA(E7)
+cell E18 =SELECT(!$Z$5)
+cell E19 =FORMULA(E9)
+cell E20 =RETURN()
+cell F1 =SELECT(!$P$1:$W$2)
+cell F2 =CREATE.NAMES(TRUE,FALSE)
+cell F3 =SELECT(!$P$5:$Q$9)
+cell F4 =CREATE.NAMES(FALSE,TRUE)
+cell F5 =SELECT(!$Z$1)
+cell F6 =FORMULA(F2)
+cell F7 =SELECT(!$Z$2)
+cell F8 =FORMULA(F4)
+cell F9 =RETURN()
+cell G1 =FORMULA.GOTO(!$D$5)
+cell G2 =RETURN()
+cell H1 =FORMULA.GOTO(!$Z$100)
+cell H2 =RETURN()
+cell I1 =FORMULA.GOTO(!$AB$40:$AC$45)
+cell I2 =RETURN()
+cell J1 =FORMULA.GOTO((!$D$1,!$F$30))
+cell J2 =RETURN()
+cell K1 =SELECT(!$C$3)
+cell K2 =FORMULA.GOTO()
+cell K3 =RETURN()
+cell L1 =FORMULA.GOTO(!$Z$100)
+cell L2 =FORMULA.GOTO(!$Z$102)
+cell L3 =RETURN()
+cell M1 =FORMULA.GOTO(!$Z$100)
+cell M2 =FORMULA.GOTO(!$B$2)
+cell M3 =RETURN()
+
+# paste input:
+# recalc 1
+# value B6 TRUE
+# value B7 FALSE
+# cell B9 =1>0
+# value D6 5
+# value D7 5
+# value D8 5
+# value D9 5
+# value E6 5
+# value E7 5
+# value E8 5
+# value E9 5
+# value F6 5
+# value F7 5
+# value F8 5
+# value F9 5
+# value G6 5
+# value G7 5
+# value G8 5
+# value G9 5
+# ## W
+# =1
+
+# names input:
+# value P1 Total Sales
+# value Q1 2nd
+# value R1 a-b
+# value S1 R1C1
+# value T1 TRUE
+# value U1 B2
+# value V1 _ok
+# value W1 x.y
+# value P2 1
+# value Q2 2
+# value R2 3
+# value S2 4
+# value T2 5
+# value U2 6
+# value V2 7
+# value W2 8
+# value P5 Net Pay
+# value P6 3rd
+# value P7 C3
+# value P8 A.B
+# value P9 Fine
+# value Q5 1
+# value Q6 2
+# value Q7 3
+# value Q8 4
+# value Q9 5
+# ## W
+# =1
+
+# TABLE with one argument (TM saved; Table One Argument First is T1's sheet, Table One Argument After T3's):
+# external !
+# name T1 =$C$1 command a
+# name T2 =$D$1 command b
+# name T3 =$E$1 command c
+# name T4 =$F$1 command d
+# ## Macros
+# =1
+# cell C1 =SELECT(!$D$10:$F$12)
+# cell C2 =TABLE(!$Y$7)
+# cell C3 =RETURN()
+# cell D1 =SELECT(!$D$10:$F$12)
+# cell D2 =FORMULA.FIND("x",1,2,1,1)
+# cell D3 =SELECT(!$D$10:$F$12)
+# cell D4 =TABLE(!$Y$7)
+# cell D5 =RETURN()
+# cell E1 =SELECT(!$D$10:$F$12)
+# cell E2 =TABLE(!$Y$7,!$X$5)
+# cell E3 =SELECT(!$D$20:$F$22)
+# cell E4 =TABLE(!$Y$7)
+# cell E5 =RETURN()
+# cell F1 =SUM(1,2,3,4,5,6,7,8,9)
+# cell F2 =SELECT(!$D$10:$F$12)
+# cell F3 =TABLE(,!$X$5)
+# cell F4 =SELECT(!$D$20:$F$22)
+# cell F5 =TABLE(!$Y$7)
+# cell F6 =RETURN()
+# Its sheet:
+# value Y7 1
+# value X5 2
+# value E10 3
+# value D11 4
+# value E20 5
+# value D21 6
+# ## W
+# =1

@@ -1,0 +1,143 @@
+# LOG, TRUNC, FACT, the matrix functions, SLN, SYD, DDB, IPMT and PPMT, recalculated by Excel 1.5 on opening
+# (Functions 1.5 Math).
+recalc 1
+value D1 5
+value D2 abc
+value D3 TRUE
+cell D5 =1/0
+value D6 -2.5
+cell D7 =""
+value D8 3
+value F1 1
+value G1 2
+value F2 3
+value G2 4
+value F4 2
+value G4 0
+value H4 1
+value F5 1
+value G5 3
+value H5 2
+value F6 1
+value G6 1
+value H6 1
+value F8 1
+value G8 2
+value F9 2
+value G9 4
+value F11 1
+value G11 a
+value F12 3
+value G12 4
+value J1 Name
+value K1 Qty
+value L1 Price
+value J2 a
+value K2 2
+value L2 3
+value J3 b
+value K3 4
+value L3 5
+value J4 c
+value K4 6
+value L4 7
+value J5 d
+value K5 x
+value L5 1
+value J6 e
+value K6 0
+value L6 2
+value N1 Qty
+value N2 >1
+value N4 Name
+value N5 a
+value N7 Qty
+value F14 1
+value F15 3
+value G15 4
+cell F17 =1/0
+value G17 2
+value F18 3
+value G18 4
+## Math
+=LOG(100)
+=LOG(8,2)
+=LOG(0)
+=LOG(-1)
+=LOG(10,1)
+=LOG(10,0)
+=LOG(2,0.5)
+=LOG(1E300)
+=LOG(1000,10)
+=LOG(3,7)
+=TRUNC(2.7)
+=TRUNC(-2.7)
+=TRUNC(1E20)
+=TRUNC(-0.5)
+=TRUNC(123456789.99)
+=FACT(0)
+=FACT(1)
+=FACT(5)
+=FACT(5.9)
+=FACT(-1)
+=FACT(20)
+=FACT(21)
+=FACT(25)
+=FACT(170)
+=FACT(171)
+=MDETERM(F1:G2)
+=MDETERM(F4:H6)
+=MDETERM(F8:G9)
+=MDETERM({1,2;3,4})
+=MDETERM(F1:H2)
+=MDETERM(F11:G12)
+=MDETERM({5})
+=MDETERM({0.1,0.2;0.3,0.7})
+=INDEX(MINVERSE(F1:G2),1,1)
+=INDEX(MINVERSE(F1:G2),2,2)
+=INDEX(MINVERSE(F4:H6),2,3)
+=INDEX(MINVERSE(F4:H6),3,1)
+=MINVERSE(F8:G9)
+=MINVERSE(F1:H2)
+=INDEX(MINVERSE({0.1,0.2;0.3,0.7}),1,2)
+=INDEX(MMULT(F1:G2,F1:G2),1,1)
+=INDEX(MMULT(F1:G2,F1:G2),2,2)
+=MMULT({1,2},{3;4})
+=MMULT(F1:G2,F4:H6)
+=INDEX(MMULT(F4:H6,F4:H6),3,2)
+=MMULT(F11:G12,F1:G2)
+=INDEX(MMULT({0.1,0.2},{0.3;0.7}),1,1)
+=SLN(1000,100,9)
+=SLN(1000,100,0)
+=SYD(1000,100,5,1)
+=SYD(1000,100,5,5)
+=SYD(1000,100,5,6)
+=SYD(1000,100,5,0)
+=SYD(1000,100,5,2.5)
+=DDB(1000,100,5,1)
+=DDB(1000,100,5,3)
+=DDB(1000,100,5,5)
+=DDB(1000,100,5,6)
+=DDB(1000,100,5,0)
+=DDB(1000,100,5,2.5)
+=DDB(1000,900,5,1)
+=DDB(1000,100,0,1)
+=IPMT(0.1,1,3,1000)
+=IPMT(0.1,3,3,1000)
+=IPMT(0.1,1,3,1000,0,1)
+=IPMT(0.1,2,3,1000,0,1)
+=IPMT(0.1,0,3,1000)
+=IPMT(0.1,4,3,1000)
+=IPMT(0,1,3,1000)
+=IPMT(0.01,5,36,-5000,100)
+=PPMT(0.1,1,3,1000)
+=PPMT(0.1,3,3,1000,100)
+=PPMT(0.1,1,3,1000,0,1)
+=PPMT(0.01,5,36,-5000,100,1)
+{=MINVERSE(F4:H6)} 3x3
+{=MMULT(F1:G2,F1:G2)} 2x2
+=MDETERM(F14:G15)
+=MDETERM(F17:G18)
+=MMULT(F1:G2,{1;"a"})
+=MDETERM(TRUE)
+=MDETERM(7)

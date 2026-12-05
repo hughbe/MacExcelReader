@@ -6,8 +6,8 @@ for byte; `ExcelDocument.ExportSylk` follows it. It uses the spec's conventions 
 
 Save As and `SAVE.AS(name, type)` take type 1 Normal, 2 SYLK, 3 Text (tab-delimited) and 4 WKS (Lotus 1-2-3).
 Excel 1.00 numbers them 0–3 internally and dispatches in `47.05`: Normal goes to the document writer (`47.0b`),
-the others through `72.01` to the SYLK writer (`69.00`), the text writer (`6e.00`) and the WKS writer
-(`74.00`). The SYLK writer is described here from its code (`69.00`–`69.10`, with `72.20` for format codes) and
+the others through `72.01` to the SYLK writer (`69.00`), the text writer (`6e.00`, [Text](Text.md)) and the WKS
+writer (`74.00`, [WKS](Wks.md)). The SYLK writer is described here from its code (`69.00`–`69.10`, with `72.20` for format codes) and
 checked against 84 samples Excel 1.00 exported and 94 Excel 1.5 exported: a writer that follows this
 description produces the same bytes for all of them. The writers of Excel 1.01–1.06 (`6a` in 1.04 and 1.06)
 differ from 1.00's in one way: they take TRUE, FALSE and the error names from a string list that a translation

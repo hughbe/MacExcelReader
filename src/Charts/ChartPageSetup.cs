@@ -41,8 +41,11 @@ public sealed class ChartPageSetup
         record.CopyTo(_data);
     }
 
-    /// <summary>Gets or sets whether row and column headings are printed (byte 32).</summary>
-    public bool PrintHeadings { get => _data[32] != 0; set => _data[32] = (byte)(value ? 1 : 0); }
+    /// <summary>
+    /// Gets or sets whether the chart is printed as large as the page allows (Page Setup's Fit to Page) rather than at
+    /// its window's size (Screen Size): byte 32, where Save writes the flag over the print record (spec §16.6).
+    /// </summary>
+    public bool FitToPage { get => _data[32] != 0; set => _data[32] = (byte)(value ? 1 : 0); }
 
     /// <summary>Gets or sets the top margin in inches.</summary>
     public double TopMargin { get => GetMargin(0); set => SetMargin(0, value); }

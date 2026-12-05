@@ -325,6 +325,32 @@ public sealed class ExcelCell
         Type = formula.HasNumericResult ? ExcelCellType.NumericFormula : ExcelCellType.Formula;
     }
 
+    // Takes another cell's value and formatting (a formula object is shared: replace it to change it).
+    internal void CopyFrom(ExcelCell source)
+    {
+        Word0 = source.Word0;
+        Word1 = source.Word1;
+        Word2 = source.Word2;
+        _payload = source._payload;
+        _data = source._data;
+    }
+
+    // Takes another cell's formatting (number format, alignment, style, borders, protection), keeping this cell's value.
+    internal void CopyFormatsFrom(ExcelCell source)
+    {
+        const ushort formats = CellWords.AlignmentMask | CellWords.NumberFormatMask;
+        const ushort arrayFunction = 1 << CellWords.ArrayFunctionBit;
+        Word1 = (ushort)((Word1 & ~formats) | (source.Word1 & formats));
+        Word2 = (ushort)((Word2 & arrayFunction) | (source.Word2 & ~arrayFunction));
+    }
+
+    // Puts the formatting back to a new cell's: General, no style or borders, locked.
+    internal void ClearFormats()
+    {
+        Word1 &= unchecked((ushort)~(CellWords.AlignmentMask | CellWords.NumberFormatMask));
+        Word2 = (ushort)((Word2 & (1 << CellWords.ArrayFunctionBit)) | (1 << CellWords.LockedBit));
+    }
+
     /// <summary>
     /// Removes the cell's value, keeping its formatting.
     /// </summary>

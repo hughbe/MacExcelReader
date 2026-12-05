@@ -1,0 +1,13 @@
+# Excel 1.00 ran these on Window V Input (tests/Samples/Excel 1.00/Window Commands), titled M: each line is a command,
+# what it gave, and the file its SAVE.AS saved after it, if any.
+=MESSAGE(TRUE,"Hello")	TRUE	
+=FULL(TRUE)	TRUE	M01
+=MESSAGE(FALSE)	TRUE	M02
+=FULL(FALSE)	TRUE	M03
+=FULL(TRUE)	TRUE	M04
+=MESSAGE(TRUE,"Hello")	TRUE	M05
+=FULL(FALSE)	TRUE	M06
+=FULL(TRUE)	TRUE	M07
+=MESSAGE(FALSE)	TRUE	
+=FULL(FALSE)	TRUE	
+=FULL(TRUE)	TRUE	M08

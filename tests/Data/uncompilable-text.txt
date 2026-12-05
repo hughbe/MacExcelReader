@@ -1,0 +1,17 @@
+# Uncompilable Text: Excel 1.00 and 1.5 ran each case's commands on its own copy of tests/Data/Format Blank Input
+# (1.00) or Blank 1.5 Input (1.5), giving the same result after each in both, then saved it as
+# tests/Samples/<release>/Uncompilable Text/<name>, with " 1.5" after the name for 1.5.
+# name<TAB>case<TAB>command<TAB>result...
+Formula Incomplete	FX01	=FORMULA("=1+")	#VALUE!
+Formula Macro Function	FX02	=FORMULA("=DOCUMENTS()")	#VALUE!
+Array Incomplete	FX03	=SELECT(!A1:B1)	TRUE	=FORMULA.ARRAY("=1+")	#VALUE!
+Array Macro Function	FX04	=SELECT(!A1:B1)	TRUE	=FORMULA.ARRAY("=DOCUMENTS()")	#VALUE!
+Fill Macro Function	FX05	=SELECT(!A1:B1)	TRUE	=FORMULA.FILL("=DOCUMENTS()")	#VALUE!
+Fill Incomplete	FX06	=SELECT(!A1:B1)	TRUE	=FORMULA.FILL("=1+")	#VALUE!
+Name Macro Function	FX07	=DEFINE.NAME("x","=DOCUMENTS()")	#VALUE!
+Name Incomplete	FX08	=DEFINE.NAME("x","=1+")	#VALUE!
+Formula Return	FX09	=FORMULA("=RETURN()")	#VALUE!
+Formula Series	FX10	=FORMULA("=SERIES(1,2,3,4)")	#VALUE!
+Formula Open Parenthesis	FX11	=FORMULA("=SUM(1")	#VALUE!
+Formula Windows Sum	FX12	=FORMULA("=WINDOWS()+1")	#VALUE!
+Formula Then Macro Function	FX13	=FORMULA("=1")	TRUE	=FORMULA("=DOCUMENTS()")	#VALUE!

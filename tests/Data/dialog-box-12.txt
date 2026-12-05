@@ -1,0 +1,30 @@
+# Excel 1.5 with alerts on (pack --alerts), three runs of a macro sheet whose Go starts with one step, stores 1 in Y2
+# and saves: =SET.VALUE(Y1,DIALOG.BOX(E13:K15)) and =DIALOG.BOX(E13:K15), a table whose third row has type 21, each
+# brought up "Illegal dialog value at DM saved!E15" and then "Macro error at cell" (Continue, Halt, Step), whose
+# Return halted the macro, so neither saved; =1/0 brought up nothing and saved (the Dialog Box folder: DM12 saved).
+# That last macro sheet:
+external !
+name Go =$C$1 command g
+cell C1 =1/0
+cell C2 =SET.VALUE(Y2,1)
+cell C3 =ACTIVATE("DM saved")
+cell C4 =SAVE()
+cell C5 =ACTIVATE("DW")
+cell C6 =RETURN()
+value F13 10
+value G13 40
+value H13 300
+value I13 150
+value J13 Bad
+value E14 1
+value F14 200
+value G14 10
+value H14 70
+value I14 20
+value J14 OK
+value E15 21
+value F15 10
+value G15 10
+value H15 90
+value I15 16
+value J15 Bad

@@ -101,8 +101,72 @@ internal sealed class MacFont
     /// <summary>The room Excel allows for the slant of italic text: half the ascent (spec §6, 0x248).</summary>
     public int ItalicExtra => Ascent / 2;
 
-    /// <summary>The height of every row: ascent + descent + 1 (docs/Display.md).</summary>
-    public int RowHeight => Ascent + Descent + 1;
+    /// <summary>The Mac Plus screen's width in pixels.</summary>
+    public const int MacPlusScreenWidth = 512;
+
+    /// <summary>
+    /// The height of every row: ascent + descent + 1, but at least (the screen's width + 2) ÷ 64 pixels, 8 on the Mac
+    /// Plus, which Geneva 5 reaches (<c>09.1c</c> in 1.00; docs/Display.md).
+    /// </summary>
+    public int RowHeight => RowHeightOn(MacPlusScreenWidth);
+
+    /// <summary>The height of every row on a screen <paramref name="screenWidth"/> pixels wide (see <see cref="RowHeight"/>).</summary>
+    public int RowHeightOn(int screenWidth) => Math.Max((screenWidth + 2) / 64, Ascent + Descent + 1);
+
+    /// <summary>
+    /// The widest character, as <c>GetFontInfo</c> gives <c>widMax</c> in the bold italic face Excel sets to measure
+    /// (<c>09.1c</c> in 1.00): the bitmap's widest advance plus bold's pixel, scaled to the nearest pixel for a size
+    /// with no bitmap (spec §6, 0x250; Monaco 18, Monaco 9 doubled, is 14).
+    /// </summary>
+    public int MaxWidth
+    {
+        get
+        {
+            int widest = 0;
+            for (int c = 0; c < 256; c++)
+            {
+                widest = Math.Max(widest, BitmapWidth((byte)c));
+            }
+
+            return MacFontScale.Round(widest + 1, _numer);
+        }
+    }
+
+    // The System's font families by number, as GetFNum and GetFontName name them.
+    private static readonly (int Number, string Name)[] s_families =
+    [
+        (0, "Chicago"), (2, "New York"), (3, "Geneva"), (4, "Monaco"), (5, "Venice"), (6, "London"), (7, "Athens"),
+        (8, "San Francisco"), (9, "Toronto"), (11, "Cairo"), (12, "Los Angeles"), (20, "Times"), (21, "Helvetica"),
+        (22, "Courier"), (23, "Symbol"), (24, "Taliesin"),
+    ];
+
+    /// <summary>The name of a font family, or null for a number the table does not know.</summary>
+    public static string? FamilyName(int number)
+    {
+        foreach (var (n, name) in s_families)
+        {
+            if (n == number)
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The number of a font family named in any case, or null for a name the table does not know.</summary>
+    public static int? FamilyNumber(string name)
+    {
+        foreach (var (number, n) in s_families)
+        {
+            if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return number;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Finds the font Excel 1.00 draws with, or null for a family its System lacks. A size with no bitmap is

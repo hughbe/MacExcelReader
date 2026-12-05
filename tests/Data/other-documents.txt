@@ -1,0 +1,13 @@
+# SELECT, DEFINE.NAME, COLUMN.WIDTH, SORT and TABLE given the macro sheet's own cells, another document, and DEFINE.NAME a union, on Constant Cells, as Excel 1.00's and 1.5's Driver ran them (`Other Documents`), in order: the command, what 1.00 gave and what 1.5 gave.
+=SELECT(!$H$30)	TRUE	TRUE
+=SELECT($A$1)	#REF!	#REF!
+=ROW(ACTIVE.CELL())	30	30
+=DEFINE.NAME("m",$A$1)	#REF!	#REF!
+=DEFINE.NAME("u",(!$A$1,!$B$2))	TRUE	TRUE
+=COLUMN.WIDTH(12,$A$1)	TRUE	TRUE
+=SELECT(!$H$19:$H$21)	TRUE	TRUE
+=SORT(1,$A$1)	#REF!	#REF!
+=SELECT(!$H$40:$I$41)	TRUE	TRUE
+=TABLE($A$1,$A$2)	#REF!	#REF!
+=SELECT(!$H$30)	TRUE	TRUE
+=SAVE.AS("Test:DO1")	TRUE	TRUE

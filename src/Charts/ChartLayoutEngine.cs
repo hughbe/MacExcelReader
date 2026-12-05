@@ -6,12 +6,16 @@ namespace MacExcelReader.Charts;
 /// How Excel 1.00 lays a chart out when it draws it (<c>37.03</c>–<c>37.10</c>; docs/Display.md, "Laying out a
 /// chart"): the chart area inside the drawing, the border, title and ticks, the provisional plot area it counts
 /// tick labels against (<c>37.0a</c>), and the room the labels then take (<c>37.09</c>, <c>37.0e</c>). It works either
-/// forward from the chart area, or back from the plot area Excel saved. Lengths are in twips, 20 a pixel; vertical
-/// coordinates run upwards, so a box's top field is its lower edge.
+/// forward from the chart area, or back from the plot area Excel saved. Lengths are in twips; vertical coordinates
+/// run upwards, so a box's top field is its lower edge. Text is measured in the device's dots and mapped onto the
+/// twips as the drawing maps them (<see cref="ChartDevice"/>): 20 twips a pixel on screen.
 /// </summary>
 internal sealed class ChartLayoutEngine
 {
-    private const int TwipsPerPixel = 20;
+    // A pixel at the screen's 72 dots to the inch, which a few lengths are counted in whatever the device: the width of
+    // 0 a category label's slot keeps (37.2b), and the pixel a border, an axis title and the legend take beside their
+    // boxes (g240c+18, +20: the larger of the device's inch over its resolutions, 20 for the screen and the ImageWriter).
+    private const int ScreenPixel = 20;
 
     private readonly ChartDocument _document;
     private readonly Chart _chart;
@@ -24,12 +28,16 @@ internal sealed class ChartLayoutEngine
     // resources at start-up, Geneva 10, where 1.00 gives Geneva 9 (0d.10 in 1.03, 0f.10 in 1.00).
     private readonly ExcelVersion _version;
 
-    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
+    // The device the chart is drawn on: how its dots map onto the drawing's twips, and the font sizes it draws in.
+    private readonly ChartDevice _device;
+
+    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ChartDevice? device = null)
     {
         _version = version;
         _document = document;
         _chart = chart;
         _fonts = fonts;
+        _device = device ?? ChartDevice.Screen;
         _valueFont = GetFont(chart.ValueAxis);
         _categoryFont = GetFont(chart.CategoryAxis);
         _scatter = chart.Type == ChartType.Scatter;
@@ -59,7 +67,7 @@ internal sealed class ChartLayoutEngine
         int slot = _chart.IsBar
             ? plotWidth / Math.Max(1, (int)(scale.MajorUnit == 0 ? 1 : (scale.Maximum - scale.Minimum) / scale.MajorUnit))
             : area.Width / 4;
-        return Math.Max(slot / TwipsPerPixel, 4 * _valueFont.Measure("0"));
+        return Math.Max(_device.DotsAcross(slot), 4 * _valueFont.Measure("0"));
     }
 
     /// <summary>The layout Excel draws the chart with, worked forward from its chart area (or the default one).</summary>
@@ -69,6 +77,7 @@ internal sealed class ChartLayoutEngine
         var rect = new Rect(area.Height, 0, 0, area.Width);
         Border(ref rect, area);
         Title(ref rect, area);
+        int belowTitle = rect.Top;
         Legend(ref rect, area);
         int tick = Math.Min(rect.Height, rect.Width) / 70;
         AxisTitles(ref rect, area);
@@ -100,7 +109,108 @@ internal sealed class ChartLayoutEngine
         Shrink(ref rect, area, bottomRoom, vertical: true, highSide: false, raiseTop: true);
         Shrink(ref rect, area, topRoom, vertical: true, highSide: true);
         var plot = new ChartBox((short)rect.Bottom, (short)rect.Left, (short)rect.Height, (short)rect.Width);
-        return new ChartLayout(area, top, left, plot, (short)tick, valueSpaces, categorySpaces);
+        return new ChartLayout(area, top, left, plot, (short)tick, valueSpaces, categorySpaces, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
+    }
+
+    // What the last LayOut found for the titles and the legend, which Save places: the chart title's box, each axis
+    // title's box and the edge of the room it was laid out against, and the legend's size and the room before it.
+    private Extent _titleBox;
+    private readonly (ChartText? Text, Extent Box, bool Beside, int Edge)[] _axisTitles = new (ChartText?, Extent, bool, int)[2];
+    private (int Height, int Width, Rect Room)? _legend;
+
+    /// <summary>
+    /// Writes a layout from <see cref="LayOut"/> into the chart as Excel does when it draws it: the chart and plot
+    /// areas, the margins, the gap above the plot area (37.03, 37.10), the tick lengths, where each axis's line stands
+    /// (37.02, 37.22), the legend's box (57.04, 57.05), and each title's box, placed as Excel places it when it draws the
+    /// title (33.05).
+    /// </summary>
+    internal void Save(ChartLayout layout)
+    {
+        var chart = _chart;
+        chart.ChartArea.Box = layout.ChartArea;
+        chart.DrawingMargins = ((short)layout.TopMargin, (short)layout.LeftMargin);
+        chart.PlotArea.Box = layout.PlotArea;
+        chart.GapAbovePlot = layout.GapAbovePlot;
+        chart.ValueAxis.TickLength = layout.TickLength;
+        chart.CategoryAxis.TickLength = layout.TickLength;
+        var plot = layout.PlotArea;
+        chart.CategoryAxis.LineAt = AxisLine(chart.CategoryAxis, categoryHere: true, vertical: !chart.IsBar, plot);
+        chart.ValueAxis.LineAt = AxisLine(chart.ValueAxis, categoryHere: false, vertical: chart.IsBar, plot);
+        var area = layout.ChartArea;
+        foreach (var text in chart.Texts)
+        {
+            if (text.Kind == ChartTextKind.ChartTitle && !text.IsAutomaticText && text.Text is { Length: > 0 })
+            {
+                // 33.05: centred over the plot area, its foot on the gap above it and 5% of the chart area's height up,
+                // raised by half its shadow.
+                text.HorizontalPosition = TitlePosition;
+                int shadow = Shadow(text.Area, area);
+                text.Area.Box = new ChartBox(
+                    (short)(plot.Top + plot.Height + layout.GapAbovePlot + area.Height * TitlePosition / 100 + (shadow >> 1)),
+                    (short)((2 * plot.Left + plot.Width) / 2 - (_titleBox.Width >> 1)), (short)_titleBox.Height, (short)_titleBox.Width);
+                break;
+            }
+        }
+
+        foreach (var (text, box, beside, edge) in _axisTitles)
+        {
+            if (text is null)
+            {
+                continue;
+            }
+
+            // 33.05, 33.06: a pixel in from the edge of the room it took, centred along the plot area.
+            text.Area.Box = beside
+                ? new ChartBox((short)((2 * plot.Top + plot.Height) / 2 - (box.Height >> 1)), (short)(edge + ScreenPixel), (short)box.Height, (short)box.Width)
+                : new ChartBox((short)(edge + ScreenPixel), (short)((2 * plot.Left + plot.Width) / 2 - (box.Width >> 1)), (short)box.Height, (short)box.Width);
+        }
+
+        if (_legend is { } legend)
+        {
+            chart.LegendArea.Box = LegendBox(legend.Height, legend.Width, legend.Room, plot, area);
+        }
+    }
+
+    // The position 33.05 gives a chart title: 5% of the chart area's height.
+    private const int TitlePosition = 5;
+
+    // 37.22: an axis's line, its distance from the plot area's foot or left edge along the other axis.
+    private short AxisLine(ChartAxis axis, bool categoryHere, bool vertical, ChartBox plot)
+        => (short)((vertical ? plot.Top : plot.Left) + AxisDistance(axis, categoryHere, vertical, vertical ? plot.Height : plot.Width, fromSaved: false));
+
+    // 57.04 puts the legend at the edge of the room it took: at the top of it, or in the corner and on the right its
+    // shadow and a pixel in from the right, or at the bottom its shadow and a pixel up, centred across the room; 57.05
+    // centres it along the plot area, at the top or bottom across it and on the right up and down, when it is no longer
+    // than the plot area, and keeps it on the chart area.
+    private ChartBox LegendBox(int height, int width, Rect room, ChartBox plot, ChartBox area)
+    {
+        height = Math.Min(height, area.Height);
+        int shadow = _chart.LegendArea.HasShadow ? Math.Min(area.Height, area.Width) / 40 : 0;
+        int top, left;
+        switch (_chart.LegendPosition)
+        {
+            case LegendPosition.Bottom:
+                (top, left) = (room.Bottom + shadow + ScreenPixel, (room.Left + room.Right - width) / 2);
+                break;
+            case LegendPosition.Top:
+                (top, left) = (room.Top - height, (room.Left + room.Right - width) / 2);
+                break;
+            default:
+                (top, left) = (room.Top - height, room.Right - width - shadow - ScreenPixel);
+                break;
+        }
+
+        switch (_chart.LegendPosition)
+        {
+            case LegendPosition.Bottom or LegendPosition.Top when width <= plot.Width:
+                left = (plot.Width - width) / 2 + plot.Left;
+                break;
+            case LegendPosition.Vertical when height <= plot.Height:
+                top = (plot.Height - height) / 2 + plot.Top;
+                break;
+        }
+
+        return new ChartBox((short)Math.Max(top, 0), (short)Math.Max(left, 0), (short)height, (short)width);
     }
 
     /// <summary>The number of tick labels Excel reckoned fit, worked back from the plot area it saved.</summary>
@@ -130,8 +240,8 @@ internal sealed class ChartLayoutEngine
     {
         var (own, other) = category ? (_categoryFont, _valueFont) : (_valueFont, _categoryFont);
         return _chart.IsBar ^ category
-            ? width / (3 * own.Measure("0") * TwipsPerPixel)
-            : (height - 2 * other.Height * TwipsPerPixel) / (own.Height * TwipsPerPixel);
+            ? width / Math.Max(1, 3 * _device.TwipsAcross(own.Measure("0")))
+            : (height - 2 * _device.TwipsDown(other.Height)) / Math.Max(1, _device.TwipsDown(own.Height));
     }
 
     // 37.03: the saved chart area and margins, or for a chart Excel has not drawn, 15/16 of the drawing's width by
@@ -159,7 +269,7 @@ internal sealed class ChartLayoutEngine
             return;
         }
 
-        int thickness = ((border ? (int)format.Border.Weight : -1) + 2) * TwipsPerPixel;
+        int thickness = ((border ? (int)format.Border.Weight : -1) + 2) * ScreenPixel;
         int across = thickness, down = thickness;
         if (border)
         {
@@ -214,9 +324,14 @@ internal sealed class ChartLayoutEngine
             font = title is null ? AutomaticTitleFont : GetTextFont(title);
         }
 
+        if (title is not null)
+        {
+            _titleBox = TextBox(title, content, area.Width * 4 / 5, font);
+        }
+
         int box = title is null
-            ? (Wrap(content, area.Width * 4 / 5 / TwipsPerPixel, font).Lines * font.LineHeight + 2) * TwipsPerPixel
-            : TextBox(title, content, area.Width * 4 / 5, font).Height + Shadow(title.Area, area);
+            ? _device.TwipsDown(Wrap(content, _device.DotsAcross(area.Width * 4 / 5), font).Lines * font.LineHeight + 2)
+            : _titleBox.Height + Shadow(title.Area, area);
         Shrink(ref rect, area, box + area.Height * 5 / 100, vertical: true, highSide: true);
     }
 
@@ -245,9 +360,11 @@ internal sealed class ChartLayoutEngine
             (height, width) = LegendSize(area, position is LegendPosition.Vertical or LegendPosition.Corner);
         }
 
+        _legend = (height, width, rect);
+
         // The legend takes its box, its shadow (a fortieth of the chart area's smaller side) and a pixel (57.04, 38.02).
         int shadow = _chart.LegendArea.HasShadow ? Math.Min(area.Height, area.Width) / 40 : 0;
-        int down = height + shadow + TwipsPerPixel, across = width + shadow + TwipsPerPixel;
+        int down = height + shadow + ScreenPixel, across = width + shadow + ScreenPixel;
 
         // Excel 1.5 gives a legend at the side 120 twips more room across (5e.04 in 1.5).
         if (_version >= ExcelVersion.Excel150)
@@ -295,7 +412,7 @@ internal sealed class ChartLayoutEngine
     {
         var font = GetLegendFont();
         int spacing = _chart.LegendSpacing;
-        int key = font.Font.Ascent + font.Font.WidMax;
+        int key = LegendKey(font);
         bool categories = LegendShowsCategories();
         int entries = categories ? CategoryCount() : CountLegendSeries();
         int limit = stacked ? area.Width / 3 : Math.Max(area.Width / 5, (area.Width - spacing) / Math.Max(1, entries) - spacing);
@@ -305,7 +422,7 @@ internal sealed class ChartLayoutEngine
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(20)];
         for (int i = 0; i < entries; i++)
         {
-            int boxHeight = LegendEntryHeight(i, limit / TwipsPerPixel - key, number, out int boxWidth);
+            int boxHeight = LegendEntryHeight(i, _device.DotsAcross(limit) - key, number, out int boxWidth);
             total = Math.Min(total + spacing + boxHeight, short.MaxValue);
             tallest = Math.Max(tallest, boxHeight);
             widest = Math.Max(widest, boxWidth);
@@ -318,19 +435,23 @@ internal sealed class ChartLayoutEngine
             columns--;
         }
 
-        return new LegendLayout(spacing, key, limit / TwipsPerPixel - key, entries, categories, widest, tallest, total, columns);
+        return new LegendLayout(spacing, key, _device.DotsAcross(limit) - key, entries, categories, widest, tallest, total, columns);
     }
 
     // An entry's box in twips: its text wrapped in the room beside its key, a pixel of margin all round.
     private int LegendEntryHeight(int index, int room, Span<char> number, out int width)
     {
         var font = GetLegendFont();
-        int key = font.Font.Ascent + font.Font.WidMax;
+        int key = LegendKey(font);
         scoped ReadOnlySpan<char> text = LegendShowsCategories() ? CategoryLabel(index, number) : LegendSeriesName(index);
         var (lines, textWidth) = Wrap(text, room, font);
-        width = (textWidth + key + 2) * TwipsPerPixel;
-        return ((lines == 0 ? font.Font.Ascent : lines * font.LineHeight) + 2) * TwipsPerPixel;
+        width = _device.TwipsAcross(textWidth + key + 2);
+        return _device.TwipsDown((lines == 0 ? font.Font.Ascent : lines * font.LineHeight) + 2);
     }
+
+    // A legend entry's key (33.1d): the font's ascent, scaled from the device's vertical dots to its horizontal ones as
+    // the drawing's resolutions stand (g240c+4, +6), and its widest character.
+    private int LegendKey(LabelFont font) => font.Font.Ascent * _device.KeyNumerator / _device.KeyDenominator + font.Font.WidMax;
 
     /// <summary>A legend entry's text: a series' name, or a category's label.</summary>
     internal ReadOnlySpan<char> LegendText(int index, Span<char> number)
@@ -425,13 +546,14 @@ internal sealed class ChartLayoutEngine
 
         var box = TextBox(title, content, area.Width / (beside ^ title.IsVertical ? 5 : 2), GetTextFont(title));
         int shadow = Shadow(title.Area, area);
+        _axisTitles[kind == ChartTextKind.CategoryAxisTitle ? 0 : 1] = (title, box, beside, beside ? rect.Left : rect.Bottom);
         if (beside)
         {
-            Shrink(ref rect, area, box.Width + shadow + TwipsPerPixel, vertical: false, highSide: false);
+            Shrink(ref rect, area, box.Width + shadow + ScreenPixel, vertical: false, highSide: false);
         }
         else
         {
-            Shrink(ref rect, area, box.Height + shadow + TwipsPerPixel, vertical: true, highSide: false);
+            Shrink(ref rect, area, box.Height + shadow + ScreenPixel, vertical: true, highSide: false);
         }
     }
 
@@ -441,6 +563,19 @@ internal sealed class ChartLayoutEngine
     {
         var box = _chart.PlotArea.Box;
         int saved = vertical ? box.Height : box.Width;
+        var area = _chart.ChartArea.Box;
+        if (saved == (vertical ? area.Height : area.Width) / 4)
+        {
+            // Shrink stopped the plot area at a quarter of the chart area, so the labels' room cannot be added back:
+            // the provisional rectangle is the one before them (`Chart Size Zero`, 40 pixels square).
+            var rect = new Rect(area.Height, 0, 0, area.Width);
+            Border(ref rect, area);
+            Title(ref rect, area);
+            Legend(ref rect, area);
+            AxisTitles(ref rect, area);
+            return vertical ? rect.Height : rect.Width;
+        }
+
         int length = saved;
         for (int i = 0; i < 8; i++)
         {
@@ -672,9 +807,9 @@ internal sealed class ChartLayoutEngine
 
     // 37.2c: of the ends (and, for a unit that is not whole, the values a unit inside them), the label with the most
     // characters, laid out in the slot.
-    private static Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit, int format = 0, ExcelDocument? formats = null, ExcelVersion version = ExcelVersion.Excel100)
+    private Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit, int format = 0, ExcelDocument? formats = null, ExcelVersion version = ExcelVersion.Excel100)
     {
-        int room = Math.Max(slot / TwipsPerPixel, 4 * font.Measure("0"));
+        int room = Math.Max(_device.DotsAcross(slot), 4 * font.Measure("0"));
         Span<char> best = stackalloc char[256];
         Span<char> text = stackalloc char[256];
         int bestLength = FormatNumberLabel(min, room, font, format, best, formats, version);
@@ -696,7 +831,7 @@ internal sealed class ChartLayoutEngine
             }
         }
 
-        var (lines, width) = Wrap(best[..bestLength], slot / TwipsPerPixel, font);
+        var (lines, width) = Wrap(best[..bestLength], _device.DotsAcross(slot), font);
         return Box(lines, width, font);
     }
 
@@ -768,7 +903,7 @@ internal sealed class ChartLayoutEngine
 
         // Otherwise each label is its category: text, or a number in the series' format for them (General with the
         // slot's room).
-        int slot = SlotWidth(plotWidth, area, step) / TwipsPerPixel;
+        int slot = _device.DotsAcross(SlotWidth(plotWidth, area, step));
         int format = first.GetCategoryFormat(_document.OpenedVersion);
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
         int lines = 0, widest = 0;
@@ -808,11 +943,11 @@ internal sealed class ChartLayoutEngine
         if (first.SeriesType != ChartSeriesType.Text && first.CategoriesHeldAs == ChartReferenceKind.None)
         {
             int labels = Math.Max(1, ((_chart.ValueAxisCrossesBetweenCategories ? 1 : 0) + CategoryCount() - 1) / step);
-            slot = (_chart.IsBar ? area.Width / 3 : Math.Max(plotWidth / labels, 210)) / TwipsPerPixel;
+            slot = _device.DotsAcross(_chart.IsBar ? area.Width / 3 : Math.Max(plotWidth / labels, 210));
             return (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        slot = SlotWidth(plotWidth, area, step) / TwipsPerPixel;
+        slot = _device.DotsAcross(SlotWidth(plotWidth, area, step));
         if (first.SeriesType == ChartSeriesType.Text)
         {
             return index < first.CategoryTexts.Count ? first.CategoryTexts[index] : string.Empty;
@@ -835,7 +970,7 @@ internal sealed class ChartLayoutEngine
         }
 
         int labels = Math.Max(1, ((_chart.ValueAxisCrossesBetweenCategories ? 1 : 0) + CategoryCount() - 1) / step);
-        return Math.Max(plotWidth / labels, _categoryFont.Measure("0") * TwipsPerPixel);
+        return Math.Max(plotWidth / labels, _categoryFont.Measure("0") * ScreenPixel);
     }
 
     // 33.1e and 33.1f: lays text out in lines no wider than `width` pixels, a word at a time (a word runs to and
@@ -953,8 +1088,8 @@ internal sealed class ChartLayoutEngine
     }
 
     // 33.1d: a label's box is its lines and widest line with a pixel of margin all round.
-    private static Extent Box(int lines, int width, LabelFont font)
-        => new((lines * font.LineHeight + 2) * TwipsPerPixel, (width + 2) * TwipsPerPixel);
+    private Extent Box(int lines, int width, LabelFont font)
+        => new(_device.TwipsDown(lines * font.LineHeight + 2), _device.TwipsAcross(width + 2));
 
     // 37.09: a hidden axis, or one without labels, takes no room.
     private static bool HasLabels(ChartAxis axis) => axis.Line.Pattern != ChartPattern.None && axis.TickLabelPosition != TickLabelPosition.None;
@@ -991,15 +1126,15 @@ internal sealed class ChartLayoutEngine
             // 33.1e, 33.20: each character takes a line's height down a column; columns are as wide as an M (a W from
             // 1.03 on: 31.1e in 1.03, 33.20 in 1.5), with an n between them.
             int perChar = font.LineHeight;
-            int column = Math.Max(1, widthTwips / TwipsPerPixel / Math.Max(1, perChar));
+            int column = Math.Max(1, _device.DotsAcross(widthTwips) / Math.Max(1, perChar));
             int columns = Math.Max(1, (content.Length + column - 1) / column);
             int tallest = Math.Min(content.Length, column) * perChar;
             int width = columns * (font.Measure(VerticalColumnCharacter) + font.Measure("n")) - font.Measure("n");
-            return new((tallest + 2 + border) * TwipsPerPixel, (width + 2 + border) * TwipsPerPixel);
+            return new(_device.TwipsDown(tallest + 2 + border), _device.TwipsAcross(width + 2 + border));
         }
 
-        var (lines, textWidth) = Wrap(content, widthTwips / TwipsPerPixel, font);
-        return new((lines * font.LineHeight + 2 + border) * TwipsPerPixel, (textWidth + 2 + border) * TwipsPerPixel);
+        var (lines, textWidth) = Wrap(content, _device.DotsAcross(widthTwips), font);
+        return new(_device.TwipsDown(lines * font.LineHeight + 2 + border), _device.TwipsAcross(textWidth + 2 + border));
     }
 
     // 38.02: a box with a shadow takes a fortieth of the chart area's smaller side more.
@@ -1014,6 +1149,7 @@ internal sealed class ChartLayoutEngine
             family = 3;
         }
 
+        size = _device.FontSize(family, size);
         var font = _fonts.GetFont(family, size) ?? _fonts.GetFont(0, size) ?? _fonts.GetFont(0, 12)
             ?? throw new ArgumentException("The font set has no System font (Chicago).", "fonts");
         return new LabelFont(font, bold);
@@ -1023,9 +1159,10 @@ internal sealed class ChartLayoutEngine
 /// <summary>
 /// The layout Excel 1.00 draws a chart with, in twips: the chart area inside the drawing and its margins, the plot area
 /// (chart coordinates run upwards, so its <see cref="ChartBox.Top"/> is its lower edge), the axes' tick length, and how
-/// many tick labels Excel reckons fit along the value axis and the category (scatter X) axis.
+/// many tick labels Excel reckons fit along the value axis and the category (scatter X) axis, and how far below the room
+/// the border and title leave the plot area's upper edge lies (<see cref="Chart.GapAbovePlot"/>).
 /// </summary>
-public readonly record struct ChartLayout(ChartBox ChartArea, int TopMargin, int LeftMargin, ChartBox PlotArea, short TickLength, int ValueLabelSpaces, int CategoryLabelSpaces);
+public readonly record struct ChartLayout(ChartBox ChartArea, int TopMargin, int LeftMargin, ChartBox PlotArea, short TickLength, int ValueLabelSpaces, int CategoryLabelSpaces, short GapAbovePlot);
 
 /// <summary>A chart text's font as Excel sets it to measure and draw (33.22): the bitmap, and bold and italic.</summary>
 internal readonly record struct LabelFont(MacBitmapFont Font, bool Bold, bool Italic = false)

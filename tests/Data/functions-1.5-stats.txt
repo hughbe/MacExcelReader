@@ -1,0 +1,86 @@
+# PRODUCT, COUNTA, STDEVP, VARP and the D functions, recalculated by Excel 1.5 on opening (Functions 1.5 Stats).
+recalc 1
+value D1 5
+value D2 abc
+value D3 TRUE
+cell D5 =1/0
+value D6 -2.5
+cell D7 =""
+value D8 3
+value F1 1
+value G1 2
+value F2 3
+value G2 4
+value F4 2
+value G4 0
+value H4 1
+value F5 1
+value G5 3
+value H5 2
+value F6 1
+value G6 1
+value H6 1
+value F8 1
+value G8 2
+value F9 2
+value G9 4
+value F11 1
+value G11 a
+value F12 3
+value G12 4
+value J1 Name
+value K1 Qty
+value L1 Price
+value J2 a
+value K2 2
+value L2 3
+value J3 b
+value K3 4
+value L3 5
+value J4 c
+value K4 6
+value L4 7
+value J5 d
+value K5 x
+value L5 1
+value J6 e
+value K6 0
+value L6 2
+value N1 Qty
+value N2 >1
+value N4 Name
+value N5 a
+value N7 Qty
+## Statistics
+=COUNTA(1,"a",TRUE)
+=COUNTA(D1:D8)
+=COUNTA(D4)
+=COUNTA(D5)
+=COUNTA(D7)
+=PRODUCT(2,3)
+=PRODUCT(D1:D8)
+=PRODUCT("2",3)
+=PRODUCT(TRUE,5)
+=PRODUCT(D4)
+=PRODUCT(1E200,1E200)
+=PRODUCT(D5,1)
+=PRODUCT(F1:G2,2)
+=STDEVP(1,2,3,4)
+=STDEVP(5)
+=STDEVP(D1:D8)
+=STDEVP(0.1,0.2,0.3)
+=VARP(1,2,3,4)
+=VARP(5)
+=VARP(TRUE,3)
+=VARP(D1:D8)
+=VARP(0.1,0.2,0.3)
+=DPRODUCT(J1:L6,2,N1:N2)
+=DPRODUCT(J1:L6,"Price",N1:N2)
+=DCOUNTA(J1:L6,2,N1:N2)
+=DCOUNTA(J1:L6,"Name",N4:N5)
+=DCOUNTA(J1:L6,,N1:N2)
+=DCOUNTA(J1:L6,"Qty",N7:N8)
+=DSTDEVP(J1:L6,3,N1:N2)
+=DVARP(J1:L6,3,N1:N2)
+=DVARP(J1:L6,3,N4:N5)
+=DSTDEVP(J1:L6,"Name",N1:N2)

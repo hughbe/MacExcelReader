@@ -126,7 +126,10 @@ public sealed class ChartText
     public byte SavedFontNumber { get => Data[18]; set => Data[18] = value; }
 
     /// <summary>Gets or sets the text's point size, which Excel saves at mem 21; 0 is the System font's 12.</summary>
-    public byte SavedFontSize { get => Data[19]; set => Data[19] = value; }
+    public byte SavedFontSize { get => Data[SavedFontSizeOffset]; set => Data[SavedFontSizeOffset] = value; }
+
+    // The saved font size's offset in the record (spec §16.7).
+    internal const int SavedFontSizeOffset = 19;
 
     /// <summary>Gets the text's font as Excel draws it: the saved number and size, with the style's bold and italic.</summary>
     public ChartFont GetFont() => new(SavedFontNumber, SavedFontSize == 0 ? 12 : SavedFontSize, Font.IsBold, Font.IsItalic);

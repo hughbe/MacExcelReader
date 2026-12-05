@@ -338,11 +338,35 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     }
 
     internal void Format(double value, int? width, TextMeasure measure, ref TextBuffer text, out int tail)
+        => TryFormat(value, width, measure, ref text, out tail);
+
+    /// <summary>
+    /// Formats a number as the TEXT function does (<c>43.00</c> in 1.00): false, for #VALUE!, where the section a
+    /// value takes is a date Excel cannot show or the result passes 255 characters.
+    /// </summary>
+    internal bool TryFormatForText(double value, out string result)
+    {
+        var text = new TextBuffer(stackalloc char[256]);
+        try
+        {
+            bool shown = TryFormat(value, null, TextMeasure.Characters, ref text, out _) && text.Length <= 255;
+            result = shown ? text.ToString() : string.Empty;
+            return shown;
+        }
+        finally
+        {
+            text.Dispose();
+        }
+    }
+
+    // Formats a number; false where its section is a date Excel cannot show, which a cell shows as #s and TEXT as
+    // #VALUE!.
+    private bool TryFormat(double value, int? width, TextMeasure measure, ref TextBuffer text, out int tail)
     {
         tail = -1;
         if (width <= 0)
         {
-            return;
+            return true;
         }
 
         int start = text.Length;
@@ -365,7 +389,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 AppendGeneral(ref text, value, 20);
             }
 
-            return;
+            return true;
         }
 
         // Excel picks the section by sign, and uses the zero section for a value that rounds to zero in the
@@ -394,7 +418,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 AppendGeneral(ref text, value, 20);
             }
 
-            return;
+            return false;
         }
 
         // A single-section format shows a negative number as a minus sign and the format of its magnitude, dates
@@ -406,6 +430,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
 
         Resolve(ref text, start, magnitude, width, measure, out tail);
+        return true;
     }
 
     // Stand-ins for a General token and a fill, resolved once the rest of the text is known.

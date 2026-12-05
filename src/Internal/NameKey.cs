@@ -39,6 +39,25 @@ internal static class NameKey
     /// <summary>Gets whether two names are the same name to Excel.</summary>
     public static bool Equal(ReadOnlySpan<char> a, ReadOnlySpan<char> b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || Of(a) == Of(b);
 
+    /// <summary>
+    /// Whether a character past ASCII can be in a name (spec §11, tests/Data/name-characters-1.00.txt): a Mac OS Roman
+    /// letter below <c>0xD9</c> that is an accented ASCII letter, or Æ, Œ or Ø in either case. ß, the symbols, Ÿ and the
+    /// capitals from <c>0xE5</c> cannot.
+    /// </summary>
+    public static bool IsAccentedLetter(char c)
+    {
+        Span<byte> code = stackalloc byte[1];
+        if (c < 0x80 || MacRoman.GetBytes([c], code) != 1 || code[0] >= FirstRefusedLetter)
+        {
+            return false;
+        }
+
+        return c is 'Æ' or 'æ' or 'Œ' or 'œ' or 'Ø' or 'ø' || BaseLetter(c) != c;
+    }
+
+    // Ÿ, the first Mac OS Roman letter past the ones names can hold.
+    private const byte FirstRefusedLetter = 0xD9;
+
     // A letter with its accent removed; anything else as it is.
     private static char BaseLetter(char c)
     {

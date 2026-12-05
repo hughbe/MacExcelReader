@@ -163,7 +163,15 @@ public sealed class Chart
     /// Gets the top and left margins, in twips, of the chart's drawing rectangle, which Excel centres in the window's
     /// drawing size when it draws the chart (record offsets 14 and 16).
     /// </summary>
-    public (short Top, short Left) DrawingMargins => (unchecked((short)GetWord(14)), unchecked((short)GetWord(16)));
+    public (short Top, short Left) DrawingMargins
+    {
+        get => (unchecked((short)GetWord(14)), unchecked((short)GetWord(16)));
+        set
+        {
+            SetWord(14, unchecked((ushort)value.Top));
+            SetWord(16, unchecked((ushort)value.Left));
+        }
+    }
 
     /// <summary>Gets the chart area's format: border, background and the box Excel last drew it in.</summary>
     public ChartAreaFormat ChartArea => _chartArea ??= new(Data, 24);
@@ -287,10 +295,11 @@ public sealed class Chart
     public int FirstOverlaySeries { get => GetField(0, 2, 8); set => SetField(0, 2, 8, value); }
 
     /// <summary>
-    /// Gets or sets how much narrower the plot area became when Excel laid out the axes and tick labels, in twips: the
-    /// width before layout less the width after (chart header word 6, spec §16.5).
+    /// Gets or sets how far below the room the chart area's border and title leave the plot area's upper edge lies, in
+    /// twips, as Excel last laid the chart out: the legend and the labels' room above the plot area, or 0 (chart header
+    /// word 6, spec §16.5). Excel stands the title on it when it draws the chart.
     /// </summary>
-    public short PlotNarrowing { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
+    public short GapAbovePlot { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets or sets the column/bar overlap percentage; negative when "Overlapped" is on.</summary>
     public short Overlap { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }
@@ -417,6 +426,14 @@ public sealed class Chart
 
     internal ushort StoredSeriesWordCount { get => GetWord(360); set => SetWord(360, value); }
 
+    // The two words at 18 and 20 that Save builds for the file (spec §16.5): the first 1 for the overlay, the second 2
+    // for a main chart that has one, both 0 for a lone chart.
+    internal void SetOverlayRole(bool isOverlay, bool hasOverlay)
+    {
+        SetWord(18, (ushort)(isOverlay ? 1 : 0));
+        SetWord(20, (ushort)(hasOverlay ? 2 : 0));
+    }
+
     internal ushort StoredPointFormatCount { get => GetWord(364); set => SetWord(364, value); }
 
     // The head of Excel's in-memory list of data-point formats (spec §16.5, record offset 362). Open builds the list
@@ -459,6 +476,93 @@ public sealed class Chart
 
         return chart;
     }
+
+    /// <summary>
+    /// Creates the chart record Excel 1.00 makes for a new chart (spec §16.5, "A new chart"): a column chart with
+    /// 50% cluster spacing, crossing tick marks, tick labels and legend in Geneva 9, a vertical legend in a white box,
+    /// and the default series format with automatic line, area and marker. The fields Excel works out when it draws
+    /// the chart (the category count, margins, boxes, tick lengths and positions, and the automatic scale) are 0.
+    /// </summary>
+    public static Chart CreateNew() => CreateNew(ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Creates the chart record the given release makes for a new chart (spec §16.5, "A new chart"): Excel 1.00's, with
+    /// every font Geneva 10 from Excel 1.03 on, and Excel 1.5's further bytes.
+    /// </summary>
+    public static Chart CreateNew(ExcelVersion version) => new(NewRecordFor(version));
+
+    // A new chart's record in a release (`Chart Commands` in each release). Excel 1.03 gives a new font the default font
+    // it reads from its resources, Geneva 10, where 1.00 sets Geneva 9 (docs/Display.md): the tick labels', the legend's
+    // and the two label templates' saved sizes. Excel 1.5 also sets bytes whose meaning is (unknown) (spec §16.5).
+    private static byte[] NewRecordFor(ExcelVersion version)
+    {
+        var chart = new Chart(Convert.FromHexString(NewRecord));
+        if (version >= ExcelVersion.Excel103)
+        {
+            chart.CategoryAxis.SavedFontSize = chart.ValueAxis.SavedFontSize = DefaultFontSize103;
+            chart.LegendSavedFontSize = DefaultFontSize103;
+            chart.Data[SeriesLabelTemplateOffset + ChartText.SavedFontSizeOffset] = DefaultFontSize103;
+            chart.Data[PointLabelTemplateOffset + ChartText.SavedFontSizeOffset] = DefaultFontSize103;
+        }
+
+        if (version >= ExcelVersion.Excel150)
+        {
+            foreach (var (offset, value) in s_newRecord150)
+            {
+                chart.Data[offset] = value;
+            }
+        }
+
+        return chart.Data;
+    }
+
+    // The size of the default font Excel 1.03 and later read from their resources.
+    private const byte DefaultFontSize103 = 10;
+
+    // The built-in text objects' offsets in the record (spec §16.5).
+    private const int SeriesLabelTemplateOffset = 266, PointLabelTemplateOffset = 312;
+
+    // The bytes Excel 1.5 sets in a new chart's record beyond 1.03's, the same in all 122 charts of `Chart Commands`:
+    // the overlay-option word's low byte, byte 4 of the chart area's, plot area's and legend's area formats and of the
+    // label templates' (offset 24 within each), the chart area's flags without bit 12, and byte 10 of object −2.
+    private static readonly (int Offset, byte Value)[] s_newRecord150 =
+        [(23, 0x3F), (28, 0x10), (30, 0xE0), (142, 0x10), (164, 0x10), (276, 0x02), (290, 0x10), (336, 0x10)];
+
+    // The offset and size of the default series format in the record.
+    private const int DefaultSeriesFormatOffset = 366;
+
+    /// <summary>
+    /// Gives the chart a new chart's record again (spec §16.5, "A new chart"), as Gallery > Preferred does with the
+    /// preferred format Excel starts with: the record's fields, data-point formats and X-axis scale. Its text objects
+    /// and series stay.
+    /// </summary>
+    internal void RestoreNewRecord(ExcelVersion version)
+    {
+        NewRecordFor(version).CopyTo(Data, 0);
+        PointFormats.Clear();
+        XAxisScale = null;
+    }
+
+    /// <summary>Gives the chart a new chart's default series format again (spec §16.8).</summary>
+    internal void RestoreNewDefaultSeriesFormat()
+        => Convert.FromHexString(NewRecord.AsSpan(2 * DefaultSeriesFormatOffset)).CopyTo(Data, DefaultSeriesFormatOffset);
+
+    // Excel 1.00's new chart record by section, as its 34 New charts in the experiments have it.
+    private const string NewRecord =
+        "040000010000000000000032000000000000" + // 0: header: automatic series distribution, column, spacing 50
+        "000000000000" + // 18: built for the file
+        "00000C000000F0000000000000000000" + // 24: chart area
+        "3018000100C000000000000000010C0400000C2400000C00" + // 40: category axis
+        "3018000100C000000000000000010C0400000C2400000C00" + // 64: value axis
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000F8000000" + // 88: value scale, all automatic
+        "01800100000000000C000000F00000000000000000006406000100C000010C000005F0090000000000000000" + // 132: crossing, plot area, legend
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" + // 176: zero
+        "00000C0000000C00" + // 254: drop and hi-lo lines
+        "00000000" + // 262: pointer, text count
+        "00054004000000006040000100C000000C00030900000C000000F000000000000000000000054004000000000000" + // 266: text object -2
+        "00054004000000006050000100C000000C00030900000C000000F000000000000000000000054004000000000000" + // 312: text object -1
+        "0000000000000000" + // 358: pointer, counts
+        "00010C0000000000B0000000"; // 366: default series format
 }
 
 /// <summary>
@@ -510,14 +614,18 @@ public sealed class ChartAxis
 
     private ChartLineFormat? _minorGridlines;
 
-    /// <summary>Gets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels.</summary>
-    public short TickLabelsAt => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 8)));
+    private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset));
 
-    /// <summary>Gets where Excel last drew the axis line, in twips, from the crossing settings.</summary>
-    public short LineAt => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 10)));
+    private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + offset), value);
 
-    /// <summary>Gets the tick-mark length in twips, which Excel works out when it draws the chart.</summary>
-    public short TickLength => unchecked((short)BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 6)));
+    /// <summary>Gets or sets where Excel last drew the tick labels, in twips; 0 when the axis has no tick labels.</summary>
+    public short TickLabelsAt { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }
+
+    /// <summary>Gets or sets where Excel last drew the axis line, in twips, from the crossing settings.</summary>
+    public short LineAt { get => unchecked((short)GetWord(10)); set => SetWord(10, unchecked((ushort)value)); }
+
+    /// <summary>Gets or sets the tick-mark length in twips, which Excel works out when it draws the chart.</summary>
+    public short TickLength { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets the tick labels' font descriptor (spec §16.4).</summary>
     public ChartFontDescriptor Font => _font ??= new(_data, _offset + 2);
@@ -587,6 +695,22 @@ public sealed class ChartLineFormat
             BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)((word & 0x0FFF) | (((int)value & 0xF) << 12)));
         }
     }
+
+    /// <summary>
+    /// Gets or sets bit 10 of the word at offset 2 (spec §16.4), whose meaning is unknown: set in every line of a new
+    /// chart, and cleared by some of Excel 1.5's Gallery formats in the gridlines they show.
+    /// </summary>
+    public bool Flag10
+    {
+        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & Flag10Mask) != 0;
+        set
+        {
+            ushort word = BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2));
+            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | Flag10Mask : word & ~Flag10Mask));
+        }
+    }
+
+    private const int Flag10Mask = 0x0400;
 }
 
 /// <summary>
@@ -625,8 +749,18 @@ public sealed class ChartAreaFormat
     /// <summary>Gets or sets whether a text box sizes itself automatically (bit 14 of the word at offset 6).</summary>
     public bool AutomaticSize { get => (GetWord(6) & 0x4000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x4000 : GetWord(6) & ~0x4000)); }
 
-    /// <summary>Gets the box in twips, as Excel last laid it out when it drew the chart.</summary>
-    public ChartBox Box => new(unchecked((short)GetWord(8)), unchecked((short)GetWord(10)), unchecked((short)GetWord(12)), unchecked((short)GetWord(14)));
+    /// <summary>Gets or sets the box in twips, as Excel last laid it out when it drew the chart.</summary>
+    public ChartBox Box
+    {
+        get => new(unchecked((short)GetWord(8)), unchecked((short)GetWord(10)), unchecked((short)GetWord(12)), unchecked((short)GetWord(14)));
+        set
+        {
+            SetWord(8, unchecked((ushort)value.Top));
+            SetWord(10, unchecked((ushort)value.Left));
+            SetWord(12, unchecked((ushort)value.Height));
+            SetWord(14, unchecked((ushort)value.Width));
+        }
+    }
 }
 
 /// <summary>

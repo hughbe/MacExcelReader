@@ -1,0 +1,114 @@
+# Macro functions that read and set cells, run inside function macros called from a worksheet (Excel 1.00; the
+# Macro Functions folder, with its FM saved). Built as tests/Data/function-macros.txt describes; the macro sheet:
+# name v =#N/A
+# name q =#N/A
+# name Off =$A$1 macro
+# name Abs =$B$1 macro
+# name Rel =$C$1 macro
+# name Der =$D$1 macro
+# name Set =$E$1 macro
+# name SetR =$F$1 macro
+# name SetF =$G$1 macro
+# name Caller =$H$1 macro
+# name RefA =$I$1 macro
+# name Outer =$J$1 macro
+# name RetR =$K$1 macro
+# name RetR8 =$L$1 macro
+# name GetF =$M$1 macro
+# name GetF2 =$N$1 macro
+# name GetN =$O$1 macro
+# name Halt =$P$1 macro
+# name Err =$Q$1 macro
+# name Der2 =$R$1 macro
+# name Peek =$S$1 macro
+# name OffR =$T$1 macro
+# cell A1 =ARGUMENT("v")
+# cell A2 =RETURN(SUM(OFFSET(Z1:Z2,v,0)))
+# cell B1 =ARGUMENT("v")
+# cell B2 =RETURN(SUM(ABSREF("R[1]C:R[2]C",Z1)))
+# cell C1 =ARGUMENT("v")
+# cell C2 =RETURN(RELREF(Z3:Z4,Z1))
+# cell D1 =ARGUMENT("v")
+# cell D2 =RETURN(DEREF(Z2)+v)
+# cell E1 =ARGUMENT("v")
+# cell E2 =SET.VALUE(Y1,v*10)
+# cell E3 =RETURN(Y1+0)
+# cell F1 =ARGUMENT("v")
+# cell F2 =SET.VALUE(Y2:Y3,v)
+# cell F3 =RETURN(SUM(Y2:Y3))
+# cell G1 =ARGUMENT("v")
+# cell G2 =SET.VALUE(Z6,v)
+# cell G3 =RETURN(Z6)
+# cell H1 =ARGUMENT("v")
+# cell H2 =RETURN(ROW(CALLER())*1000+COLUMN(CALLER()))
+# cell I1 =ARGUMENT("q",8)
+# cell I2 =RETURN(SUM(q))
+# cell J1 =ARGUMENT("v")
+# cell J2 =RETURN(RefA(Z1:Z3)+v)
+# cell K1 =ARGUMENT("v")
+# cell K2 =RETURN(Z1:Z3)
+# cell L1 =RESULT(8)
+# cell L2 =ARGUMENT("v")
+# cell L3 =RETURN(Z2:Z4)
+# cell M1 =ARGUMENT("v")
+# cell M2 =RETURN(GET.FORMULA(Z6))
+# cell N1 =ARGUMENT("v")
+# cell N2 =RETURN(GET.FORMULA(Z1))
+# cell O1 =ARGUMENT("v")
+# cell O2 =RETURN(GET.NAME("v"))
+# cell P1 =ARGUMENT("v")
+# cell P2 =HALT()
+# cell P3 =RETURN(1)
+# cell Q1 =ARGUMENT("v")
+# cell Q2 =1/0
+# cell Q3 =RETURN(2)
+# cell R1 =ARGUMENT("v")
+# cell R2 =RETURN(SUM(DEREF(Z1:Z3)))
+# cell S1 =ARGUMENT("v")
+# cell S2 =RETURN(Y1)
+# cell T1 =ARGUMENT("v")
+# cell T2 =RETURN(OFFSET(Z1,v,0))
+# value Z1 1
+# value Z2 2
+# value Z3 3
+# value Z4 4
+# value Z5 5
+# cell Z6 =Z1+Z2
+# value Y1 100
+# value Y2 7
+# value Y3 8
+# ## Macros
+# =1
+recalc 1
+external "Test:FM saved" Abs Caller Der Der2 Err GetF GetF2 GetN Halt Off OffR Outer Peek RefA Rel RetR RetR8 Set SetF SetR
+## Calls
+='Test:FM saved'!Off(0)
+='Test:FM saved'!Off(2)
+='Test:FM saved'!Off(-1)
+='Test:FM saved'!Off(10)
+='Test:FM saved'!Abs(0)
+='Test:FM saved'!Rel(0)
+='Test:FM saved'!Der(1)
+='Test:FM saved'!Peek(0)
+='Test:FM saved'!Set(4)
+='Test:FM saved'!Peek(0)
+='Test:FM saved'!SetR(2)
+='Test:FM saved'!SetF(9)
+='Test:FM saved'!Caller(0)
+='Test:FM saved'!Outer(1)
+='Test:FM saved'!RetR(0)
+=SUM('Test:FM saved'!RetR(0))
+='Test:FM saved'!RetR8(0)
+=SUM('Test:FM saved'!RetR8(0))
+='Test:FM saved'!GetF(0)
+='Test:FM saved'!GetF2(0)
+='Test:FM saved'!GetN(5)
+='Test:FM saved'!Halt(1)
+='Test:FM saved'!Err(1)
+='Test:FM saved'!Der2(0)
+='Test:FM saved'!OffR(1)
+=SUM('Test:FM saved'!OffR(1))
+='Test:FM saved'!Set(5)
+='Test:FM saved'!Peek(0)
+='Test:FM saved'!SetF(3)
+='Test:FM saved'!GetF(0)

@@ -1,0 +1,18 @@
+# Joins past 255 characters and typed dates and times through VALUE, recalculated by Excel 1.00 on opening
+# (Joins and Times).
+recalc 1
+## Joins and typed times
+=LEN(REPT("a",200)&REPT("b",100))
+=LEN("x"&REPT("b",255))
+=RIGHT(REPT("a",200)&REPT("b",100),1)
+=VALUE("24:00")
+=VALUE("13:30:59.5")
+=VALUE("12 AM")
+=VALUE("2/6/2040")
+=VALUE("2/7/2040")
+=VALUE("Jan 2, 1984")
+=VALUE("9:05:61")
+=VALUE("12:60")
+=VALUE("12/31/2040")
+=VALUE("Jan-84")
+=VALUE("1:30:00 AM")

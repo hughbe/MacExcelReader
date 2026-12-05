@@ -13,6 +13,13 @@ internal static class TestData
     /// </summary>
     public static string SamplePath(string name)
     {
+        // A path relative to the samples directory ("Excel 1.00/FM saved"), or a name found anywhere under it.
+        string exact = Path.Combine(SamplesDirectory, name);
+        if (File.Exists(exact))
+        {
+            return exact;
+        }
+
         string bare = Path.GetExtension(name) is ".xls" or ".xlm" ? Path.GetFileNameWithoutExtension(name) : name;
         return Directory.GetFiles(SamplesDirectory, bare, SearchOption.AllDirectories).Single();
     }

@@ -1,4 +1,5 @@
 using MacExcelReader.Charts;
+using MacExcelReader.Rendering;
 using static MacExcelReader.Tests.TestData;
 
 namespace MacExcelReader.Tests;
@@ -1380,7 +1381,7 @@ public class ExperimentTests
 
     // Formulas typed into Excel 1.00 as a person would, in A1 text (excel-test run with sheet --type): column A holds
     // each text and column B Excel's compilation of it, or nothing where Excel refused it ("Error in formula").
-    public static TheoryData<string> TypedSamples() => new("Typed Columns", "Typed Rows", "Typed Ranges", "Typed Signs", "Typed Unions");
+    public static TheoryData<string> TypedSamples() => new("Typed Columns", "Typed Numbers", "Typed Rows", "Typed Ranges", "Typed Signs", "Typed Unions");
 
     [Theory]
     [MemberData(nameof(TypedSamples))]
@@ -1410,6 +1411,30 @@ public class ExperimentTests
         }
 
         Assert.True(compiled >= 10);
+    }
+
+    [Fact]
+    public void TypedNumbers_CalculateAsExcelDid()
+    {
+        // Long constants and VALUE of number text typed into Excel 1.00 (tests/Data/typed-numbers.txt): Excel keeps 14
+        // significant digits and works the double out with its own str2num, which can be a unit or more in the last
+        // place from the nearest double (spec §15.4). The calculator gives each result Excel saved, to the bit.
+        var document = Load("Typed Numbers");
+        var calculator = new ExcelCalculator(document);
+        int checkedCount = 0;
+        for (int row = 0; row < document.Cells.RowCount; row++)
+        {
+            if (document.Cells.Find(row, 1)?.Formula is not { } formula)
+            {
+                continue;
+            }
+
+            Assert.True(calculator.TryEvaluate(new ExcelCellAddress(row, 1), out var value));
+            Assert.Equal(formula.Result, value);
+            checkedCount++;
+        }
+
+        Assert.Equal(83, checkedCount);
     }
 
     [Fact]
@@ -2250,6 +2275,1281 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void RandNow_FollowTheToolboxGeneratorAndTheClock()
+    {
+        // Excel 1.00 recalculated Rand Now 1 and then Rand Now 2 in one session: RAND carries on the Toolbox's
+        // Random from seed 1 (34 calls in the first sheet), its word taken unsigned over 65,536; NOW is whole seconds.
+        int seed = 1;
+        foreach (string name in new[] { "Rand Now 1", "Rand Now 2" })
+        {
+            var document = Load(name);
+            var calculator = new ExcelCalculator(document) { RandomSeed = seed };
+            int checkedCount = 0;
+            for (int row = 0; row < document.Cells.RowCount; row++)
+            {
+                if (document.Cells.Find(row, 1)?.Formula is not { } formula)
+                {
+                    continue;
+                }
+
+                string text = formula.ToText(document);
+                if (text.Contains("NOW", StringComparison.Ordinal))
+                {
+                    if (text == "=NOW()")
+                    {
+                        // The clock set to the second Excel read gives Excel's double.
+                        double serial = formula.Result.Number;
+                        long seconds = (long)Math.Round(serial * 86400);
+                        var clock = new FixedClock(new DateTime(1904, 1, 1).AddSeconds(seconds));
+                        var atThatTime = new ExcelCalculator(document) { TimeProvider = clock };
+                        Assert.True(atThatTime.TryEvaluate(new ExcelCellAddress(row, 1), out var now));
+                        Assert.Equal(BitConverter.DoubleToInt64Bits(serial), BitConverter.DoubleToInt64Bits(now.Number));
+                    }
+
+                    continue;
+                }
+
+                Assert.True(calculator.TryEvaluate(new ExcelCellAddress(row, 1), out var value));
+                Assert.Equal(BitConverter.DoubleToInt64Bits(formula.Result.Number), BitConverter.DoubleToInt64Bits(value.Number));
+                checkedCount++;
+            }
+
+            Assert.Equal(33, checkedCount);
+            seed = calculator.RandomSeed;
+        }
+    }
+
+    private sealed class FixedClock(DateTime local) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(local, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public void CommandMacro_ChangesTheSheetAsExcelDid()
+    {
+        // Excel 1.00 ran Fill (tests/Data/command-macros.txt) on the worksheet in tests/Data/Command Macros Input: SELECT
+        // and FORMULA with R1C1 text and typed values, a refused A1 formula, a GOTO loop, a nested macro, DEFINE.NAME,
+        // CLEAR and DELETE.NAME. The runner, given the same two files, leaves the sheet as Excel saved it.
+        var macros = Load("Excel 1.00/Command Macros/CM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Command Macros Input")));
+        var excel = Load("Excel 1.00/Command Macros/Command Macros");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Fill"));
+        Assert.Equal(new ExcelCellAddress(1, 4), runner.ActiveCell);
+
+        var addresses = new HashSet<ExcelCellAddress>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add(new ExcelCellAddress(cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add(new ExcelCellAddress(cell.Row, cell.Column));
+        }
+
+        foreach (var address in addresses)
+        {
+            var ours = sheet.Cells.Find(address);
+            var theirs = excel.Cells.Find(address);
+            Assert.Equal(theirs?.Value ?? ExcelValue.Empty, ours?.Value ?? ExcelValue.Empty);
+            Assert.Equal(theirs?.Formula?.ToText(excel), ours?.Formula?.ToText(sheet));
+            Assert.Equal(theirs?.NumberFormat ?? 0, ours?.NumberFormat ?? 0);
+        }
+
+        Assert.Equal("$D$1", sheet.Names.Single(n => n.Name == "Total").GetDefinitionText(sheet));
+        Assert.True(sheet.Names.Single(n => n.Name == "Rate").Definition.IsEmpty);
+        Assert.Equal("=C2+1", sheet.Cells["C3"].Formula!.ToText(sheet));
+        Assert.False(sheet.Cells.Find(ExcelCellAddress.Parse("H2"))?.HasValue ?? false); // =$C$2*2 is A1 text, which FORMULA refuses
+    }
+
+    [Theory]
+    [InlineData("Edit1", "Editing Fill Input", "Editing Fill")]
+    [InlineData("Edit2", "Editing Insert Input", "Editing Insert")]
+    public void EditingCommands_ChangeTheSheetAsExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran Edit1 (FILL.DOWN, FILL.RIGHT, COPY, CUT and PASTE, FORMAT.NUMBER, STYLE, ALIGNMENT, CLEAR) and
+        // Edit2 (INSERT and EDIT.DELETE of rows, a column and shifted cells) on the worksheets in tests/Data
+        // (tests/Data/editing-commands.txt). The runner leaves each sheet as Excel saved it: values, formulas, number
+        // formats, bold and alignment, and the name Rng.
+        var macros = Load("Excel 1.00/Editing Commands/EM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.00/Editing Commands/" + result);
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        static string Show(ExcelDocument document, ExcelCell? cell)
+            => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && cell.Alignment == ExcelAlignment.General)
+                ? string.Empty
+                : $"{cell.Formula?.ToText(document)}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Alignment}";
+
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            Assert.Equal(Show(excel, excel.Cells.Find(row, column)), Show(sheet, sheet.Cells.Find(row, column)));
+        }
+
+        Assert.Equal(excel.NumberFormats.Count, sheet.NumberFormats.Count);
+        if (result == "Editing Insert")
+        {
+            Assert.Equal("$D$4:$D$6", sheet.Names.Single(n => n.Name == "Rng").GetDefinitionText(sheet));
+        }
+    }
+
+    public static TheoryData<string> ArrayEditingCases()
+    {
+        var data = new TheoryData<string>();
+        foreach (var line in File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "array-editing.txt")))
+        {
+            if (!line.StartsWith('#') && !line.StartsWith("setup\t", StringComparison.Ordinal))
+            {
+                data.Add(line.Split('\t')[0]);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ArrayEditingCases))]
+    public void ArrayEditing_IsWhatExcelDid(string name)
+    {
+        // Excel 1.00 made an array formula and a table on a sheet, then edited it (tests/Data/array-editing.txt):
+        // inserted and deleted rows, columns and cells, cut, copied and pasted, cleared, entered, filled and sorted. Each
+        // command gives what Excel's gave, refused edits #VALUE! or TRUE, and the sheet is as Excel saved it.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "array-editing.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var fields = lines.Single(l => l[0] == name);
+        var (@case, setup, result) = (fields[1], fields[2], fields[3]);
+        string[] commands = [.. lines.Single(l => l[0] == "setup" && l[1] == setup)[2..], .. fields[4..]];
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < commands.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
+        }
+
+        macros.Cells[commands.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Array Editing Input")));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < commands.Length; i++)
+        {
+            string expected = i == commands.Length - 1 ? result : "TRUE";
+            Assert.Equal($"{@case} {commands[i]} {expected}", $"{@case} {commands[i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        AssertSameCells(Load("Excel 1.00/Array Editing/" + name), sheet);
+    }
+
+    public static TheoryData<string> SplitPanesCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "split-panes.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(SplitPanesCases))]
+    public void SplitPanes_AreWhereExcel15PutThem(string name)
+    {
+        // Excel 1.5 split a window, froze and unfroze its panes and changed what they follow (tests/Data/split-panes.txt):
+        // SPLIT by whole and fractional columns and rows, left out, negative and past the window; FREEZE.PANES, then
+        // COLUMN.WIDTH, DISPLAY, FONT, INSERT, EDIT.DELETE and SIZE; ACTIVATE's pane. Each command gives what Excel's gave,
+        // and the window's splits, frozen cell, active pane and the rows and columns each pane shows are as Excel saved
+        // them.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "split-panes.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var (excel, ours) = (Load("Excel 1.5/Split Panes/" + name).Windows[0], sheet.Windows[0]);
+        Assert.Equal(
+            ((short)excel.HorizontalSplit, (short)excel.VerticalSplit, excel.PanesFrozen, excel.ActivePane, (excel.Top, excel.Left, excel.Bottom, excel.Right)),
+            ((short)ours.HorizontalSplit, (short)ours.VerticalSplit, ours.PanesFrozen, ours.ActivePane, (ours.Top, ours.Left, ours.Bottom, ours.Right)));
+        if (excel.PanesFrozen)
+        {
+            Assert.Equal((excel.FrozenRow, excel.FrozenColumn), (ours.FrozenRow, ours.FrozenColumn));
+        }
+
+        Assert.Equal(
+            (excel.TopRow, excel.BottomRow, excel.TopRowLowerPanes, excel.BottomRowLowerPanes, excel.RowHeadingWidth),
+            (ours.TopRow, ours.BottomRow, ours.TopRowLowerPanes, ours.BottomRowLowerPanes, ours.RowHeadingWidth));
+        Assert.Equal(
+            (excel.LeftColumn, excel.RightColumn, excel.LastWholeColumn, excel.LeftColumnRightPanes, excel.RightColumnRightPanes, excel.LastWholeColumnRightPanes),
+            (ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.LeftColumnRightPanes, ours.RightColumnRightPanes, ours.LastWholeColumnRightPanes));
+    }
+
+    public static TheoryData<string, string> PrintCommandsCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "print-commands.txt")).Where(l => !l.StartsWith('#')))
+        {
+            string name = line.Split('\t')[0];
+            data.Add("1.00", name);
+            data.Add("1.5", name);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(PrintCommandsCases))]
+    public void PrintCommands_AreWhatExcelDid(string release, string name)
+    {
+        // Excel 1.00 and 1.5 set and removed page breaks, then inserted, deleted and moved cells around them; set the
+        // print area and titles and changed what they follow; and ran PAGE.SETUP with every argument, in and out of range
+        // (tests/Data/print-commands.txt). Each command gives what Excel's gave, and the page breaks, the print names and
+        // the fields worked out from them, the print record and the cells are as Excel saved them.
+        bool is15 = release == "1.5";
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "print-commands.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load(is15 ? $"Excel 1.5/Print Commands/{name} 1.5" : "Excel 1.00/Print Commands/" + name);
+        Assert.Equal(excel.ColumnPageBreaks, sheet.ColumnPageBreaks);
+        Assert.Equal(excel.RowPageBreaks, sheet.RowPageBreaks);
+        Assert.Equal(Definitions(excel), Definitions(sheet));
+        var (theirs, ours) = (excel.State, sheet.State);
+        Assert.Equal(
+            (theirs.HasPrintArea, theirs.PrintAreaIsOneRange, theirs.PrintAreaRange, theirs.PrintTitleColumnsWidth, theirs.PrintTitleRowCount),
+            (ours.HasPrintArea, ours.PrintAreaIsOneRange, ours.PrintAreaRange, ours.PrintTitleColumnsWidth, ours.PrintTitleRowCount));
+        AssertSamePrintSetup(excel.PrintSetup, sheet.PrintSetup, is15);
+        AssertSameCells(excel, sheet);
+        for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
+        {
+            Assert.Equal(excel.State.GetColumnWidth(column), sheet.State.GetColumnWidth(column));
+        }
+
+        static string[] Definitions(ExcelDocument document) => [.. document.Names.Select(n => n.Name + "=" + n.GetDefinitionText(document))];
+    }
+
+    public static TheoryData<string> UnlockedCellsCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "unlocked-cells.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(UnlockedCellsCases))]
+    public void UnlockedCells_AreWhereExcel100Went(string name)
+    {
+        // Excel 1.00 ran UNLOCKED.NEXT and UNLOCKED.PREV from one cell, through ranges and unions, on a protected sheet
+        // with cells unlocked inside and beyond the cells in use, none unlocked, and a hidden column
+        // (tests/Data/unlocked-cells.txt), recording the active cell after each. The runner goes where Excel went, and
+        // leaves the selection and cells as Excel saved them.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "unlocked-cells.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load("Excel 1.00/Unlocked Cells/" + name);
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+        Assert.Equal((excel.Windows[0].ActiveRow, excel.Windows[0].ActiveColumn), ((ushort)runner.ActiveCell.Row, (byte)runner.ActiveCell.Column));
+        AssertSameCells(excel, sheet);
+
+        // A blank cell unlocked beyond the cells in use takes its row and column in, with the margin after them.
+        using var stream = new MemoryStream();
+        sheet.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
+    public static TheoryData<string> UnionGrowthCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "union-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(UnionGrowthCases))]
+    public void UnionGrowth_IsWhatExcelSaved(string name)
+    {
+        // Excel 1.00, 1.03, 1.04 and 1.5 ran unions, intersections and ranges of the active sheet's cells in a macro,
+        // through SELECT, AREAS, ROWS, COUNT and SUM, and the same in formulas entered on the sheet
+        // (tests/Data/union-growth.txt). Each gives what Excel's gave, and the sheet is saved with Excel's table: 1.00 to
+        // 1.04 take a union's or intersection's areas into the cells in use, 1.5 does not.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "union-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var (release, version) = fields[1] switch
+        {
+            "1.03" => ("1.03", ExcelVersion.Excel103),
+            "1.04" => ("1.04", ExcelVersion.Excel104),
+            "1.5" => ("1.5", ExcelVersion.Excel150),
+            _ => ("1.00", ExcelVersion.Excel100),
+        };
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", version == ExcelVersion.Excel150 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load($"Excel {release}/Union Growth/{name}");
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+        AssertSameCells(excel, sheet);
+        using var stream = new MemoryStream();
+        sheet.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
+    [Theory]
+    [InlineData("a", "Test:MA")]
+    [InlineData("b", "Test:MB")]
+    [InlineData("c", "Test:MC")]
+    [InlineData("d", "Test:MD")]
+    public void MenuFunctions_GiveWhatExcelGave(string run, string title)
+    {
+        // Excel 1.5's Driver added, changed and deleted bars, menus and commands with the menu functions, with a sheet
+        // and then a chart in front, and recorded what each gave (tests/Data/menu-functions-*.txt): the runner gives the
+        // same from its model of the menu bars.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"menu-functions-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input"))),
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([title, "Driver"]);
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void PrinterSetup_GivesWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver ran PRINTER.SETUP with arguments in and out of range, left out, text and errors
+        // (tests/Data/printer-setup.txt): the runner gives what each gave, and ends with the printer Excel chose last, a
+        // Macintosh one keeping the TTY port and baud rate chosen before.
+        var runner = RunCommandsGivingWhatExcelGave("printer-setup.txt", version);
+        Assert.Equal(new ExcelPrinterSetup(ExcelPrinterType.Macintosh, ExcelBaudRate.Baud9600, ExcelPrinterPort.Modem), runner.Printer);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ErrorArguments_GiveWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave every command the runner carries out, and LINKS, FILES and DIRECTORY, an error
+        // where its argument takes none, and DEFINE.NAME a value of #N/A, on Constant Cells (tests/Data/error-arguments.txt):
+        // a command gives #VALUE! whatever the error and is not carried out, while LINKS, FILES and DIRECTORY give the
+        // error back. The sheet Excel saved ("Error Arguments") kept its cells and gained only the name.
+        var runner = RunCommandsGivingWhatExcelGave("error-arguments.txt", version, Load("Excel 1.00/Constant Cells"));
+        var saved = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Error Arguments" : "Excel 1.5/Error Arguments");
+        var sheet = runner.ActiveDocument!;
+        sheet.SortNames();   // as saving does
+        Assert.Equal(saved.Names.Select(n => (n.Name, n.GetDefinitionText(saved))), sheet.Names.Select(n => (n.Name, n.GetDefinitionText(sheet))));
+        var original = Load("Excel 1.00/Constant Cells");
+        Assert.Equal(original.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)), saved.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void PrintArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver ran PRINT on Constant Cells with arguments in and out of range, fractions, text,
+        // errors, and 1.5's later arguments (tests/Data/print-arguments.txt): the runner gives what each gave, and the
+        // sheet gains the print setup Excel saved ("Print Arguments"), Page Setup's defaults.
+        var runner = RunCommandsGivingWhatExcelGave("print-arguments.txt", version, Load("Excel 1.00/Constant Cells"));
+        var saved = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Print Arguments" : "Excel 1.5/Print Arguments");
+        AssertSamePrintSetup(saved.PrintSetup, runner.ActiveDocument!.PrintSetup, version == ExcelVersion.Excel150);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void WordArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands that take a number as a word fractions, negative fractions and
+        // numbers past a word on Constant Cells (tests/Data/word-arguments.txt): each takes the floor, held within a
+        // word, so ALIGNMENT(1.5) is 1, VLINE(-0.5) scrolls up a row and MOVE(40000, y) in 1.5 is MOVE(32767, y). The
+        // runner gives what each gave and saves the sheet Excel saved ("Word Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("word-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:FL", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Word Arguments" : "Excel 1.5/Word Arguments");
+        var ours = ExcelDocument.Read(disk["Test:FL1"]);
+        AssertSameCells(excel, ours);
+        var (theirs, mine) = (excel.Windows[0], ours.Windows[0]);
+        Assert.Equal((theirs.Top, theirs.Left, theirs.Bottom, theirs.Right, theirs.TopRow, theirs.LeftColumn, theirs.BottomRow, theirs.RightColumn),
+            (mine.Top, mine.Left, mine.Bottom, mine.Right, mine.TopRow, mine.LeftColumn, mine.BottomRow, mine.RightColumn));
+    }
+
+    [Theory]
+    [InlineData("Titles Macintosh", "=SELECT(!$A:$B)|=SET.PRINT.TITLES()")]
+    [InlineData("Titles Tty", "=PRINTER.SETUP(2)|=SELECT(!$A:$B)|=SET.PRINT.TITLES()")]
+    [InlineData("Titles Tty Then Width", "=PRINTER.SETUP(2)|=SELECT(!$A:$B)|=SET.PRINT.TITLES()|=SELECT(!$A$1)|=COLUMN.WIDTH(20)")]
+    [InlineData("Titles Then Tty", "=SELECT(!$A:$B)|=SET.PRINT.TITLES()|=PRINTER.SETUP(2)")]
+    public void TtyPrintTitles_AreCountedInCharacters(string sample, string commands)
+    {
+        // Excel 1.00 set print titles on Constant Cells with a Macintosh or a TTY printer chosen, and changed a title
+        // column's width or the printer after (Tty Print Titles): with a TTY printer the titles' width is in the
+        // characters it prints each column in, 11 for 75 pixels and 21 for 145, and choosing the printer afterwards
+        // leaves the width the titles were given.
+        var lines = commands.Split('|');
+        var macros = ExcelDocument.CreateMacroSheet();
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i], macros, addExternalDocuments: true));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = Load("Excel 1.00/Constant Cells");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        var excel = Load($"Excel 1.00/Tty Print Titles/{sample}");
+        Assert.Equal((excel.State.PrintTitleColumnsWidth, excel.State.PrintTitleRowCount, excel.State.GetColumnWidth(0)),
+            (sheet.State.PrintTitleColumnsWidth, sheet.State.PrintTitleRowCount, sheet.State.GetColumnWidth(0)));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void CommandArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands the runner carries out numbers out of range and text that is not
+        // a number, on Constant Cells (tests/Data/command-arguments.txt): the runner gives what each gave, rather than
+        // leaving one not carried out, and saves the sheet Excel saved ("Command Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("command-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:SW", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Command Arguments" : "Excel 1.5/Command Arguments");
+        var ours = ExcelDocument.Read(disk["Test:SW1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.State.IsProtected, ours.State.IsProtected);
+        Assert.Equal((excel.State.CalculationMode, excel.State.Iteration, excel.State.MaxIterations, excel.State.MaxChange),
+            (ours.State.CalculationMode, ours.State.Iteration, ours.State.MaxIterations, ours.State.MaxChange));
+        Assert.Equal(excel.State.FullPrecision, ours.State.FullPrecision);
+        Assert.Equal(excel.State.ReferenceStyle, ours.State.ReferenceStyle);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ReferenceArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands that read a reference text, numbers and cells outside what they
+        // work on, and DEFINE.NAME and DELETE.NAME text that is not a name, on Constant Cells unprotected
+        // (tests/Data/reference-arguments.txt): SORT's keys, TABLE's inputs, COLUMN.WIDTH's columns and SELECT's cells
+        // take R1C1 text, SELECT's active cell counting from the selection's first cell, and text naming no cells gives
+        // #REF!. The runner gives what each gave and saves the sheet Excel saved ("Reference Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("reference-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:SX", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Reference Arguments" : "Excel 1.5/Reference Arguments");
+        var ours = ExcelDocument.Read(disk["Test:SX1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.State.GetColumnWidth(9), ours.State.GetColumnWidth(9));
+        Assert.Equal(string.Join(",", excel.Names.Select(n => n.Name).Order()), string.Join(",", ours.Names.Select(n => n.Name).Order()));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void RemovedNames_AreNotSaved(ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 deleted names in use and not, the built-in ones among them, then cleared a formula using
+        // one (tests/Data/name-removal.txt): the saved sheet keeps the built-in names and the names a formula or
+        // definition still uses, undefined, and drops the rest ("Name Removal").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("name-removal.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Windows.AddRange(["Test:DN", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Name Removal" : "Excel 1.5/Name Removal");
+        var ours = ExcelDocument.Read(disk["Test:DN1"]);
+        Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+        AssertSameCells(excel, ours);
+    }
+
+    [Theory]
+    [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel100)]
+    [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel150)]
+    [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel100)]
+    [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel150)]
+    [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel100)]
+    [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel150)]
+    [InlineData("other-documents.txt", "Test:DO", "Other Documents", ExcelVersion.Excel100)]
+    [InlineData("other-documents.txt", "Test:DO", "Other Documents", ExcelVersion.Excel150)]
+    public void EdgeArguments_AreWhatExcelGave(string data, string title, string sample, ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 ran SORT and EXTRACT on several ranges, EXTRACT with names on two rows or naming no field
+        // (#VALUE!), DATA.SERIES over lines starting with text or a blank (left as they are) and TABLE over one row or
+        // column (#VALUE!) and over several ranges (a table in each, in turn, until a single row refuses it), DATA.SERIES
+        // with arguments left out (rows, linear or dates by the first cell's format, days, step 1, whatever came before)
+        // and PASTE.SPECIAL of values after CUT, and the commands given the macro sheet's own cells (#REF!, but
+        // COLUMN.WIDTH takes their columns), on Constant Cells. The runner gives what each gave and saves the sheet Excel
+        // saved.
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave(data, version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Windows.AddRange([title, "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load((version == ExcelVersion.Excel100 ? "Excel 1.00/" : "Excel 1.5/") + sample);
+        var ours = ExcelDocument.Read(disk[title + "1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+        Assert.Equal(excel.State.GetColumnWidth(0), ours.State.GetColumnWidth(0));
+    }
+
+    // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
+    // sheet given or a new one, checking the runner gives the same.
+    private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)
+    {
+        int column = version == ExcelVersion.Excel100 ? 1 : 2;
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", data)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Where(l => l[column] != "-").ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros, version, addExternalDocuments: true));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet ?? ExcelDocument.CreateWorksheet() };
+        setUp?.Invoke(runner);
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][column]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+        return runner;
+    }
+
+    public static TheoryData<string, string> OtherSheetGrowthCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var fields in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "other-sheet-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            data.Add(fields[0], fields[1]);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherSheetGrowthCases))]
+    public void OtherSheetGrowth_IsWhatExcelSaved(string name, string release)
+    {
+        // Excel 1.00 and 1.5 typed formulas with FORMULA on one sheet that refer to another, open behind it
+        // (tests/Data/other-sheet-growth.txt): the sheet referred to grows to the cells, as a sheet grows to its own
+        // formulas' (spec §6.1), unions' areas included and a volatile formula's not; the sheet typed on stays as it was
+        // and lists the other sheet as written in the formula.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "other-sheet-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name && l[1] == release);
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 3) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[3 + 2 * i], macros, version));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        string input = Path.Combine(AppContext.BaseDirectory, "Data", version == ExcelVersion.Excel150 ? "Blank 1.5 Input" : "Format Blank Input");
+        var (sheet, typed) = (ExcelDocument.Read(File.ReadAllBytes(input)), ExcelDocument.Read(File.ReadAllBytes(input)));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = file => file.EndsWith(":" + fields[2], StringComparison.Ordinal) ? null : typed,
+            WriteFile = (file, bytes) => { disk[file] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([version == ExcelVersion.Excel150 ? fields[2] : "Test:" + fields[2], "Driver"]);
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[3 + 2 * i]} {fields[4 + 2 * i]}", $"{fields[3 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+        foreach (var (document, sample) in (ReadOnlySpan<(ExcelDocument, string)>)[(sheet, name), (typed, name + " Typed")])
+        {
+            var excel = Load($"Excel {release}/Union Growth/{sample}");
+            using var stream = new MemoryStream();
+            document.Write(stream);
+            var saved = ExcelDocument.Read(stream.ToArray());
+            Assert.Equal((sample, excel.Cells.RowCount, excel.Cells.ColumnCount), (sample, saved.Cells.RowCount, saved.Cells.ColumnCount));
+            Assert.Equal(excel.ExternalDocuments.Select(d => d.Name), saved.ExternalDocuments.Select(d => d.Name));
+        }
+    }
+
+    [Theory]
+    [InlineData("Macro Sheet Union", 2.0)]
+    [InlineData("Macro Sheet Range", 0.0)]
+    public void MacroSheetUnion_DoesNotGrowItsOwnSheet(string name, double first)
+    {
+        // Excel 1.00 ran a macro, RUN(!D1) from the Driver, whose formulas take a union and a range of its own macro
+        // sheet's cells, =AREAS(($Z$300,$AA$310)) and =SUM($Z$300:$AA$310), then saved the macro sheet: neither grew it,
+        // as a macro's union on a worksheet grows the worksheet (spec §6.1).
+        var excel = Load($"Excel 1.00/Union Growth/{name}");
+        var macros = ExcelDocument.Read(excel.ToArray());
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel100) { ActiveDocument = macros };
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(first, runner.GetMacroValue(new ExcelCellAddress(0, 3)).Number);
+        using var stream = new MemoryStream();
+        macros.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
+    public static TheoryData<string, string> UncompilableTextCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "uncompilable-text.txt")).Where(l => !l.StartsWith('#')))
+        {
+            string name = line.Split('\t')[0];
+            data.Add("1.00", name);
+            data.Add("1.5", name);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(UncompilableTextCases))]
+    public void UncompilableText_IsRefusedAsExcelDid(string release, string name)
+    {
+        // Excel 1.00 and 1.5 ran FORMULA, FORMULA.ARRAY, FORMULA.FILL and DEFINE.NAME on a worksheet with text their
+        // compiler refuses: incomplete formulas and macro-sheet functions (tests/Data/uncompilable-text.txt). Each gives
+        // #VALUE! and changes nothing.
+        bool is15 = release == "1.5";
+        var version = is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "uncompilable-text.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros, version));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, version));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load(is15 ? $"Excel 1.5/Uncompilable Text/{name} 1.5" : "Excel 1.00/Uncompilable Text/" + name);
+        AssertSameCells(excel, sheet);
+        Assert.Equal(excel.Names.Select(n => n.Name), sheet.Names.Select(n => n.Name));
+    }
+
+    public static TheoryData<string> FilesAndFoldersCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "files-folders.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(FilesAndFoldersCases))]
+    public void FilesAndFolders_AreWhatExcel15Gave(string name)
+    {
+        // Excel 1.5 ran FILES and DIRECTORY with patterns, folders, numbers, logicals and errors on the harness's MFS
+        // disk (tests/Data/files-folders.txt). The File Manager, played here by the test, lists that disk as it was
+        // then: Driver, the run's cases in order, and the saves of those before; and knows the disk and the current
+        // folder, both Test. Each command gives what Excel's gave.
+        var lines = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "files-folders.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
+        var fields = lines.Single(l => l[0] == name);
+        var run = lines.Select(l => l[0]).Where(c => c[..2] == name[..2]).ToList();
+        var disk = new List<MacFolderItem> { new("Driver") };
+        disk.AddRange(run.Select(c => new MacFolderItem(c)));
+        disk.AddRange(run.TakeWhile(c => c != name).Select(c => new MacFolderItem(c + " saved")));
+
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 1) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[1 + 2 * i], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        runner.Mac.ListFolder = folder => folder is "" or ":" or "Test:" ? disk : null;
+        runner.Mac.CurrentFolder = path => path is null or ":" or "Test:" ? "Test" : null;
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[1 + 2 * i]} {fields[2 + 2 * i]}", $"{fields[1 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        if (name == "FE11")
+        {
+            AssertSameCells(Load("Excel 1.5/Files And Folders/Files Array Formula 1.5"), sheet);
+        }
+    }
+
+    [Fact]
+    public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 ran Go (tests/Data/macro-loops.txt) on LW: FOR with steps up, down and by halves, nested, skipped and
+        // ended by SET.NAME, WHILE, BREAK, and REFTEXT, TEXTREF, INDIRECT and GET.DEF, each result written into LW's G
+        // column. The runner writes the same.
+        const string folder = "Excel 1.5/Macro Loops/";
+        var macros = Load(folder + "LM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Loops Input")));
+        var excel = Load(folder + "LW saved");
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = name => name == "LM saved" ? macros : null,
+        };
+        runner.Windows.AddRange(["LW", "LM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int row = 0; row < 45; row++)
+        {
+            var theirs = excel.Cells.Find(row, 6);
+            var ours = sheet.Cells.Find(row, 6);
+            Assert.Equal(theirs is { HasValue: true } ? theirs.Value.ToString() : null, ours is { HasValue: true } ? ours.Value.ToString() : null);
+        }
+
+        // Go2 stored the errors and the rest in Y20:Y37 with the active cell G50, then activated LM and saved it, which
+        // the runner does not do: the run stops before ACTIVATE.
+        int activate = Enumerable.Range(0, 40).First(row => macros.Cells.Find(row, 3)?.Formula?.ToText(macros).StartsWith("=ACTIVATE", StringComparison.Ordinal) == true);
+        macros.Cells[activate, 3].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        Assert.True(runner.Run("Go2"));
+        for (int row = 19; row <= 36; row++)
+        {
+            Assert.Equal(macros.Cells[row, 24].Value.ToString(), runner.GetMacroValue(new ExcelCellAddress(row, 24)).ToString());
+        }
+    }
+
+    [Fact]
+    public void MacroGetFunctions_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 stored GET.CELL, GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE of every type in GM's cells
+        // (tests/Data/macro-get.txt). Each step runs here on its own, after the SELECT before it, and gives what Excel
+        // stored. The ones the runner does not carry out are what only Excel knows: folders, changes, the window's
+        // place and the screen.
+        const string folder = "Excel 1.5/Macro Get/";
+        var excelMacros = Load(folder + "GM saved");
+        // GET.DOCUMENT of GM ran before Get filled column AF.
+        var macrosThen = Load(folder + "GM saved");
+        for (int row = 0; row < 20; row++)
+        {
+            macrosThen.Cells.Find(row, 31)?.Clear();
+        }
+
+        string select = "=SELECT(!$E$1)";
+        int matched = 0;
+        var unsupported = new List<string>();
+        for (int row = 0; row < 300; row++)
+        {
+            if (excelMacros.Cells.Find(row, 2)?.Formula?.ToText(excelMacros) is not { } text)
+            {
+                continue;
+            }
+
+            if (text.StartsWith("=SELECT(", StringComparison.Ordinal))
+            {
+                select = text;
+                continue;
+            }
+
+            if (!text.StartsWith("=SET.VALUE(", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var target = ExcelCellAddress.Parse(text["=SET.VALUE(".Length..text.IndexOf(',')]);
+            var macros = ExcelDocument.CreateMacroSheet();
+            macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+            var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+            go.SetDefinition("=$C$1", default, macros);
+            macros.Names.Add(go);
+            macros.Cells["C1"].SetFormula(ExcelFormula.Parse(select, macros, ExcelVersion.Excel150));
+            macros.Cells["C2"].SetFormula(ExcelFormula.Parse(text, macros, ExcelVersion.Excel150));
+            macros.Cells["C3"].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+            var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Get Input")));
+            new ExcelCalculator(sheet, ExcelVersion.Excel150).Recalculate();   // as Excel did on opening it (its recalc flag)
+            var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+            {
+                ActiveDocument = sheet,
+                DocumentResolver = name => name == "GM saved" ? macrosThen : null,
+            };
+            runner.Windows.AddRange(["GW", "GM saved", "Driver"]);
+            if (!runner.Run("Go"))
+            {
+                unsupported.Add(text);
+                continue;
+            }
+
+            string theirs = excelMacros.Cells[target].Value.ToString(), ours = runner.GetMacroValue(target).ToString();
+            if (text.Contains("GET.WINDOW(15)", StringComparison.Ordinal))
+            {
+                // Excel adds up the macro sheet's column widths, all 75 pixels, where the window's sheet has E at 150
+                // (Excel bugs): 6 for the 5 columns A to E showing.
+                (theirs, ours) = ("6 from the macro sheet's widths", ours == "5" ? "6 from the macro sheet's widths" : ours);
+            }
+
+            Assert.True(theirs == ours, $"{text}: Excel {theirs}, the runner {ours}");
+            matched++;
+        }
+
+        Assert.All(unsupported, text => Assert.Matches(@"GET\.(DOCUMENT\((2|4|5|8|18)[,)]|WINDOW\((7|1[12]|1[5-9])\)|WORKSPACE\(([35-9]|1[0-9])\))", text));
+        Assert.Equal(222, matched + unsupported.Count);                // of 225: Excel saved C123:C125 empty (spec §12)
+    }
+
+    [Fact]
+    public void MacroOpenItems_AreWhatExcel15Gave()
+    {
+        // Excel 1.5 ran Go (tests/Data/macro-open-items.txt) on OW: 16 INPUTs answered by the harness and an ALERT
+        // answered OK, then FOR loops whose counter SET.NAME changes, then MOVE, SIZE and GET.WINDOW, storing each
+        // result in OM's cells. The runner, given the same answers, stores the same.
+        const string folder = "Excel 1.5/Macro Open Items/";
+        string[] answers = ["12.5", "12", "true", "1/2/84", "=1+2", "=1+2", "abc", "5", "$E$1", "=E1*2", "#N/A", "{1,2}", "12%", " 7 ", "1", "abc", "9"];
+        var excel = Load(folder + "OM saved");
+        ExcelMacroRunner Runner(ExcelDocument macros)
+        {
+            var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Open Items Input")));
+            var queue = new Queue<string>(answers);
+            var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+            {
+                ActiveDocument = sheet,
+                DocumentResolver = name => name == "OM saved" ? macros : null,
+                Input = (_, _, _) => queue.Dequeue(),
+                Alert = (_, _) => true,
+            };
+            runner.Windows.AddRange(["OW", "OM saved", "Driver", "Worksheet1"]);
+            return runner;
+        }
+
+        int Row(ExcelDocument macros, string start)
+            => Enumerable.Range(0, 100).First(row => macros.Cells.Find(row, 2)?.Formula?.ToText(macros).StartsWith(start, StringComparison.Ordinal) == true);
+
+        void Same(ExcelMacroRunner runner, string cell)
+        {
+            var address = ExcelCellAddress.Parse(cell);
+            Assert.Equal(excel.Cells[address].Value.ToString(), runner.GetMacroValue(address).ToString());
+        }
+
+        // INPUT and ALERT, the macro cut before the first FOR.
+        var macros = Load(folder + "OM saved");
+        macros.Cells[Row(macros, "=FOR(\"r\""), 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = Runner(macros);
+        Assert.True(runner.Run("Go"));
+        for (int row = 1; row <= 17; row++)
+        {
+            Same(runner, "Y" + row);
+        }
+
+        // The loops, from the first FOR to MOVE. Excel refuses r and r2 as names to set, reading them as references, so
+        // their FOR starts no loop, the body runs once and the names stay #N/A; s counts 1 to 3, and t, set to 2 each
+        // time, runs until its BREAK.
+        macros = Load(folder + "OM saved");
+        macros.Cells[Row(macros, "=MOVE("), 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        foreach (string counter in new[] { "Z1", "Z4", "Z7", "Z10" })
+        {
+            macros.Cells[counter].SetNumber(0);                            // as built, before Excel's run counted
+        }
+
+        runner = Runner(macros);
+        Assert.True(runner.Run(new ExcelCellAddress(Row(macros, "=FOR(\"r\""), 2)));
+        foreach (string cell in new[] { "Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7", "Z8", "Z9", "Z10", "Z11" })
+        {
+            Same(runner, cell);
+        }
+
+        // GET.WINDOW after MOVE(30,60) and SIZE(300,200), type by type; the types only Excel knows are not carried out.
+        var unsupported = new List<int>();
+        for (int type = 1; type <= 19; type++)
+        {
+            macros = Load(folder + "OM saved");
+            int move = Row(macros, "=MOVE(");
+            macros.Cells[move + 2, 2].SetFormula(ExcelFormula.Parse($"=SET.VALUE(AA{type},GET.WINDOW({type}))", macros, ExcelVersion.Excel150));
+            macros.Cells[move + 3, 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+            runner = Runner(macros);
+            if (!runner.Run(new ExcelCellAddress(move, 2)))
+            {
+                unsupported.Add(type);
+                continue;
+            }
+
+            Same(runner, "AA" + type);
+        }
+
+        Assert.Empty(unsupported);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    public void DialogBox_IsWhatExcel15Gave(int run)
+    {
+        // Excel 1.5 ran Go (tests/Data/dialog-box-<run>.txt) on DW, each DIALOG.BOX answered by the harness: Return, or
+        // the text typed and the items clicked the list names. Go stores what DIALOG.BOX gave in Y, and DIALOG.BOX writes
+        // its items into K. The runner, answered the same way, gives and writes the same.
+        string number = run == 1 ? "" : run.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ExcelDocument Input(string name) => ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Dialog Box", $"{name}{number} Input")));
+        var macros = Input("DM");
+        var excel = Load($"Excel 1.5/Dialog Box/DM{number} saved");
+        var typed = new Queue<string>(["abc", "7"]);
+        var asked = new List<string>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = Input("DW"),
+            DocumentResolver = name => name == "DM saved" ? macros : null,
+            DialogBox = dialog =>
+            {
+                asked.Add(dialog.Title);
+                ExcelDialogItem Item(string text) => dialog.Items.First(item => item.Text == text);
+                int? Return() => dialog.Items.First(item => item.Type is ExcelDialogItemType.DefaultOkButton or ExcelDialogItemType.DefaultCancelButton).Position;
+                switch ((run, dialog.Title))
+                {
+                    case (1, "Dlg One") or (2, "E9"):
+                        dialog.Focus!.EditText = run == 1 ? "typed" : "foc";
+                        return Return();
+                    case (1, "Dlg Four"):
+                        Item("Tick").IsChecked = true;
+                        Item("Pick").Selected = 2;                     // Qq, its second option button
+                        return Return();
+                    case (1, "Dlg Two"):
+                        return Item("Stop").Position;
+                    case (2, "E11"):
+                        return Item("Fine").Position;
+                    case (4, "Vb"):
+                        dialog.Focus!.EditText = typed.Dequeue();     // abc, which Excel refuses, and then 7
+                        return Return();
+                    default:
+                        return Return();
+                }
+            },
+        };
+        runner.Windows.AddRange(["DW", "DM saved", "Driver"]);
+        runner.WriteFile = (_, _) => true;
+        bool ran = runner.Run("Go");
+
+        for (int row = 0; row < 545; row++)
+        {
+            foreach (int column in new[] { 10, 18, 24 })
+            {
+                var address = new ExcelCellAddress(row, column);
+                var theirs = excel.Cells.Find(row, column)?.Value ?? ExcelValue.Empty;
+                var ours = runner.GetMacroValue(address);
+                Assert.True(theirs.Kind == ours.Kind && theirs.ToString() == ours.ToString(), $"{address}: Excel {theirs.Kind} {theirs}, the runner {ours.Kind} {ours}");
+            }
+        }
+
+        string[] titles = run switch
+        {
+            1 => ["Dlg One", "Dlg Four", "Dlg Two"],
+            2 => ["Lists", "E9", "E10", "E11"],
+            3 => ["La", "Lb", "Lc", "Ld"],
+            4 => ["Vb", "Vb"],                                  // Va's table ends in a blank row, so #VALUE!
+            5 => ["Ca", "Cb", "Cc", "Cd"],
+            6 => ["Sa", "Sb", "Sc", "Sd"],
+            7 => ["Va", "Vc", "Ve"],
+            8 => ["L64", "G63", "U64", "B63", "Fl", "Big"],          // 64 items at most, groups' frames among them
+            9 => ["Ints"],
+            10 => ["Nk", "Ns"],
+            11 => ["Fmt"],
+            _ => [],                                            // =1/0, which brought up no alert with alerts on
+        };
+        Assert.Equal(titles, asked);
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public void PrintMacro_HandsTheHostExcelsPages()
+    {
+        // Excel 1.5 ran Go (tests/Data/print-macro.txt) on PW, three pages: PRINT previewed every page, then pages 2 to
+        // 3, then pages 5 to 9, which brought up nothing, each giving TRUE. The pictures of pages 1 to 3 are Excel's,
+        // cut out of the Mac's memory as each preview came up. The runner hands its host the same pages, byte for byte.
+        ExcelDocument Input(string name) => ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Print Macro", name + " Input")));
+        var macros = Input("PM");
+        var excel = Load("Excel 1.5/Print Macro/PM saved");
+        var jobs = new List<(ExcelPrintJob Job, byte[][] Pictures)>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = Input("PW"),
+            DocumentResolver = name => name == "PM saved" ? macros : null,
+            WriteFile = (_, _) => true,
+            Print = job => jobs.Add((job, [.. job.Pages.Select(job.GetPicture)])),
+        };
+        runner.Windows.AddRange(["PW", "PM saved", "Driver"]);
+        Assert.True(runner.Run("Go"));
+
+        foreach (string cell in new[] { "Y1", "Y2", "Y3" })
+        {
+            Assert.Equal(excel.Cells[cell].Value.ToString(), runner.GetMacroValue(ExcelCellAddress.Parse(cell)).ToString());
+        }
+
+        Assert.Equal([[1, 2, 3], [2, 3]], jobs.Select(job => job.Job.Pages.Select(page => page.Number).ToArray()));
+        foreach (var (job, pictures) in jobs)
+        {
+            Assert.True(job.Preview);
+            Assert.Equal((1, false, "PW"), (job.Copies, job.ManualFeed, job.Title));
+            for (int i = 0; i < pictures.Length; i++)
+            {
+                var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", $"Print Macro {job.Pages[i].Number} 1.5.pict"));
+                Assert.Equal(expected, pictures[i]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SplitWindows_GiveEachPanesValues(int sheet)
+    {
+        // Excel 1.5 split PW1 across and down, PW2 across and PW3 down, then stored GET.WINDOW 13 to 16 in array
+        // formulas, one value for each pane, and 17 to 19 (tests/Data/split-windows.txt). The runner, given the window
+        // as Excel saved it, works out each pane's value the same.
+        const string folder = "Excel 1.5/Split Windows/";
+        var excel = Load(folder + "PM saved");
+        var sheetDocument = Load(folder + $"PW{sheet} saved");
+        int first = 3 + 11 * (sheet - 1);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$C$1", default, macros);
+        macros.Names.Add(go);
+        var cells = new List<(ExcelCellAddress Ours, ExcelCellAddress Theirs)>();
+        int row = 0;
+        for (int type = 13; type <= 19; type++)
+        {
+            for (int pane = 1; pane <= (type <= 16 ? 4 : 1); pane++)
+            {
+                var theirs = new ExcelCellAddress(first + type - 13, pane);
+                if (excel.Cells.Find(theirs)?.Value is not { Kind: not ExcelValueKind.Error })
+                {
+                    continue;                                              // past the panes: #N/A
+                }
+
+                string formula = type <= 16 ? $"=INDEX(GET.WINDOW({type}),{pane})" : $"=GET.WINDOW({type})";
+                macros.SetArrayFormula(new ExcelRange(new ExcelCellAddress(row, 2), new ExcelCellAddress(row, 2)), formula, ExcelVersion.Excel150);
+                cells.Add((new ExcelCellAddress(row, 2), theirs));
+                row++;
+            }
+        }
+
+        macros.Cells[row, 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheetDocument };
+        runner.Windows.Add($"PW{sheet}");
+        Assert.True(runner.Run("Go"));
+        Assert.All(cells, cell => Assert.Equal(excel.Cells[cell.Theirs].Value.ToString(), runner.GetMacroValue(cell.Ours).ToString()));
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/Grow Hidden")]
+    [InlineData("Excel 1.00/Grow Row")]
+    [InlineData("Excel 1.00/Grow Isref")]
+    [InlineData("Excel 1.00/Grow Areas")]
+    [InlineData("Excel 1.00/Grow Columns")]
+    [InlineData("Excel 1.00/Grow Volatile")]
+    [InlineData("Excel 1.00/Grow Index")]
+    [InlineData("Excel 1.00/Grow Mixed")]
+    [InlineData("Excel 1.5/Grow Cell 1.5")]
+    [InlineData("Excel 1.5/Grow Hidden 1.5")]
+    [InlineData("Excel 1.5/Grow Row 1.5")]
+    [InlineData("Excel 1.5/Grow Isref 1.5")]
+    [InlineData("Excel 1.5/Grow Areas 1.5")]
+    [InlineData("Excel 1.5/Grow Plain 1.5")]
+    public void TableSize_CoversTheReferencesExcelCounts(string sample)
+    {
+        // Each sheet's one formula, in B4, refers to D20, and the library wrote its table grown to cover it. Excel kept
+        // the table for =D20 (in a hidden column too), ROW(D20) and ISREF(D20), and shrank it back for a volatile
+        // formula: AREAS, COLUMNS, INDEX, CELL, or NOW or ROWS beside D20 (spec §6.1). The library, saving the sheet with
+        // its formula entered again, gives the same size.
+        var document = Load(sample);
+        int rows = document.Cells.RowCount, columns = document.Cells.ColumnCount;
+        document.Cells["B4"].SetFormula(document.Cells["B4"].Formula!);
+        var saved = ExcelDocument.Read(document.ToArray());
+        Assert.Equal((rows, columns), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
+    [Fact]
+    public void MacroInformation_IsWhatExcelGave()
+    {
+        // Excel 1.00 ran Info (tests/Data/macro-info.txt) on IW with Driver, IM, Zed, Alpha and Worksheet1 open:
+        // DOCUMENTS in name order, WINDOWS front to back, LINKS of IW and of documents with none, and SET.NAME with a
+        // value, a range, text, a reference to IW, a deleted name and one set inside a function macro, each written
+        // into IW's G and H columns. The runner, told the windows, writes the same.
+        const string folder = "Excel 1.00/Macro Info/";
+        var macros = Load(folder + "IM saved");
+        var documents = new Dictionary<string, ExcelDocument>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Test:IM saved"] = macros,
+            ["Test:Zed saved"] = Load(folder + "Zed saved"),
+            ["Test:Alpha saved"] = Load(folder + "Alpha saved"),
+        };
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Info Input")));
+        var excel = Load(folder + "IW saved");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents.GetValueOrDefault };
+        runner.Windows.AddRange(["Test:IW", "Test:Alpha saved", "Test:Zed saved", "Test:IM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Info"));
+
+        for (int row = 0; row < 40; row++)
+        {
+            for (int column = 4; column <= 8; column++)
+            {
+                var theirs = excel.Cells.Find(row, column);
+                var ours = sheet.Cells.Find(row, column);
+                Assert.Equal(theirs is { HasValue: true } ? theirs.Value.ToString() : null, ours is { HasValue: true } ? ours.Value.ToString() : null);
+            }
+        }
+    }
+
+    [Fact]
+    public void Tables_AreWorkedOutAsExcelDid()
+    {
+        // Four tables the TABLE command made in Excel 1.00 (tests/Data/tables-1.00.txt): a column input, a row input,
+        // both, and an input cell holding a formula. Text in an input gives #VALUE! where the formula uses it, a blank
+        // 0, TRUE 1, and a constant where the formula belongs fills its column.
+        var document = Load("Tables");
+        var calculator = new ExcelCalculator(document);
+        int tables = 0;
+        foreach (var entry in document.Cells.NonEmptyCells)
+        {
+            if (entry.GetCell().Formula is not { IsTable: true } formula)
+            {
+                continue;
+            }
+
+            Assert.True(calculator.TryEvaluate(new ExcelCellAddress(entry.Row, entry.Column), out var value));
+            Assert.Equal(formula.Result, value);
+            tables++;
+        }
+
+        Assert.Equal(36 + 12 + 9 + 2, tables);
+        Assert.Equal("txt", document.Cells["G13"].Formula!.Result.Text);
+        Assert.Equal(ExcelError.Value, document.Cells["E13"].Formula!.Result.Error);
+    }
+
+    [Fact]
     public void TextTwoExponents_ExcelRefusesTwoExponentsInTheFirstSection()
     {
         // TEXT(1234.5678,"0E+00 0:0E+00 0") gave #VALUE!; with the two exponents in a later section TEXT crashes Excel
@@ -2359,6 +3659,10 @@ public class ExperimentTests
         ["Layout Legend Corner Categories"] = 6,
         ["Draw Zero Stacked Area"] = 8,
         ["Font Codes H3"] = 7,
+        // MOVE and SIZE: charts sized 40 pixels high, whose plot area Excel stops at a quarter of the chart area, and
+        // 82 high (`Move And Size`).
+        ["Chart Size Zero"] = 1, ["Chart Size Small"] = 1, ["Chart Size Fractions"] = 1, ["Chart Size Zero Height"] = 1,
+        ["Chart Size Height Only"] = 3, ["Chart Size Short"] = 3,
     };
 
     public static TheoryData<string> AxisCharts() => new(AllSamples()
@@ -2463,18 +3767,204 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
         return chart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
-            && path.StartsWith("Excel 1.00", StringComparison.Ordinal);
+            && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
     }));
+
+    private static bool IsLayoutNotScreens(string path)
+        => s_layoutNotScreens.Contains(Path.GetFileName(path)) || Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal);
 
     // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
     private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
+
+    // Charts whose saved layout is not the screen's the library lays out (docs/Display.md, open questions): the last
+    // drawn as printed, by COPY.CHART(2), and those whose values' formats differ (format 63), whose labels Excel draws
+    // wider than General's.
+    private static readonly HashSet<string> s_layoutNotScreens =
+        ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range", "Value Formats", "Mixed Value Formats"];
+
+    [Fact]
+    public void CopyChartAsPrinted_LeavesThePrintedLayout()
+    {
+        // Excel 1.00 drew a new chart for COPY.CHART(2), as shown when printed, and saved that drawing's plot area,
+        // taller and wider than the screen's; COPY.CHART(1), as shown on screen, left the screen's (`Copy Chart As
+        // Shown`, which LayOut_IsExcels covers).
+        var (shown, printed) = (ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Copy Chart As Shown")),
+            ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Copy Chart As Printed")));
+        Assert.Equal(new ChartBox(376, 356, 2773, 5061), shown.MainChart.PlotArea.Box);
+        Assert.Equal(new ChartBox(259, 280, 2949, 5137), printed.MainChart.PlotArea.Box);
+        Assert.Equal(shown.MainChart.ChartArea.Box, printed.MainChart.ChartArea.Box);
+    }
+
+    public static TheoryData<string> ChartsCopiedAsPrinted() => new(AllSamples().Where(path =>
+        Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) || Path.GetFileName(path) == "Copy Chart As Printed"));
+
+    [Theory]
+    [MemberData(nameof(ChartsCopiedAsPrinted))]
+    public void CopyChartAsPrinted_SavesTheLayoutItLeaves(string path)
+    {
+        // Needs Excel's fonts. COPY.CHART(2) draws the chart as the ImageWriter prints it (the charts had no page setup,
+        // so Page Setup's defaults: US Letter, Fit to Page), then lays it out again with the printer's dots still mapped
+        // onto the drawing but its fonts back at their own sizes, and Excel saves that layout: column, line and bar
+        // charts, labels in five fonts, a title and legend, axis titles, and two window sizes.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile(path));
+        var chart = document.MainChart;
+        document.PageSetup = null;
+        var layout = document.LayOutAfterCopyAsPrinted(chart, fonts, ChartPrinting.Create(document, fonts));
+        Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
+        Assert.Equal(chart.GapAbovePlot, layout.GapAbovePlot);
+    }
+
+    [Fact]
+    public void CopyChartAsPrinted_DrawsInThePrintersDots()
+    {
+        // Needs Excel's fonts. The picture COPY.CHART(2) put on the Clipboard for a chart in a 310 by 200 window: the
+        // drawing's 5880 by 3320 twips fill the ImageWriter's printable rectangle (72 by 80 dots an inch, US Letter
+        // less Page Setup's default margins) with the window's proportions, 560 by 284 dots, centred; the title, the
+        // System font at 12, is drawn in Chicago 19 and the labels, Geneva 9, in Geneva 14, the largest sizes whose
+        // line heights and widest characters fit the dots their screen sizes cover.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Copy Printed Title"));
+        document.PageSetup = null;
+        var printing = ChartPrinting.Create(document, fonts);
+        Assert.Equal(ChartPrinterKind.ImageWriter, printing.Printer);
+        Assert.True(printing.FitToPage);
+        Assert.Equal((218, 40, 502, 600), printing.Rectangle);
+        var picture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Copy Printed Title.pict"));
+        // The picture's frame: 0, 0, 284, 560.
+        Assert.Equal([0, 0, 0, 0, 1, 0x1C, 2, 0x30], picture[2..10]);
+        Assert.Equal(19, printing.FontSize(0, 12));
+        Assert.Equal(14, printing.FontSize(3, 9));
+        Assert.Equal(14, printing.FontSize(1, 9));
+
+        // The title was placed as printed: on the printed layout's gap above its plot area, centred over it at the
+        // width 'Sales' takes in Chicago 19 (53 dots and one each side, 577 twips); the layout Excel saved afterwards
+        // resized its box but did not move it.
+        var chart = document.MainChart;
+        var printed = document.LayOut(chart, fonts, printing);
+        var title = chart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
+        Assert.Equal(printed.PlotArea.Top + printed.PlotArea.Height + printed.GapAbovePlot + printed.ChartArea.Height * 5 / 100, title.Top);
+        Assert.Equal((2 * printed.PlotArea.Left + printed.PlotArea.Width) / 2 - (577 >> 1), title.Left);
+
+        // The picture itself: the chart laid out for the printer and recorded as Excel draws it, each tick label erased
+        // and clipped to its box, comes out as Excel's byte for byte.
+        Assert.Equal(picture, ChartRenderer.GetPrintedPicture(document, fonts, printing));
+    }
+
+    [Fact]
+    public void PrintChart_SpoolsExcelsPage()
+    {
+        // Needs Excel's fonts. The page Excel 1.00 printed for the same chart with PRINT(), as the ImageWriter driver
+        // spooled it (read from the Mac's memory): the header 'Test:Q3' (&f, the window's title with its volume) in
+        // Geneva 12, the drawing COPY.CHART(2) copies moved to the rectangle's corner, and the footer 'Page 1' (51.34).
+        // The spooled page keeps the page's clip throughout and scales its text by the page over itself.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Print Chart"));
+        document.PageSetup = null;
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Print Chart.pict"));
+        Assert.Equal(expected, ChartRenderer.GetPrintedPage(document, fonts, ChartPrinting.Create(document, fonts), "Test:Q3", default));
+    }
+
+    [Theory]
+    [MemberData(nameof(PlainCharts))]
+    public void UpdateLayout_SavesWhatExcelSaves(string path)
+    {
+        // Needs Excel's fonts. Drawing a chart writes back what the drawing worked out (37.03, 37.10, 33.05, 57.04): the
+        // areas and margins, the gap above the plot area, the tick lengths, the axes' lines, the scales and the title,
+        // axis title and legend boxes. Laid out and written back so, every chart Excel 1.00 saved without an overlay
+        // comes out byte for byte as Excel saved it.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        if (Path.GetFileName(path) == "Print Chart")
+        {
+            return;
+        }
+
+        var saved = File.ReadAllBytes(SampleFile(path));
+        var document = ChartDocument.Read(saved);
+        document.UpdateLayout(fonts);
+        Assert.Equal(saved, document.ToArray());
+    }
+
+    [Fact]
+    public void PrintChart_LeavesTheTitleWherePrinted()
+    {
+        // Needs Excel's fonts. After printing, Excel 1.00 lays the chart out again for its window and saves that, but the
+        // title stays where the printed drawing placed it (33.05), only its size the window's: 2728 and 2639 where the
+        // screen would place it at 2695 and 2616.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var saved = File.ReadAllBytes(SampleFile("Excel 1.00/Chart Print/Print Chart"));
+        var document = ChartDocument.Read(saved);
+        var setup = document.PageSetup;
+        document.PageSetup = null;
+        var printed = ChartDocument.Read(document.ToArray());
+        printed.UpdateLayout(fonts, ChartPrinting.Create(document, fonts));
+        document.UpdateLayout(fonts);
+        var title = document.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle);
+        var placed = printed.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
+        Assert.Equal((2695, 2616), (title.Area.Box.Top, title.Area.Box.Left));
+        title.Area.Box = title.Area.Box with { Top = placed.Top, Left = placed.Left };
+        document.PageSetup = setup;
+        Assert.Equal(saved, document.ToArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(AllChartsWithTitles))]
+    public void ChartTitle_StandsOnTheGapAbovePlot(string path)
+    {
+        // Excel places a chart's title each time it draws it (33.05): centred over the plot area, its box's foot the
+        // gap above the plot area (spec §16.5 word 6) and 5% of the chart area's height above the plot area's top, and
+        // half its shadow higher. COPY.CHART(2) places it as printed and then only resizes it (Copy Printed Title).
+        var document = ChartDocument.Load(SampleFile(path));
+        foreach (var chart in document.Charts)
+        {
+            foreach (var text in chart.Texts)
+            {
+                if (text.Kind != ChartTextKind.ChartTitle || text.Area.Box.Height == 0)
+                {
+                    continue;
+                }
+
+                var (plot, area, box) = (chart.PlotArea.Box, chart.ChartArea.Box, text.Area.Box);
+                int gap = document.Charts.Max(c => (int)c.GapAbovePlot);
+                int shadow = text.Area.HasShadow ? Math.Min(area.Width, area.Height) / 40 : 0;
+                Assert.Equal(plot.Top + plot.Height + gap + area.Height * text.HorizontalPosition / 100 + (shadow >> 1), box.Top);
+                Assert.Equal((2 * plot.Left + plot.Width) / 2 - (box.Width >> 1), box.Left);
+            }
+        }
+    }
+
+    public static TheoryData<string> AllChartsWithTitles() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01
+        && !Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) && Path.GetFileName(path) != "Print Chart"
+        && ChartDocument.Load(SampleFile(path)).Charts.Any(c => c.Texts.Any(t => t.Kind == ChartTextKind.ChartTitle && t.Area.Box.Height > 0))));
 
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
             && SampleRelease(path) != "1.00"
-            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path)) && !IsLayoutNotScreens(path);
     }));
 
     [Theory]
@@ -2533,6 +4023,7 @@ public class ExperimentTests
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
         Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
         Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+        Assert.Equal(chart.GapAbovePlot, layout.GapAbovePlot);
     }
 
     [Theory]
@@ -2778,5 +4269,1404 @@ public class ExperimentTests
         Assert.Equal(42, document.Cells["A1"].Value.Number);
         Assert.Equal("=A1*2", document.Cells["A2"].Formula!.ToText(document));
         Assert.Single(document.Windows);
+    }
+
+    [Theory]
+    [InlineData("Fmt1", "Format Cells Input", "Format Cells")]
+    [InlineData("Fmt2", "Format Array Input", "Format Array")]
+    [InlineData("Fmt3", "Format Blank Input", "Font Monaco 9")]
+    [InlineData("Fmt4", "Format Blank Input", "Font Geneva 12")]
+    [InlineData("Fmt5", "Format Blank Input", "Format Settings")]
+    public void FormatCommands_ChangeTheSheetAsExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran each macro of FM (tests/Data/format-commands.txt) on its own worksheet: COLUMN.WIDTH, BORDER,
+        // CELL.PROTECTION, DELETE.FORMAT, PASTE.SPECIAL, FORMULA.FILL, DATA.SERIES, CREATE.NAMES, SET.DATABASE and
+        // SET.CRITERIA (Fmt1); FORMULA.ARRAY, DISPLAY and PROTECT.DOCUMENT (Fmt2); column widths then FONT (Fmt3, Fmt4);
+        // PRECISION, CALCULATION and A1.R1C1 (Fmt5). The runner leaves each sheet as Excel saved it.
+        var macros = Load("Excel 1.00/Format Commands/FM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.00/Format Commands/" + result);
+
+        // Excel recalculated Format Cells Input, saved needing it, when it opened it, and left B4's =1 at 0 in the others.
+        new ExcelCalculator(sheet).RecalculateOpened();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        static string Show(ExcelDocument document, ExcelCell? cell)
+            => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && !cell.Italic && cell.Alignment == ExcelAlignment.General
+                && !cell.LeftBorder && !cell.RightBorder && !cell.TopBorder && !cell.BottomBorder && cell.IsLocked && !cell.IsHidden)
+                ? string.Empty
+                : $"{cell.Formula?.ToText(document)}|{cell.Type}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Italic}|{cell.Alignment}|"
+                    + $"{cell.LeftBorder}{cell.RightBorder}{cell.TopBorder}{cell.BottomBorder}|{cell.IsLocked}|{cell.IsHidden}";
+
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in sheet.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            Assert.Equal($"{new ExcelCellAddress(row, column)} {Show(excel, excel.Cells.Find(row, column))}", $"{new ExcelCellAddress(row, column)} {Show(sheet, sheet.Cells.Find(row, column))}");
+        }
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).OrderBy(n => n.Name, StringComparer.Ordinal).Select(n => n.Name + n.GetDefinitionText(document)));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        Assert.Equal(excel.NumberFormats.Count, sheet.NumberFormats.Count);
+
+        // The settings, protection, last visible column, column widths and font with its cached metrics.
+        var (ours, theirs) = (sheet.State, excel.State);
+        Assert.Equal(
+            (theirs.CalculationMode, theirs.FullPrecision, theirs.Iteration, theirs.MaxIterations, theirs.MaxChange, theirs.ReferenceStyle, theirs.IsProtected),
+            (ours.CalculationMode, ours.FullPrecision, ours.Iteration, ours.MaxIterations, ours.MaxChange, ours.ReferenceStyle, ours.IsProtected));
+        Assert.Equal(theirs.LastVisibleColumn, ours.LastVisibleColumn);
+        Assert.Equal(Convert.ToHexString(theirs.RawData[0x042..0x256]), Convert.ToHexString(ours.RawData[0x042..0x256]));
+        var (window, excelWindow) = (sheet.Windows[0], excel.Windows[0]);
+        Assert.Equal((excelWindow.DisplayFormulas, excelWindow.DisplayGridlines, excelWindow.DisplayHeadings), (window.DisplayFormulas, window.DisplayGridlines, window.DisplayHeadings));
+    }
+
+    [Theory]
+    [InlineData("Format Commands/Font Monaco 9")]
+    [InlineData("Format Commands/Font Geneva 12")]
+    [InlineData("Fonts/Font Chicago 12")]
+    [InlineData("Fonts/Font Geneva 5")]
+    [InlineData("Fonts/Font Geneva 7")]
+    [InlineData("Fonts/Font Geneva 11")]
+    [InlineData("Fonts/Font Geneva 28")]
+    [InlineData("Fonts/Font Monaco 12")]
+    [InlineData("Fonts/Font Monaco 18")]
+    [InlineData("Fonts/Font New York 6")]
+    [InlineData("Fonts/Font New York 9")]
+    [InlineData("Fonts/Font New York 14")]
+    public void SetStandardFont_CachesWhatExcelDid(string sample)
+    {
+        // Excel 1.00's FONT on a new sheet, or on one whose columns COLUMN.WIDTH had set first (Format Commands): the
+        // font's cached metrics (0x248–0x254, the widest character at 0x250 among them), the row height's floor (Geneva
+        // 5's 8) and every column's width rescaled. Sizes the System has no bitmap for are scaled (New York 6, Geneva
+        // 28, Monaco 18).
+        var excel = Load("Excel 1.00/" + sample);
+        var state = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input"))).State;
+        if (sample.StartsWith("Format", StringComparison.Ordinal))
+        {
+            foreach (var (column, width) in new[] { (0, 1), (1, 2.5), (2, 3), (3, 7.3), (4, 0), (5, 33), (6, 1.4) })
+            {
+                Assert.True(state.SetColumnWidthInCharacters(column, column, width));
+            }
+        }
+
+        Assert.True(state.SetStandardFont(excel.State.StandardFont, excel.State.StandardFontSize));
+        Assert.Equal(excel.State.LastVisibleColumn, state.LastVisibleColumn);
+        Assert.Equal(Convert.ToHexString(excel.State.RawData[0x042..0x256]), Convert.ToHexString(state.RawData[0x042..0x256]));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllSheets), MemberType = typeof(TestData))]
+    public void CachedFontMetrics_AreTheFontsOwn(string path)
+    {
+        // Every sheet caches its standard font's metrics as FONT works them out (09.1c in 1.00), the widest character
+        // at 0x250 as its width × 255 plus half the ascent; Expenses, saved by a build before 1.00, measured the widest
+        // character without bold's pixel and caches 8 for the width of 0.
+        byte[] bytes = File.ReadAllBytes(TestData.SampleFile(path));
+        var saved = ExcelDocument.Read(bytes).State;
+        var state = ExcelDocument.Read(bytes).State;
+        Assert.True(state.SetStandardFont(saved.StandardFont, saved.StandardFontSize));
+        path = path.Replace('\\', '/');
+        if (path.EndsWith("/Expenses", StringComparison.Ordinal))
+        {
+            Assert.Equal((12, 8), (saved.MaxCharacterWidth, (int)saved.DigitWidth));
+            return;
+        }
+
+        // Excel 1.5's Command Arguments set Geneva 99 under the System of the Excel 1.04 disk, which has Geneva only in
+        // 9, 10 and 12, so the Font Manager scaled it from another size than 1.00's System, whose metrics the library
+        // holds, would.
+        if (path == "Excel 1.5/Command Arguments")
+        {
+            Assert.Equal((3, 99), ((int)saved.StandardFont, (int)saved.StandardFontSize));
+            return;
+        }
+
+        Assert.Equal(Convert.ToHexString(saved.RawData[0x248..0x256]), Convert.ToHexString(state.RawData[0x248..0x256]));
+    }
+
+    // A cell as the command tests compare it: formula, type, value, format and style.
+    private static string ShowCell(ExcelDocument document, ExcelCell? cell)
+        => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && !cell.Italic && cell.Alignment == ExcelAlignment.General)
+            ? string.Empty
+            : $"{cell.Formula?.ToText(document)}|{cell.Type}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Italic}|{cell.Alignment}";
+
+    // A print setup the runner made against Excel's save of it, the driver's version leading the print record aside.
+    private static void AssertSamePrintSetup(ExcelPrintSetup? excel, ExcelPrintSetup? ours, bool is15)
+    {
+        Assert.Equal(excel is null, ours is null);
+        if (excel is { } expected && ours is { } actual)
+        {
+            // Page Setup's default print record comes from the printer driver, whose version leads it: 2 for the
+            // ImageWriter driver of 1.00's System, 3 for the one 1.5 ran under.
+            int version = is15 ? sizeof(ushort) : 0;
+            Assert.Equal(Convert.ToHexString(expected.PrintRecord[version..]), Convert.ToHexString(actual.PrintRecord[version..]));
+            Assert.Equal(
+                (expected.Header, expected.Footer, expected.PrinterMessage, expected.LeftMargin, expected.RightMargin, expected.TopMargin, expected.BottomMargin),
+                (actual.Header, actual.Footer, actual.PrinterMessage, actual.LeftMargin, actual.RightMargin, actual.TopMargin, actual.BottomMargin));
+            Assert.Equal(
+                (expected.PrintHeadings, expected.PrintGridlines, expected.PrintableArea, expected.TtyLeftMargin, expected.TtyPrintWidth, expected.TtyTopMargin, expected.TtyPrintLength),
+                (actual.PrintHeadings, actual.PrintGridlines, actual.PrintableArea, actual.TtyLeftMargin, actual.TtyPrintWidth, actual.TtyTopMargin, actual.TtyPrintLength));
+        }
+    }
+
+    private static void AssertSameCells(ExcelDocument excel, ExcelDocument ours, Func<int, int, bool>? skip = null)
+    {
+        var addresses = new HashSet<(int, int)>();
+        foreach (var cell in ours.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var cell in excel.Cells.NonEmptyCells)
+        {
+            addresses.Add((cell.Row, cell.Column));
+        }
+
+        foreach (var (row, column) in addresses)
+        {
+            if (skip?.Invoke(row, column) == true)
+            {
+                continue;
+            }
+
+            var address = new ExcelCellAddress(row, column);
+            Assert.Equal($"{address} {ShowCell(excel, excel.Cells.Find(row, column))}", $"{address} {ShowCell(ours, ours.Cells.Find(row, column))}");
+        }
+    }
+
+    [Theory]
+    [InlineData("Sort1", "Sort Ascending")]
+    [InlineData("Sort2", "Sort Descending")]
+    [InlineData("Sort3", "Sort Two Keys")]
+    [InlineData("Sort4", "Sort Columns")]
+    public void SortCommand_OrdersTheSheetAsExcelDid(string macro, string result)
+    {
+        // Excel 1.00 ran SM's sorts (tests/Data/sort-commands.txt) on tests/Data/Sort Input: D1:H14 by E ascending and
+        // descending, over numbers, text, TRUE, FALSE, errors, formulas of each and a blank; by H then D descending; and
+        // D1:H3's columns by row 1. Formulas in the moved cells refer to their own row, to the next and absolutely. The
+        // runner orders the cells as Excel did, ties included.
+        var macros = Load("Excel 1.00/Sort Commands/SM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Sort Input")));
+        var excel = Load("Excel 1.00/Sort Commands/" + result);
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        AssertSameCells(excel, sheet);
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+    }
+
+    [Theory]
+    [InlineData("SM saved", "Find", "Find Then Back")]
+    [InlineData("SM saved", "Ext", "Extract Records")]
+    [InlineData("SM saved", "Del", "Delete Records")]
+    [InlineData("FD saved", "Find", "Find Records")]
+    [InlineData("FD saved", "Find2", "Find Records Back")]
+    public void DatabaseCommands_FindExtractAndDeleteAsExcelDid(string macroSheet, string macro, string result)
+    {
+        // Excel 1.00 ran these on tests/Data/Database Input, a database D1:F8 with criteria H1:H2 (Qty >5)
+        // (tests/Data/database-commands.txt and sort-commands.txt): DATA.FIND, DATA.FIND.NEXT and DATA.FIND.PREV from D1 and from E6, FD's
+        // macros writing where each landed and what each gave into column M or N; EXTRACT into J1:K1; DATA.DELETE. The
+        // runner leaves the sheet, its names and the selection as Excel did.
+        string folder = macroSheet == "SM saved" ? "Sort Commands" : "Database Commands";
+        var macros = Load($"Excel 1.00/{folder}/{macroSheet}");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Database Input")));
+        var excel = Load("Excel 1.00/Database Commands/" + result);
+        new ExcelCalculator(sheet).Recalculate();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        AssertSameCells(excel, sheet);
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + n.GetDefinitionText(document)).Order(StringComparer.Ordinal));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        var window = excel.Windows[0];
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+    }
+
+    [Theory]
+    [InlineData("Rows", "Sort Input", "Sort Whole Rows")]
+    [InlineData("Cols", "Sort Input", "Sort Whole Columns")]
+    [InlineData("FindOut", "Database Input", "Find From Outside")]
+    [InlineData("ExtF", "Extract Formulas Input", "Extract Formulas")]
+    [InlineData("ExtU", "Extract Unique Input", "Extract Unique")]
+    [InlineData("Comp", "Computed Criteria Input", "Computed Criteria")]
+    [InlineData("Paste", "Paste Operations Input", "Paste Operations")]
+    [InlineData("Dates", "Format Blank Input", "Date Series")]
+    [InlineData("Find", "Formula Find Input", "Formula Find")]
+    [InlineData("Miss", "Database Input", "Not Found")]
+    [InlineData("Open Commands/RM saved/Prev", "Database Input", "Find Back From Outside")]
+    [InlineData("Open Commands/RM saved/Paste", "Paste Formulas Input", "Paste Onto Formulas")]
+    [InlineData("Open Commands/RM saved/Dates", "Format Blank Input", "Date Series Steps")]
+    [InlineData("Open Commands/RM saved/Areas", "Formula Find Input", "Formula Find Areas")]
+    [InlineData("Open Commands/RM saved/ExtFmt", "Database Input", "Extract Formats")]
+    [InlineData("Open Commands/RM saved/ExtCase", "Extract Case Input", "Extract Unique Case")]
+    [InlineData("Open Commands/RM saved/Border", "Border Names Input", "Border And Names")]
+    [InlineData("Last Commands/LM saved/Paste", "Paste Logical Input", "Paste Logical Values")]
+    [InlineData("Last Commands/LM saved/Dates", "Format Blank Input", "Date Series Fractions")]
+    [InlineData("Last Commands/LM saved/Border", "Format Blank Input", "Border Outline")]
+    [InlineData("Last Commands/LM saved/Names", "Label Names Input", "Names From Labels")]
+    [InlineData("Last Commands/LM saved/Goto1", "Format Blank Input", "Goto Visible")]
+    [InlineData("Last Commands/LM saved/Goto2", "Format Blank Input", "Goto Far")]
+    [InlineData("Last Commands/LM saved/Goto3", "Format Blank Input", "Goto Range")]
+    [InlineData("Last Commands/LM saved/Goto4", "Format Blank Input", "Goto Union")]
+    [InlineData("Last Commands/LM saved/Goto5", "Format Blank Input", "Goto Nothing")]
+    [InlineData("Last Commands/LM saved/Goto6", "Format Blank Input", "Goto Further")]
+    [InlineData("Last Commands/LM saved/Goto7", "Format Blank Input", "Goto Back")]
+    [InlineData("Goto Commands/GM saved/Acc", "Accented Names Input", "Names Accented")]
+    [InlineData("Goto Commands/GM saved/Txt1", "Goto Name Input", "Goto Name Text")]
+    [InlineData("Goto Commands/GM saved/Txt2", "Goto Name Input", "Goto R1C1 Text")]
+    [InlineData("Goto Commands/GM saved/Txt3", "Goto Name Input", "Goto A1 Text")]
+    [InlineData("Goto Commands/GM saved/Txt4", "Goto Name Input", "Goto Unknown Text")]
+    [InlineData("Goto Commands/GM saved/Txt5", "Goto Name Input", "Goto Relative Text")]
+    [InlineData("Goto Commands/GM saved/SplitA", "Split Both Input", "Goto Split Far")]
+    [InlineData("Goto Commands/GM saved/SplitB", "Split Both Input", "Goto Split Visible")]
+    [InlineData("Goto Commands/GM saved/SplitC", "Split Both Input", "Goto Split Lower")]
+    public void EdgeCommands_DoWhatExcelDid(string macro, string input, string result)
+    {
+        // Excel 1.00 ran QM's macros (tests/Data/edge-commands.txt), each on its own sheet, each writing what every step
+        // gave and where the active cell was into column Z: SORT of whole rows, and of whole columns with their widths;
+        // DATA.FIND from outside the database and NEXT out of find mode; EXTRACT of formulas onto filled cells and of
+        // unique records; DATA.FIND and DATA.DELETE with a computed criterion; PASTE.SPECIAL's operations on text,
+        // blanks and formulas; date series by days, weekdays, months and years; FORMULA.FIND every way; and searches
+        // that find nothing. RM's macros (tests/Data/open-commands.txt) did the same for the cases those left open:
+        // DATA.FIND.PREV from outside; PASTE.SPECIAL operations with blanks, onto formulas, logical values and errors,
+        // and of everything with formats; date series from a time, by fractions, back, and from a Saturday;
+        // FORMULA.FIND in three ranges; EXTRACT over formatted cells and of "b" and "B"; BORDER on borders, and
+        // CREATE.NAMES with a corner label. LM's (tests/Data/last-commands.txt) finished them: copied TRUE, FALSE and
+        // errors pasted with operations, date series by fractions below 0, BORDER's outline over edges given FALSE,
+        // CREATE.NAMES of labels that are not names, and FORMULA.GOTO near and far, its scroll checked too. GM's
+        // (tests/Data/goto-commands.txt) did CREATE.NAMES of accented labels and FORMULA.GOTO of text and in a split
+        // window. The runner leaves each sheet, its names, widths and selection as Excel did.
+        string folder = macro.Contains('/') ? macro[..macro.LastIndexOf('/')] : "Edge Commands/QM saved";
+        macro = macro[(macro.LastIndexOf('/') + 1)..];
+        var macros = Load("Excel 1.00/" + folder);
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load($"Excel 1.00/{folder[..folder.IndexOf('/')]}/{result}");
+        if (sheet.State.RecalculationState != ExcelRecalculationState.Clean)
+        {
+            new ExcelCalculator(sheet).Recalculate();
+        }
+
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+
+        AssertSameCells(excel, sheet);
+
+        static string Names(ExcelDocument document)
+            => string.Join(" ", document.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + n.GetDefinitionText(document)).Order(StringComparer.Ordinal));
+
+        Assert.Equal(Names(excel), Names(sheet));
+        Assert.Equal(Convert.ToHexString(excel.State.RawData[0x042..0x242]), Convert.ToHexString(sheet.State.RawData[0x042..0x242]));
+        var window = excel.Windows[0];
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+        if (result.StartsWith("Goto", StringComparison.Ordinal))
+        {
+            var ours = sheet.Windows[0];
+            Assert.Equal(
+                (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn, window.TopRowLowerPanes, window.LeftColumnRightPanes),
+                (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.TopRowLowerPanes, ours.LeftColumnRightPanes));
+            Assert.Equal(
+                (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
+                (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
+        }
+    }
+
+    [Fact]
+    public void TableCommand_BuildsTheTablesExcelDid()
+    {
+        // Excel 1.00's TABLE made the four tables in Tables (tests/Data/tables-1.00.txt): column input only, row input
+        // only, both, and a column input holding a formula. With their cells emptied, the runner's TABLE makes the same
+        // records, but for the bytes Excel leaves over from memory (spec §12.6), and the same results.
+        var excel = Load("Excel 1.00/Tables");
+        var sheet = Load("Excel 1.00/Tables");
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=SELECT(!$D$10:$J$16)", "=TABLE(,!$X$1)", "=SELECT(!$D$20:$H$23)", "=TABLE(!$X$2,)", "=SELECT(!$D$30:$G$33)", "=TABLE(!$X$2,!$X$1)", "=SELECT(!$D$40:$E$42)", "=TABLE(,!$X$5)", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros));
+        }
+
+        var tables = new List<(int Row, int Column)>();
+        foreach (var entry in sheet.Cells.NonEmptyCells)
+        {
+            if (entry.GetCell().Formula is { IsTable: true })
+            {
+                tables.Add((entry.Row, entry.Column));
+            }
+        }
+
+        Assert.NotEmpty(tables);
+        foreach (var (row, column) in tables)
+        {
+            sheet.Cells[row, column].Clear();
+        }
+
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        foreach (var (row, column) in tables)
+        {
+            var ours = sheet.Cells[row, column].Formula!;
+            var theirs = excel.Cells[row, column].Formula!;
+            Assert.True(ours.IsTable);
+            byte[] expected = theirs.Fixups.ToArray(), actual = ours.Fixups.ToArray();
+            if (expected.Length > 3)
+            {
+                // The two list pointers (bytes 6–8, and 12–13 with bits 5–0 of byte 14) and, without a second input,
+                // bytes 15–17 are left over from memory; Excel saved these tables with the pointers it had just made.
+                expected.AsSpan(3 + 6, 3).Clear();
+                expected[3 + 12] = expected[3 + 13] = 0xFF;
+                expected[3 + 14] &= 0xC0;
+                if ((expected[3 + 14] & 0x80) == 0)
+                {
+                    expected.AsSpan(3 + 15).Clear();
+                }
+            }
+
+            Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(actual));
+
+            // Row 16's input is D16, =1/0, which Excel saved without recalculating it (0; calc-differences.txt), while the
+            // runner recalculates it first.
+            if (row != 15)
+            {
+                Assert.Equal($"{new ExcelCellAddress(row, column)} {theirs.Result}", $"{new ExcelCellAddress(row, column)} {ours.Result}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("Typed Formats", "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00")]
+    [InlineData("Typed Entries", "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23")]
+    [InlineData("Typed Entries 2", "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84")]
+    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string list)
+    {
+        // Excel 1.00 entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands): Typed
+        // Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like. A date
+        // gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with it, a
+        // date with a time m/d/yy h:mm, a currency amount and a percentage their formats (docs/Calculation.md). The
+        // runner enters each the same.
+        string[] texts = list.Split('|');
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            macros.Cells[2 * i, 0].SetFormula(ExcelFormula.Parse($"=SELECT(!$E${i + 1})", macros));
+            macros.Cells[2 * i + 1, 0].SetFormula(ExcelFormula.Parse($"=FORMULA(\"{texts[i]}\")", macros));
+        }
+
+        macros.Cells[2 * texts.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", name + " Input")));
+        var excel = Load("Excel 1.00/Open Commands/" + name);
+        new ExcelCalculator(sheet).RecalculateOpened();
+
+        // Excel's clock read December 2026, the year `31 Jan` falls in (Typed Entries 2).
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
+        Assert.True(runner.Run("Go"));
+        AssertSameCells(excel, sheet);
+    }
+
+    [Fact]
+    public void TableWithOneArgument_TakesWhateverWasLeftOnTheStack()
+    {
+        // Excel 1.00's TABLE(!$Y$7) leaves its second input slot as an earlier procedure left it (4b.05; Excel bugs):
+        // as the first TABLE of a run it made no table, and after TABLE(!$Y$7,!$X$5) it took W479 as a column input
+        // (TM saved, tests/Data/last-commands.txt). The runner, which cannot know that slot, does not carry it out.
+        Assert.DoesNotContain(Load("Excel 1.00/Last Commands/Table One Argument First").Cells.NonEmptyCells, e => e.GetCell().Formula is { IsTable: true });
+        var after = Load("Excel 1.00/Last Commands/Table One Argument After");
+        var second = after.Cells["E21"].Formula!;
+        Assert.Equal((ExcelCellAddress.Parse("Y7"), ExcelCellAddress.Parse("W479")), (second.TableInputs!.Value.RowInput!.Value, second.TableInputs.Value.ColumnInput!.Value));
+
+        var runner = new ExcelMacroRunner(Load("Excel 1.00/Last Commands/TM saved")) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        Assert.False(runner.Run("T1"));
+    }
+
+    [Theory]
+    [InlineData("Far", "Frozen Panes Input", "Goto Frozen Far")]
+    [InlineData("Near", "Frozen Panes Input", "Goto Frozen Near")]
+    [InlineData("Inside", "Frozen Panes Input", "Goto Frozen Inside")]
+    [InlineData("Back", "Frozen Panes Input", "Goto Frozen Back")]
+    [InlineData("Far", "Split 1.5 Input", "Goto Split Far 1.5")]
+    [InlineData("Back", "Split 1.5 Input", "Goto Split Back 1.5")]
+    [InlineData("Far", "Blank 1.5 Input", "Goto Far 1.5")]
+    [InlineData("Back", "Blank 1.5 Input", "Goto Back 1.5")]
+    public void FormulaGoto_ScrollsAsExcel15Did(string macro, string input, string result)
+    {
+        // Excel 1.5 ran FZM's FORMULA.GOTOs (to Z100, A1, E9, and Z100 then D6; tests/Data/goto-frozen.txt) on Frozen
+        // Panes, whose lower-right pane is active, on a split window and on a new one. The runner selects and scrolls
+        // the same pane by the same rows, columns and pattern phases.
+        var macros = Load("Excel 1.5/Goto Frozen/FZM saved");
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load("Excel 1.5/Goto Frozen/" + result);
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        Assert.True(runner.Run(macro));
+        var (window, ours) = (excel.Windows[0], sheet.Windows[0]);
+        Assert.Equal(window.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(window.ActiveRow, window.ActiveColumn), runner.ActiveCell);
+        Assert.Equal(
+            (window.TopRow, window.BottomRow, window.LeftColumn, window.RightColumn, window.LastWholeColumn),
+            (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn));
+        Assert.Equal(
+            (window.TopRowLowerPanes, window.BottomRowLowerPanes, window.LeftColumnRightPanes, window.RightColumnRightPanes, window.LastWholeColumnRightPanes),
+            (ours.TopRowLowerPanes, ours.BottomRowLowerPanes, ours.LeftColumnRightPanes, ours.RightColumnRightPanes, ours.LastWholeColumnRightPanes));
+        Assert.Equal(
+            (window.GetPatternPhase(0), window.GetPatternPhase(1), window.GetPatternPhase(2), window.GetPatternPhase(3)),
+            (ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2), ours.GetPatternPhase(3)));
+    }
+
+    // The inputs of the recalculation experiments (tests/Data/recalculation.txt).
+    public static TheoryData<string> RecalculationInputs()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt")).Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..]));
+
+    [Theory]
+    [MemberData(nameof(RecalculationInputs))]
+    public void Recalculation_RecalculatesWhatExcelDid(string input)
+    {
+        // Excel 1.00 opened each input and changed its cells (tests/Data/recalculation.txt): it recalculated, for each
+        // changed cell some formula refers to, the formulas that refer to its row from another column and those in its
+        // column that refer to it, and their dependents in turn, and left every other formula's stored result, even a
+        // wrong one, as it was; PRECISION recalculated everything, the other settings and formats nothing. Run in turn,
+        // each command gives what Excel's gave and each file saved holds Excel's values.
+        var lines = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt"))
+            .SkipWhile(l => l != "## " + input).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal))
+            .Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        var rows = new int[lines.Length];
+        int row = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            rows[i] = row;
+            if (lines[i][0].Length > 0)
+            {
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+            }
+
+            if (lines[i] is [_, _, { Length: > 0 } sample])
+            {
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sample}\")", macros));
+            }
+        }
+
+        macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Recalculation", input)));
+
+        // Precision is Excel's setting, not the sheet's: PY2 opened with it as PY1 left it.
+        if (File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt")).SkipWhile(l => l != "## " + input).Skip(1).TakeWhile(l => l.StartsWith('#'))
+            .Contains("# Opened with precision as displayed, which PY1 left set."))
+        {
+            sheet.State.FullPrecision = false;
+        }
+
+        new ExcelCalculator(sheet).RecalculateOpened();
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = sheet,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        runner.Windows.AddRange(["Test:" + input, "Driver"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i][0].Length > 0 && lines[i][1].Length > 0)
+            {
+                Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(rows[i], 0))}");
+            }
+        }
+
+        // NOW read the emulated Mac's clock: it matches when both were recalculated, or neither, keeping the input's 0.
+        foreach (var sample in lines.Where(line => line.Length > 2).Select(line => line[2]))
+        {
+            var (excel, ours) = (Load("Excel 1.00/Recalculation/" + sample), ExcelDocument.Read(saved["Test:" + sample]));
+            bool Now(int row, int column) => excel.Cells.Find(row, column)?.Formula?.ToText(excel).Contains("NOW()", StringComparison.Ordinal) == true;
+            AssertSameCells(excel, ours, Now);
+            foreach (var cell in excel.Cells.NonEmptyCells.Where(cell => Now(cell.Row, cell.Column)))
+            {
+                Assert.Equal((sample, cell.Row, cell.Column, excel.Cells[cell.Row, cell.Column].Value.Number == 0), (sample, cell.Row, cell.Column, ours.Cells[cell.Row, cell.Column].Value.Number == 0));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("window-commands.txt", "V")]
+    [InlineData("window-select.txt", "S")]
+    [InlineData("window-full.txt", "F")]
+    [InlineData("window-zoom.txt", "Z")]
+    [InlineData("window-new.txt", "N")]
+    [InlineData("window-display.txt", "P")]
+    [InlineData("window-message.txt", "M")]
+    public void WindowCommands_DoWhatExcelDid(string list, string title)
+    {
+        // Excel 1.00's Driver ran the window commands on Window V Input (tests/Data/window-*.txt), saving it after most
+        // (Window Commands): VLINE, HLINE, VPAGE and HPAGE either way, VSCROLL and HSCROLL inside and outside 0 to 1,
+        // SHOW.ACTIVE.CELL, SELECT.LAST.CELL, SHOW.CLIPBOARD and CLOSE (V); SELECT of rows and columns out of view by wide
+        // and narrow columns, and SHOW.ACTIVE.CELL after scrolling away (S); FULL either way and left out, on a sized and
+        // moved window and on a second sheet (F), and scrolling a zoomed window (Z); NEW.WINDOW, ACTIVATE of numbered
+        // windows and CLOSE of one of several (N). Run in turn on a 512-pixel Mac Plus, each command gives what Excel's
+        // gave and each file saved holds the windows Excel's did: their places, rows, columns, row headings, pattern
+        // phases and selections.
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Window V Input")));
+        RunWindowList(list, sheet, title, sample => sample);
+    }
+
+    [Theory]
+    [InlineData("Render Split Both", 0, "QA")]
+    [InlineData("Render Split Both", 1, "QB")]
+    [InlineData("Render Split Both", 2, "QC")]
+    [InlineData("Render Split Both", 3, "QD")]
+    [InlineData("Render Split H", 2, "QH")]
+    [InlineData("Render Split V", 1, "QV")]
+    public void SplitWindowCommands_ScrollTheActivePane(string input, int pane, string title)
+    {
+        // Excel 1.00's Driver ran tests/Data/window-split.txt on windows Excel split by dragging, saved with each pane
+        // active (Window Commands, Q): lines, pages, VSCROLL, HSCROLL, FORMULA.GOTO, SELECT, SHOW.ACTIVE.CELL and
+        // SELECT.LAST.CELL scroll the active pane, the pane beside it by the rows and the one above or below it by the
+        // columns, and every pane's rows and columns, and the row headings, are worked out again after each.
+        var sheet = Load("Excel 1.00/" + input);
+        sheet.Windows[0].ActivePane = (byte)pane;
+        RunWindowList("window-split.txt", sheet, title, sample => title + sample);
+    }
+
+    // Runs a window-*.txt list on a sheet titled Test:<title> in front of Driver and Worksheet1 on a 512-pixel Mac Plus:
+    // each command gives what Excel's gave and each file saved holds the windows Excel's did, their places, rows,
+    // columns, row headings, pattern phases and selections.
+    private static void RunWindowList(string list, ExcelDocument sheet, string title, Func<string, string> sampleName)
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", list)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        const string Windows = "=COLUMNS(WINDOWS())&\":\"&IF(COLUMNS(WINDOWS())>0,INDEX(WINDOWS(),1),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>1,INDEX(WINDOWS(),2),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>2,INDEX(WINDOWS(),3),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>3,INDEX(WINDOWS(),4),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>4,INDEX(WINDOWS(),5),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>5,INDEX(WINDOWS(),6),\"\")";
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        var rows = new int[lines.Length];
+        int row = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var (command, sample) = (lines[i][0], lines[i][2]);
+            rows[i] = row;
+            macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse(command == "=WINDOWS" ? Windows : command, macros));
+            if (sample.Length > 0)
+            {
+                macros.Cells[row++, 0].SetFormula(ExcelFormula.Parse($"=SAVE.AS(\"Test:{sampleName(sample)}\")", macros));
+            }
+        }
+
+        macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange(["Test:" + title, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(rows[i], 0))}");
+        }
+
+        foreach (var sample in lines.Select(line => line[2]).Where(sample => sample.Length > 0).Select(sampleName))
+        {
+            var (excel, ours) = (Load("Excel 1.00/Window Commands/" + sample), ExcelDocument.Read(saved["Test:" + sample]));
+            Assert.Equal((sample, excel.Windows.Count), (sample, ours.Windows.Count));
+            for (int i = 0; i < excel.Windows.Count; i++)
+            {
+                Assert.Equal(WindowFacts(sample, i, excel.Windows[i]), WindowFacts(sample, i, ours.Windows[i]));
+            }
+        }
+    }
+
+    // What the window commands set in a window's record, labelled with the sample and window.
+    private static string WindowFacts(string sample, int index, ExcelWindow window)
+        => $"{sample} window {index}: at {window.Top},{window.Left},{window.Bottom},{window.Right}; rows {window.TopRow}-{window.BottomRow}, "
+            + $"columns {window.LeftColumn}-{window.RightColumn} whole to {window.LastWholeColumn}, headings {window.RowHeadingWidth}; "
+            + $"lower rows {window.TopRowLowerPanes}-{window.BottomRowLowerPanes}, right columns {window.LeftColumnRightPanes}-{window.RightColumnRightPanes} "
+            + $"whole to {window.LastWholeColumnRightPanes}; phases {window.GetPatternPhase(0)}{window.GetPatternPhase(1)}{window.GetPatternPhase(2)}{window.GetPatternPhase(3)}; "
+            + $"selection {string.Join(",", window.Selection)} at {window.ActiveRow},{window.ActiveColumn}; pane {window.ActivePane}";
+
+    [Fact]
+    public void Message_TakesItsLineFromTheWorkspace()
+    {
+        // Excel 1.5's Driver asked GET.WORKSPACE(14) on a Mac Plus before MESSAGE(TRUE,"Hello"), while its line showed and
+        // after MESSAGE(FALSE) took it away, and saved the sheet (Window Message 1.5): 305, 288 and 305 pixels.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=GET.WORKSPACE(14)", "=MESSAGE(TRUE,\"Hello\")", "=GET.WORKSPACE(14)", "=MESSAGE(FALSE)", "=GET.WORKSPACE(14)", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros, ExcelVersion.Excel150));
+        }
+
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = Load("Excel 1.5/Window Message 1.5") };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.Add("Test:WM");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(["305", "TRUE", "288", "TRUE", "305"], Enumerable.Range(0, 5).Select(row => runner.GetMacroValue(new ExcelCellAddress(row, 0)).ToString()));
+    }
+
+    [Fact]
+    public void WindowCommands_ActivateAsExcelDid()
+    {
+        // Excel 1.00's Driver made a second window on W, saved W as W01 and went through the windows (Window Commands, W):
+        // ACTIVATE.NEXT sends the front window to the back, ACTIVATE.PREV brings the back one to the front, and ACTIVATE of
+        // a title with a volume gives #VALUE!, as the name ends at the first colon. WINDOWS() after each is what Excel's
+        // gave; the runner holds W01's two windows as two documents.
+        (string Command, string Result, string Windows)[] steps =
+        [
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Test:W01:1|Driver|Worksheet1|Test:W01:2||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Worksheet1|Test:W01:2|Test:W01:1|Driver||"),
+            ("=ACTIVATE.NEXT()", "TRUE", "4:Test:W01:2|Test:W01:1|Driver|Worksheet1||"),
+            ("=ACTIVATE.PREV()", "TRUE", "4:Worksheet1|Test:W01:2|Test:W01:1|Driver||"),
+            ("=ACTIVATE.PREV()", "TRUE", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Nope\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Test:W01:2\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"test:w01:1\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+            ("=ACTIVATE(\"Test:W01\")", "#VALUE!", "4:Driver|Worksheet1|Test:W01:2|Test:W01:1||"),
+        ];
+        string[] titles = ["Test:W01:2", "Test:W01:1", "Driver", "Worksheet1"];
+        var documents = titles.ToDictionary(title => title, _ => ExcelDocument.CreateWorksheet());
+        var lines = steps.SelectMany(step => new[] { new[] { step.Command, step.Result }, ["=WINDOWS", step.Windows] }).ToArray();
+        var runner = RunWindowCommands(documents[titles[0]], "W01:2", lines, title => documents.GetValueOrDefault(title));
+        Assert.Same(documents["Driver"], runner.ActiveDocument);
+
+        // ACTIVATE of a title without a volume brings its window to the front.
+        runner = RunWindowCommands(documents[titles[0]], "W01:2", [["=ACTIVATE(\"Worksheet1\")", "TRUE"], ["=ACTIVATE(\"Driver:1\")", "TRUE"], ["=ACTIVATE(\"Driver:0\")", "#VALUE!"]], title => documents.GetValueOrDefault(title));
+        Assert.Equal(["Driver", "Worksheet1", "Test:W01:2", "Test:W01:1"], runner.Windows);
+    }
+
+    [Fact]
+    public void NewWindow_OpensInFrontInsetFromTheFirst()
+    {
+        // Excel 1.00's NEW.WINDOW on W (Window Commands, W saved holds what each step gave): the new window, titled
+        // Test:W:2, came in front of the first, now Test:W:1, and SAVE.AS saved both, front to back. The new one's
+        // contents start 12 pixels lower and 8 further right, its bottom right corner where the first's is.
+        var document = Load("Excel 1.00/Window Commands/New Window");
+        Assert.Equal(2, document.Windows.Count);
+        var (front, first) = (document.Windows[0], document.Windows[1]);
+        Assert.Equal((first.Top + 12, first.Left + 8, first.Bottom, first.Right), (front.Top, front.Left, front.Bottom, front.Right));
+        Assert.Equal(0, document.State.WindowCounter);
+        Assert.Equal("4:Test:W:2|Test:W:1|Driver|Worksheet1||", Load("Excel 1.00/Window Commands/W saved").Cells[6, 0].Value.ToString());
+    }
+
+    // Runs window-commands.txt's lines on a sheet titled Test:<title> in front of Driver and Worksheet1 (or of W01's
+    // other window, Driver and Worksheet1, given the documents behind those titles), each giving what Excel's gave.
+    private static ExcelMacroRunner RunWindowCommands(ExcelDocument sheet, string title, string[][] lines, Func<string, ExcelDocument?>? documents = null)
+    {
+        const string Windows = "=COLUMNS(WINDOWS())&\":\"&IF(COLUMNS(WINDOWS())>0,INDEX(WINDOWS(),1),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>1,INDEX(WINDOWS(),2),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>2,INDEX(WINDOWS(),3),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>3,INDEX(WINDOWS(),4),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>4,INDEX(WINDOWS(),5),\"\")&\"|\"&IF(COLUMNS(WINDOWS())>5,INDEX(WINDOWS(),6),\"\")";
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0] == "=WINDOWS" ? Windows : lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents };
+        runner.Windows.AddRange(documents is null ? ["Test:" + title, "Driver", "Worksheet1"] : ["Test:" + title, "Test:W01:1", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        return runner;
+    }
+
+    [Fact]
+    public void FileCommands_DoWhatExcelDid()
+    {
+        // Excel 1.00's Driver ran NEW, SAVE.AS (normal and SYLK), CLOSE, OPEN, SAVE, OPEN.LINKS and FILE.DELETE on R,
+        // with WINDOWS() after each (tests/Data/file-commands.txt): each command gives what Excel's gave, and the files
+        // written are what Excel wrote (File Commands).
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "file-commands.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Test:F1 saved"] = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File F1 Input")),
+            ["Test:F2 saved"] = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File F2 Input")),
+        };
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File R Input")));
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = name => disk.TryGetValue(name, out var bytes) ? ExcelDocument.Read(bytes) : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+            DeleteFile = name => disk.Remove(name),
+        };
+        runner.Windows.AddRange(["Test:R", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.False(disk.ContainsKey("Test:N2"));
+        var saved = ExcelDocument.Read(disk["Test:F1 saved"]);
+        AssertSameCells(Load("Excel 1.00/File Commands/Opened And Saved"), saved);
+        var created = ExcelDocument.Read(disk["Test:N1"]);
+        AssertSameCells(Load("Excel 1.00/File Commands/New Worksheet"), created);
+        Assert.Equal(Convert.ToHexString(Load("Excel 1.00/File Commands/New Worksheet").State.RawData[0x042..0x256]), Convert.ToHexString(created.State.RawData[0x042..0x256]));
+    }
+
+    [Fact]
+    public void FormulaGoto_OnAnotherDocumentMakesItActive()
+    {
+        // Excel 1.00 ran GM's Other on OS (Goto Commands): FORMULA.GOTO('Test:OT saved'!$Z$100), FORMULA of its result
+        // and SAVE. OT came to the front, went to Z100, took TRUE there and was saved.
+        var macros = Load("Excel 1.00/Goto Commands/GM saved");
+        var source = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var target = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        byte[]? written = null;
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = source,
+            DocumentResolver = name => name == "Test:OT saved" ? target : null,
+            WriteFile = (name, bytes) => { written = name == "Test:OT saved" ? bytes : written; return true; },
+        };
+        runner.Windows.AddRange(["Test:OS", "Test:OT saved", "Test:GM saved", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Other"));
+        Assert.Same(target, runner.ActiveDocument);
+        Assert.Equal("Test:OT saved", runner.Windows[0]);
+        var excel = Load("Excel 1.00/Goto Commands/Goto Other Target");
+        AssertSameCells(excel, ExcelDocument.Read(written!));
+        var (window, ours) = (excel.Windows[0], ExcelDocument.Read(written!).Windows[0]);
+        Assert.Equal((window.TopRow, window.LeftColumn, window.ActiveRow, window.ActiveColumn, window.GetPatternPhase(0)), (ours.TopRow, ours.LeftColumn, ours.ActiveRow, ours.ActiveColumn, ours.GetPatternPhase(0)));
+    }
+
+    [Theory]
+    [InlineData("a", "\"'Test:GSa'!R100C26\"", "TRUE", "GSa")]
+    [InlineData("b", "\"'Test:GTb'!Rng\"", "TRUE", "GTb")]
+    [InlineData("c", "\"'Test:GSc'!Rng\"", "TRUE", "GSc")]
+    [InlineData("d", "\"'Test:GSd'!R[2]C[1]\"", "TRUE", "GSd")]
+    [InlineData("e", "\"GSe!R1C1\"", "#REF!", "GTe")]
+    [InlineData("f", "\"'Test:Nope'!R1C1\"", "#REF!", "GTf")]
+    [InlineData("g", "\"'Test:GSg'!$A$1\"", "#REF!", "GTg")]
+    [InlineData("h", "\"!R3C3\"", "#REF!", "GTh")]
+    [InlineData("i", "\"'Test:GSi'!R1C1:R60C3\"", "TRUE", "GSi")]
+    [InlineData("j", "!$A$1:$Z$100", "TRUE", "GTj")]
+    [InlineData("k", "\"R2C2,R40C5\"", "TRUE", "GTk")]
+    [InlineData("l", "\"Test:GSl!R1C1\"", "#REF!", "GTl")]
+    [InlineData("m", "\"'Test:GTm'!R[2]C[1]\"", "TRUE", "GTm")]
+    [InlineData("n", "\"'Test:GSn'!R1C1:R3C60\"", "TRUE", "GSn")]
+    [InlineData("o", "\"Nope\"", "#REF!", "GTo")]
+    [InlineData("p", "\"$A$1\"", "#REF!", "GTp")]
+    [InlineData("q", "\"'Test:GSq'!Nope\"", "#REF!", "GTq")]
+    [InlineData("r", "!$Z$100:$AD$200", "TRUE", "GTr")]
+    [InlineData("s", "\"'Test:GSs'!R100C26:R200C30\"", "TRUE", "GSs")]
+    [InlineData("t", "\"'Test:GSt'!R100C26\"", "TRUE", "GSt")]
+    public void FormulaGoto_ReadsTextAndLargeAreasAsExcelDid(string name, string target, string result, string front)
+    {
+        // Excel 1.00 (Goto Commands/Text): on GS, a name Rng for J50 and E5 selected; then OPEN of GT, Rng there for Z100
+        // and C3 selected, and FORMULA.GOTO of the target from GT, then SAVE of the front document. Text names an open
+        // document before "!", quoted when it is not a plain name, and an R1C1 reference or a name on it; relative
+        // parts count from the front document's active cell. Anything else gives #REF! and changes nothing. An area
+        // larger than the window shows from its top left.
+        var (source, other) = (CreateGotoSheet(new ExcelCellAddress(4, 4), "=$J$50"), CreateGotoSheet(new ExcelCellAddress(2, 2), "=$Z$100"));
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        macros.Cells[0, 0].SetFormula(ExcelFormula.Parse($"=FORMULA.GOTO({target})", macros));
+        macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var (sourceTitle, otherTitle) = ("Test:GS" + name, "Test:GT" + name);
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = other,
+            DocumentResolver = title => title == sourceTitle ? source : title == otherTitle ? other : null,
+        };
+        runner.Windows.AddRange([otherTitle, sourceTitle, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(result, runner.GetMacroValue(new ExcelCellAddress(0, 0)).ToString());
+        Assert.Equal("Test:" + front, runner.Windows[0]);
+        Assert.Same(front.StartsWith("GS", StringComparison.Ordinal) ? source : other, runner.ActiveDocument);
+
+        var excel = Load("Excel 1.00/Goto Commands/Text/" + front).Windows[0];
+        var ours = runner.ActiveDocument!.Windows[0];
+        Assert.Equal(excel.Selection, runner.Selection);
+        Assert.Equal(new ExcelCellAddress(excel.ActiveRow, excel.ActiveColumn), runner.ActiveCell);
+        Assert.Equal(
+            (excel.TopRow, excel.BottomRow, excel.LeftColumn, excel.RightColumn, excel.LastWholeColumn, excel.GetPatternPhase(0), excel.GetPatternPhase(1), excel.GetPatternPhase(2)),
+            (ours.TopRow, ours.BottomRow, ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.GetPatternPhase(0), ours.GetPatternPhase(1), ours.GetPatternPhase(2)));
+    }
+
+    // A blank sheet with a cell selected and a name Rng.
+    private static ExcelDocument CreateGotoSheet(ExcelCellAddress active, string rng)
+    {
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var name = new ExcelDefinedName("Rng");
+        name.SetDefinition(rng, default, sheet);
+        sheet.Names.Add(name);
+        var window = sheet.Windows[0];
+        (window.ActiveRow, window.ActiveColumn) = ((ushort)active.Row, (byte)active.Column);
+        window.Selection.Clear();
+        window.Selection.Add(new ExcelRange(active.Row, active.Column, active.Row, active.Column));
+        return sheet;
+    }
+
+    [Fact]
+    public void ExportText_IsWhatExcelSavedAsText()
+    {
+        // Excel 1.00's SAVE.AS of Save As Source with type 3 (tests/Data/Excel Exports/Save As Text): each row's values as
+        // displayed, tab-separated to the last column used, rows ending in carriage returns but the last.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Load("Excel 1.00/File Commands/Save As Source").ExportText(buffer);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As Text")), buffer.WrittenSpan.ToArray());
+    }
+
+    [Fact]
+    public void FileCommands_ReopenCancelAndCloseUnsavedAsExcelDid()
+    {
+        // Excel 1.00 (File Commands): OPEN of a document already open gave TRUE and left it in front; OPEN of a file it
+        // could not find put up the Open dialog, and cancelled gave an error, not #N/A, the macro going on (Open
+        // Missing); CLOSE of a new sheet given a value gave TRUE, unasked and unsaved.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=OPEN(\"Test:D\")", "=ISNA(OPEN(\"Test:Missing\"))", "=ISERROR(OPEN(\"Test:Missing\"))", "=NEW(1)", "=FORMULA(1)", "=CLOSE()", "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros));
+        }
+
+        var sheet = ExcelDocument.CreateWorksheet();
+        var written = new List<string>();
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, WriteFile = (name, _) => { written.Add(name); return true; } };
+        runner.Windows.AddRange(["Test:D", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal([true, false, true], [runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(1, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(2, 0)).Boolean]);
+        Assert.True(runner.GetMacroValue(new ExcelCellAddress(5, 0)).Boolean);
+        Assert.Equal(["Test:D", "Driver", "Worksheet1"], runner.Windows);
+        Assert.Same(sheet, runner.ActiveDocument);
+        Assert.Empty(written);
+        var excel = Load("Excel 1.00/File Commands/Open Missing");
+        Assert.Equal(("notNA", "ERR", 16.0), (excel.Cells["D2"].Value.Text, excel.Cells["D6"].Value.Text, excel.Cells["D10"].Value.Number));
+
+        // Driver's own OPEN of the missing file, cancelled, gave #VALUE! (`Typed Entries Driver`), as the runner's does.
+        var driver = Load("Excel 1.00/Open Commands/Typed Entries Driver");
+        var open = driver.Cells.NonEmptyCells.Single(c => c.GetCell().Formula?.ToText(driver) == "=OPEN(\"Test:Missing\")");
+        Assert.Equal(ExcelValue.FromError(ExcelError.Value), open.GetCell().Value);
+        var missing = ExcelDocument.CreateMacroSheet();
+        missing.Cells["A1"].SetFormula(ExcelFormula.Parse("=OPEN(\"Test:Missing\")", missing));
+        missing.Cells["A2"].SetFormula(ExcelFormula.Parse("=RETURN()", missing));
+        var name = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        name.SetDefinition("=$A$1", default, missing);
+        missing.Names.Add(name);
+        var opener = new ExcelMacroRunner(missing) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        Assert.True(opener.Run("Go"));
+        Assert.Equal(ExcelValue.FromError(ExcelError.Value), opener.GetMacroValue(new ExcelCellAddress(0, 0)));
+    }
+
+    [Theory]
+    [InlineData("=IV16384", false)]
+    [InlineData("=$IV$16384", false)]
+    [InlineData("=$A$1+B2+Z100", true)]
+    public void OpenRefused_ExcelWillNotOpenASheetWhoseTableWouldNotFit(string formula, bool opens)
+    {
+        // Excel 1.00's Driver opened the formula list's first part (W 01) and parts of it (`Open Refused`): OPEN gave an
+        // error for it and for each part holding =IV16384 or =$IV$16384, whose cell table of 16385 rows by 257 columns
+        // would take 25 MB, and opened the part without them and without =IV1 and =A16384, which together need the
+        // same table (spec §6.1).
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.Cells["B1"].SetFormula(ExcelFormula.Parse(formula, sheet));
+        Assert.Equal(opens, sheet.CellTableFitsInMemory);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        macros.Cells[0, 0].SetFormula(ExcelFormula.Parse("=ISERROR(OPEN(\"Test:W 01\",0))", macros));
+        macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = ExcelDocument.CreateWorksheet(), DocumentResolver = _ => sheet };
+        runner.Windows.AddRange(["Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(!opens, runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean);
+        Assert.Equal(opens ? ["Test:W 01", "Driver", "Worksheet1"] : ["Driver", "Worksheet1"], runner.Windows);
+    }
+
+    [Fact]
+    public void WksExport_HasTheRecordsAndFormatsDocsWksDescribes()
+    {
+        // Excel 1.00's WKS export of WKS Formats Source (docs/Wks.md): BOF, RANGE, CALCMODE, PROTEC, WINDOW1, COLW1 for
+        // each column not 10 characters wide, the cells, EOF; each built-in number format's Lotus byte; label prefixes
+        // from the alignment; unlocked cells without bit 7; errors as +∞ and #N/A as −∞.
+        byte[] file = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats"));
+        var records = new List<(int Type, byte[] Body)>();
+        for (int i = 0; i + 4 <= file.Length;)
+        {
+            int type = BitConverter.ToUInt16(file, i), length = BitConverter.ToUInt16(file, i + 2);
+            records.Add((type, file[(i + 4)..(i + 4 + length)]));
+            i += 4 + length;
+        }
+
+        Assert.Equal([0x00, 0x06, 0x02, 0x24, 0x07, 0x08, 0x08, 0x08], records.Take(8).Select(r => r.Type));
+        Assert.Equal(0x01, records[^1].Type);
+
+        // The last cell, L19, ends the range; row r of D holds built-in format r (tests/Data/wks-formats.txt).
+        Assert.Equal((11, 18), (BitConverter.ToUInt16(records[1].Body, 4), BitConverter.ToUInt16(records[1].Body, 6)));
+
+        var cells = records.Where(r => r.Type is >= 0x0C and <= 0x10).ToDictionary(r => ((int)BitConverter.ToUInt16(r.Body, 3), (int)BitConverter.ToUInt16(r.Body, 1)), r => r);
+        byte[] formats = [0xF1, 0x80, 0x82, 0x80, 0x82, 0xA0, 0xA2, 0xB0, 0xB2, 0x92, 0xF9, 0xF2, 0xF3, 0xF4, 0xF8, 0xF7, 0xFC, 0xFB, 0xF9];
+        for (int row = 0; row < formats.Length; row++)
+        {
+            Assert.Equal(formats[row], cells[(row, 3)].Body[0]);
+        }
+
+        // Driver's SAVE after SAVE.AS as WKS wrote WKS again: a document keeps the type it was last saved as.
+        Assert.Equal(file, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats Saved")));
+
+        Assert.Equal("'^\"\\", string.Concat(Enumerable.Range(0, 4).Select(row => (char)cells[(row, 5)].Body[5])));
+        Assert.Equal(0x71, cells[(0, 7)].Body[0]);
+        for (int row = 0; row < 7; row++)
+        {
+            Assert.Equal(row == 6 ? double.NegativeInfinity : double.PositiveInfinity, BitConverter.ToDouble(cells[(row, 10)].Body, 5));
+        }
+    }
+
+    [Fact]
+    public void ExportWks_IsWhatExcelSavedAsWks()
+    {
+        // Excel 1.00's SAVE.AS of Save As Source with type 4 (tests/Data/Excel Exports/Save As WKS): values, formats, a
+        // label too long, formulas translated and one written as its value.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.False(Load("Excel 1.00/File Commands/Save As Source").ExportWks(buffer));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As WKS")), buffer.WrittenSpan.ToArray());
+    }
+
+    [Theory]
+    [InlineData("02")]
+    [InlineData("03")]
+    [InlineData("04")]
+    [InlineData("05")]
+    [InlineData("06")]
+    public void ExportWks_TranslatesFormulasAsExcelDid(string part)
+    {
+        // Excel 1.00 saved each part of the formula list as WKS (tests/Data/Excel Exports/WKS Mapping nn): every
+        // operator and function Lotus has, translated, reordered or folded, and the rest written as values.
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"WKS Mapping {part} Input")));
+        byte[] excel = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", $"WKS Mapping {part}"));
+        if (part == "02")
+        {
+            // References to a document that is not there, which Excel tried when it opened the sheet: an error, +∞.
+            foreach (var row in (int[])[55, 56])
+            {
+                sheet.Cells[row, 1].Formula!.SetResult(ExcelValue.FromError(ExcelError.Reference));
+            }
+        }
+        else if (part == "03")
+        {
+            // FV($C4,A1,2) in B62: Excel folds the negated 2 into −1 (docs/ExcelBugs.md); the writer gives −2.
+            int at = excel.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x05, 0xFF, 0xFF, 0x01, 0x02, 0x00, 0xC6, 0xBF]);
+            Assert.True(at > 0);
+            excel[at + 1] = 0xFE;
+        }
+
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.False(sheet.ExportWks(buffer));
+        Assert.Equal(Convert.ToHexString(excel), Convert.ToHexString(buffer.WrittenSpan));
+    }
+
+    [Fact]
+    public void SaveAsWks_WritesWhatExcelDid()
+    {
+        // Excel 1.00's Driver formatted WKS Formats Input and saved it with SAVE.AS(…,4) (tests/Data/wks-formats.txt):
+        // the runner, carrying out the same commands, writes the same file.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "wks-formats.txt")).Where(l => !l.StartsWith('#')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "WKS Formats Input"))),
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Windows.AddRange(["WKS Formats Input", "Driver"]);
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("TRUE", runner.GetMacroValue(new ExcelCellAddress(lines.Length - 1, 0)).ToString());
+        Assert.Equal(Convert.ToHexString(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "WKS Formats"))), Convert.ToHexString(disk["WKF"]));
+    }
+
+    [Theory]
+    [InlineData("new-charts.txt", "New Charts Input", "Test:N")]
+    [InlineData("new-chart-types.txt", "New Chart Types Input", "Test:M")]
+    [InlineData("new-chart-windows.txt", "New Chart Windows Input", "Test:C")]
+    public void NewCharts_AreWhatExcelMade(string commands, string input, string title)
+    {
+        // Excel 1.00's Driver charted ranges of each input with NEW(2) and saved each chart (tests/Data/new-charts.txt,
+        // new-chart-types.txt, new-chart-windows.txt) on a Mac Plus, Worksheet1 open behind: the runner gives each
+        // command Excel's result, and makes each chart as Excel made it, in the window Excel put it in, but for what
+        // Excel works out when it draws the chart.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", commands)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([title, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+            if (lines[i] is [var save, _, var sample])
+            {
+                string name = save["=SAVE.AS(\"".Length..^"\")".Length];
+                var ours = ChartDocument.Read(disk[name]);
+                // D35's =2+3 in Values Of Each Type had never been calculated (the sheet builder saves 0), and the
+                // FORMULA commands before it touched nothing it depends on, so Excel, and the runner, chart the 0.
+                AssertSameNewChart(ChartDocument.Load(SamplePath("Excel 1.00/New Charts/" + sample)), ours);
+            }
+        }
+    }
+
+    public static TheoryData<string, string> ChartCommandRuns()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string release in (string[])["1.00", "1.03", "1.04", "1.5"])
+        {
+            foreach (string run in (string[])["g", "x", "z", "h", "j"])
+            {
+                data.Add(release, run);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ChartCommandRuns))]
+    public void ChartCommands_AreWhatExcelMade(string release, string run)
+    {
+        // Excel 1.03, 1.04 and 1.5 ran the same commands and gave the same results; their charts differ from 1.00's only
+        // in the record a new chart starts with (spec §16.5).
+        var version = release switch { "1.03" => ExcelVersion.Excel103, "1.04" => ExcelVersion.Excel104, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 };
+        string title = "Test:" + run.ToUpperInvariant();
+        // Excel 1.00's Driver charted A1:D3 of New Charts Input (and ranges of numbers it filled in) with NEW(2), then
+        // ran every Gallery format, COMBINATION, MAIN.CHART.TYPE, OVERLAY.CHART.TYPE, PREFERRED, LEGEND, SELECT.CHART
+        // and COPY.CHART on the chart, alone and one after another, and saved each chart (tests/Data/chart-commands-*.txt).
+        // The runner gives each command Excel's result and leaves each chart as Excel saved it, but for what Excel works
+        // out when it draws the chart and the pointers it saves from memory.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"chart-commands-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([title, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        // G saves CO1–CO4 twice, the Column formats and then COMBINATION's: the file on disk, Excel's and the runner's,
+        // is the second, so the first saves have no sample.
+        foreach (var line in lines)
+        {
+            if (line is [var save, _, var sample])
+            {
+                string name = save["=SAVE.AS(\"".Length..^"\")".Length];
+                AssertSameChart(sample, ChartDocument.Load(SamplePath($"Excel {release}/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("1.00", "mv")]
+    [InlineData("1.00", "mw")]
+    [InlineData("1.5", "mv")]
+    [InlineData("1.5", "mw")]
+    public void MoveAndSize_AreWhatExcelSaved(string release, string run)
+    {
+        // Excel 1.00 and 1.5 moved and sized new charts of A1:D3 of New Charts Input and new sheets, to the screen's
+        // edges and past them, with fractions, text and arguments left out, and saved each (tests/Data/move-and-size-*.txt).
+        // Excel 1.00 refuses what lies off the screen and keeps the window on it; Excel 1.5 refuses only a y above it,
+        // and both keep the title bar below the formula bar and a window no smaller than its least size.
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"move-and-size-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange(["Test:" + run.ToUpperInvariant(), "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        int result = release == "1.5" ? 2 : 1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][result]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        foreach (var line in lines)
+        {
+            if (line is not [var save, _, _, var sample])
+            {
+                continue;
+            }
+
+            byte[] ours = disk[save["=SAVE.AS(\"".Length..^"\")".Length]];
+            string path = $"Excel {release}/Move And Size/{sample}";
+            if (sample.StartsWith("Chart", StringComparison.Ordinal))
+            {
+                var (excel, chart) = (ChartDocument.Load(SamplePath(path)), ChartDocument.Read(ours));
+                Assert.Equal((sample, excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight),
+                    (sample, chart.WindowTop, chart.WindowLeft, chart.WindowHeight, chart.WindowWidth, chart.ChartWidth, chart.ChartHeight));
+            }
+            else
+            {
+                var (excel, sheet) = (Load(path).Windows[0], ExcelDocument.Read(ours).Windows[0]);
+                Assert.Equal((sample, excel.Top, excel.Left, excel.Bottom, excel.Right, excel.BottomRow, excel.RightColumn),
+                    (sample, sheet.Top, sheet.Left, sheet.Bottom, sheet.Right, sheet.BottomRow, sheet.RightColumn));
+            }
+        }
+    }
+
+    // A chart a command made against Excel's save of it: the window, every chart's record but for the fields Excel works
+    // out when it draws the chart (s_drawnFields, and a legend's box) and the pointers it saves from memory (the X-axis
+    // scale's marker and the head of the data-point formats), each chart's X-axis scale options, data-point formats and
+    // series list, and the series.
+    private static void AssertSameChart(string sample, ChartDocument excel, ChartDocument ours)
+    {
+        Assert.Equal((excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight),
+            (ours.WindowTop, ours.WindowLeft, ours.WindowHeight, ours.WindowWidth, ours.ChartWidth, ours.ChartHeight));
+        Assert.Equal(excel.Charts.Count, ours.Charts.Count);
+        for (int c = 0; c < excel.Charts.Count; c++)
+        {
+            var (theirs, mine) = (excel.Charts[c], ours.Charts[c]);
+            // Name the chart and the offsets that differ, with Excel's byte and the runner's, rather than two long hex strings.
+            var (expected, actual) = (Comparable(theirs), Comparable(mine));
+            var differences = new System.Text.StringBuilder();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (expected[i] != actual[i])
+                {
+                    differences.Append($" {i}:{expected[i]:X2}/{actual[i]:X2}");
+                }
+            }
+
+            Assert.Equal($"{sample} chart {c}:", $"{sample} chart {c}:{differences}");
+            Assert.Equal(theirs.SeriesWords, mine.SeriesWords);
+            Assert.Equal(theirs.PointFormats.Select(f => Convert.ToHexString(f.ToArray())), mine.PointFormats.Select(f => Convert.ToHexString(f.ToArray())));
+            Assert.Equal(theirs.XScale is null, mine.XScale is null);
+            if (theirs.XScale is { } x && mine.XScale is { } y)
+            {
+                Assert.Equal((x.AutomaticMinimum, x.AutomaticMaximum, x.AutomaticMajorUnit, x.AutomaticMinorUnit, x.AutomaticCrossesAt, x.IsLogarithmic, x.ValuesInReverseOrder),
+                    (y.AutomaticMinimum, y.AutomaticMaximum, y.AutomaticMajorUnit, y.AutomaticMinorUnit, y.AutomaticCrossesAt, y.IsLogarithmic, y.ValuesInReverseOrder));
+            }
+        }
+
+        Assert.Equal(excel.Series.Count, ours.Series.Count);
+        for (int i = 0; i < excel.Series.Count; i++)
+        {
+            var (s, t) = (excel.Series[i], ours.Series[i]);
+            Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
+            Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
+        }
+
+        static byte[] Comparable(Chart chart)
+        {
+            var record = chart.Record.ToArray();
+            foreach (var (offset, length) in s_drawnFields)
+            {
+                Array.Clear(record, offset, length);
+            }
+
+            Array.Clear(record, LegendBox, 8);
+            // Excel 1.5 widens the category count, which drawing works out, to a word over bytes 4 and 5, and clears and
+            // sets bit 12 of the plot area's flags as it draws pies, which the runner does not model (spec §18).
+            record[CategoryCountLowByte] = 0;
+            record[PlotAreaFlags] |= PlotAreaBit12;
+            // Excel writes the X-axis scale's marker and, with data-point formats, the head of their list from memory.
+            bool hasXScale = record[XScaleMarker] != 0 || record[XScaleMarker + 1] != 0;
+            (record[XScaleMarker], record[XScaleMarker + 1]) = (0, (byte)(hasXScale ? 1 : 0));
+            if (chart.PointFormats.Count > 0)
+            {
+                Array.Clear(record, PointFormatListHead, 2);
+            }
+
+            return record;
+        }
+    }
+
+    // Record offsets (spec §16.5): the legend's box, which Excel works out when it draws the legend, and two words Excel
+    // saves from memory, the X-axis scale's marker and the head of the data-point formats' list.
+    private const int LegendBox = 168, XScaleMarker = 136, PointFormatListHead = 362, CategoryCountLowByte = 5, PlotAreaFlags = 144;
+    private const byte PlotAreaBit12 = 0x10;
+
+    [Theory]
+    [InlineData("New Chart C1", "D1:F3")]
+    [InlineData("New Chart C2", "E2:F3")]
+    [InlineData("New Chart C3", "H1:I5")]
+    [InlineData("New Chart C4", "K1:M1")]
+    public void CreateFromRange_IsWhatNewMade(string sample, string range)
+    {
+        // Excel 1.00's NEW(2) of four ranges of the File Commands experiment's sheet D, which was not saved; its cells
+        // are those the charts show: names down D2:D3 and categories along E1:F1 around numbers, numbers alone, two
+        // columns and a single row.
+        var sheet = ExcelDocument.CreateWorksheet();
+        (string Cell, object Value)[] cells =
+        [
+            ("D2", "x"), ("D3", "y"), ("E1", "Jan"), ("F1", "Feb"), ("E2", 1), ("F2", 2), ("E3", 3), ("F3", 4),
+            ("K1", 5), ("L1", 6), ("M1", 7),
+        ];
+        foreach (var (cell, value) in cells)
+        {
+            if (value is string text)
+            {
+                sheet.Cells[cell].SetValue(text);
+            }
+            else
+            {
+                sheet.Cells[cell].SetValue((int)value);
+            }
+        }
+
+        for (int row = 0; row < 5; row++)
+        {
+            sheet.Cells[row, 7].SetValue(10 + row);
+            sheet.Cells[row, 8].SetValue(20 + row);
+        }
+
+        AssertSameNewChart(ChartDocument.Load(SamplePath("Excel 1.00/File Commands/" + sample)), ChartDocument.Read(ChartDocument.CreateFromRange(sheet, ExcelRange.Parse(range), "Test:D").ToArray()));
+    }
+
+    // The chart record's fields Excel works out when it draws a chart (spec §16.5), which a chart it has not drawn
+    // leaves 0: the category count, the narrowing, the margins, the chart area's box, each axis's tick length and
+    // positions, the automatic scale's minimum, maximum, units and crossing, the plot area's box, and two pointers and the series word
+    // count, which are written from memory.
+    private static readonly (int Offset, int Length)[] s_drawnFields =
+        [(4, 1), (6, 2), (14, 4), (36, 4), (46, 6), (70, 6), (88, 40), (130, 2), (146, 8), (358, 4)];
+
+    private static void AssertSameNewChart(ChartDocument excel, ChartDocument ours)
+    {
+        Assert.Equal((excel.Version, excel.Signature, excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight, excel.PageSetup is null),
+            (ours.Version, ours.Signature, ours.WindowTop, ours.WindowLeft, ours.WindowHeight, ours.WindowWidth, ours.ChartWidth, ours.ChartHeight, ours.PageSetup is null));
+        var (record, ourRecord) = (excel.MainChart.Record.ToArray(), ours.MainChart.Record.ToArray());
+        foreach (var (offset, length) in s_drawnFields)
+        {
+            Array.Clear(record, offset, length);
+            Array.Clear(ourRecord, offset, length);
+        }
+
+        Assert.Equal(Convert.ToHexString(record), Convert.ToHexString(ourRecord));
+        Assert.Equal(excel.Charts.Count, ours.Charts.Count);
+        Assert.Equal(excel.MainChart.SeriesWords, ours.MainChart.SeriesWords);
+        Assert.Equal(excel.Series.Count, ours.Series.Count);
+        for (int i = 0; i < excel.Series.Count; i++)
+        {
+            var (s, t) = (excel.Series[i], ours.Series[i]);
+            // Header bytes 22 to 25 are pointers left over from memory (spec §16.9).
+            Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
+            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.SourceMarker, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
+                (t.Name, t.FirstLabel, t.SecondLabel, t.SourceMarker, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
+            Assert.Equal(s.CategoryTexts, t.CategoryTexts);
+            Assert.Equal(s.CategoryValues.Select(v => v.ToDouble()), t.CategoryValues.Select(v => v.ToDouble()));
+            Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
+        }
     }
 }

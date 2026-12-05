@@ -1,0 +1,46 @@
+# Four tables made by the TABLE command in Excel 1.00 after the sheet was built (Tables): the commands were
+# =SELECT(!$D$10:$J$16)
+# =TABLE(,!$X$1)
+# =SELECT(!$D$20:$H$23)
+# =TABLE(!$X$2,)
+# =SELECT(!$D$30:$G$33)
+# =TABLE(!$X$2,!$X$1)
+# =SELECT(!$D$40:$E$42)
+# =TABLE(,!$X$5)
+value X1 3
+value X2 4
+cell Y1 =X1*2
+cell Y2 =Y1+X2
+cell Y3 =SUM(X1:X2)
+cell X5 =7
+cell E10 =Y1
+cell F10 =X1^2
+value G10 txt
+cell H10 =Y2
+cell I10 =1/(X1-2)
+value J10 5
+value D11 1
+value D12 2
+value D13 a
+value D15 TRUE
+cell D16 =1/0
+cell D21 =Y2
+cell D22 =X2*10
+cell D23 =Y3
+value E20 0
+value F20 10
+value G20 b
+cell D30 =Y2+Y1
+value E30 1
+value F30 2
+value G30 3
+value D31 10
+value D32 20
+value D33 30
+cell E40 =X5*2
+value D41 1
+value D42 2
+cell Z1 =SUM(E11:E12)
+cell Z2 =E31
+## Tables
+=1

@@ -1,0 +1,49 @@
+# FORMULA.GOTO given text, another document and split windows, and CREATE.NAMES of accented labels, run by Excel 1.00
+# (the Goto Commands folder; findings in docs/Testing.md, not yet carried out by ExcelMacroRunner). The macro sheet:
+external !
+external "Test:OT saved"
+name Acc =$C$1 command a
+name Txt1 =$D$1 command b
+name Txt2 =$E$1 command c
+name Txt3 =$F$1 command d
+name Txt4 =$G$1 command e
+name Other =$H$1 command f
+name SplitA =$I$1 command g
+name SplitB =$J$1 command h
+name SplitC =$K$1 command i
+name Txt5 =$L$1 command j
+## Macros
+=1
+cell C1 =SELECT(!$P$1:$W$2)
+cell C2 =CREATE.NAMES(TRUE,FALSE)
+cell C3 =SELECT(!$Z$1)
+cell C4 =FORMULA(C2)
+cell C5 =RETURN()
+cell D1 =FORMULA.GOTO("Rng")
+cell D2 =FORMULA(D1)
+cell D3 =RETURN()
+cell E1 =FORMULA.GOTO("R100C26")
+cell E2 =FORMULA(E1)
+cell E3 =RETURN()
+cell F1 =FORMULA.GOTO("$Z$100")
+cell F2 =FORMULA(F1)
+cell F3 =RETURN()
+cell G1 =FORMULA.GOTO("Nope")
+cell G2 =FORMULA(G1)
+cell G3 =RETURN()
+cell H1 =FORMULA.GOTO('Test:OT saved'!$Z$100)
+cell H2 =FORMULA(H1)
+cell H3 =SAVE()
+cell H4 =RETURN()
+cell I1 =FORMULA.GOTO(!$Z$100)
+cell I2 =FORMULA(I1)
+cell I3 =RETURN()
+cell J1 =FORMULA.GOTO(!$B$2)
+cell J2 =FORMULA(J1)
+cell J3 =RETURN()
+cell K1 =FORMULA.GOTO(!$E$12)
+cell K2 =FORMULA(K1)
+cell K3 =RETURN()
+cell L1 =FORMULA.GOTO("R[5]C[3]")
+cell L2 =FORMULA(L1)
+cell L3 =RETURN()

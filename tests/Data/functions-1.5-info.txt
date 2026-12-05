@@ -1,0 +1,90 @@
+# DATEVALUE, TIMEVALUE and CELL, recalculated by Excel 1.5 on opening (Functions 1.5 Info).
+recalc 1
+value D1 5
+value D2 abc
+value D3 TRUE
+cell D5 =1/0
+value D6 -2.5
+cell D7 =""
+value D8 3
+value F1 1
+value G1 2
+value F2 3
+value G2 4
+value F4 2
+value G4 0
+value H4 1
+value F5 1
+value G5 3
+value H5 2
+value F6 1
+value G6 1
+value H6 1
+value F8 1
+value G8 2
+value F9 2
+value G9 4
+value F11 1
+value G11 a
+value F12 3
+value G12 4
+value J1 Name
+value K1 Qty
+value L1 Price
+value J2 a
+value K2 2
+value L2 3
+value J3 b
+value K3 4
+value L3 5
+value J4 c
+value K4 6
+value L4 7
+value J5 d
+value K5 x
+value L5 1
+value J6 e
+value K6 0
+value L6 2
+value N1 Qty
+value N2 >1
+value N4 Name
+value N5 a
+value N7 Qty
+## Dates and CELL
+=DATEVALUE("1/2/84")
+=DATEVALUE("Jan 2, 1984")
+=DATEVALUE("2-Jan-84")
+=DATEVALUE("1/2/84 13:00")
+=DATEVALUE("x")
+=DATEVALUE("13:00")
+=DATEVALUE("2-Jan")
+=DATEVALUE("1/2/1904")
+=DATEVALUE("12/31/2040")
+=TIMEVALUE("13:30")
+=TIMEVALUE("1:30 PM")
+=TIMEVALUE("1/2/84 6:00")
+=TIMEVALUE("25:00")
+=TIMEVALUE("x")
+=TIMEVALUE("12:00:30")
+=TIMEVALUE("1/2/84")
+=CELL("address",D1)
+=CELL("col",F2)
+=CELL("row",F2)
+=CELL("contents",D2)
+=CELL("contents",D4)
+=CELL("format",D1)
+=CELL("format",D6)
+=CELL("prefix",D2)
+=CELL("prefix",D1)
+=CELL("protect",D1)
+=CELL("type",D1)
+=CELL("type",D2)
+=CELL("type",D4)
+=CELL("width",D1)
+=CELL("filename",D1)
+=CELL("color",D1)
+=CELL("parentheses",D1)
+=CELL("junk",D1)
+=CELL("row")
+=CELL("address",D1:E2)

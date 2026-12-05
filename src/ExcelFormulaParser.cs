@@ -34,18 +34,55 @@ internal static class ExcelFormulaParser
     /// every Excel 1.x can read; Excel 1.5 adds functions and encodes a few things differently (spec §15.4).
     /// </param>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="addExternalDocuments">
+    /// Whether a document or a name in one that the document's external-document list lacks is added to it, as Excel
+    /// adds it when a formula naming it is entered (spec §10); nothing is added when the text does not compile.
+    /// </param>
+    internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
+        bool addExternalDocuments = false)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false);
+        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false)
+        {
+            AddExternalDocuments = addExternalDocuments && document is not null,
+        };
+        int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
             return ExcelFormula.FromCompiled(compiler.Expression.AsSpan(), compiler.Fixups.AsSpan());
         }
+        catch when (names is not null)
+        {
+            // Take back what the text added before it failed.
+            RestoreExternalNames(document!, names);
+            throw;
+        }
         finally
         {
             compiler.Dispose();
+        }
+    }
+
+    // How many names each external document lists, to take back with RestoreExternalNames what a compilation added.
+    internal static int[] ExternalNameCounts(ExcelDocument document)
+    {
+        var counts = new int[document.ExternalDocuments.Count];
+        for (int i = 0; i < counts.Length; i++)
+        {
+            counts[i] = document.ExternalDocuments[i].Names.Count;
+        }
+
+        return counts;
+    }
+
+    internal static void RestoreExternalNames(ExcelDocument document, int[] counts)
+    {
+        var externals = document.ExternalDocuments;
+        externals.RemoveRange(counts.Length, externals.Count - counts.Length);
+        for (int i = 0; i < counts.Length; i++)
+        {
+            externals[i].Names.RemoveRange(counts[i], externals[i].Names.Count - counts[i]);
         }
     }
 
@@ -326,21 +363,12 @@ internal static class ExcelFormulaParser
 
             var span = _text[start.._position];
             bool digits = !span.ContainsAnyExcept("0123456789");
-            if (digits && span.Length <= 15)
-            {
-                // Up to 15 digits is a whole number a double holds exactly, the value double.TryParse would give.
-                long whole = 0;
-                foreach (char d in span)
-                {
-                    whole = whole * 10 + (d - '0');
-                }
 
-                return Simple(TokenKind.Number, start, span.Length) with { Number = whole, IsDigits = true };
-            }
-
-            // Excel 1.00 takes a constant other than 0 only from 1E-307 up to below 1E+306, however it is written:
-            // =9.99999E305 and =100E-309 compile, =0.1E307 and =9.9E-308 are not formulas (`Constant Edges`).
-            if (!double.TryParse(span, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+            // Excel's scanner keeps 14 significant digits and its str2num works the double out its own way, so a
+            // longer number can differ from the nearest double (spec §15.4). Excel 1.00 takes a constant other than 0
+            // only from 1E-307 up to below 1E+306, however it is written: =9.99999E305 and =100E-309 compile,
+            // =0.1E307 and =9.9E-308 are not formulas (`Constant Edges`).
+            if (ExcelDecimal.Scan(span, commas: false, percent: false, out double value) != span.Length
                 || (value == 0 ? !IsZero(span) : value < MinConstant || value >= MaxConstant))
             {
                 throw new ExcelFormulaSyntaxException($"Invalid number '{span}'", start);
@@ -540,9 +568,9 @@ internal static class ExcelFormulaParser
         public static Context Range => new(ContextKind.Range);
     }
 
-    private const int ReferenceClass = 1;
-    private const int ValueClass = 2;
-    private const int ArrayClass = 3;
+    private const int ReferenceClass = (int)TokenClass.Reference;
+    private const int ValueClass = (int)TokenClass.Value;
+    private const int ArrayClass = (int)TokenClass.Array;
 
     // An area a memory-area token caches: rows and columns of the sheet.
     private readonly record struct CachedArea(ushort FirstRow, ushort LastRow, byte FirstColumn, byte LastColumn);
@@ -575,6 +603,9 @@ internal static class ExcelFormulaParser
         // long cannot compile; stopping there also keeps the recursion off the end of the stack.
         private const int MaxDepth = 256;
         private int _depth;
+
+        // Whether an external document or name the document lacks is added to its list rather than refused.
+        public bool AddExternalDocuments;
 
         private int _highestFunction;
         private bool _isVolatile;
@@ -1294,6 +1325,18 @@ internal static class ExcelFormulaParser
                     throw new ExcelFormulaSyntaxException($"{function.Name} has no dialog-box form", name.Position);
                 }
 
+                // Excel's compiler takes a chart-only function only in a chart's series formula, which this never compiles.
+                if (function.IsChartOnly)
+                {
+                    throw new ExcelFormulaSyntaxException($"{function.Name} is only for a chart's series formulas", name.Position);
+                }
+
+                // Nor a macro sheet's function in another document's formula (`Files And Folders` FE11).
+                if (function.IsMacroOnly && _document is { Kind: not ExcelDocumentKind.MacroSheet })
+                {
+                    throw new ExcelFormulaSyntaxException($"{function.Name} is only for macro sheets", name.Position);
+                }
+
                 if (function.IsVolatile)
                 {
                     _isVolatile = true;
@@ -1451,6 +1494,12 @@ internal static class ExcelFormulaParser
                 }
             }
 
+            if (AddExternalDocuments)
+            {
+                entry.Names.Add(name.ToString());
+                return entry.Names.Count;
+            }
+
             throw new ExcelFormulaSyntaxException(
                 $"Unknown name '{name}' in external document '{entry.Name.Replace("\0", "(active sheet)")}'; add it to that entry's Names first",
                 position);
@@ -1471,6 +1520,12 @@ internal static class ExcelFormulaParser
                     {
                         return i + 1;
                     }
+                }
+
+                if (AddExternalDocuments)
+                {
+                    _document.ExternalDocuments.Add(new ExcelExternalDocument(raw.IsEmpty ? "\0" : escaped ? Unescape(raw, '\'') : raw.ToString()));
+                    return _document.ExternalDocuments.Count;
                 }
             }
 
@@ -1591,9 +1646,12 @@ internal static class ExcelFormulaParser
         private static Context OperatorContext(Context parent)
             => Context.Operator with { InArrayArgument = parent.Kind == ContextKind.Operator ? parent.InArrayArgument : AcceptsArrays(parent) };
 
+        // An argument that accepts arrays and nothing else (MDETERM, MINVERSE and MMULT's, 0x40) takes a reference in
+        // array class wherever it is: Excel 1.5 compiles =MDETERM(F1:G2) as 65 … 41 E5 (`Matrices Typed 1.5`).
         private readonly int OperandClass(Context context) => InArrayFormula(context, context.Kind switch
         {
             ContextKind.DefinitionTop or ContextKind.Range or ContextKind.MacroTarget => ReferenceClass,
+            ContextKind.Argument or ContextKind.IfArgument when (context.Accepts & ~ExcelValueTypes.EmptyMeansOmitted) == ExcelValueTypes.Array => ArrayClass,
             ContextKind.Argument or ContextKind.IfArgument => (context.Accepts & ExcelValueTypes.Reference) != 0 ? ReferenceClass : ValueClass,
             _ => ValueClass,
         });
@@ -1986,7 +2044,7 @@ internal static class ExcelFormulaParser
             }
 
             // Excel compiles SUM with exactly one argument to a SUM attribute instead of a function token.
-            if (number == 4 && count == 1 && !dialog)
+            if (number == (int)FunctionNumber.Sum && count == 1 && !dialog)
             {
                 Expression.Add(0x19);
                 Expression.Add(0x10);
@@ -2023,7 +2081,7 @@ internal static class ExcelFormulaParser
         // that older releases can read it (spec §15.4).
         private readonly bool WritesOldForm(int number, int count, ExcelFunction function)
             => _version >= ExcelVersion.Excel150
-                && number is 57 or 117 or 118 or 155 or 192 or 195 or 196
+                && (FunctionNumber)number is FunctionNumber.Formula or FunctionNumber.Activate or FunctionNumber.Close or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.FormulaArray or FunctionNumber.FormulaFill
                 && count == function.MinArguments;
 
         // IF(condition, true[, false]): condition, a jump over the true branch, the true branch and a skip past the

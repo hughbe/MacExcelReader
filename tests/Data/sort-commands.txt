@@ -1,0 +1,192 @@
+# SORT and the database commands run by Excel 1.00 (the Sort Commands folder: SM saved, and Excel's results Sort
+# Ascending, Sort Descending, Sort Two Keys and Sort Columns, each from tests/Data/Sort Input; the Database Commands
+# folder: Find Then Back, Extract Records and Delete Records, from tests/Data/Database Input). Each ran with
+# =RUN("'Test:SM saved'!Name") on its own copy. The macro sheet:
+external !
+name Sort1 =$C$1 command a
+name Sort2 =$D$1 command b
+name Sort3 =$E$1 command c
+name Sort4 =$F$1 command d
+name Find =$G$1 command e
+name Ext =$H$1 command f
+name Del =$I$1 command g
+## Macros
+=1
+cell C1 =SELECT(!$E$11)
+cell C2 =FORMULA("#N/A")
+cell C3 =SELECT(!$D$1:$H$14)
+cell C4 =SORT(1,!$E$1,1)
+cell C5 =RETURN()
+cell D1 =SELECT(!$E$11)
+cell D2 =FORMULA("#N/A")
+cell D3 =SELECT(!$D$1:$H$14)
+cell D4 =SORT(1,!$E$1,2)
+cell D5 =RETURN()
+cell E1 =SELECT(!$E$11)
+cell E2 =FORMULA("#N/A")
+cell E3 =SELECT(!$D$1:$H$14)
+cell E4 =SORT(1,!$H$1,1,!$D$1,2)
+cell E5 =RETURN()
+cell F1 =SELECT(!$E$11)
+cell F2 =FORMULA("#N/A")
+cell F3 =SELECT(!$D$1:$H$3)
+cell F4 =SORT(2,!$D$1,1)
+cell F5 =RETURN()
+cell G1 =SELECT(!$D$1:$F$8)
+cell G2 =SET.DATABASE()
+cell G3 =SELECT(!$H$1:$H$2)
+cell G4 =SET.CRITERIA()
+cell G5 =SELECT(!$D$1)
+cell G6 =DATA.FIND(TRUE)
+cell G7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G8 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell G9 =DATA.FIND.NEXT()
+cell G10 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G11 =DATA.FIND.NEXT()
+cell G12 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G13 =DATA.FIND.NEXT()
+cell G14 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G15 =DATA.FIND.NEXT()
+cell G16 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G17 =DATA.FIND.PREV()
+cell G18 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G19 =DATA.FIND(FALSE)
+cell G20 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G21 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell G22 =SELECT(!$E$6)
+cell G23 =DATA.FIND(TRUE)
+cell G24 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G25 =DATA.FIND.PREV()
+cell G26 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G27 =DATA.FIND.PREV()
+cell G28 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G29 =DATA.FIND.PREV()
+cell G30 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G31 =DATA.FIND(FALSE)
+cell G32 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell G33 =RETURN()
+cell H1 =SELECT(!$D$1:$F$8)
+cell H2 =SET.DATABASE()
+cell H3 =SELECT(!$H$1:$H$2)
+cell H4 =SET.CRITERIA()
+cell H5 =SELECT(!$J$1:$K$1)
+cell H6 =EXTRACT(FALSE)
+cell H7 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell H8 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell H9 =RETURN()
+cell I1 =SELECT(!$D$1:$F$8)
+cell I2 =SET.DATABASE()
+cell I3 =SELECT(!$H$1:$H$2)
+cell I4 =SET.CRITERIA()
+cell I5 =DATA.DELETE()
+cell I6 =ROW(ACTIVE.CELL())*1000+COLUMN(ACTIVE.CELL())
+cell I7 =ROWS(SELECTION())*1000+COLUMNS(SELECTION())
+cell I8 =RETURN()
+
+# Sort Input:
+# recalc 1
+# value D1 1
+# value E1 5
+# cell F1 =D1*10
+# cell G1 =D2
+# cell H1 =$D$1
+# value D2 2
+# value E2 apple
+# cell F2 =D2*10
+# cell G2 =D3
+# cell H2 =$D$1
+# value D3 3
+# value E3 -2.5
+# cell F3 =D3*10
+# cell G3 =D4
+# cell H3 =$D$1
+# value D4 4
+# value E4 TRUE
+# cell F4 =D4*10
+# cell G4 =D5
+# cell H4 =$D$1
+# value D5 5
+# cell F5 =D5*10
+# cell G5 =D6
+# cell H5 =$D$1
+# value D6 6
+# cell E6 =1+1
+# cell F6 =D6*10
+# cell G6 =D7
+# cell H6 =$D$1
+# value D7 7
+# cell E7 ="Banana"
+# cell F7 =D7*10
+# cell G7 =D8
+# cell H7 =$D$1
+# value D8 8
+# value E8 FALSE
+# cell F8 =D8*10
+# cell G8 =D9
+# cell H8 =$D$1
+# value D9 9
+# cell E9 =1/0
+# cell F9 =D9*10
+# cell G9 =D10
+# cell H9 =$D$1
+# value D10 10
+# value E10 banana
+# cell F10 =D10*10
+# cell G10 =D11
+# cell H10 =$D$1
+# value D11 11
+# cell F11 =D11*10
+# cell G11 =D12
+# cell H11 =$D$1
+# value D12 12
+# value E12 0
+# cell F12 =D12*10
+# cell G12 =D13
+# cell H12 =$D$1
+# value D13 13
+# cell E13 =1>0
+# cell F13 =D13*10
+# cell G13 =D14
+# cell H13 =$D$1
+# value D14 14
+# value E14 5
+# cell F14 =D14*10
+# cell G14 =D1
+# cell H14 =$D$1
+# cell J1 =D3
+# cell J2 =SUM(D1:D14)
+# cell J3 =E2&"|"
+# ## W
+# =1
+# Database Input:
+# recalc 1
+# value D1 Name
+# value E1 Qty
+# value F1 Price
+# value D2 a
+# value E2 3
+# value F2 1
+# value D3 b
+# value E3 7
+# value F3 2
+# value D4 c
+# value E4 9
+# value F4 3
+# value D5 d
+# value E5 1
+# value F5 4
+# value D6 e
+# value E6 6
+# value F6 5
+# value D7 f
+# value E7 2
+# value F7 6
+# value D8 g
+# value E8 8
+# value F8 7
+# value H1 Qty
+# value H2 >5
+# value J1 Name
+# value K1 Price
+# ## W
+# =1

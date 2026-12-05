@@ -1,0 +1,147 @@
+# Excel 1.5's text functions, recalculated by Excel 1.5 on opening (the Functions 1.5 Text sample).
+recalc 1
+value D1 5
+value D2 abc
+value D3 TRUE
+cell D5 =1/0
+value D6 -2.5
+cell D7 =""
+value D8 3
+value F1 1
+value G1 2
+value F2 3
+value G2 4
+value F4 2
+value G4 0
+value H4 1
+value F5 1
+value G5 3
+value H5 2
+value F6 1
+value G6 1
+value H6 1
+value F8 1
+value G8 2
+value F9 2
+value G9 4
+value F11 1
+value G11 a
+value F12 3
+value G12 4
+value J1 Name
+value K1 Qty
+value L1 Price
+value J2 a
+value K2 2
+value L2 3
+value J3 b
+value K3 4
+value L3 5
+value J4 c
+value K4 6
+value L4 7
+value J5 d
+value K5 x
+value L5 1
+value J6 e
+value K6 0
+value L6 2
+value N1 Qty
+value N2 >1
+value N4 Name
+value N5 a
+value N7 Qty
+## Text
+=LEFT("hello",2)
+=LEFT("hello")
+=LEFT("hello",0)
+=LEFT("hello",10)
+=LEFT("hello",-1)
+=LEFT("hello",2.9)
+=LEFT(12345,2)
+=LEFT(TRUE,2)
+=LEFT(D2,1)
+=LEFT(D4,1)
+=RIGHT("hello",2)
+=RIGHT("hello")
+=RIGHT("hello",0)
+=RIGHT("hello",10)
+=RIGHT("hello",-1)
+=RIGHT(1.5,2)
+=FIND("l","hello")
+=FIND("L","hello")
+=FIND("l","hello",4)
+=FIND("","hello")
+=FIND("","hello",3)
+=FIND("z","hello")
+=FIND("l","hello",0)
+=FIND("l","hello",6)
+=FIND("","hello",6)
+=FIND("","hello",7)
+=FIND("é","café")
+=FIND("e","café")
+=REPLACE("hello",2,3,"XY")
+=REPLACE("hello",1,0,"a")
+=REPLACE("hello",6,1,"!")
+=REPLACE("hello",7,1,"!")
+=REPLACE("hello",0,1,"x")
+=REPLACE("hello",2,-1,"x")
+=REPLACE("hello",2,100,"")
+=REPLACE(12345,2,2,0)
+=SUBSTITUTE("banana","a","o")
+=SUBSTITUTE("banana","a","o",2)
+=SUBSTITUTE("banana","A","o")
+=SUBSTITUTE("banana","","o")
+=SUBSTITUTE("banana","a","o",0)
+=SUBSTITUTE("banana","a","o",9)
+=SUBSTITUTE("aaa","aa","b")
+=SUBSTITUTE(1234,2,9)
+=SUBSTITUTE("banana","a","o",2.9)
+=CODE("A")
+=CODE("abc")
+=CODE("")
+=CODE("é")
+=CODE(1)
+=CODE(TRUE)
+=CHAR(65)
+=CHAR(1)
+=CHAR(0)
+=CHAR(255)
+=CHAR(256)
+=CHAR(65.9)
+=CHAR(-1)
+=CHAR(142)
+=LOWER("ÉCOLE Abc")
+=UPPER("école abc")
+=PROPER("hello WORLD foo-bar 2nd o'neil")
+=PROPER("élan école")
+=PROPER("")
+=UPPER(1.5)
+=LOWER(TRUE)
+=EXACT("a","A")
+=EXACT("a","a")
+=EXACT("é","e")
+=EXACT(1,"1")
+=EXACT("","")
+=TRIM("  a   b  ")
+=TRIM("")
+=TRIM("a")
+=TRIM(CHAR(9)&" a")
+=CLEAN("a"&CHAR(9)&"b"&CHAR(13))
+=CLEAN(CHAR(31)&"x"&CHAR(127)&CHAR(128))
+=CLEAN("abc")
+=T("x")
+=T(1)
+=T(TRUE)
+=T(D1)
+=T(D2)
+=T(D4)
+=T(D5)
+=N(5)
+=N("5")
+=N(TRUE)
+=N(D1)
+=N(D2)
+=N(D3)
+=N(D4)
+=N(D5)
