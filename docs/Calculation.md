@@ -15,11 +15,13 @@ recalculation instead (its state word 0x018 set to 1, `recalc 1` in the formula 
 formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on formulas that are not waiting.
 
 Besides formulas written to test one function, random formulas nesting the functions in one another, of every type
-and with arguments of the wrong type among them, were built from fixed seeds: 1,800 of the 1.00 functions calculated
-by Excel 1.00 (`tests/Data/calc-random-1.00.txt`, `calc-random-s2-1.00.txt` and `calc-random-s3-1.00.txt`; the
-`Calc Random` samples) and 593 of the 1.5 functions calculated by Excel 1.5 (`calc-random-1.5.txt`). `ExcelCalculator`
+and with arguments of the wrong type among them, were built from fixed seeds: 2,400 of the 1.00 functions calculated
+by Excel 1.00 (`tests/Data/calc-random-1.00.txt` and `calc-random-s2-1.00.txt` to `calc-random-s4-1.00.txt`; the
+`Calc Random` samples) and 1,178 of the 1.5 functions calculated by Excel 1.5 (`calc-random-1.5.txt`,
+`calc-random-s16-1.5.txt`). `ExcelCalculator`
 gives every one as Excel did but four lookups that read memory (Excel bugs); those it did not at first led to the
-rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0 and powers of negative zero below.
+rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, powers of negative zero, `SEARCH` and
+`LOG` below.
 
 ## Numbers
 
@@ -1127,8 +1129,8 @@ on opening, and `IS Functions`):
 * `T` gives text as it is and anything else empty text, `N` a number as it is, TRUE 1 and anything else 0; both pass
   an error, and take a reference's first cell. `DATEVALUE` gives a typed date's day and `TIMEVALUE` its fraction of a
   day (Text and conversion, above).
-* `LOG(x)` is `LOG10`; `LOG(x, base)` is LN x / LN base, so `LOG(1000,10)` is one unit low; x or base not above 0 is
-  #NUM! (x first), and a base of 0 or 1 #DIV/0!. `TRUNC` keeps the sign of zero (`TRUNC(-0.5)` is −0). `FACT(n)`
+* `LOG(x)` is `LOG10`; `LOG(x, base)` is LN x / LN base, so `LOG(1000,10)` is one unit low; a base of 0 or 1 is
+  #DIV/0! whatever x is (`LOG(-1,1)`), and otherwise x or base not above 0 #NUM! (`Search Log`). `TRUNC` keeps the sign of zero (`TRUNC(-0.5)` is −0). `FACT(n)`
   multiplies n × (n − 1) × … × 2 in that order (`FACT(25)` one unit below the product taken upwards), #NUM! for a
   negative n or past 170.
 * `MDETERM`, `MINVERSE` and `MMULT` (`4b.00` in 1.5) take areas or arrays of numbers only; anything else, a single
@@ -1177,7 +1179,10 @@ on opening, and `IS Functions`):
   is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
   is a range or array in an array formula takes every branch (Arrays, above).
-* `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case.
+* `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case. `SEARCH`'s start (1 left out) must be a character
+  of the text, so `SEARCH("","abc",3)` is 3 but `SEARCH("","abc",4)` and `SEARCH("","")` are #VALUE! (`Search
+  Empty`, the same in 1.5). `?` and `*` are wildcards, as in a criterion: `SEARCH("*","abc",2)` is 2,
+  `SEARCH("b?d","abxbcd")` 4 and `SEARCH("a*d","abc")` #VALUE! (`Search Wildcards`).
 
 ## Lookups
 

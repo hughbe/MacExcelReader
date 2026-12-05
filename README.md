@@ -234,12 +234,13 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 ## Limitations
 
 - **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the formulas Excel
-  calculated in the samples, 6,971 of 7,197 come out bit for bit, every function of Excel 1.00 and 1.5, array formula, table, link to another
-  document and function macro all but a handful (RAND from Excel's own generator, NOW from a clock you can set, linked documents
-  from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
+  calculated in the samples, 12,668 of 12,696 come out bit for bit, 3,578 random ones among them, and the other 28
+  are Excel's own bugs (lookups that read memory, a byte TEXT leaves on the stack, PPMT, SORT) but one. It works out every function of Excel 1.00 and 1.5, array formula, table, link to
+  another document and function macro (RAND from Excel's own generator, NOW from a clock you can set, linked
+  documents from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
   DEFINE.NAME, the editing and formatting commands, FONT, COLUMN.WIDTH, PASTE.SPECIAL, DATA.SERIES, CREATE.NAMES, SORT, TABLE, FORMULA.GOTO,
   FORMULA.FIND, the database, file, window and print commands (but PRINT and PRINTER.SETUP), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
-  1.5's loops and GET.CELL, GET.DOCUMENT, REFTEXT, TEXTREF and INDIRECT so far), and a few rules still differ (`tests/Data/calc-differences.txt`). Set
+  1.5's loops and GET.CELL, GET.DOCUMENT, REFTEXT, TEXTREF and INDIRECT so far), and the differences are listed in `tests/Data/calc-differences.txt`. Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.
 - **Formulas from pre-release builds.** Of the 1,282 formulas in Microsoft's samples, 1,243 recompile to the

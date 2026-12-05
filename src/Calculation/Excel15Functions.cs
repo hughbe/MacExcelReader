@@ -318,16 +318,17 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        // ln x first, so LOG(0,10) and LOG(10,-2) are #NUM!; a base of 0 or 1 then divides by zero.
+        // A base of 0 or 1 divides by zero whatever x is (LOG(-1,1) is #DIV/0!); otherwise x or the base not above 0 is
+        // #NUM! (LOG(0,10), LOG(10,-2); `Search Log`).
+        if (logBase is 0 or 1)
+        {
+            return Operand.Of(ExcelError.DivideByZero);
+        }
+
         double numerator = ExcelMath.Ln(ref arithmetic, x);
         if (arithmetic.Failed)
         {
             return Settle(e, numerator);
-        }
-
-        if (logBase == 0)
-        {
-            return Operand.Of(ExcelError.DivideByZero);
         }
 
         double denominator = ExcelMath.Ln(ref arithmetic, logBase);

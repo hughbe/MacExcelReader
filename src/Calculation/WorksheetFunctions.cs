@@ -664,9 +664,24 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
+        // The start must be a character of the text, so SEARCH("","abc",4) and SEARCH("","") are #VALUE! (`Search Empty`).
         int s = (int)Math.Truncate(start);
-        if (s < 1 || s > within.Length + 1)
+        if (s < 1 || s > within.Length)
         {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        // ? and * are wildcards, as in a criterion: SEARCH("*","abc") is 1 and SEARCH("?c","abc") 2 (`Search Empty`).
+        if (find.AsSpan().IndexOfAny('?', '*') >= 0)
+        {
+            for (int i = s - 1; i < within.Length; i++)
+            {
+                if (WildcardMatch(within[i..], find, prefix: true))
+                {
+                    return Operand.Of(i + 1);
+                }
+            }
+
             return Operand.Of(ExcelError.Value);
         }
 
