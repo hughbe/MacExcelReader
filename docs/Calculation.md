@@ -14,10 +14,12 @@ of its record so that Excel 1.00 puts it on the list of formulas waiting to be r
 recalculation instead (its state word 0x018 set to 1, `recalc 1` in the formula list) works as well (`Calc 3`). Two things that do not work: a macro sheet, whose
 formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on formulas that are not waiting.
 
-Besides formulas written to test one function, 600 random formulas nesting the 1.00 functions in one another, of
-every type and with arguments of the wrong type among them, were built from a fixed seed (`tests/Data/calc-random-1.00.txt`,
-the `Calc Random` samples). `ExcelCalculator` gives every one of them as Excel 1.00 did; the 16 it did not at first led
-to the rules on lookups, `AND` and `OR`, `TEXT`, `NPV` and overflow below.
+Besides formulas written to test one function, random formulas nesting the functions in one another, of every type
+and with arguments of the wrong type among them, were built from fixed seeds: 1,800 of the 1.00 functions calculated
+by Excel 1.00 (`tests/Data/calc-random-1.00.txt`, `calc-random-s2-1.00.txt` and `calc-random-s3-1.00.txt`; the
+`Calc Random` samples) and 593 of the 1.5 functions calculated by Excel 1.5 (`calc-random-1.5.txt`). `ExcelCalculator`
+gives every one as Excel did but four lookups that read memory (Excel bugs); those it did not at first led to the
+rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0 and powers of negative zero below.
 
 ## Numbers
 
@@ -29,7 +31,9 @@ to the rules on lookups, `AND` and `OR`, `TEXT`, `NPV` and overflow below.
   works out any other as exp(|y|·ln x), a negative x then being #NUM!; a negative power is the reciprocal of the
   positive one, or 0 where that overflowed. So `2^0.5*2^0.5` is 1.9999999999999996, `SQRT(2)` (one low, below)
   squared, where a correctly rounded power gives 2.0000000000000004; `(-2)^2` is exactly 4 and `2^-1074` is 0. `0^0`
-  and a negative number to a fractional power are #NUM!. `-2^2` is 4 (the minus binds first) and `2^3^2` is 64 (left
+  and a negative number to a fractional power are #NUM!; only positive zero counts as zero there, so the negative
+  zero of a `-0` constant (Excel bugs) or of Excel 1.5's `TRUNC(-0.3)` gives `(-0)^0` 1, while `0*-1` is positive
+  zero and `(0*-1)^0` #NUM! (`Index Zero`, the same in 1.00, 1.04 and 1.5). `-2^2` is 4 (the minus binds first) and `2^3^2` is 64 (left
   to right).
 * No result is outside the normal double range: overflow (`2^1023*2`, `1E308*10`, `EXP(710)`) is #NUM!, and
   underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!. The error is the result
@@ -1223,7 +1227,9 @@ as 1.03), the same in every release but for `MATCH`:
 
 * An operator returns the error of its first operand that has one: `1/0+NA()` is #DIV/0! and `NA()+1/0` is #N/A.
 * `COUNT(1,"a",TRUE,1/0)` is 2: it counts the number and TRUE.
-* `INDEX` outside its array is #REF!; `IRR` that does not converge is #NUM!; `STDEV` of one value is #DIV/0!.
+* `INDEX` outside its array is #REF!; a row or column of 0 is every row or column, in every release: `INDEX(D1:E4,0,2)`
+  is the reference E1:E4 (`ROWS` 4, `SUM` its numbers, as a value the cell in the formula's row or #VALUE!) and
+  `INDEX({1,2;3,4},0,2)` the array {2;4} (`Index Zero`); `IRR` that does not converge is #NUM!; `STDEV` of one value is #DIV/0!.
 
 ## Recalculation and iteration
 

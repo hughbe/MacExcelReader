@@ -181,7 +181,9 @@ internal struct ExcelArithmetic
         else if (Math.Floor(a) == a && a <= int.MaxValue)
         {
             int n = (int)a;
-            if (x == 0 && n == 0)
+            // Only positive zero to the power 0 is #NUM!: the negative zero a folded -0 constant or Excel 1.5's TRUNC
+            // gives is not taken as zero, so (-0)^0 is 1, while 0*-1 is positive zero and (0*-1)^0 #NUM! (`Index Zero`).
+            if (n == 0 && BitConverter.DoubleToInt64Bits(x) == 0)
             {
                 Invalid = true;
                 return 0;

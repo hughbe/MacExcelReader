@@ -858,17 +858,38 @@ internal static partial class WorksheetFunctions
         {
             (r, c) = (1, r);
         }
-        else if (c == 0 && grid.Columns == 1)
-        {
-            c = 1;
-        }
 
-        if (r < 1 || c < 1 || r > grid.Rows || c > grid.Columns)
+        if (r < 0 || c < 0 || r > grid.Rows || c > grid.Columns)
         {
             return Operand.Of(ExcelError.Reference);
         }
 
-        return grid.Cell(r - 1, c - 1);
+        if (r > 0 && c > 0)
+        {
+            return grid.Cell(r - 1, c - 1);
+        }
+
+        // A row or column of 0 is every row or column: INDEX(D1:E4,0,2) is E1:E4 and INDEX({1,2;3,4},0,2) {2;4}, in every
+        // release (`Index Zero`).
+        int firstRow = r == 0 ? 0 : r - 1, rows = r == 0 ? grid.Rows : 1;
+        int firstColumn = c == 0 ? 0 : c - 1, columns = c == 0 ? grid.Columns : 1;
+        if (array.Kind == OperandKind.Reference)
+        {
+            var area = array.GetArea(0);
+            return Operand.Of(new CellArea(area.FirstRow + firstRow, area.FirstRow + firstRow + rows - 1,
+                area.FirstColumn + firstColumn, area.FirstColumn + firstColumn + columns - 1) { Source = area.Source });
+        }
+
+        var part = new ExcelValue[rows, columns];
+        for (int i = 0; i < rows; i++)
+        {
+            for (int j = 0; j < columns; j++)
+            {
+                part[i, j] = grid[firstRow + i, firstColumn + j];
+            }
+        }
+
+        return Operand.Of(part);
     }
 
     // The position of the last value not greater than the one looked up in a sorted vector, as LOOKUP, VLOOKUP and
