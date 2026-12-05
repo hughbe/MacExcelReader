@@ -80,12 +80,20 @@ internal sealed class ChartLayoutEngine
         int belowTitle = rect.Top;
         Legend(ref rect, area);
         int tick = Math.Min(rect.Height, rect.Width) / 70;
+        _hasSeries = !_document.SeriesOf(_chart).IsEmpty;
         if (_chart.Type == ChartType.Pie)
         {
             return LayOutPie(rect, area, top, left, tick, belowTitle);
         }
 
         AxisTitles(ref rect, area);
+        if (!_hasSeries)
+        {
+            // 37.08: a chart without series (an overlay's) plots in the room left (37.10).
+            return new ChartLayout(area, top, left, new ChartBox((short)rect.Bottom, (short)rect.Left, (short)rect.Height, (short)rect.Width),
+                (short)tick, 0, 0, (short)(Math.Max(belowTitle, rect.Top) - rect.Top));
+        }
+
         var provisional = rect;
         int valueSpaces = Count(category: false, provisional.Height, provisional.Width);
         int categorySpaces = Count(category: true, provisional.Height, provisional.Width);
@@ -291,6 +299,9 @@ internal sealed class ChartLayoutEngine
     private readonly (ChartText? Text, Extent Box, bool Beside, int Edge)[] _axisTitles = new (ChartText?, Extent, bool, int)[2];
     private (int Height, int Width, Rect Room)? _legend;
 
+    // Whether the last layout had series to plot.
+    private bool _hasSeries = true;
+
     /// <summary>
     /// Writes a layout from <see cref="LayOut"/> into the chart as Excel does when it draws it: the chart and plot
     /// areas, the margins, the gap above the plot area (37.03, 37.10), the tick lengths, where each axis's line stands
@@ -314,8 +325,17 @@ internal sealed class ChartLayoutEngine
             chart.ValueAxis.TickLabelsAt = (short)labels.Above;
         }
 
-        chart.CategoryAxis.LineAt = AxisLine(chart.CategoryAxis, categoryHere: true, vertical: !chart.IsBar, plot);
-        chart.ValueAxis.LineAt = AxisLine(chart.ValueAxis, categoryHere: false, vertical: chart.IsBar, plot);
+        if (_hasSeries)
+        {
+            chart.CategoryAxis.LineAt = AxisLine(chart.CategoryAxis, categoryHere: true, vertical: !chart.IsBar, plot);
+            chart.ValueAxis.LineAt = AxisLine(chart.ValueAxis, categoryHere: false, vertical: chart.IsBar, plot);
+        }
+        else if (chart.Type != ChartType.Pie)
+        {
+            // 37.08 clears the tick labels' places of a chart without series and draws no axes.
+            chart.CategoryAxis.TickLabelsAt = 0;
+            chart.ValueAxis.TickLabelsAt = 0;
+        }
         var area = layout.ChartArea;
         foreach (var text in chart.Texts)
         {
@@ -428,10 +448,10 @@ internal sealed class ChartLayoutEngine
     // 23/25 of its height, centred.
     private (ChartBox Area, int Top, int Left) GetChartArea()
     {
-        var box = _chart.ChartArea.Box;
+        var box = AreaChart.ChartArea.Box;
         if (box.Height > 0 && box.Width > 0)
         {
-            var (top, left) = _chart.DrawingMargins;
+            var (top, left) = AreaChart.DrawingMargins;
             return (box, top, left);
         }
 
@@ -468,14 +488,19 @@ internal sealed class ChartLayoutEngine
         Shrink(ref rect, area, down, vertical: true, highSide: false);
     }
 
-    private void Border(ref Rect rect, ChartBox area) => Border(_chart.ChartArea, ref rect, area);
+    private void Border(ref Rect rect, ChartBox area) => Border(AreaChart.ChartArea, ref rect, area);
+
+    // 37.00: an overlay is laid out in the main chart's area, with its border, shadow and margins, under the main chart's
+    // title and beside its axis titles, placed as the main chart's bar setting places them (37.07, 37.05).
+    private Chart AreaChart => _document.OverlayChart == _chart ? _document.MainChart : _chart;
 
     // 37.07: the title, laid out four-fifths of the chart area wide, takes its box and 5% of the chart area's height
-    // off the top. With no title text of its own, a chart of one named series is titled with the series' name.
+    // off the top. With no title text of its own, a chart of one named series is titled with the series' name, but not
+    // when an overlay holds series too.
     private void Title(ref Rect rect, ChartBox area)
     {
         ChartText? title = null;
-        foreach (var text in _chart.Texts)
+        foreach (var text in AreaChart.Texts)
         {
             if (text.Kind == ChartTextKind.ChartTitle)
             {
@@ -493,8 +518,9 @@ internal sealed class ChartLayoutEngine
         }
         else
         {
-            var series = _document.SeriesOf(_chart);
-            if (series.Length != 1 || series[0].Name.Length == 0)
+            // 37.07: the main chart's one series, in the overlay's pass too, and none in the overlay (33.0c).
+            var series = _document.SeriesOf(_document.MainChart);
+            if (series.Length != 1 || series[0].Name.Length == 0 || _document.OverlayChart is { } overlay && _document.SeriesOf(overlay).Length > 0)
             {
                 return;
             }
@@ -523,6 +549,19 @@ internal sealed class ChartLayoutEngine
     // the right and the top; a corner legend more than half the chart area high goes on the right.
     private void Legend(ref Rect rect, ChartBox area)
     {
+        if (_document.OverlayChart == _chart)
+        {
+            // 57.03, 57.04: an overlay's pass takes the room of the main chart's legend.
+            var main = new ChartLayoutEngine(_document, _document.MainChart, _fonts, _version, _device);
+            main.Legend(ref rect, area);
+            if (_chart.HasLegend)
+            {
+                _legend = main._legend;
+            }
+
+            return;
+        }
+
         if (!_chart.HasLegend || !HasAnySeries())
         {
             return;
@@ -711,14 +750,14 @@ internal sealed class ChartLayoutEngine
     // Vertical text swaps the widths.
     private void AxisTitles(ref Rect rect, ChartBox area)
     {
-        AxisTitle(ref rect, area, ChartTextKind.CategoryAxisTitle, beside: _chart.IsBar);
-        AxisTitle(ref rect, area, ChartTextKind.ValueAxisTitle, beside: !_chart.IsBar);
+        AxisTitle(ref rect, area, ChartTextKind.CategoryAxisTitle, beside: AreaChart.IsBar);
+        AxisTitle(ref rect, area, ChartTextKind.ValueAxisTitle, beside: !AreaChart.IsBar);
     }
 
     private void AxisTitle(ref Rect rect, ChartBox area, ChartTextKind kind, bool beside)
     {
         ChartText? title = null;
-        foreach (var text in _chart.Texts)
+        foreach (var text in AreaChart.Texts)
         {
             if (text.Kind == kind)
             {

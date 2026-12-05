@@ -3774,8 +3774,7 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        return document.Series.Count > 0 && document.OverlayChart is null
-            && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
+        return document.Series.Count > 0 && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
     }));
 
     private static bool IsLayoutNotScreens(string path)
@@ -4029,7 +4028,7 @@ public class ExperimentTests
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
     {
         var document = ChartDocument.Load(SampleFile(path));
-        return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
+        return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0
             && SampleRelease(path) != "1.00"
             && !s_layoutNeedsSource.Contains(Path.GetFileName(path)) && !IsLayoutNotScreens(path);
     }));

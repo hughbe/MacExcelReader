@@ -753,6 +753,11 @@ public sealed class ChartAreaFormat
     /// <summary>Gets or sets whether a text box sizes itself automatically (bit 14 of the word at offset 6).</summary>
     public bool AutomaticSize { get => (GetWord(6) & 0x4000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x4000 : GetWord(6) & ~0x4000)); }
 
+    // 37.00: the whole format, as Excel gives an overlay the main chart's area.
+    internal void CopyFrom(ChartAreaFormat other) => other._data.AsSpan(other._offset, Size).CopyTo(_data.AsSpan(_offset, Size));
+
+    private const int Size = 16;
+
     /// <summary>Gets or sets the box in twips, as Excel last laid it out when it drew the chart.</summary>
     public ChartBox Box
     {

@@ -553,12 +553,13 @@ public sealed class ChartDocument
     /// drawn, the default 15/16 of the drawing's width by 23/25 of its height): the border, the title, the tick
     /// length, the legend, the axis titles, how many tick labels fit, and the plot area left when the labels have
     /// taken their room. The labels are measured from the scales as they are;
-    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. An overlay's own layout is not covered.
+    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. With an overlay, both charts are laid out and plot where
+    /// their plot areas overlap (<c>37.00</c>, <c>37.31</c>).
     /// </summary>
     /// <param name="chart">The main or overlay chart.</param>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="version">The release laying it out: an automatic title is Geneva 10 from 1.03 on, Geneva 9 in 1.00.</param>
-    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => new ChartLayoutEngine(this, chart, fonts, version).LayOut();
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => LayOut(chart, fonts, version, ChartDevice.Screen);
 
     /// <summary>
     /// Lays a chart out as Excel 1.00 draws it for the printer (docs/Display.md, "Printing a chart"): as
@@ -573,7 +574,7 @@ public sealed class ChartDocument
     public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
     {
         ArgumentNullException.ThrowIfNull(printing);
-        return new ChartLayoutEngine(this, chart, fonts, version, printing.Device).LayOut();
+        return LayOut(chart, fonts, version, printing.Device);
     }
 
     /// <summary>
@@ -589,7 +590,29 @@ public sealed class ChartDocument
     public ChartLayout LayOutAfterCopyAsPrinted(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
     {
         ArgumentNullException.ThrowIfNull(printing);
-        return new ChartLayoutEngine(this, chart, fonts, version, printing.DeviceAfterCopy).LayOut();
+        return LayOut(chart, fonts, version, printing.DeviceAfterCopy);
+    }
+
+    // 37.00: with an overlay, Excel lays the overlay out in the main chart's area, then the main chart, and 37.31 gives
+    // both the plot area where their own overlap (37.32, 37.33).
+    private ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version, ChartDevice device)
+    {
+        var layout = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+        if (OverlayChart is not { } overlay)
+        {
+            return layout;
+        }
+
+        var other = new ChartLayoutEngine(this, chart == overlay ? MainChart : overlay, fonts, version, device).LayOut();
+        return layout with { PlotArea = Overlap(layout.PlotArea, other.PlotArea) };
+    }
+
+    // 37.32, 37.33: the edges nearer the middle of two plot areas, each way.
+    private static ChartBox Overlap(ChartBox a, ChartBox b)
+    {
+        int top = Math.Max(a.Top, b.Top), left = Math.Max(a.Left, b.Left);
+        int height = Math.Min(a.Top + a.Height, b.Top + b.Height) - top, width = Math.Min(a.Left + a.Width, b.Left + b.Width) - left;
+        return new ChartBox((short)top, (short)left, (short)height, (short)width);
     }
 
     /// <summary>
@@ -648,24 +671,52 @@ public sealed class ChartDocument
     internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version)
     {
         UpdateSharedScales();
-        var chart = MainChart;
-        if (SeriesOf(chart).IsEmpty)
+        var main = MainChart;
+        if (SeriesOf(main).IsEmpty)
         {
             return;
         }
 
-        if (HasScales(chart))
+        // 37.00: an overlay takes the main chart's area and margins and is laid out first, then the main chart.
+        var overlay = OverlayChart;
+        if (overlay is not null)
         {
-            var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
-            UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
-            if (chart.XScale is not null)
-            {
-                UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
-            }
+            overlay.ChartArea.CopyFrom(main.ChartArea);
+            overlay.DrawingMargins = main.DrawingMargins;
         }
 
-        var engine = new ChartLayoutEngine(this, chart, fonts, version, device);
-        engine.Save(engine.LayOut());
+        ReadOnlySpan<Chart> charts = overlay is null ? [main] : [overlay, main];
+        Span<ChartLayout> layouts = new ChartLayout[charts.Length];
+        var engines = new ChartLayoutEngine[charts.Length];
+        for (int i = 0; i < charts.Length; i++)
+        {
+            var chart = charts[i];
+            if (HasScales(chart))
+            {
+                var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+                UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
+                if (chart.XScale is not null)
+                {
+                    UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
+                }
+            }
+
+            engines[i] = new ChartLayoutEngine(this, chart, fonts, version, device);
+            layouts[i] = engines[i].LayOut();
+        }
+
+        // 37.31: both charts plot in the plot area where their own overlap.
+        if (overlay is not null)
+        {
+            var plot = Overlap(layouts[0].PlotArea, layouts[1].PlotArea);
+            layouts[0] = layouts[0] with { PlotArea = plot };
+            layouts[1] = layouts[1] with { PlotArea = plot };
+        }
+
+        for (int i = 0; i < charts.Length; i++)
+        {
+            engines[i].Save(layouts[i]);
+        }
     }
 
     /// <summary>

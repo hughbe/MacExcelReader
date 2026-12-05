@@ -667,9 +667,19 @@ square in what is left, at least 2 pixels, in its middle (`56.03`). It saves the
 tick-label word and what came off the top in the value axis's (spec §16.5). A pie plots one series, its first
 (`37.13`), so a pie of three series is titled as a chart of one (`Main Pie Of Three Series`).
 
+**An overlay** (`37.00`) is laid out first, then the main chart. The overlay takes the main chart's area, with its
+border, shadow and margins, and in its pass the title, the axis titles and the legend are the main chart's: the
+title and its automatic title (one series in the main chart and none in the overlay, `33.0c`), the axis titles
+placed by the main chart's bar setting (`37.05`), the legend sized and its room taken from the main chart's
+(`57.03`, `57.04`). An overlay without series plots in the room left and keeps no tick-label places (`37.08`). Then
+both charts plot in the plot area where their own overlap, each edge the nearer the middle (`37.31`–`37.33`): an
+overlay's value axis on the right narrows the main chart, and an overlay pie's square cuts a column chart's plot area
+to it (`Overlay Chart Type 6`). A pie's labels' room is taken in a second pass (`37.03` with its pass flag set) and
+the plot areas overlapped again.
+
 Each step takes its room off one side (`37.0f`), but never leaves less than a quarter of the chart area's width or
 height; below the plot area the top first moves up as far as the chart area allows. Laid out this way, every chart
-Excel 1.00 saved without an overlay comes out with the plot area and tick length it saved: 745 charts, with titles,
+Excel 1.00 saved comes out with the plot area and tick length it saved, overlays among them: charts with titles,
 legends in every position and axis titles among them, and library charts Excel had not drawn before
 (`ChartDocument.LayOut`). Charts Excel 1.03 and 1.5 saved differ by a pixel or so in places: 1.03's value labels of
 fractions and its scatter X labels, 1.5's automatic titles and automatic axis titles.
@@ -687,10 +697,10 @@ the room's foot. The legend (`57.04`, `57.05`) stands in the room it took: at th
 with its foot 20 twips and its shadow up; at the top centred across it at its top; in the corner or on the right at the
 room's top, its shadow and 20 twips in from the room's right edge. Then a legend at the top or bottom no wider than
 the plot area is centred across the plot area, and one on the right no taller than it is centred on it up and down;
-the box is kept within the chart area. Laid out and written back so, all 351 charts Excel 1.00 saved without an
-overlay, pies among them, come out byte for byte as saved (`ChartDocument.UpdateLayout`,
-`UpdateLayout_SavesWhatExcelSaves`). The library leaves a chart without series as it is, and lays out only the main
-chart of one with an overlay.
+the box is kept within the chart area. Laid out and written back so, all 406 charts Excel 1.00 saved, pies and 55
+with overlays among them, come out byte for byte as saved (`ChartDocument.UpdateLayout`,
+`UpdateLayout_SavesWhatExcelSaves`). An overlay's axis lines are worked out only when it has series. The library
+leaves a chart without series as it is.
 
 ## Drawing a chart
 

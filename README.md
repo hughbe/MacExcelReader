@@ -52,7 +52,7 @@ The library targets .NET 9 and has no dependencies.
   prints with and the one COPY.CHART(2) leaves behind. `ChartRenderer.GetPrintedPicture` records the chart as the
   QuickDraw picture COPY.CHART(2) copies, byte for byte as Excel's, pies, areas and markers included, and
   `GetPrintedPage` the page it prints; `UpdateLayout` writes back what drawing a chart leaves, which gives back all
-  351 charts Excel 1.00 saved without an overlay, pies among them, byte for byte.
+  406 charts Excel 1.00 saved, pies and overlays among them, byte for byte.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
