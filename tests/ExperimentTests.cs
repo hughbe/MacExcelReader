@@ -3378,6 +3378,44 @@ public class ExperimentTests
         Assert.True(ran);
     }
 
+    [Fact]
+    public void PrintMacro_HandsTheHostExcelsPages()
+    {
+        // Excel 1.5 ran Go (tests/Data/print-macro.txt) on PW, three pages: PRINT previewed every page, then pages 2 to
+        // 3, then pages 5 to 9, which brought up nothing, each giving TRUE. The pictures of pages 1 to 3 are Excel's,
+        // cut out of the Mac's memory as each preview came up. The runner hands its host the same pages, byte for byte.
+        ExcelDocument Input(string name) => ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Print Macro", name + " Input")));
+        var macros = Input("PM");
+        var excel = Load("Excel 1.5/Print Macro/PM saved");
+        var jobs = new List<(ExcelPrintJob Job, byte[][] Pictures)>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = Input("PW"),
+            DocumentResolver = name => name == "PM saved" ? macros : null,
+            WriteFile = (_, _) => true,
+            Print = job => jobs.Add((job, [.. job.Pages.Select(job.GetPicture)])),
+        };
+        runner.Windows.AddRange(["PW", "PM saved", "Driver"]);
+        Assert.True(runner.Run("Go"));
+
+        foreach (string cell in new[] { "Y1", "Y2", "Y3" })
+        {
+            Assert.Equal(excel.Cells[cell].Value.ToString(), runner.GetMacroValue(ExcelCellAddress.Parse(cell)).ToString());
+        }
+
+        Assert.Equal([[1, 2, 3], [2, 3]], jobs.Select(job => job.Job.Pages.Select(page => page.Number).ToArray()));
+        foreach (var (job, pictures) in jobs)
+        {
+            Assert.True(job.Preview);
+            Assert.Equal((1, false, "PW"), (job.Copies, job.ManualFeed, job.Title));
+            for (int i = 0; i < pictures.Length; i++)
+            {
+                var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", $"Print Macro {job.Pages[i].Number} 1.5.pict"));
+                Assert.Equal(expected, pictures[i]);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

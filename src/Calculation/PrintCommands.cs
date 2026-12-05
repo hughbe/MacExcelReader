@@ -308,16 +308,19 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// PRINT(range, from, to, copies, feed) (51.07 in 1.00): range 1 all pages or 2 from page to page (1 and 9999 when
-    /// left out, to not before from), up to 32767 copies, and feed 1 or 2, each a number taken as a word; from and to
-    /// are looked at only for a range of pages. Excel 1.5 (58.07) takes PRINT(range, from, to, copies, draft, preview,
-    /// what, color, feed): a logical fifth argument is passed over (a number there is the feed, as in 1.00), the
-    /// preview and color are logical values, and what is not looked at. One out of range gives #VALUE!. Printing gives a
-    /// document without Page Setup's settings the defaults, as PAGE.SETUP does, and TRUE (`Print Commands`). The runner
-    /// prints nothing, and does not carry out a print preview or printing a chart.
+    /// left out, to not before from), up to 32767 copies, and feed 1 (continuous) or 2 (cut sheets, fed by hand), each a
+    /// number taken as a word; from and to are looked at only for a range of pages, and a feed left out is the last
+    /// PRINT's. Excel 1.5 (58.07) takes PRINT(range, from, to, copies, draft, preview, what, color, feed): a logical
+    /// fifth argument is passed over (a number there is the feed, as in 1.00), the preview and color are logical values,
+    /// and what is not looked at. One out of range gives #VALUE!. Printing gives a document without Page Setup's
+    /// settings the defaults, as PAGE.SETUP does, and TRUE (`Print Commands`). The pages, every one for each copy, go to
+    /// the host's Print as Excel draws them (`51.18`, `51.1c`; `Print Macro`); nothing comes up when the range is past
+    /// the last page. The runner does not print or preview a chart.
     /// </summary>
     private Operand Print(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        const int AllPages = 1, PageRange = 2, FirstPage = 1, LastPage = 9999, MostPages = short.MaxValue, Feeds = 2;
+        const int AllPages = 1, PageRange = 2, FirstPage = 1, LastPage = 9999, MostPages = short.MaxValue;
+        const int Continuous = 1, CutSheets = 2;
         var (rangeArgument, fromArgument, toArgument, copiesArgument, feedOrDraftArgument, previewArgument, _, _, feedArgument) = arguments;
         foreach (var argument in arguments)
         {
@@ -332,21 +335,25 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (range == PageRange && (!TryWord(e, fromArgument, FirstPage, 0, MostPages, out int from)
-            || !TryWord(e, toArgument, LastPage, 0, MostPages, out int to) || to < from))
+        int from = FirstPage, to = LastPage;
+        if (range == PageRange && (!TryWord(e, fromArgument, FirstPage, 0, MostPages, out from)
+            || !TryWord(e, toArgument, LastPage, 0, MostPages, out to) || to < from))
         {
             return Operand.Of(ExcelError.Value);
         }
 
+        int lastFeed = Runner.ManualFeed ? CutSheets : Continuous;
         bool feedIsDraft = Runner.Version >= ExcelVersion.Excel150 && e.ToValue(feedOrDraftArgument).Kind == ExcelValueKind.Boolean;
-        if (!TryWord(e, copiesArgument, 1, 0, MostPages, out _)
-            || !feedIsDraft && !TryWord(e, feedOrDraftArgument, 1, 1, Feeds, out _)
-            || !TryWord(e, feedArgument, 1, 1, Feeds, out _))
+        int feed = lastFeed;
+        if (!TryWord(e, copiesArgument, 1, 0, MostPages, out int copies)
+            || !feedIsDraft && !TryWord(e, feedOrDraftArgument, lastFeed, Continuous, CutSheets, out feed)
+            || !TryWord(e, feedArgument, feed, Continuous, CutSheets, out feed))
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool preview, out _) && preview)
+        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool previewing, out _) && previewing;
+        if (active is null)
         {
             return Operand.Missing;
         }
@@ -358,6 +365,20 @@ internal sealed partial class CommandSession
             setup.UpdatePrintableArea();
             document.PrintSetup = setup;
             Runner.Changed.Add(document);
+        }
+
+        Runner.ManualFeed = feed == CutSheets;
+        if (Runner.Print is { } print)
+        {
+            // Excel prints the pages numbered from the first to the last asked for, of those the sheet has (`51.1c`).
+            var layout = new Rendering.ExcelPrintLayout(document, 0, Runner.Version);
+            var pages = layout.Paginate();
+            pages.RemoveAll(page => page.Number < from || page.Number > to);
+            if (pages.Count > 0)
+            {
+                string title = Runner.Windows.Count > 0 ? Runner.Windows[0] : document.Kind == ExcelDocumentKind.MacroSheet ? "Macro1" : "Worksheet1";
+                print(new ExcelPrintJob(document, layout, pages, title, e.LocalNow, copies, Runner.ManualFeed, preview));
+            }
         }
 
         return Operand.Of(true);

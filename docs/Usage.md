@@ -427,6 +427,12 @@ runner.Mac.DocumentFolder = name => "Test";
 runner.Mac.ListFolder = folder => folder is "" ? [new("Budget"), new("Old", IsFolder: true)] : null;   // FILES (1.5)
 runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;                              // DIRECTORY (1.5)
 runner.Printer = workspace.Printer;                        // PRINTER.SETUP's choice, from a workspace; Default otherwise
+runner.Print = job =>                                      // PRINT: the pages in range, each copy in turn
+{
+    for (int copy = 0; copy < job.Copies; copy++)
+        foreach (ExcelPrintPage page in job.Pages)
+            Send(job.GetPicture(page));                     // the page's QuickDraw picture, as Excel draws it
+};                                                         // job.Preview: Excel 1.5's preview argument
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
 Console.WriteLine(runner.ActiveCell);
 ExcelValue total = runner.GetMacroValue(ExcelCellAddress.Parse("Y1"));   // a macro cell's last result or SET.VALUE

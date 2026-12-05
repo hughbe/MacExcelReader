@@ -284,4 +284,22 @@ public class MacroRunnerTests
         Assert.False(runner.Run("Go"));
         Assert.Equal("before", sheet.Cells["B1"].Value.ToString());
     }
+
+    [Fact]
+    public void Print_HandsTheHostThePagesInRange()
+    {
+        // PRINT prints the pages from its first to its last that the sheet has, every one for each copy, and a feed left
+        // out is the last PRINT's (51.07, 51.1c in 1.00). Three pages of 48 rows here; pages 4 to 9 print nothing.
+        var (runner, sheet) = Build("=PRINT(2,2,3,2,2)", "=PRINT(1)", "=PRINT(1,,,1,1)", "=PRINT(2,4,9)", "=RETURN()");
+        sheet.Cells["A60"].SetText("second");
+        sheet.Cells["A110"].SetText("third");
+        var jobs = new List<ExcelPrintJob>();
+        runner.Print = jobs.Add;
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(
+            [([2, 3], 2, true), ([1, 2, 3], 1, true), ([1, 2, 3], 1, false)],
+            jobs.Select(job => (job.Pages.Select(page => page.Number).ToArray(), job.Copies, job.ManualFeed)));
+        Assert.All(jobs, job => Assert.False(job.Preview));
+        Assert.Equal(Rendering.ExcelPrintPreview.GetPagePicture(sheet, 2, new() { Title = "Worksheet1", Time = jobs[0].Time }), jobs[0].GetPicture(jobs[0].Pages[0]));
+    }
 }

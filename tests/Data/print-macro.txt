@@ -1,0 +1,23 @@
+# PRINT with its preview argument TRUE, run by Excel 1.5 on PW, a worksheet of three pages: every page, pages 2 to 3,
+# and pages 5 to 9 of the three, each preview captured page by page and closed with Cancel (excel-test run --memory
+# --capture-modal "Preview: Page 1=..." and so on; the Print Macro folder: PM saved). Driver opened PM and PW, then
+# ran =RUN("'PM saved'!Go") on PW. The macro sheet:
+external !
+name Go =$C$1 command g
+cell C1 =SET.VALUE(Y1,PRINT(1,,,1,FALSE,TRUE))
+cell C2 =SET.VALUE(Y2,PRINT(2,2,3,1,FALSE,TRUE))
+cell C3 =ACTIVATE("PM saved")
+cell C4 =SAVE()
+cell C5 =ACTIVATE("PW")
+cell C6 =SET.VALUE(Y3,PRINT(2,5,9,1,FALSE,TRUE))
+cell C7 =ACTIVATE("PM saved")
+cell C8 =SAVE()
+cell C9 =ACTIVATE("PW")
+cell C10 =RETURN()
+# The worksheet, PW:
+# value A1 first
+# value B2 1
+# value A60 second
+# value B61 2
+# value A110 third
+# value B111 3

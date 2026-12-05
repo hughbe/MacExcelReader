@@ -1047,6 +1047,16 @@ case but for the printer driver's version in a new print record, docs/Display.md
   a logical fifth argument is passed over and a number there is the feed, as in 1.00; the preview and color are
   logical values, `what` is not looked at, and the ninth is the feed again. Printing gives a document without a print
   record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`).
+  * The arguments go into the print record's job (first and last page, copies, and feed 1 continuous or 2 cut sheets),
+    and a feed left out is the last PRINT's. Excel prints every copy in turn, each the pages numbered from the first
+    to the last asked for of those the sheet has (`51.18`, `51.1c`), and with cut sheets asks for each sheet before its
+    page. Each page is drawn as Print Preview records it (Display, "Printing and Print Preview").
+  * Excel 1.5's preview argument shows the same pages in Print Preview instead: `PRINT(1,,,1,FALSE,TRUE)` pages 1 to
+    3 of three, `PRINT(2,2,3,1,FALSE,TRUE)` from "Preview: Page 2" to 3, and a range past the last page, pages 5 to 9,
+    nothing at all; each gives TRUE, closed with Cancel. The pictures in Excel's memory were the library's byte for
+    byte (`Print Macro`).
+  * The runner hands the pages to the host's `Print` as an `ExcelPrintJob`: the pages, copies, feed, whether it is a
+    preview, and each page's picture. A range with no pages hands nothing.
 
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
@@ -1403,5 +1413,4 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* The runner does not print: PRINT gives what Excel gives without printing, and does not carry out a print preview
-  or printing a chart.
+* The runner does not print or preview a chart: how Excel lays out a chart drawn for printing is open (Display).

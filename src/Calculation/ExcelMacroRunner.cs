@@ -257,6 +257,15 @@ public sealed class ExcelMacroRunner
     public Func<string, ExcelValueTypes, string, string?>? Input { get; set; }
 
     /// <summary>
+    /// Gets or sets what prints a macro's PRINT: given the job, the pages Excel prints and their pictures, or with
+    /// Excel 1.5's preview argument the pages it shows in Print Preview. Without it PRINT prints nothing and gives TRUE.
+    /// </summary>
+    public Action<ExcelPrintJob>? Print { get; set; }
+
+    // Whether the paper is fed by hand: the last PRINT's feed, which the next one takes when it leaves its feed out.
+    internal bool ManualFeed { get; set; }
+
+    /// <summary>
     /// Gets or sets what answers Excel 1.5's DIALOG.BOX(table): given the dialog, whose items the host changes as someone
     /// at it would, the <see cref="ExcelDialogItem.Position"/> of the button that closes it, or null to close it as
     /// Cancel does. Without it DIALOG.BOX is not carried out.
