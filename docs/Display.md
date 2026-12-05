@@ -878,6 +878,13 @@ captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixe
 
 ## Open questions
 
+* How Excel lays out a chart it draws as printed. COPY.CHART(2), as shown when printed, leaves the chart with that
+  drawing's plot area, 2949 × 5137 twips where the screen's is 2773 × 5061 in the same chart area, and COPY.CHART(1)
+  the screen's (`Copy Chart As Printed`, `Copy Chart As Shown`, Excel 1.00); the library lays out only the screen's.
+* How Excel formats value labels in format 63, which a new chart gives series whose values' formats differ
+  (docs/Calculation.md, "New charts"): it draws them wider than General, the plot area 15 pixels narrower in `Value
+  Formats` (labels 0 to 2 by 0.2) and 6 in `Mixed Value Formats`; the library lays them out in General.
+
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,

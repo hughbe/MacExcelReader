@@ -3426,18 +3426,37 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
         return chart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
-            && path.StartsWith("Excel 1.00", StringComparison.Ordinal);
+            && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !s_layoutNotScreens.Contains(Path.GetFileName(path));
     }));
 
     // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
     private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
+
+    // Charts whose saved layout is not the screen's the library lays out (docs/Display.md, open questions): the last
+    // drawn as printed, by COPY.CHART(2), and those whose values' formats differ (format 63), whose labels Excel draws
+    // wider than General's.
+    private static readonly HashSet<string> s_layoutNotScreens =
+        ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range", "Value Formats", "Mixed Value Formats"];
+
+    [Fact]
+    public void CopyChartAsPrinted_LeavesThePrintedLayout()
+    {
+        // Excel 1.00 drew a new chart for COPY.CHART(2), as shown when printed, and saved that drawing's plot area,
+        // taller and wider than the screen's; COPY.CHART(1), as shown on screen, left the screen's (`Copy Chart As
+        // Shown`, which LayOut_IsExcels covers).
+        var (shown, printed) = (ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Copy Chart As Shown")),
+            ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Copy Chart As Printed")));
+        Assert.Equal(new ChartBox(376, 356, 2773, 5061), shown.MainChart.PlotArea.Box);
+        Assert.Equal(new ChartBox(259, 280, 2949, 5137), printed.MainChart.PlotArea.Box);
+        Assert.Equal(shown.MainChart.ChartArea.Box, printed.MainChart.ChartArea.Box);
+    }
 
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
             && SampleRelease(path) != "1.00"
-            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path)) && !s_layoutNotScreens.Contains(Path.GetFileName(path));
     }));
 
     [Theory]
