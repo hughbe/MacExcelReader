@@ -94,7 +94,8 @@ internal sealed partial class CommandSession
         return OpenNamed(name) ? Operand.Of(true) : Operand.Of(ExcelError.Value);
     }
 
-    // OPEN.LINKS(name, …): each document named opened as OPEN opens it.
+    // OPEN.LINKS(name, …): each document named opened as OPEN opens it. An argument left out or #N/A names none, and with
+    // no other the command opens nothing and gives TRUE (46.09 in 1.00; `Error Arguments`).
     private Operand OpenLinks(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         if (arguments.Length == 0)
@@ -104,6 +105,11 @@ internal sealed partial class CommandSession
 
         foreach (var argument in arguments)
         {
+            if (!argument.IsGiven() || e.ToValue(argument) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable })
+            {
+                continue;
+            }
+
             if (!FormulaEvaluator.TryText(e.ToValue(argument), out string name, out _))
             {
                 return Operand.Missing;

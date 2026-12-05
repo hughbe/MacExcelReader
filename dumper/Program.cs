@@ -1100,9 +1100,9 @@ sealed class WorkspaceCommand : Command<FileSettings>
             : $"{workspace.PreferredChartFormat.Length:N0} bytes; "
               + string.Join(", ", workspace.PreferredChartOffsets.Zip(workspace.PreferredChartTypes, (o, t) => (o, t))
                   .Select((c, i) => $"{(i == 0 ? "main" : "overlay")} {c.t} chart at offset {c.o}")));
-        string[] bauds = ["300", "600", "1200", "2400", "4800", "9600"];
-        summary.AddRow("Printer setup", workspace.PrinterType == 0 ? "Macintosh"
-            : $"TTY, {(workspace.PrinterPort == 0 ? "printer" : "modem")} port, {(workspace.PrinterBaud < bauds.Length ? bauds[workspace.PrinterBaud] : workspace.PrinterBaud.ToString(CultureInfo.InvariantCulture))} baud");
+        var printer = workspace.Printer;
+        summary.AddRow("Printer setup", printer.Type == ExcelPrinterType.Macintosh ? "Macintosh"
+            : $"TTY, {printer.Port.ToString().ToLowerInvariant()} port, {(Enum.IsDefined(printer.BaudRate) ? printer.BaudRate.ToString()[4..] : ((int)printer.BaudRate).ToString(CultureInfo.InvariantCulture))} baud");
         AnsiConsole.Write(summary);
 
         var windows = new Table().Title("[bold]Windows, front to back[/]").AddColumn("Kind").AddColumn("Document").AddColumn("Folder").AddColumn("Directory").AddColumn("Rectangle").AddColumn("Active cell");

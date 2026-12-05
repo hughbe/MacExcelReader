@@ -16,6 +16,9 @@ internal static class R1C1Formula
     /// <summary>
     /// Compiles R1C1 formula text for a cell of a document, or returns null when Excel would refuse it.
     /// </summary>
+    /// <param name="text">The formula text, with or without its '='.</param>
+    /// <param name="cell">The cell the formula is entered in, which its relative references count from.</param>
+    /// <param name="document">The document the formula is entered on.</param>
     /// <param name="addExternalDocuments">
     /// Whether another document the text names is added to the document's external-document list, as entering a
     /// formula adds it; nothing is added when the text is refused.

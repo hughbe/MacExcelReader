@@ -2710,6 +2710,63 @@ public class ExperimentTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void PrinterSetup_GivesWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver ran PRINTER.SETUP with arguments in and out of range, left out, text and errors
+        // (tests/Data/printer-setup.txt): the runner gives what each gave, and ends with the printer Excel chose last, a
+        // Macintosh one keeping the TTY port and baud rate chosen before.
+        var runner = RunCommandsGivingWhatExcelGave("printer-setup.txt", version);
+        Assert.Equal(new ExcelPrinterSetup(ExcelPrinterType.Macintosh, ExcelBaudRate.Baud9600, ExcelPrinterPort.Modem), runner.Printer);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ErrorArguments_GiveWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave every command the runner carries out, and LINKS, FILES and DIRECTORY, an error
+        // where its argument takes none, and DEFINE.NAME a value of #N/A, on Constant Cells (tests/Data/error-arguments.txt):
+        // a command gives #VALUE! whatever the error and is not carried out, while LINKS, FILES and DIRECTORY give the
+        // error back. The sheet Excel saved ("Error Arguments") kept its cells and gained only the name.
+        var runner = RunCommandsGivingWhatExcelGave("error-arguments.txt", version, Load("Excel 1.00/Constant Cells"));
+        var saved = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Error Arguments" : "Excel 1.5/Error Arguments");
+        var sheet = runner.ActiveDocument!;
+        sheet.SortNames();   // as saving does
+        Assert.Equal(saved.Names.Select(n => (n.Name, n.GetDefinitionText(saved))), sheet.Names.Select(n => (n.Name, n.GetDefinitionText(sheet))));
+        var original = Load("Excel 1.00/Constant Cells");
+        Assert.Equal(original.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)), saved.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)));
+    }
+
+    // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a function the release does not have), on
+    // the sheet given or a new one, checking the runner gives the same.
+    private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null)
+    {
+        int column = version == ExcelVersion.Excel100 ? 1 : 2;
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", data)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Where(l => l[column] != "-").ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros, version, addExternalDocuments: true));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet ?? ExcelDocument.CreateWorksheet() };
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][column]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+        return runner;
+    }
+
     public static TheoryData<string, string> OtherSheetGrowthCases()
     {
         var data = new TheoryData<string, string>();

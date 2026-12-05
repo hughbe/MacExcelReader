@@ -16,7 +16,7 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// FORMULA.FIND(text, 1 formulas or 2 values, 1 whole or 2 part, 1 by rows or 2 by columns, 1 next or 2 previous):
-    /// arguments left out take the last search's (1e.16 in 1.00). See <see cref="Find"/>.
+    /// arguments left out take the last search's (1e.16 in 1.00). See <see cref="Find(ExcelCalculator, FormulaSearch)"/>.
     /// </summary>
     private Operand FormulaFind(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {

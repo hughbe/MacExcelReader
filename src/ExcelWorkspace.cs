@@ -154,14 +154,8 @@ public sealed class ExcelWorkspace
             .Select(offset => (Charts.ChartType)BinaryPrimitives.ReadUInt16BigEndian(PreferredChartFormat.AsSpan(offset + 2)))
             .ToList();
 
-    /// <summary>Gets or sets the printer type from Printer Setup: 0 = Macintosh (an ImageWriter), 1 = TTY.</summary>
-    public ushort PrinterType { get; set; }
-
-    /// <summary>Gets or sets the TTY printer's baud rate from Printer Setup: 0–5 for 300, 600, 1200, 2400, 4800, 9600.</summary>
-    public ushort PrinterBaud { get; set; }
-
-    /// <summary>Gets or sets the TTY printer's port from Printer Setup: 0 = printer port, 1 = modem port.</summary>
-    public ushort PrinterPort { get; set; }
+    /// <summary>Gets or sets the printer Printer Setup chose, and a TTY printer's baud rate and port.</summary>
+    public ExcelPrinterSetup Printer { get; set; } = ExcelPrinterSetup.Default;
 
     /// <summary>Reads a workspace file (its data fork).</summary>
     /// <exception cref="ExcelFormatException">The data is not a workspace file.</exception>
@@ -202,9 +196,7 @@ public sealed class ExcelWorkspace
 
             workspace.PreferredChartFormat = reader.ReadBytes(reader.ReadUInt16());
             reader.ReadByte();
-            workspace.PrinterType = reader.ReadUInt16();
-            workspace.PrinterBaud = reader.ReadUInt16();
-            workspace.PrinterPort = reader.ReadUInt16();
+            workspace.Printer = new((ExcelPrinterType)reader.ReadUInt16(), (ExcelBaudRate)reader.ReadUInt16(), (ExcelPrinterPort)reader.ReadUInt16());
             reader.ReadByte();
             return workspace;
         }
@@ -289,9 +281,9 @@ public sealed class ExcelWorkspace
         writer.WriteUInt16(checked((ushort)PreferredChartFormat.Length));
         writer.WriteBytes(PreferredChartFormat);
         writer.WriteByte(0);
-        writer.WriteUInt16(PrinterType);
-        writer.WriteUInt16(PrinterBaud);
-        writer.WriteUInt16(PrinterPort);
+        writer.WriteUInt16((ushort)Printer.Type);
+        writer.WriteUInt16((ushort)Printer.BaudRate);
+        writer.WriteUInt16((ushort)Printer.Port);
         writer.WriteByte(0);
         return writer.ToArray();
     }

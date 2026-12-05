@@ -336,8 +336,12 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
   `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
-* A command given an error where the function table's argument type takes none (spec §15.3) gives that error and is
-  not carried out: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was, and so does `FORMULA(G5)` with G5
+* A command given an error where the function table's argument type takes none (spec §15.3) gives #VALUE!, whatever
+  the error, and is not carried out (`Error Arguments`: every command the runner carries out, given `#N/A`, `NA()` or
+  `#DIV/0!`, in Excel 1.00 and 1.5). LINKS, FILES and DIRECTORY, which only read, give the error back as worksheet
+  functions do (the eighth byte of each entry in 1.00's function table, PCOD 0 at `0x1B8C`, is `0x22` for LINKS,
+  WINDOWS and DOCUMENTS, `0x1c` for the commands, and `0x20` for ERROR and ECHO). Where the argument takes errors the command carries on: DEFINE.NAME's value defines the name as `=#N/A`.
+  Examples: `FORMULA("N"&GET.NAME("gone"))` leaves the cell as it was, and so does `FORMULA(G5)` with G5
   holding `#REF!`, a reference the argument takes as its value (`Open Commands`).
 
 The editing commands were checked the same way (`Editing Commands`: the macro sheet `EM saved`, its `Edit1` run on
@@ -570,7 +574,8 @@ runner reads documents through its `DocumentResolver`, and writes and deletes fi
   or `Macro1` … from a count that closing does not lower (`Worksheet4` after two were closed). Excel's new
   worksheet has the library's new worksheet's settings (`New Worksheet`). `NEW(2)` charts the selection (below).
 * `OPEN(name)` and `OPEN.LINKS(name, …)` bring each document up in front, titled with the name as given
-  (`Test:F1 saved`); one already open comes to the front. For a file it cannot find Excel puts up its Open dialog
+  (`Test:F1 saved`); one already open comes to the front. OPEN.LINKS passes over an argument left out or `#N/A`
+  (`46.09`), so `OPEN.LINKS(NA())` opens nothing and gives TRUE (`Error Arguments`). For a file it cannot find Excel puts up its Open dialog
   ("Can't find …"), and cancelled, OPEN gives #VALUE! (`Open Missing`, `Typed Entries Driver`). The runner, with no
   one to find the file, gives that Cancel. A
   worksheet whose formulas need a cell table larger than memory OPEN refuses with an error (spec §6.1, `Open
@@ -863,6 +868,13 @@ case but for the printer driver's version in a new print record, docs/Display.md
   margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
   document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
   text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15).
+* `PRINTER.SETUP(type, port, baud)` (`51.03`) chooses the printer: type 1 a Macintosh printer, 2 a TTY printer; port
+  1 the printer port, 2 the modem port; baud 1 to 6 for 300, 600, 1200, 2400, 4800 and 9600, kept in the workspace
+  (spec Appendix B) as each less 1. Each is a number taken whole (`"2"` and TRUE serve, 2.9 is 2), the one chosen
+  when left out. The port and baud rate are looked at only when the type is TTY, given or kept, so with a Macintosh
+  printer an out-of-range port or baud rate is not refused, though text that is not a number still is. One out of its
+  range gives #VALUE! and changes nothing; otherwise TRUE. A Macintosh printer keeps the TTY port and baud rate chosen
+  before. Excel 1.5 gives the same for every call (`Printer Setup`).
 
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
@@ -1167,6 +1179,6 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP. A function macro that uses one keeps
+* Excel 1.5's DIALOG.BOX, and the command not above, PRINT. A function macro that uses one keeps
   its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).

@@ -262,6 +262,12 @@ public sealed class ExcelMacroRunner
     /// </summary>
     public ExcelMacintosh Mac { get; } = new();
 
+    /// <summary>
+    /// Gets or sets the printer PRINTER.SETUP chose, which Excel keeps in the workspace (spec Appendix B): set it from
+    /// a workspace's <see cref="ExcelWorkspace.Printer"/> to run as Excel opened with it.
+    /// </summary>
+    public ExcelPrinterSetup Printer { get; set; } = ExcelPrinterSetup.Default;
+
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
 
@@ -776,7 +782,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
             FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
-            FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.Files or
+            FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.PrinterSetup or
+            FunctionNumber.Files or
             FunctionNumber.Directory or FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev or FunctionNumber.GalleryArea or
             FunctionNumber.GalleryBar or FunctionNumber.GalleryColumn or FunctionNumber.GalleryLine or FunctionNumber.GalleryPie or
             FunctionNumber.GalleryScatter or FunctionNumber.Combination or FunctionNumber.MainChartType or
@@ -790,9 +797,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     /// </summary>
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
-        // An error where the function table's argument type takes none is the command's result; it is not carried out
-        // (FORMULA of an error leaves the cell as it was), whether given or read through a reference the argument takes
-        // as a value (`Open Commands`: FORMULA of a cell holding #REF!).
+        // A command given an error where the function table's argument type takes none gives #VALUE!, whatever the error,
+        // and is not carried out (FORMULA of an error leaves the cell as it was), whether the error is given or read
+        // through a reference the argument takes as a value (`Open Commands`: FORMULA of a cell holding #REF!;
+        // `Error Arguments`). LINKS, FILES and DIRECTORY, which only read, give the error back as worksheet functions do.
         if (ExcelFunctions.Get((int)number, Runner.Version) is { } function)
         {
             for (int i = 0; i < arguments.Length; i++)
@@ -803,14 +811,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                     continue;
                 }
 
-                if (arguments[i].IsError)
+                var error = arguments[i].IsError ? arguments[i]
+                    : arguments[i].Kind == OperandKind.Reference && !type.HasFlag(ExcelValueTypes.Reference) && e.ToValue(arguments[i]) is { Kind: ExcelValueKind.Error } value ? Operand.Of(value)
+                    : (Operand?)null;
+                if (error is { } given)
                 {
-                    return arguments[i];
-                }
-
-                if (arguments[i].Kind == OperandKind.Reference && !type.HasFlag(ExcelValueTypes.Reference) && e.ToValue(arguments[i]) is { Kind: ExcelValueKind.Error } error)
-                {
-                    return Operand.Of(error);
+                    return number is FunctionNumber.Links or FunctionNumber.Files or FunctionNumber.Directory ? given : Operand.Of(ExcelError.Value);
                 }
             }
         }
@@ -1029,6 +1035,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return SetPrintTitles(active);
             case FunctionNumber.PageSetup:
                 return PageSetup(e, arguments, active);
+            case FunctionNumber.PrinterSetup:
+                return PrinterSetup(e, arguments);
             default:
                 return Operand.Missing;
         }

@@ -249,4 +249,60 @@ internal sealed partial class CommandSession
             return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), out value, out _);
         }
     }
+
+    /// <summary>
+    /// PRINTER.SETUP(type, port, baud) (51.03 in 1.00): the printer, 1 Macintosh or 2 TTY, and for a TTY printer its
+    /// port, 1 printer or 2 modem, and baud rate, 1 to 6 for 300 to 9600. Each is a number taken whole, the one chosen
+    /// when left out; with a Macintosh printer the port and baud rate are not looked at, though each given must still be
+    /// a number. One out of its range is #VALUE! and changes nothing (`Printer Setup`).
+    /// </summary>
+    private Operand PrinterSetup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        const int Types = 2, Ports = 2, BaudRates = 6;
+        var (typeArgument, portArgument, baudArgument) = arguments;
+        var current = Runner.Printer;
+        if (!TryChoice(typeArgument, (int)current.Type, Types, out int? type)
+            | !TryChoice(portArgument, (int)current.Port, Ports, out int? port)
+            | !TryChoice(baudArgument, (int)current.BaudRate, BaudRates, out int? baud)
+            || type is not { } chosen)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if ((ExcelPrinterType)chosen == ExcelPrinterType.Tty)
+        {
+            if (port is not { } chosenPort || baud is not { } chosenBaud)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            Runner.Printer = new(ExcelPrinterType.Tty, (ExcelBaudRate)chosenBaud, (ExcelPrinterPort)chosenPort);
+        }
+        else
+        {
+            Runner.Printer = current with { Type = ExcelPrinterType.Macintosh };
+        }
+
+        return Operand.Of(true);
+
+        // The choice from 0 an argument from 1 to count gives, taken whole; null for a number out of range, and false
+        // for an argument that is not a number at all.
+        bool TryChoice(in Operand argument, int missing, int count, out int? choice)
+        {
+            choice = missing;
+            if (!argument.IsGiven())
+            {
+                return true;
+            }
+
+            if (!e.TryNumber(e.ToValue(argument), out double number, out _))
+            {
+                return false;
+            }
+
+            number = Math.Truncate(number);
+            choice = number >= 1 && number <= count ? (int)number - 1 : null;
+            return true;
+        }
+    }
 }
