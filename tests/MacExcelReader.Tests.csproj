@@ -59,7 +59,7 @@
     <Content Include="Data\Format * Input">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Data\Macro Open Items Input">
+    <Content Include="Data\Macro Open Items Input;Data\Dialog Box\*;Data\dialog-box-*.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Data\Function Names 1.00 Patched">

@@ -969,7 +969,7 @@ internal static partial class WorksheetFunctions
 
     private static bool IsWholeColumns(in CellArea area) => area.FirstRow == 0 && area.LastRow == MaxRow;
 
-    private static string AbsoluteR1C1(in CellArea area)
+    internal static string AbsoluteR1C1(in CellArea area)
     {
         if (IsWholeRows(area) && !IsWholeColumns(area))
         {
@@ -985,7 +985,7 @@ internal static partial class WorksheetFunctions
         return area.IsCell ? first : first + $":R{area.LastRow + 1}C{area.LastColumn + 1}";
     }
 
-    private static string AbsoluteA1(in CellArea area)
+    internal static string AbsoluteA1(in CellArea area)
     {
         if (IsWholeRows(area) && !IsWholeColumns(area))
         {
@@ -1003,7 +1003,7 @@ internal static partial class WorksheetFunctions
 
     // The name of another document's calculator: the active document's window in a command macro, else the name it was
     // linked by.
-    private static string? DocumentName(FormulaEvaluator e, ExcelCalculator source)
+    internal static string? DocumentName(FormulaEvaluator e, ExcelCalculator source)
         => e.Session is { } session && source == session.Active && session.Runner.Windows.Count > 0
             ? session.Runner.DocumentNameOf(session.Runner.Windows[0])
             : source.LinkName;
@@ -1015,7 +1015,7 @@ internal static partial class WorksheetFunctions
             : e.Calculator.ResolveDocument(name);
 
     // A document's name as a reference writes it: quoted, quotes doubled, unless it is letters, digits, . and _.
-    private static string QuotedDocument(string name)
+    internal static string QuotedDocument(string name)
     {
         foreach (char c in name)
         {

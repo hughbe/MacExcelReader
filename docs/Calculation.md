@@ -495,6 +495,70 @@ learns what is open from `ExcelMacroRunner.Windows`):
     the type as `ARGUMENT` gives its value one: `12%` is 0.12, `1/2/84` 29221, `1` for type 4 TRUE, `#N/A` for 16
     #N/A.
   * An answer the type cannot take (`abc` for type 1) brings up "Number is invalid" and is asked for again.
+* `DIALOG.BOX(table)` (Excel 1.5, `49.00`) shows a dialog built from a table and waits for someone at it, so the
+  runner hands the dialog to the `DialogBox` the host sets (Excel 1.5, answered by the harness, `Dialog Box`).
+  * The table has seven columns: an item's type, its x, y, width and height, its text, and its value. Its first row
+    is the dialog: the place and size, the title in the text column, and in the value column the row of the item
+    that starts with the focus (3 focuses the item two rows down); without one, the first edit box has it. A place or
+    size left blank or 0 is Excel's to choose.
+  * The types:
+
+    | Type | Item |
+    |---|---|
+    | 1 | OK button, the one Return presses |
+    | 2 | Cancel button |
+    | 3 | OK button |
+    | 4 | Cancel button, the one Return presses |
+    | 5 | Text |
+    | 6 | Edit box for text |
+    | 7 | Edit box for a whole number |
+    | 8 | Edit box for a number |
+    | 9 | Edit box for a formula |
+    | 10 | Edit box for a reference |
+    | 11 | Group of the option buttons below it |
+    | 12 | Option button |
+    | 13 | Check box |
+    | 14 | Group box |
+    | 15 | List box |
+    | 16 | List box that fills the edit box above it |
+    | 17 | Icon: 1 stop, 2 note, 3 caution, its number the text |
+    | 18 | List box of files |
+    | 19 | List box of folders |
+    | 20 | Name of the folder shown |
+
+  * DIALOG.BOX gives #VALUE! for a table narrower than seven columns or shorter than two rows, a type that is not a
+    number from 1 to 20 (21, text, or a blank row), an option button with no group above it, an icon other than 1 to
+    3, a fifth list box, and an edit box whose value its type cannot take (`abc` for type 7). Excel 1.5 also counts
+    the items it makes, a titled group and a group box taking two, against a limit; the exact limit is **(unknown)**.
+  * Each item starts from its value. An edit box shows it as text, a formula or reference held as R1C1 text in the
+    sheet's own style. A check box is ticked by TRUE, clear when empty or FALSE, and grey for anything else, 1, 0 and
+    the text `TRUE` included. A group or list box chooses the value cut to a whole number (1.7 is 1), the first for
+    blank or below 1, and nothing past its options or for text.
+  * A list box's text names its cells R1C1 style on the macro sheet (`R1C13:R3C13`), on the active document after
+    `!` (`!R1C13:R3C13`), or by a name of the macro sheet (`Items`). A1 text (`M1:M3`, `'DM saved'!N1:N3`) or a
+    formula in the text column gives it no lines.
+  * Pressing a Cancel button gives FALSE and changes nothing. An OK button gives its row, the dialog's own row being
+    0, and writes each item into its value cell as a constant:
+
+    | Item | Written |
+    |---|---|
+    | Edit box for text | The text: `5` stays the text `"5"` |
+    | Edit box for a whole number | The number cut toward zero: 2.5 is 2, −2.5 is −2; 40000 stays 40000 |
+    | Edit box for a number | The number: 12.5 |
+    | Edit box for a formula | R1C1 text relative to the active cell: `=A1+1` with A1 active is `=RC+1` |
+    | Edit box for a reference | The active document's name and the R1C1 reference: `$A$1` is `DW!R1C1` |
+    | An empty edit box | Nothing: the cell is cleared |
+    | Check box | TRUE or FALSE; #N/A while grey |
+    | Group or list box | The number of the option or line chosen; #N/A for none |
+    | Types 18 to 20 and the rest | Nothing |
+
+  * An edit box its type cannot read when OK is pressed (`abc` for type 7) brings up "Number is invalid", and the
+    dialog stays up for another answer. Edit boxes read as INPUT reads answers of type 2 (text), 1 (numbers), 0
+    (formulas) and 8 (references).
+  * A table on a macro sheet is written without recalculating the macro sheet; on a worksheet the change
+    recalculates what it touches.
+  * What types 18 to 20 show in a real folder, what an integer box does with a number past a word, and whether
+    refusals bring up an alert without `ERROR(FALSE)` are **(unknown)**.
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
   1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
   x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken as a word
@@ -1332,6 +1396,5 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's DIALOG.BOX. A function macro that uses it keeps
-  its saved result, and `ExcelMacroRunner.Run` returns false at it. The runner does not print: PRINT gives what Excel
-  gives without printing, and does not carry out a print preview or printing a chart.
+* The runner does not print: PRINT gives what Excel gives without printing, and does not carry out a print preview
+  or printing a chart.

@@ -291,9 +291,11 @@ How it works:
   window), which Excel 1.00 offers no macro command for. `ACTIVATE.NEXT` goes to the next window, a split one's
   panes aside (`Window Commands` Q11), and the script looks for a window until the first title comes back after
   another one.
-- **Answers.** `run --answer TEXT` types the text into the next dialog with a text field, such as INPUT's, before
-  answering it with Return; repeat it for each dialog, in order (`Macro Open Items` answers 16 INPUTs and the one
-  asked again after "Number is invalid"). Once the answers run out such dialogs get Return alone.
+- **Answers.** `run --answer TEXT` types the text into the next dialog with a text field, such as INPUT's or a
+  DIALOG.BOX's focused edit box, before answering it with Return; repeat it for each dialog, in order (`Macro Open
+  Items` answers 16 INPUTs and the one asked again after "Number is invalid"). Once the answers run out such dialogs
+  get Return alone. `--click TEXT` clicks a DIALOG.BOX item by its text, a check box, option button or button
+  (`Dialog Box`).
 - **Printing.** The boot disk gets the printer drivers beside the System (type `PRES`, `PRER` or `PRDR`, such as
   the Data disk's `Imagewriter`); without one, PRINT and PAGE.SETUP give #VALUE!. With it Excel prints for real,
   and with no printer attached waits at "Now printing page" until the run times out, so print with the Preview
@@ -583,6 +585,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.00, 1.01, 1.03, 1.04, 1.5 | `DATE` through 2040 and with days and months out of range, and the date parts of negative serials (`tests/Data/date-limits.txt`; `Date Limits` and `Date Parts Negative` in `Dates`) | 1.03 adds a check that refuses a date in 2040 after 6 February by its month and day (`0f.23` in 1.03), and drops a serial's sign before adding half a second (`07.1b`), so `HOUR(-2.5)` is 11 in 1.00 and 1.01 and 12 from 1.03. 1.04 and 1.5 keep both |
 | Dec 2026 | 1.01, 1.04 | 600 random formulas of the 1.00 functions from seed 7 in the French Excel 1.01, and 600 from seed 6 in Excel 1.04 (`tests/Data/calc-random-s7-1.01.txt`, `calc-random-s6-1.04.txt`; `Calc Random 1.01 S7`, `Calc Random 1.04 S6`) | 1.04 agreed at once. In 1.01 `DOLLAR` takes the French built-in format 6 (`-100.00 $`), a logical value joins as `VRAI` or `FAUX`, and a `LOOKUP` showed that an array constant in a branch `IF` skips must still be passed over, or the next array reads its elements |
 | Dec 2026 | 1.00, 1.03, 1.5 | 600 random formulas of the 1.00 functions from seed 8 in Excel 1.00 and 589 of the 1.5 functions from seed 18 in Excel 1.5 (`calc-random-s8-1.00.txt`, `calc-random-s18-1.5.txt`), then `COUNT`, `SUM`, `AVERAGE`, `MIN` and `MAX` of text and logical values given directly, in arrays and in cells (`tests/Data/count-text.txt`; `Count Text`) | 1.5's `COUNT(" 5 ")` was 1: `COUNT` counts any value given directly that converts to a number, number text as well as TRUE and FALSE, the same in 1.00, 1.03 and 1.5. The rest agreed but the known first-period `PPMT`. One 1.00 save lost its last cells |
+| Dec 2026 | 1.5 | DIALOG.BOX's p-code read (`49.00`–`49.13`), then seven command macros of DIALOG.BOX tables run on a worksheet, answered by `--answer` and `--click` (`tests/Data/dialog-box-1.txt` to `-7.txt`): every item type with values of each kind, refused tables, focus, the four buttons, list boxes named every way, check boxes, groups and lists given numbers, text and nothing, and an integer box answered `abc` then 7 | The table's seven columns, the item types and what each item starts from and writes back (Calculation, "DIALOG.BOX"): an OK button gives its row and writes each item's value, a Cancel button FALSE; whole numbers are cut toward zero, formulas and references become R1C1 text, a grey check box or no choice #N/A. A list box reads its cells R1C1 style or by name. One table Excel refused, first taken for a one-off, ends in a blank row, which Excel refuses. `ExcelMacroRunner`, given the same answers, writes and gives the same (`Dialog Box`) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

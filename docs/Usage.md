@@ -402,13 +402,20 @@ COPY, CUT, PASTE, INSERT and EDIT.DELETE move references as Excel does, and each
 ACTIVATE and ACTIVATE.NEXT reorder `Windows`, and the scroll commands (VLINE, VPAGE, VSCROLL and the rest) move the
 active document's `Windows[0]` record as Excel's window moves.
 
-Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, and answer ALERT and INPUT yourself:
+Tell it what Excel has open, front to back, for WINDOWS, DOCUMENTS and LINKS, and answer ALERT, INPUT and Excel 1.5's
+DIALOG.BOX yourself:
 
 ```csharp
 var runner = new ExcelMacroRunner(macroSheet) { ActiveDocument = sheet, DocumentResolver = Open };
 runner.Windows.AddRange(["Budget", "Macros"]);                   // the active document's window first
 runner.Alert = (message, type) => true;                          // OK; type is an ExcelAlertType
 runner.Input = (prompt, type, title) => "12";                    // type is ExcelValueTypes; or null for Cancel
+runner.DialogBox = dialog =>                                     // an ExcelDialogBox: its title, place and items
+{
+    dialog.Focus!.EditText = "typed";                            // as someone at the dialog would: EditText,
+    dialog.Items.First(item => item.Text == "Tick").IsChecked = true;   // IsChecked and Selected (an option
+    return dialog.Items.First(item => item.Type == ExcelDialogItemType.DefaultOkButton).Position;   // group's or a
+};                                                               // list's); the button's Position, or null for Cancel
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
 runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
 runner.TimeProvider = clock;                                      // NOW, and the year FORMULA("31 Jan") takes

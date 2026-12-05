@@ -3296,6 +3296,84 @@ public class ExperimentTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void DialogBox_IsWhatExcel15Gave(int run)
+    {
+        // Excel 1.5 ran Go (tests/Data/dialog-box-<run>.txt) on DW, each DIALOG.BOX answered by the harness: Return, or
+        // the text typed and the items clicked the list names. Go stores what DIALOG.BOX gave in Y, and DIALOG.BOX writes
+        // its items into K. The runner, answered the same way, gives and writes the same.
+        string number = run == 1 ? "" : run.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ExcelDocument Input(string name) => ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Dialog Box", $"{name}{number} Input")));
+        var macros = Input("DM");
+        var excel = Load($"Excel 1.5/Dialog Box/DM{number} saved");
+        var typed = new Queue<string>(["abc", "7"]);
+        var asked = new List<string>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = Input("DW"),
+            DocumentResolver = name => name == "DM saved" ? macros : null,
+            DialogBox = dialog =>
+            {
+                asked.Add(dialog.Title);
+                ExcelDialogItem Item(string text) => dialog.Items.First(item => item.Text == text);
+                int? Return() => dialog.Items.First(item => item.Type is ExcelDialogItemType.DefaultOkButton or ExcelDialogItemType.DefaultCancelButton).Position;
+                switch ((run, dialog.Title))
+                {
+                    case (1, "Dlg One") or (2, "E9"):
+                        dialog.Focus!.EditText = run == 1 ? "typed" : "foc";
+                        return Return();
+                    case (1, "Dlg Four"):
+                        Item("Tick").IsChecked = true;
+                        Item("Pick").Selected = 2;                     // Qq, its second option button
+                        return Return();
+                    case (1, "Dlg Two"):
+                        return Item("Stop").Position;
+                    case (2, "E11"):
+                        return Item("Fine").Position;
+                    case (4, "Vb"):
+                        dialog.Focus!.EditText = typed.Dequeue();     // abc, which Excel refuses, and then 7
+                        return Return();
+                    default:
+                        return Return();
+                }
+            },
+        };
+        runner.Windows.AddRange(["DW", "DM saved", "Driver"]);
+        runner.WriteFile = (_, _) => true;
+        bool ran = runner.Run("Go");
+
+        for (int row = 0; row < 60; row++)
+        {
+            foreach (int column in new[] { 10, 24 })
+            {
+                var address = new ExcelCellAddress(row, column);
+                var theirs = excel.Cells.Find(row, column)?.Value ?? ExcelValue.Empty;
+                var ours = runner.GetMacroValue(address);
+                Assert.True(theirs.Kind == ours.Kind && theirs.ToString() == ours.ToString(), $"{address}: Excel {theirs.Kind} {theirs}, the runner {ours.Kind} {ours}");
+            }
+        }
+
+        string[] titles = run switch
+        {
+            1 => ["Dlg One", "Dlg Four", "Dlg Two"],
+            2 => ["Lists", "E9", "E10", "E11"],
+            3 => ["La", "Lb", "Lc", "Ld"],
+            4 => ["Vb", "Vb"],                                  // Va's table ends in a blank row, so #VALUE!
+            5 => ["Ca", "Cb", "Cc", "Cd"],
+            6 => ["Sa", "Sb", "Sc", "Sd"],
+            _ => ["Va", "Vc", "Ve"],
+        };
+        Assert.Equal(titles, asked);
+        Assert.True(ran);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
     public void SplitWindows_GiveEachPanesValues(int sheet)
     {
         // Excel 1.5 split PW1 across and down, PW2 across and PW3 down, then stored GET.WINDOW 13 to 16 in array

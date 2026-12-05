@@ -257,6 +257,13 @@ public sealed class ExcelMacroRunner
     public Func<string, ExcelValueTypes, string, string?>? Input { get; set; }
 
     /// <summary>
+    /// Gets or sets what answers Excel 1.5's DIALOG.BOX(table): given the dialog, whose items the host changes as someone
+    /// at it would, the <see cref="ExcelDialogItem.Position"/> of the button that closes it, or null to close it as
+    /// Cancel does. Without it DIALOG.BOX is not carried out.
+    /// </summary>
+    public Func<ExcelDialogBox, int?>? DialogBox { get; set; }
+
+    /// <summary>
     /// Gets what Excel knows of the Macintosh it runs on, for GET.WORKSPACE and GET.DOCUMENT: the screen, memory, a
     /// coprocessor and documents' folders. Each fact left null is not carried out.
     /// </summary>
@@ -767,7 +774,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Error or FunctionNumber.Select or FunctionNumber.DefineName or FunctionNumber.Echo or
             FunctionNumber.DeleteName or FunctionNumber.CalculateNow or FunctionNumber.Run or FunctionNumber.Message or
             FunctionNumber.ActiveCell or FunctionNumber.Selection or FunctionNumber.Beep or FunctionNumber.Documents or
-            FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input or
+            FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input or FunctionNumber.DialogBox or
             FunctionNumber.Move or FunctionNumber.Size or FunctionNumber.ColumnWidth or FunctionNumber.Border or
             FunctionNumber.CellProtection or FunctionNumber.Font or FunctionNumber.DeleteFormat or FunctionNumber.PasteSpecial or
             FunctionNumber.CancelCopy or FunctionNumber.FormulaFill or FunctionNumber.FormulaArray or FunctionNumber.DataSeries or
@@ -875,6 +882,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return MoveOrSize(e, arguments, active, move: number == FunctionNumber.Move);
             case FunctionNumber.Input:
                 return Input(e, arguments, active);
+            case FunctionNumber.DialogBox:
+                return DialogBox(e, arguments, active);
             case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
             case FunctionNumber.Selection:
