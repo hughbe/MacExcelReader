@@ -2676,6 +2676,7 @@ public class ExperimentTests
     [InlineData("a", "Test:MA")]
     [InlineData("b", "Test:MB")]
     [InlineData("c", "Test:MC")]
+    [InlineData("d", "Test:MD")]
     public void MenuFunctions_GiveWhatExcelGave(string run, string title)
     {
         // Excel 1.5's Driver added, changed and deleted bars, menus and commands with the menu functions, with a sheet

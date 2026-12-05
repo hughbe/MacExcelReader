@@ -640,7 +640,7 @@ pies.
 ### Menu functions
 
 Excel 1.5's Driver added, changed and deleted bars, menus and commands with the menu functions, with a worksheet and
-then a chart in front, and recorded what each gave (`Menu Functions`, `tests/Data/menu-functions-*.txt`, 246
+then a chart in front, and recorded what each gave (`Menu Functions`, `tests/Data/menu-functions-*.txt`, 269
 commands); `ExcelMacroRunner` keeps the bars as Excel does and gives the same. The menus stay changed after the macro
 ends, until Excel quits.
 
@@ -664,7 +664,8 @@ ends, until Excel quits.
   name must be text.
 
 A bar is a number taken whole (TRUE is 1, text that reads as a number that number). A menu or command is text, its
-name, matched whole without regard to case (`Thr` does not name `Thr…`, and the text `15` names no command 15), the
+name, matched whole as names are, without regard to case or accents (`cafe` names `Café` and `aeon` names `Æon`;
+`Thr` does not name `Thr…`, nor `Café ` `Café`, and the text `15` names no command 15), the
 first that matches; or a number taken whole, its position. Each gives #VALUE! for a bar, menu or command that is not
 there and for an argument it cannot convert.
 
@@ -1149,8 +1150,6 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP, and of the window commands MOVE and
   SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
   it.
-* Whether the menu functions match an accented menu or command name without regard to accents, as names are (spec
-  §11): the runs used unaccented names only.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
 * Whether a union worked out on another document grows it in any case other than a macro's on a worksheet (spec
   §6.1): a worksheet formula's union of another worksheet's cells, or a macro's of its own macro sheet's.

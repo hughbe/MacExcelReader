@@ -182,7 +182,7 @@ internal sealed partial class CommandSession
         }
 
         // A command named or numbered among those a macro added: a number counts the menu's built-in items first, and a
-        // name is matched whole, ignoring case ("Thr" does not name "Thr…").
+        // name is matched whole as names are, without regard to case or accents ("Thr" does not name "Thr…").
         int commandIndex = Find(e, commandArgument, found.BuiltInItems + found.Commands.Count, i => i < found.BuiltInItems ? null : found.Commands[i - found.BuiltInItems].Name);
         if (commandIndex < found.BuiltInItems)
         {
@@ -236,8 +236,8 @@ internal sealed partial class CommandSession
         return Runner.MenuBars.Exists(bar);
     }
 
-    // The index of the menu or command the argument names: text is a name, matched whole ignoring case, the first that
-    // matches; anything else a position from 1, taken whole. -1 when none is there.
+    // The index of the menu or command the argument names: text is a name, matched whole as names are, without regard
+    // to case or accents, the first that matches; anything else a position from 1, taken whole. -1 when none is there.
     private static int Find(FormulaEvaluator e, in Operand argument, int count, Func<int, string?> nameAt)
     {
         var value = e.ToValue(argument);
@@ -245,7 +245,7 @@ internal sealed partial class CommandSession
         {
             for (int i = 0; i < count; i++)
             {
-                if (string.Equals(nameAt(i), value.Text, StringComparison.OrdinalIgnoreCase))
+                if (nameAt(i) is { } name && ExcelText.Equal(name, value.Text))
                 {
                     return i;
                 }

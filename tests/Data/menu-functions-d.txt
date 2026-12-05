@@ -1,0 +1,27 @@
+# The commands Excel 1.5's Driver ran on tests/Data/Blank 1.5 Input as Test:MD (`Menu Functions`), each with what it gave.
+=SELECT(!A10)	TRUE
+=FORMULA("Été")	TRUE
+=SELECT(!A11)	TRUE
+=FORMULA("Café")	TRUE
+=SELECT(!B11)	TRUE
+=FORMULA("Go")	TRUE
+=SELECT(!A12)	TRUE
+=FORMULA("Æon")	TRUE
+=SELECT(!B12)	TRUE
+=FORMULA("Go")	TRUE
+=SELECT(!A1)	TRUE
+=ADD.MENU(1,!A10:B12)	9
+=ADD.COMMAND(1,"ete",!A11:B11)	3
+=ADD.COMMAND(1,"ÉTÉ",!A11:B11)	4
+=ADD.COMMAND(1,"été",!A11:B11)	5
+=ADD.COMMAND(1,"Ete",!A11:B11)	6
+=CHECK.COMMAND(1,"Été","cafe",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","CAFÉ",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","café",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","aeon",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","æon",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","ÆON",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","Aeon",TRUE)	TRUE
+=CHECK.COMMAND(1,"Été","Café ",TRUE)	#VALUE!
+=DELETE.MENU(1,"ete")	TRUE
+=DELETE.MENU(1,"ÉTÉ")	#VALUE!
