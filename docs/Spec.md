@@ -2421,23 +2421,47 @@ and each series' is the format of its point labels ([Display](Display.md#drawing
 
 ### 16.10 Gallery formats
 
-What each Gallery format sets in Excel 1.03, from the line chart `PROFIT CHART` put through every format by
-the macro commands GALLERY.AREA, GALLERY.BAR, GALLERY.COLUMN, GALLERY.LINE, GALLERY.PIE, GALLERY.SCATTER and
-COMBINATION and saved (samples `Area Drop Lines`, `Area Labels`, `Bar Stacked`, `Combination`, `Line Log
-Scale`, `Pie Exploded`, `Pie Exploded All`, `Pie Percentages` and `Scatter`). Each also resets the axes' tick
-labels to "next to axis" and the scale to automatic.
+What each Gallery format, and COMBINATION, sets in the main chart in Excel 1.00, from a column chart of three
+series put through every format by the macro commands GALLERY.AREA, GALLERY.BAR, GALLERY.COLUMN, GALLERY.LINE,
+GALLERY.PIE, GALLERY.SCATTER and COMBINATION, alone and one after another, and saved (`Chart Commands`, 122
+charts). The 1.03 samples `Area Drop Lines`, `Area Labels`, `Bar Stacked`, `Combination`, `Line Log Scale`, `Pie
+Exploded`, `Pie Exploded All`, `Pie Percentages` and `Scatter` agree. What the macro commands give is in
+[Calculation](Calculation.md), "Chart commands".
 
-| Format | 1 | 2 | 3 | 4 | 5 | 6 |
-|--------|---|---|---|---|---|---|
-| Area | stacked | stacked 100% | stacked, drop lines | stacked, major gridlines on both axes | stacked, data labels | — |
-| Bar, Column | plain | colours vary by category | stacked, overlap 100% | overlap 30% | stacked 100%, overlap 100% | value-axis major gridlines |
-| Line | lines and markers | lines only (marker 0) | markers only (line pattern 0, automatic line off) | value-axis major gridlines | major gridlines on both axes | logarithmic value axis with gridlines |
-| Pie | colours vary by category | patterns: colours do not vary, line pattern 5, area pattern 1 | first slice pulled out 25% | every slice pulled out 20% | data labels | percentage labels |
-| Scatter | markers | automatic line off | major gridlines on both axes | logarithmic value axis with gridlines | — | — |
-| Combination | column chart with a line overlay | the same, with the overlay's value axis crossing at the maximum category | line chart with a line overlay, its value axis crossing likewise | area chart with a column overlay | — | — |
+**What every format resets.** Before it sets its own options, a format resets the main chart: the type and the
+header's bits 14–11 (bar, stacked, 100%, colours vary by category), the overlap (word 8), both axes' major and
+minor gridlines (pattern 0) and tick-label position (next to axis), the drop and hi-lo lines (pattern 0), the
+value-axis scale (all automatic, not logarithmic), the X-axis scale (removed, or a new all-automatic one for a
+scatter chart), the category-axis crossing bit (offset 133, `0x80`, set), the default series format (a new
+chart's, §16.5) and the data-point formats (none). The legend, the fonts, the areas, the axes' lines and the text
+objects stay, and so does an overlay chart, but for COMBINATION. The series word lists follow the new type
+(below).
 
-Bar formats set header bit 12; stacked formats bit 13 and 100% formats bit 14; "colours vary" is bit 11
-(§16.5).
+| Format | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|--------|---|---|---|---|---|---|---|
+| Area | stacked | stacked 100% | stacked, solid drop lines | stacked, solid major gridlines on both axes | stacked, series data labels | — | — |
+| Bar, Column | plain | colours vary by category | stacked, overlap 100% | overlap 30% | stacked 100%, overlap 100% | solid value-axis major gridlines | data-point labels |
+| Line | lines and markers | lines only (automatic marker off) | markers only (line pattern 0, automatic line off) | 50% grey value-axis major gridlines | 50% grey major gridlines on both axes | logarithmic value axis, 50% grey value-axis major and minor gridlines | markers and solid hi-lo lines (line pattern 0, automatic line off) |
+| Pie | colours vary by category | colours do not vary; white lines (automatic line off), solid areas (automatic area off), series data labels | first slice pulled out 25% (a data-point format for point 0) | every slice pulled out 20% (the default series format) | series data labels | data-point labels showing percentages | — |
+| Scatter | markers | automatic line off | solid major gridlines on both axes | logarithmic value axis, solid value-axis major and minor gridlines | logarithmic value and X axes, solid major and minor gridlines on both axes | — | — |
+| Combination | column chart, line overlay | column chart, line overlay whose value axis shows, crossing at the last category | line chart, overlay as in 2 | stacked area chart, column overlay | — | — | — |
+
+The Gallery dialogs show six formats (Area five, Scatter four); Bar, Column and Line format 7 and Scatter format 5
+are reached only by the macro commands. Bar formats set header bit 12, stacked formats bit 13 and 100% formats bit
+14; "colours vary" is bit 11 (§16.5). Series and data-point labels are bits 11 and 10 of the point-format record's
+flags, percentages bit 9 (§16.8); "solid" is pattern 1 and "50% grey" pattern 3 (§16.4).
+
+Every area format, and line formats 1–6, clear the crossing bit at 133; line format 7 sets it.
+
+**COMBINATION** resets the main chart as above, gives it the format's type, and replaces any overlay with a new
+one: a new chart's record (§16.5) of the format's overlay type with both axes' lines at pattern 0 and the four
+overlay option flags set. Format 2 and 3's overlay shows its value axis (line pattern 1) and crosses at the last
+category (offset 133, bit `0x40`).
+
+**Which series each chart plots.** A new overlay plots the later half of the series: its first series (the series
+word list's first word) is (n + 1) ÷ 2 + 1 of n, rounding down, and the main chart plots those before it. A pie
+plots only its first series; with a pie main chart, the overlay plots every series after the first. Changing the
+main chart's type (a Gallery format or MAIN.CHART.TYPE) rebuilds both lists from the overlay's first series.
 
 ---
 

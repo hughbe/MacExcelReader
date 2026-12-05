@@ -417,6 +417,14 @@ public sealed class Chart
 
     internal ushort StoredSeriesWordCount { get => GetWord(360); set => SetWord(360, value); }
 
+    // The two words at 18 and 20 that Save builds for the file (spec §16.5): the first 1 for the overlay, the second 2
+    // for a main chart that has one, both 0 for a lone chart.
+    internal void SetOverlayRole(bool isOverlay, bool hasOverlay)
+    {
+        SetWord(18, (ushort)(isOverlay ? 1 : 0));
+        SetWord(20, (ushort)(hasOverlay ? 2 : 0));
+    }
+
     internal ushort StoredPointFormatCount { get => GetWord(364); set => SetWord(364, value); }
 
     // The head of Excel's in-memory list of data-point formats (spec §16.5, record offset 362). Open builds the list
@@ -467,6 +475,25 @@ public sealed class Chart
     /// the chart (the category count, margins, boxes, tick lengths and positions, and the automatic scale) are 0.
     /// </summary>
     public static Chart CreateNew() => new(Convert.FromHexString(NewRecord));
+
+    // The offset and size of the default series format in the record.
+    private const int DefaultSeriesFormatOffset = 366;
+
+    /// <summary>
+    /// Gives the chart a new chart's record again (spec §16.5, "A new chart"), as Gallery > Preferred does with the
+    /// preferred format Excel starts with: the record's fields, data-point formats and X-axis scale. Its text objects
+    /// and series stay.
+    /// </summary>
+    internal void RestoreNewRecord()
+    {
+        Convert.FromHexString(NewRecord).CopyTo(Data, 0);
+        PointFormats.Clear();
+        XAxisScale = null;
+    }
+
+    /// <summary>Gives the chart a new chart's default series format again (spec §16.8).</summary>
+    internal void RestoreNewDefaultSeriesFormat()
+        => Convert.FromHexString(NewRecord.AsSpan(2 * DefaultSeriesFormatOffset)).CopyTo(Data, DefaultSeriesFormatOffset);
 
     // Excel 1.00's new chart record by section, as its 34 New charts in the experiments have it.
     private const string NewRecord =

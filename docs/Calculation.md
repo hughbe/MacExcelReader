@@ -608,6 +608,32 @@ so with Worksheet1 there every chart in `New Charts` went to (73, 17); eight cha
 and the eighth stayed there, on the seventh, and a sheet moved to (73, 17) sent the next chart to (85, 25).
 `CreateFromRange` gives (73, 17), and `ExcelMacroRunner` places the window as Excel does.
 
+### Chart commands
+
+Excel 1.00's Driver charted A1:D3 of a sheet, and ranges of one to five series it filled in, with NEW(2), then ran
+the chart commands on the chart, alone and one after another, and saved the chart after each (`Chart Commands`,
+`tests/Data/chart-commands-*.txt`, 122 charts). Each works on the chart in front and gives #VALUE! with a sheet in
+front. A format or type number is taken whole (2.7 is 2, 1.9 is 1), and one the command does not have gives
+#VALUE!. Without its argument a command shows its dialog. The runner makes each chart as Excel saved it, but for
+what Excel works out when it draws the chart (spec §16.5).
+
+* `GALLERY.AREA(n)`, `GALLERY.BAR`, `GALLERY.COLUMN`, `GALLERY.LINE`, `GALLERY.PIE`, `GALLERY.SCATTER` and
+  `COMBINATION(n)` give the main chart Gallery format *n* (spec §16.10) and TRUE: Area has 5 formats, Bar, Column and
+  Line 7, Pie 6, Scatter 5 and Combination 4, one more than the Gallery's dialog shows for each but Pie, Area and
+  Combination.
+* `MAIN.CHART.TYPE(type)`, 1 to 6 for area, bar, column, line, pie and scatter, changes only the main chart's type
+  and bar flag, its X-axis scale (a scatter chart's is new and automatic, any other kind has none) and the series it
+  plots; the gridlines, stacking and the rest stay.
+* `OVERLAY.CHART.TYPE(type)`, 1 for none and 2 to 7 for the kinds above: none removes the overlay, and gives FALSE when
+  there is none; another kind changes an overlay's type, bar flag and X-axis scale as MAIN.CHART.TYPE does, or adds a
+  new overlay of that kind (spec §16.10).
+* `PREFERRED()` removes the overlay and gives the main chart a new chart's record (spec §16.5), legend and all: the
+  preferred format until Chart > Set Preferred Format changes it.
+* `LEGEND(show)` adds the legend (TRUE) or deletes it (FALSE), and without the argument turns it over; text gives
+  #VALUE!. Excel works out the legend's box when it draws the chart.
+* `SELECT.CHART()` and `COPY.CHART(as)` change nothing and give TRUE; COPY.CHART takes 1 (as shown) or 2 (as
+  printed).
+
 The window commands were run by Excel 1.00's Driver on a 512 by 342 pixel Mac Plus screen, on a worksheet whose
 window showed 19 whole rows, saving it after most (`Window Commands`, `tests/Data/window-*.txt`): scrolling on V,
 SELECT on S, FULL on F and Z, NEW.WINDOW on N, and on two windows of W with WINDOWS() after each. Each gives TRUE
@@ -1087,7 +1113,7 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), and the commands
-  not above: PRINT and PRINTER.SETUP, the chart commands, and of the window commands MOVE and SIZE of a chart: a
+  not above: PRINT and PRINTER.SETUP, the chart commands in Excel 1.03 and later, which the runner carries out as 1.00 does, and of the window commands MOVE and SIZE of a chart: a
   function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
 * Whether a union worked out on another document grows it in any case other than a macro's on a worksheet (spec

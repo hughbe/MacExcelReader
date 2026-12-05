@@ -4712,6 +4712,127 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("g", "Test:G")]
+    [InlineData("x", "Test:X")]
+    [InlineData("z", "Test:Z")]
+    [InlineData("h", "Test:H")]
+    [InlineData("j", "Test:J")]
+    public void ChartCommands_AreWhatExcelMade(string run, string title)
+    {
+        // Excel 1.00's Driver charted A1:D3 of New Charts Input (and ranges of numbers it filled in) with NEW(2), then
+        // ran every Gallery format, COMBINATION, MAIN.CHART.TYPE, OVERLAY.CHART.TYPE, PREFERRED, LEGEND, SELECT.CHART
+        // and COPY.CHART on the chart, alone and one after another, and saved each chart (tests/Data/chart-commands-*.txt).
+        // The runner gives each command Excel's result and leaves each chart as Excel saved it, but for what Excel works
+        // out when it draws the chart and the pointers it saves from memory.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"chart-commands-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var runner = new ExcelMacroRunner(macros)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([title, "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        // G saves CO1–CO4 twice, the Column formats and then COMBINATION's: the file on disk, Excel's and the runner's,
+        // is the second, so the first saves have no sample.
+        foreach (var line in lines)
+        {
+            if (line is [var save, _, var sample])
+            {
+                string name = save["=SAVE.AS(\"".Length..^"\")".Length];
+                AssertSameChart(sample, ChartDocument.Load(SamplePath("Excel 1.00/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
+            }
+        }
+    }
+
+    // A chart a command made against Excel's save of it: the window, every chart's record but for the fields Excel works
+    // out when it draws the chart (s_drawnFields, and a legend's box) and the pointers it saves from memory (the X-axis
+    // scale's marker and the head of the data-point formats), each chart's X-axis scale options, data-point formats and
+    // series list, and the series.
+    private static void AssertSameChart(string sample, ChartDocument excel, ChartDocument ours)
+    {
+        Assert.Equal((excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight),
+            (ours.WindowTop, ours.WindowLeft, ours.WindowHeight, ours.WindowWidth, ours.ChartWidth, ours.ChartHeight));
+        Assert.Equal(excel.Charts.Count, ours.Charts.Count);
+        for (int c = 0; c < excel.Charts.Count; c++)
+        {
+            var (theirs, mine) = (excel.Charts[c], ours.Charts[c]);
+            // Name the chart and the offsets that differ, with Excel's byte and the runner's, rather than two long hex strings.
+            var (expected, actual) = (Comparable(theirs), Comparable(mine));
+            var differences = new System.Text.StringBuilder();
+            for (int i = 0; i < expected.Length; i++)
+            {
+                if (expected[i] != actual[i])
+                {
+                    differences.Append($" {i}:{expected[i]:X2}/{actual[i]:X2}");
+                }
+            }
+
+            Assert.Equal($"{sample} chart {c}:", $"{sample} chart {c}:{differences}");
+            Assert.Equal(theirs.SeriesWords, mine.SeriesWords);
+            Assert.Equal(theirs.PointFormats.Select(f => Convert.ToHexString(f.ToArray())), mine.PointFormats.Select(f => Convert.ToHexString(f.ToArray())));
+            Assert.Equal(theirs.XScale is null, mine.XScale is null);
+            if (theirs.XScale is { } x && mine.XScale is { } y)
+            {
+                Assert.Equal((x.AutomaticMinimum, x.AutomaticMaximum, x.AutomaticMajorUnit, x.AutomaticMinorUnit, x.AutomaticCrossesAt, x.IsLogarithmic, x.ValuesInReverseOrder),
+                    (y.AutomaticMinimum, y.AutomaticMaximum, y.AutomaticMajorUnit, y.AutomaticMinorUnit, y.AutomaticCrossesAt, y.IsLogarithmic, y.ValuesInReverseOrder));
+            }
+        }
+
+        Assert.Equal(excel.Series.Count, ours.Series.Count);
+        for (int i = 0; i < excel.Series.Count; i++)
+        {
+            var (s, t) = (excel.Series[i], ours.Series[i]);
+            Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
+            Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
+        }
+
+        static byte[] Comparable(Chart chart)
+        {
+            var record = chart.Record.ToArray();
+            foreach (var (offset, length) in s_drawnFields)
+            {
+                Array.Clear(record, offset, length);
+            }
+
+            Array.Clear(record, LegendBox, 8);
+            // Excel writes the X-axis scale's marker and, with data-point formats, the head of their list from memory.
+            bool hasXScale = record[XScaleMarker] != 0 || record[XScaleMarker + 1] != 0;
+            (record[XScaleMarker], record[XScaleMarker + 1]) = (0, (byte)(hasXScale ? 1 : 0));
+            if (chart.PointFormats.Count > 0)
+            {
+                Array.Clear(record, PointFormatListHead, 2);
+            }
+
+            return record;
+        }
+    }
+
+    // Record offsets (spec §16.5): the legend's box, which Excel works out when it draws the legend, and two words Excel
+    // saves from memory, the X-axis scale's marker and the head of the data-point formats' list.
+    private const int LegendBox = 168, XScaleMarker = 136, PointFormatListHead = 362;
+
+    [Theory]
     [InlineData("New Chart C1", "D1:F3")]
     [InlineData("New Chart C2", "E2:F3")]
     [InlineData("New Chart C3", "H1:I5")]

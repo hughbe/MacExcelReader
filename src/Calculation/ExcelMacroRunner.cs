@@ -755,7 +755,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
             FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
             FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.Files or
-            FunctionNumber.Directory or FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev;
+            FunctionNumber.Directory or FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev or FunctionNumber.GalleryArea or
+            FunctionNumber.GalleryBar or FunctionNumber.GalleryColumn or FunctionNumber.GalleryLine or FunctionNumber.GalleryPie or
+            FunctionNumber.GalleryScatter or FunctionNumber.Combination or FunctionNumber.MainChartType or
+            FunctionNumber.OverlayChartType or FunctionNumber.Preferred or FunctionNumber.Legend or FunctionNumber.SelectChart or
+            FunctionNumber.CopyChart;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -806,6 +810,19 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Links(e, arguments, active);
             case FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev:
                 return UnlockedNextOrPrevious(active, forward: number == FunctionNumber.UnlockedNext);
+            case FunctionNumber.GalleryArea or FunctionNumber.GalleryBar or FunctionNumber.GalleryColumn or FunctionNumber.GalleryLine
+                or FunctionNumber.GalleryPie or FunctionNumber.GalleryScatter or FunctionNumber.Combination:
+                return Gallery(e, number, arguments);
+            case FunctionNumber.MainChartType:
+                return MainChartKind(e, arguments);
+            case FunctionNumber.OverlayChartType:
+                return OverlayChartKind(e, arguments);
+            case FunctionNumber.Preferred:
+                return Preferred();
+            case FunctionNumber.Legend:
+                return Legend(e, arguments);
+            case FunctionNumber.SelectChart or FunctionNumber.CopyChart:
+                return ChartOnly(e, number, arguments);
             case FunctionNumber.Files:
                 return Files(e, arguments);
             case FunctionNumber.Directory:

@@ -1,0 +1,23 @@
+# The commands Excel 1.00's Driver ran on tests/Data/New Charts Input as Test:Z (`Chart Commands`), each with what it gave. Each SAVE.AS("Test:…") saved the sample in tests/Samples/Excel 1.00/Chart Commands named after it.
+=GALLERY.AREA(1)	#VALUE!
+=LEGEND(TRUE)	#VALUE!
+=SELECT.CHART()	#VALUE!
+=MAIN.CHART.TYPE(1)	#VALUE!
+=COPY.CHART(1)	#VALUE!
+=SELECT(!$A$1:$D$3)	TRUE
+=NEW(2)	TRUE
+=GALLERY.AREA(6)	#VALUE!
+=GALLERY.COLUMN(7)	TRUE
+=GALLERY.LINE(0)	#VALUE!
+=GALLERY.PIE(-1)	#VALUE!
+=GALLERY.LINE("a")	#VALUE!
+=GALLERY.BAR(2.7)	TRUE
+=MAIN.CHART.TYPE(7)	#VALUE!
+=OVERLAY.CHART.TYPE(8)	#VALUE!
+=COMBINATION(5)	#VALUE!
+=LEGEND("x")	#VALUE!
+=COPY.CHART(1)	TRUE
+=COPY.CHART(2)	TRUE
+=COPY.CHART(3)	#VALUE!
+=SAVE.AS("Test:ZZ")	TRUE	Formats Out Of Range
+=CLOSE()	TRUE

@@ -323,9 +323,11 @@ public sealed class ChartDocument
         writer.WriteBytes(_chartSetHeader.AsSpan(0, 4));
         writer.WriteUInt16((ushort)Charts.Count);
         writer.WriteBytes(_chartSetHeader.AsSpan(6, 2));
-        foreach (var chart in Charts)
+        for (int i = 0; i < Charts.Count; i++)
         {
-            WriteChart(writer, chart);
+            // The words Save builds for the file (spec §16.5): (1, 0) for the overlay, (0, 2) for a main chart with one.
+            Charts[i].SetOverlayRole(isOverlay: Charts.Count == 2 && i == 0, hasOverlay: Charts.Count == 2 && i == 1);
+            WriteChart(writer, Charts[i]);
         }
 
         writer.WriteUInt16((ushort)WindowTop);
@@ -655,7 +657,7 @@ public sealed class ChartDocument
     // the category axis when both are scatter charts, or when either's category axis is hidden, neither is a pie or a
     // scatter chart, and both are bars or neither. The chart whose axis is hidden takes the other's logarithmic and
     // reverse-order settings, and on a shared category axis the overlay takes the main chart's crossing.
-    private void UpdateSharedScales()
+    internal void UpdateSharedScales()
     {
         if (OverlayChart is not { } overlay || SeriesOf(MainChart).IsEmpty || SeriesOf(overlay).IsEmpty)
         {
