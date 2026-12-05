@@ -1099,7 +1099,7 @@ out too (`Database 01`–`04`, `Database Headers`).
   `=SUM(D1:E2 F5:G6)`. Recalculation takes a memory area's cells from its stored list, so one stored empty is #VALUE!
   as a value (`Recalculated`). An intersection of more than one cell beside neither the formula's row nor its column
   is #VALUE! as a value, and `SUM` adds its cells (`Calc Intersections`, the same in 1.00 and 1.03).
-* `ROWS` and `COLUMNS` of a reference to more than one area are #REF! (`=ROWS((F1:F2,G3))`, `Typed Formats`).
+* `ROWS` and `COLUMNS` of a reference to more than one area are #REF! (`=ROWS((F1:F2,G3))`, `Typed Formats`), and of a single value #VALUE! (`=ROWS(1+1)`, `Lookup Values`).
 
 ## Excel 1.5's worksheet functions
 
@@ -1173,8 +1173,13 @@ on opening, and `IS Functions`):
 
 ## Lookups
 
-What Excel 1.00 to 1.5 give in the `Calc Types` samples (Excel 1.00, 1.03 and 1.5; 1.04 the same as 1.03), the same
-in every release but for `MATCH`:
+What Excel 1.00 to 1.5 give in the `Calc Types` and `Lookup Values` samples (Excel 1.00, 1.03 and 1.5; 1.04 the same
+as 1.03), the same in every release but for `MATCH`:
+
+* `LOOKUP`, `VLOOKUP` and `HLOOKUP` give the value they find, not a reference to its cell, though `INDEX` gives a
+  reference: `ISREF(LOOKUP(2,E1:E3,D1:D3))` is FALSE, `ROWS` of a lookup #VALUE!, `NPV(0.05,LOOKUP(3,E1:E3,D1:D3))`
+  of the text in D3 #VALUE!, and `SUM(LOOKUP(4,{1,2,3,4},D1:D4))` of the TRUE in D4 1 (#VALUE! in Excel 1.5, as for
+  `SUM(TRUE)`; "SUM with one argument"). An empty cell found gives 0.
 
 * `LOOKUP`, `VLOOKUP`, `HLOOKUP` and `MATCH` search only the values of the looked-up value's type, passing over the
   others and empty cells: `LOOKUP("c",{"a",1,"b"})` is `b`, `LOOKUP(1.5,{1,"a",2})` 1, and `LOOKUP(TRUE,{1,2,3})`,
@@ -1182,19 +1187,23 @@ in every release but for `MATCH`:
   at the first value of that type greater than the one looked up, so an unsorted vector gives the last value not
   greater before it (`LOOKUP(20,D1:D8)` over 5, −2.5, 12, 0 among text and logical values is 0). An empty cell looked
   up is 0.
-* `LOOKUP` with two arguments searches the first row of an array wider than tall, otherwise its first column, and
-  gives the same place in the last row or column. With three it gives the place found in the result vector: a
-  reference is followed along its row if it has one row, otherwise down its column, even past its end
-  (`LOOKUP(3,E1:E3,D1:D2)` is D3, `LOOKUP(2,{1,2,3},D1)` E1). A result of more than one row and column is #N/A. An
-  array result gives the place found when it lies the same way as an array lookup vector and is long enough
-  (`LOOKUP(2,{1;2;3},{10;20;30})` is 20). Otherwise what Excel gives depends on what is left over in memory: after a
-  lookup vector that is a reference, an array lying the other way or one too short, the same formula gave #VALUE! on
-  one sheet and a number on another (`LOOKUP(2,{1;2;3},{10,20,30})` #VALUE! and 20, `LOOKUP(3,{1,2,3},{10,20})` 1),
-  and sheets of such lookups have stopped Excel 1.00 and 1.03 (Excel bugs). The library gives #VALUE! there.
+* `LOOKUP` searches the first row of a lookup vector wider than tall, otherwise its first column (a single value or
+  element included): `LOOKUP(3,{1,2;3,4},{10;20})` searches 1 and 3 and is 20. With two arguments it gives the same
+  place in the last row or column. With three it gives the place found in the result vector: a reference is followed
+  along its row if it has one row, otherwise down its column, even past its end (`LOOKUP(3,E1:E3,D1:D2)` is D3's
+  value, `LOOKUP(2,{1,2,3},D1)` E1's). A result of more than one row and column is #N/A. An array result after an
+  array lookup vector is read along the lookup's direction: down its column, or across its last row
+  (`LOOKUP(2,{1;2;3},{10;20;30})` is 20, `LOOKUP(1,{1,2},{5;6})` 6). Otherwise what Excel gives depends on what is
+  left over in memory: after a lookup vector that is a reference, down an array of one row, or past an array's end,
+  the same formula gave different results on different sheets (`LOOKUP(2,{1;2;3},{10,20,30})` #VALUE! and 20,
+  `LOOKUP(1,{1},{5,6})` 1 and empty text, `LOOKUP(1,{1;2},{5})` 1 and #VALUE!), and sheets of such lookups have
+  stopped Excel 1.00 and 1.03 or lost every cell of the sheet when saved (Excel bugs). The library gives #VALUE!
+  there.
 * `VLOOKUP` and `HLOOKUP` search first, so a value not found is #N/A whatever the index; then an index below 1 is
   #VALUE! and one past the table #REF!, for a reference as for an array.
 * `MATCH` of a table of more than one row and column is #N/A. A type above 0 (2 and 0.5 too) finds the last value not
-  greater, below 0 the last not smaller, and 0 the first equal. Excel 1.00 gives for type 0 one more than the place of
+  greater, below 0 the last not smaller, and 0 the first equal, where empty text is equal to any text
+  (`MATCH("",{"a","b"},0)` is 1, though `MATCH("a",{"ab","a"},0)` is 2). Excel 1.00 gives for type 0 one more than the place of
   the last value of the looked-up type before the one found, rather than its own place: `MATCH("x",{1,2,"x"},0)` is 1,
   `MATCH(3,G1:G3,0)` with G2 empty 2, and `MATCH(FALSE,D1:D8,0)` 5 for the FALSE in D8 after TRUE in D4. Without other
   types or empty cells before it the two are the same. Excel 1.01 and later give the value's own place (Excel bugs;

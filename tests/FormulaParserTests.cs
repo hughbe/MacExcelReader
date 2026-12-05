@@ -234,6 +234,7 @@ public class FormulaParserTests
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
                     || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
                     || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
+                    || (WithoutNegativeZero(expected.ToArray()).Length != expected.Length && new ExcelFormula(actual).ToText(document) == text)
                     || (formula.IsArrayFormula && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }
@@ -298,7 +299,7 @@ public class FormulaParserTests
     }
 
     // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1); that
-    // text compiles to the integer 0.
+    // text compiles to the integer 0, which is shorter, so the skips of an IF around it differ too (Calc Random S2 05).
     private static byte[] WithoutNegativeZero(byte[] expression)
     {
         var output = new List<byte>(expression.Length);

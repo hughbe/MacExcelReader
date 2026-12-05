@@ -782,7 +782,9 @@ internal static partial class WorksheetFunctions
         OperandKind.Reference => Operand.Of(rows ? operand.GetArea(0).Rows : operand.GetArea(0).Columns),
         OperandKind.Array => Operand.Of(operand.Array!.GetLength(rows ? 0 : 1)),
         _ when operand.IsError => operand,
-        _ => Operand.Of(1),
+
+        // A single value has no rows or columns: ROWS(1+1) is #VALUE! (`Lookup Values`).
+        _ => Operand.Of(ExcelError.Value),
     };
 
     private static Operand Type(FormulaEvaluator e, in Operand operand)
@@ -919,10 +921,12 @@ internal static partial class WorksheetFunctions
         {
             bool down = vector.Rows >= vector.Columns;
             int i = FindSorted(vector, down, value);
-            return i < 0 ? Operand.Of(ExcelError.NotAvailable) : down ? vector.Cell(i, vector.Columns - 1) : vector.Cell(vector.Rows - 1, i);
+            return i < 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(down ? vector[i, vector.Columns - 1] : vector[vector.Rows - 1, i]);
         }
 
-        bool vertical = vector.Columns == 1;
+        // The lookup vector is searched down its first column when it is at least as tall as it is wide, a single value
+        // or element included, and otherwise along its first row (`Lookup Values`).
+        bool vertical = vector.Rows >= vector.Columns;
         int found = FindSorted(vector, vertical, value);
         var result = new Grid(e, resultVector);
         if (found < 0 || IsTwoDimensional(result))
@@ -937,20 +941,20 @@ internal static partial class WorksheetFunctions
             int row = result.Rows == 1 ? 0 : found, column = result.Rows == 1 ? found : 0;
             var area = resultVector.GetArea(0);
             return area.FirstRow + row < ExcelCellGrid.MaxRows && area.FirstColumn + column < ExcelCellGrid.MaxColumns
-                ? result.Cell(row, column)
+                ? Operand.Of(result[row, column])
                 : Operand.Of(ExcelError.Reference);
         }
 
-        // An array is #VALUE! after a lookup vector that is a reference, and is read along the lookup vector's
-        // direction: a row it does not have is #VALUE! (LOOKUP(2,{1;2;3},{10,20,30})). A column it does not have Excel
-        // reads past the array's end, from what is left over in memory, and this gives #VALUE! there too.
-        if (vector.IsReference)
+        // An array is read along the lookup vector's direction, across its last row (LOOKUP(1,{1,2},{5;6}) is 6). After a
+        // lookup vector that is a reference, down an array of one row (LOOKUP(1,{1},{5}), LOOKUP(2,{1;2;3},{10,20,30}))
+        // or past its end, Excel reads what is left over in memory, and this gives #VALUE! there.
+        if (vector.IsReference || (vertical && result.Rows == 1))
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        int r = vertical ? found : 0, c = vertical ? 0 : found;
-        return r < result.Rows && c < result.Columns ? result.Cell(r, c) : Operand.Of(ExcelError.Value);
+        int r = vertical ? found : result.Rows - 1, c = vertical ? 0 : found;
+        return r < result.Rows && c < result.Columns ? Operand.Of(result[r, c]) : Operand.Of(ExcelError.Value);
     }
 
     // VLOOKUP and HLOOKUP: the search comes first, so a value not found is #N/A whatever the index; then an index
@@ -982,7 +986,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(n < 1 ? ExcelError.Value : ExcelError.Reference);
         }
 
-        return vertical ? table.Cell(found, n - 1) : table.Cell(n - 1, found);
+        return Operand.Of(vertical ? table[found, n - 1] : table[n - 1, found]);
     }
 
     // MATCH: type above 0 the last value not greater, 0 the first equal (ignoring case), below 0 the last not smaller,
@@ -1026,7 +1030,8 @@ internal static partial class WorksheetFunctions
             int order = FormulaEvaluator.CompareValues(candidate, value);
             if (type == 0)
             {
-                if (order == 0)
+                // Empty text equals any text: MATCH("",{"a","b"},0) is 1 (`Lookup Values`).
+                if (order == 0 || value is { Kind: ExcelValueKind.Text, Text.Length: 0 })
                 {
                     found = e.Version >= ExactMatchPlaceFixed ? i : found + 1;
                     return Operand.Of(found + 1);

@@ -91,7 +91,7 @@ public class CalculatorTests
                 {
                     string key = $"{path.Replace('\\', '/')}\t{address}";
                     differ.Add(key);
-                    details[key] = $"{key}\t{formula}\tExcel {Show(formula.Result)}, calculated {Show(value)}";
+                    details[key] = $"{key}\t{formula.ToText(document)}\tExcel {Show(formula.Result)}, calculated {Show(value)}";
                 }
             }
         }
