@@ -1150,8 +1150,8 @@ one that stores the cursor, and the DISPLAY command:
 | 32 | byte | | Padding, never initialised or read: left over from memory |
 | 33 | word | 0 | **Index of the active area** within the selection list that follows (the area containing the active cell) |
 | 35 | word | 0 | **Active cell row** |
-| 37 | word | 0 | Vertical pixel position of the horizontal split (between upper and lower panes); 0 = not split |
-| 39 | word | 0 | Horizontal pixel position of the vertical split (between left and right panes); 0 = not split |
+| 37 | word | 0 | Vertical pixel position of the horizontal split (between upper and lower panes); 0 = not split, negative = hidden (below) |
+| 39 | word | 0 | Horizontal pixel position of the vertical split (between left and right panes); 0 = not split, negative = hidden (below) |
 
 "rows" and "cols" are the counts the standard window for the sheet holds, the cols counting the column cut off at
 its right ([Calculation](Calculation.md), NEW.WINDOW): 20 and 7 in Geneva 10 on a Mac Plus. A new window's lower
@@ -1169,7 +1169,9 @@ Dragging a split box splits the window: Excel saves the split two pixels before 
 cuts through, the last the first panes show, so that row or column shows in part on both sides (`Render Split`
 samples: rows 8 and 6 in Geneva 10 and 12, columns C and B). In a window that is not split the second values
 are those it was made with or left over from an earlier split (for example bottom rows 17 and 20 in
-`Expenses`). When formulas are displayed, columns are drawn at double width, which is why the macro sheets
+`Expenses`). A split that leaves the lower or right panes too little room in the window (no more than the split
+bar and scroll bar, 19 pixels) is saved negated: it makes no pane, the second values stay as they were, and it shows
+again when the window grows to fit it (`Split Panes`; [Calculation](Calculation.md), SPLIT). When formulas are displayed, columns are drawn at double width, which is why the macro sheets
 show a right column of 2.
 
 Check against `Worksheet1`: offset 0 is 3 and offset 35 is 4, and its single selection is row 4, column 3.
@@ -1184,7 +1186,7 @@ right 239 and bottom 209.
 | Offset | Size | New window | Meaning |
 |-------:|-----:|-----------|---------|
 | 41 | 80 bytes | 0 | **Rows waiting to be redrawn**, one byte per row on screen. Excel 1.5 marks a row in every window of the document that shows it (native code); the redraw draws the marked rows and clears the marks, and scrolling shifts the bytes with the rows. They are 0 in every sample. |
-| 121 | byte | 0 | **Panes frozen.** FREEZE.PANES toggles it; SPLIT does nothing while it is set. |
+| 121 | byte | 0 | **Panes frozen.** FREEZE.PANES sets and clears it; SPLIT is refused while it is set. While it is set each split lies a pixel above or left of the frozen row's or column's edge and the lower or right panes start a pixel past it, not 4. |
 | 122 | byte | | Not used: never written, so left over from memory |
 | 123 | word | | **Row of the frozen split**: the first row of the lower panes, counting from 0. FREEZE.PANES stores it, and while the panes are frozen scrolling stops there. Left over from memory until the window's panes are first frozen. |
 | 125 | word | | **Column of the frozen split**: the first column of the right panes, counting from 0, stored and used the same way |

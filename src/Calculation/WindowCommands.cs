@@ -19,7 +19,12 @@ internal sealed partial class CommandSession
     /// </summary>
     private Operand Activate(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        var (textArgument, _) = arguments;
+        var (textArgument, paneArgument) = arguments;
+        if (paneArgument.IsGiven())
+        {
+            return ActivatePane(e, textArgument, paneArgument);
+        }
+
         if (!textArgument.IsGiven() || Runner.Windows.Count == 0)
         {
             return Operand.Missing;
@@ -48,6 +53,168 @@ internal sealed partial class CommandSession
         }
 
         return BringToFront(Runner.Windows.IndexOf(title)) ? Operand.Of(true) : Operand.Missing;
+    }
+
+    /// <summary>
+    /// ACTIVATE(text, pane) (Excel 1.5, 0f.23): makes a pane of a sheet's window active, 1 to 4 for upper left, upper
+    /// right, lower left and lower right, bringing the window the text names to the front, or the front window's with
+    /// none. A pane the window's splits do not make, or a number outside 1 to 4, gives #VALUE!; with frozen panes the
+    /// lower right one stays active (`Split Panes` SP30, FZ07–FZ09, FZ26–FZ28).
+    /// </summary>
+    private Operand ActivatePane(FormulaEvaluator e, in Operand textArgument, in Operand paneArgument)
+    {
+        const int FirstPane = 1, LastPane = 4;
+        ExcelWindow? window;
+        int index = -1;
+        if (textArgument.IsGiven())
+        {
+            if (!FormulaEvaluator.TryText(e.ToValue(textArgument), out string text, out var error))
+            {
+                return Operand.Of(error);
+            }
+
+            string name = text;
+            int number = 1;
+            int colon = text.IndexOf(WindowNumberSeparator, StringComparison.Ordinal);
+            if (colon >= 0 && !TryWindowNumber(text.AsSpan(colon + 1), out number))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            if (Runner.WindowNumbered(colon >= 0 ? text[..colon] : name, number) is not { } title)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            index = Runner.Windows.IndexOf(title);
+            window = Runner.WindowTitled(title);
+        }
+        else
+        {
+            window = Runner.ClipboardShown ? null : Runner.ActiveDocument?.Windows.FirstOrDefault();
+        }
+
+        if (window is null)
+        {
+            return Operand.Missing;
+        }
+
+        if (!e.TryNumber(e.ToValue(paneArgument), out double paneNumber, out var paneError))
+        {
+            return Operand.Of(paneError);
+        }
+
+        if (Math.Truncate(paneNumber) is < FirstPane or > LastPane)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int pane = (int)Math.Truncate(paneNumber) - FirstPane;
+        if ((pane & PaneRight) != 0 && window.VerticalSplit == 0 || (pane & PaneLower) != 0 && window.HorizontalSplit == 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (index >= 0 && !BringToFront(index))
+        {
+            return Operand.Missing;
+        }
+
+        window.ActivePane = (byte)(window.PanesFrozen ? (window.HorizontalSplit != 0 ? PaneLower : 0) | (window.VerticalSplit != 0 ? PaneRight : 0) : pane);
+        Runner.Changed.Add(Runner.ActiveDocument!);
+        return Operand.Of(true);
+    }
+
+    // The pane bits, as spec §13 numbers the panes.
+    private const int PaneRight = 1, PaneLower = 2;
+
+    /// <summary>
+    /// SPLIT(columns, rows) (Excel 1.5): splits the active sheet's window after as many columns and rows (PaneSplits.Split).
+    /// </summary>
+    private Operand Split(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (columnsArgument, rowsArgument) = arguments;
+        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var window, ..] } document || document.State.CachedRowHeight == 0)
+        {
+            return Operand.Missing;
+        }
+
+        double? columns = null, rows = null;
+        if (columnsArgument.IsGiven())
+        {
+            if (!e.TryNumber(e.ToValue(columnsArgument), out double value, out _))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            columns = value;
+        }
+
+        if (rowsArgument.IsGiven())
+        {
+            if (!e.TryNumber(e.ToValue(rowsArgument), out double value, out _))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            rows = value;
+        }
+
+        Runner.Changed.Add(document);
+        var screen = Runner.ScreenRect(window) ?? WindowRect.Of(window);
+        return PaneSplits.Split(window, document.State, screen, columns, rows) ? Operand.Of(true) : Operand.Of(ExcelError.Value);
+    }
+
+    /// <summary>
+    /// FREEZE.PANES(freeze) (Excel 1.5): freezes the active sheet's window's panes at its splits, or unfreezes them; with
+    /// none, the other of the two (PaneSplits.Freeze).
+    /// </summary>
+    private Operand FreezePanes(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (freezeArgument, _) = arguments;
+        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var window, ..] } document || document.State.CachedRowHeight == 0)
+        {
+            return Operand.Missing;
+        }
+
+        if (!PaneSplits.CanFreeze(window, document.State))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        bool frozen = !window.PanesFrozen;
+        if (freezeArgument.IsGiven())
+        {
+            if (Logical(e, freezeArgument) is not { } given)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            frozen = given;
+        }
+
+        if (frozen != window.PanesFrozen)
+        {
+            PaneSplits.Freeze(window, document.State, Runner.ScreenRect(window) ?? WindowRect.Of(window), frozen);
+            if (frozen && document.Version < ExcelFormatVersion.Version18)
+            {
+                // Excel 1.5 saves a document with frozen panes as version 18 (spec §2.1).
+                document.Version = ExcelFormatVersion.Version18;
+            }
+
+            Runner.Changed.Add(document);
+        }
+
+        return Operand.Of(true);
+    }
+
+    // Places the frozen lines of a document's windows again after the cells they follow changed (Excel 1.5).
+    private void Refreeze(ExcelDocument document)
+    {
+        foreach (var window in document.Windows)
+        {
+            PaneSplits.Refreeze(window, document.State, Runner.ScreenRect(window) ?? WindowRect.Of(window));
+        }
     }
 
     // A window number: one or more digits, kept in a 16-bit word as Excel does.
@@ -287,6 +454,7 @@ internal sealed partial class CommandSession
             Runner.ZoomedWindows.Add(window);
         }
 
+        PaneSplits.Fit(window, Runner.ScreenRect(window) ?? WindowRect.Of(window));
         WindowPane.Refresh(window, document.State, Runner.ScreenRect(window));
         return Operand.Of(true);
     }

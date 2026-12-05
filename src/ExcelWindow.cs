@@ -47,7 +47,7 @@ public sealed class ExcelWindow
     /// <summary>Gets or sets the right of the window rectangle.</summary>
     public short Right { get; set; }
 
-    private readonly byte[] _state;
+    private byte[] _state;
 
     /// <summary>
     /// Gets the window state's bytes, read-only: 41, or 129 in a version-18 file. Its fields are the properties below.
@@ -216,8 +216,23 @@ public sealed class ExcelWindow
         }
     }
 
+    // The 129-byte state, a 41-byte one extended first as Excel 1.5 sets up a new window (0f.1c: zeros, the gridline
+    // colour automatic).
     private byte[] Version18State()
-        => HasVersion18State ? _state : throw new InvalidOperationException("Only a version-18 window state holds this setting.");
+    {
+        if (!HasVersion18State)
+        {
+            var state = new byte[Version18StateSize];
+            _state.CopyTo(state, 0);
+            state[AutomaticColorOffset] = 1;
+            _state = state;
+        }
+
+        return _state;
+    }
+
+    // The version-18 state's byte that is 1 while the gridline colour is automatic.
+    private const int AutomaticColorOffset = 127;
 
     /// <summary>
     /// Creates the window Excel 1.03 saves for a new sheet, with A1 selected.
@@ -271,7 +286,7 @@ public sealed class ExcelWindow
             writer.WriteBytes(State);
             Span<byte> extra = stackalloc byte[Version18StateSize - StateSize];
             extra.Clear();
-            extra[127 - StateSize] = 1;
+            extra[AutomaticColorOffset - StateSize] = 1;
             writer.WriteBytes(extra);
         }
         else if (!version18 && HasVersion18State)

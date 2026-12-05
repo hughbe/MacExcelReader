@@ -679,6 +679,46 @@ Commands` QD07). Driver ran the same commands with each pane of `Render Split Bo
 second pane of a window split across (QH) and down (QV). ACTIVATE.NEXT in a macro goes to the next window from a
 split one too, not to its next pane (Q11 saved Driver).
 
+Excel 1.5 splits a window and freezes its panes from a macro (`Split Panes`: 62 cases on a 493 × 274 window in Geneva
+10, rows 13 pixels, columns 75, row headings 29):
+
+* `SPLIT(columns, rows)` (`0f.47` in 1.5) puts the vertical split after as many columns from the upper-left pane's
+  left column, the row headings first: the whole columns' widths (doubled while formulas show), then the fraction of
+  the next one's width cut to a pixel (`0f.45`), less a pixel; the horizontal split likewise after the heading row and
+  ⌊*rows* × *row height*⌋ pixels, less one (`0f.44`). SPLIT(3,6) splits at 253 and 90, SPLIT(2.5,3.5) at 215 and 57,
+  SPLIT(2.7,3.7) at 230 and 60, SPLIT(0.5,0.5) at 65 and 18. A count of 0, or one that comes to no pixels
+  (SPLIT(0.1,0.1) without headings: 6 and 0), removes that split; one left out keeps it; text and logical values are
+  numbers. A window not split before starts its right panes at the left column plus the whole columns, and its lower
+  panes at the top row plus the whole rows (SP02, SP11: from row 82 and column U, SPLIT(2,3) starts them at row 85 and
+  column W); a split moved keeps them where they were (SP12). A split that leaves the right or lower panes less than
+  19 pixels, the split bar and the scroll bar, is stored negated and makes no pane (SPLIT(20,30): −1528 and −402).
+  The active pane loses the side whose split goes (SP30). A negative count gives #VALUE!, but negative rows only after
+  the columns have set the right panes' first column (SP05, Excel bugs), and so does SPLIT while the panes are frozen.
+* `FREEZE.PANES(freeze)` (`0f.3e` in 1.5) freezes the panes, FALSE unfreezes them and none toggles them; one already
+  so does nothing. It gives #VALUE! unless the panes are frozen already or the window is split past the heading row
+  with rows left below, or past the row headings with columns left to the right, both when it is split both ways
+  (`0e.16`): unsplit, split at 12 pixels with 13-pixel headings, or at 28 with 29-pixel row headings (SP17, FZ18,
+  FZ19). The frozen row is the one whose top edge is nearer the horizontal split, at least one below the top row, and
+  the frozen column likewise, a column counting when the split passes more than half its width; a split hidden by its
+  window's size counts by its size. Each split then moves onto its line (`0f.40`): the rows from the top row to the
+  frozen one and the heading row, less a pixel, and the columns from the left one to the frozen one and the row
+  headings, less a pixel (SPLIT(1.5,2.5), at 140 and 44, freezes at row 3 and column B, 38 and 103). The lower panes
+  start at the frozen row at least, the right ones at the frozen column, a pixel past the line rather than 4 (`09.02`),
+  and the lower-right pane becomes active. Unfreezing leaves the splits as they are (SP19, SP34).
+* While the panes are frozen, the lines move with the cells they follow (`09.15`): COLUMN.WIDTH (`0d.24`), DISPLAY
+  (`0d.1f`), FONT, and INSERT and EDIT.DELETE place them again from the frozen row and column, which keep their numbers
+  (FZ01: deleting a wide column A moves the line from 248 to 178; FZ02: Monaco 12, 16-pixel rows, puts it at 63 and
+  204).
+* `ACTIVATE(text, pane)` (`0f.23` in 1.5) makes pane 1 to 4 active (upper left, upper right, lower left, lower right)
+  in the window the text names, or the front one with none; a pane its splits do not make, or a number outside 1 to 4,
+  gives #VALUE!, and with frozen panes the lower right one stays active (FZ07–FZ09, FZ26–FZ28).
+* SIZE, MOVE and FULL hide a split that leaves the right or lower panes no more than the scroll bar past their split
+  bar, and show one hidden again once it fits (`17.0a` in 1.00, `0f.10` in 1.5): SIZE(200,100) on a window split at
+  253 and 90 hides both (FZ23).
+
+Whole columns inserted or deleted take their widths with them, and the columns inserted, or left at the right by those
+deleted, are the standard width, ten digits and 5 pixels (`4d.03` and `4d.06` in 1.00, `54.03` and `54.06` in 1.5).
+
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
 37).
@@ -983,6 +1023,5 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
 * Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
-  not above: the print and chart commands, and of the window commands MOVE and SIZE of a chart, and
-  Excel 1.5's SPLIT and FREEZE.PANES: a function macro that uses one keeps its saved result, and
-  `ExcelMacroRunner.Run` returns false at it.
+  not above: the print and chart commands, and of the window commands MOVE and SIZE of a chart: a function macro that
+  uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.

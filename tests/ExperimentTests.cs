@@ -2455,6 +2455,56 @@ public class ExperimentTests
         AssertSameCells(Load("Excel 1.00/Array Editing/" + name), sheet);
     }
 
+    public static TheoryData<string> SplitPanesCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "split-panes.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(SplitPanesCases))]
+    public void SplitPanes_AreWhereExcel15PutThem(string name)
+    {
+        // Excel 1.5 split a window, froze and unfroze its panes and changed what they follow (tests/Data/split-panes.txt):
+        // SPLIT by whole and fractional columns and rows, left out, negative and past the window; FREEZE.PANES, then
+        // COLUMN.WIDTH, DISPLAY, FONT, INSERT, EDIT.DELETE and SIZE; ACTIVATE's pane. Each command gives what Excel's gave,
+        // and the window's splits, frozen cell, active pane and the rows and columns each pane shows are as Excel saved
+        // them.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "split-panes.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var (excel, ours) = (Load("Excel 1.5/Split Panes/" + name).Windows[0], sheet.Windows[0]);
+        Assert.Equal(
+            ((short)excel.HorizontalSplit, (short)excel.VerticalSplit, excel.PanesFrozen, excel.ActivePane, (excel.Top, excel.Left, excel.Bottom, excel.Right)),
+            ((short)ours.HorizontalSplit, (short)ours.VerticalSplit, ours.PanesFrozen, ours.ActivePane, (ours.Top, ours.Left, ours.Bottom, ours.Right)));
+        if (excel.PanesFrozen)
+        {
+            Assert.Equal((excel.FrozenRow, excel.FrozenColumn), (ours.FrozenRow, ours.FrozenColumn));
+        }
+
+        Assert.Equal(
+            (excel.TopRow, excel.BottomRow, excel.TopRowLowerPanes, excel.BottomRowLowerPanes, excel.RowHeadingWidth),
+            (ours.TopRow, ours.BottomRow, ours.TopRowLowerPanes, ours.BottomRowLowerPanes, ours.RowHeadingWidth));
+        Assert.Equal(
+            (excel.LeftColumn, excel.RightColumn, excel.LastWholeColumn, excel.LeftColumnRightPanes, excel.RightColumnRightPanes, excel.LastWholeColumnRightPanes),
+            (ours.LeftColumn, ours.RightColumn, ours.LastWholeColumn, ours.LeftColumnRightPanes, ours.RightColumnRightPanes, ours.LastWholeColumnRightPanes));
+    }
+
     [Fact]
     public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
     {

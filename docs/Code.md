@@ -172,6 +172,9 @@ release is given.
 * `18.01` in 1.00: …Scrolling down subtracts the distance in pixels and scrolling right adds it, modulo 8, but a scroll beyond 32,767 pixels adds 7
 * `18.00` in 1.00: …the digits of the last row number showing, at least three
 * `22.02`: …every window of the document that shows it
+* `17.0a` in 1.00, `0f.10` in 1.5: …is saved negated: it makes no pane
+* `09.02` in 1.5: …the lower or right panes start a pixel past it, not 4
+* `0f.47` in 1.5: …SPLIT is refused while it is set
 * `0f.40`: …lower panes, counting from 0. FREEZE.PANES stores it
 * `18.01`: …while the panes are frozen scrolling stops there
 * `17.16` in 1.00: …"rows" and "cols" are the counts the standard window for the sheet holds

@@ -752,7 +752,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.FileDelete or FunctionNumber.Activate or FunctionNumber.ActivateNext or FunctionNumber.ActivatePrev or
             FunctionNumber.ShowClipboard or FunctionNumber.Vline or FunctionNumber.Hline or FunctionNumber.Vpage or
             FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
-            FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full;
+            FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
+            FunctionNumber.FreezePanes;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -961,6 +962,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return NewWindow();
             case FunctionNumber.Full:
                 return Full(e, arguments);
+            case FunctionNumber.Split:
+                return Split(e, arguments);
+            case FunctionNumber.FreezePanes:
+                return FreezePanes(e, arguments);
             default:
                 return Operand.Missing;
         }
@@ -1169,6 +1174,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         window.Right = (short)(window.Left + width);
         window.Bottom = (short)(window.Top + height);
+        PaneSplits.Fit(window, Runner.ScreenRect(window) ?? WindowRect.Of(window));
         WindowPane.Refresh(window, active.Document.State, Runner.ScreenRect(window));
         return Operand.Of(true);
     }
@@ -1518,6 +1524,30 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Done(active, done);
     }
 
+    // Whole columns inserted or deleted take their widths with them; the columns inserted, and those the deleted ones
+    // leave at the right, are the standard width (4d.03 and 4d.06 in 1.00, 54.03 and 54.06 in 1.5; `Split Panes` FZ01).
+    private static void ShiftColumnWidths(ExcelSheetState state, int at, int count)
+    {
+        Span<ushort> widths = stackalloc ushort[ExcelCellGrid.MaxColumns];
+        for (int column = 0; column < widths.Length; column++)
+        {
+            widths[column] = state.GetColumnWidth(column);
+        }
+
+        for (int column = at; column < widths.Length; column++)
+        {
+            int from = column - count;
+            if (from >= at && from < widths.Length)
+            {
+                state.SetColumnWidth(column, widths[from]);
+            }
+            else
+            {
+                state.SetColumnWidthInCharacters(column, column, StandardColumnWidth);
+            }
+        }
+    }
+
     // INSERT(shift) and EDIT.DELETE(shift): whole rows or columns, or cells shifted right or down (1 or 2) and left or
     // up.
     private Operand InsertOrDelete(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool insert)
@@ -1558,8 +1588,14 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Done(active, outcome);
         }
 
+        if (wholeColumns && !wholeRows)
+        {
+            ShiftColumnWidths(active.Document.State, at, insert ? count : -count);
+        }
+
         // Inserting or deleting recalculates every formula, even when it moves nothing (`Recalculation` SI1–SM1).
         Runner.RecalculateAll(active.Document);
+        Refreeze(active.Document);
         return Done(active, outcome);
     }
 

@@ -51,6 +51,7 @@ internal sealed partial class CommandSession
             }
         }
 
+        Refreeze(active.Document);
         Runner.Changed.Add(active.Document);
         return Operand.Of(true);
     }
@@ -136,6 +137,7 @@ internal sealed partial class CommandSession
             WindowPane.Refresh(window, document.State, Runner.ScreenRect(window), active: i == 0);
         }
 
+        Refreeze(document);
         Runner.Changed.Add(document);
         return Operand.Of(true);
     }
@@ -671,6 +673,7 @@ internal sealed partial class CommandSession
         window.DisplayGridlines = Logical(e, gridlinesArgument) ?? window.DisplayGridlines;
         window.DisplayHeadings = Logical(e, headingsArgument) ?? window.DisplayHeadings;
         WindowPane.Refresh(window, active.Document.State, Runner.ScreenRect(window));
+        Refreeze(active.Document);
         Runner.Changed.Add(active.Document);
         return Operand.Of(true);
     }

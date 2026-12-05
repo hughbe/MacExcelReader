@@ -28,6 +28,9 @@ internal readonly struct WindowPane
     // A last column whole but for this many pixels still counts as whole (18.00 in 1.00).
     private const int WholeOverrun = 2;
 
+    // A frozen pane's line: the lower and right panes start a pixel past it (09.02 in 1.5).
+    private const int FrozenLine = 1;
+
     private readonly ExcelWindow _window;
     private readonly ExcelSheetState _state;
     private readonly WindowRect _screen;
@@ -98,13 +101,13 @@ internal readonly struct WindowPane
 
     /// <summary>
     /// Works out again the rows and columns a window's panes show, after its size or place on the screen changed or it
-    /// came to the front or went behind (18.00 in 1.00): each upper and lower pane's last row, the row headings as wide
-    /// as the largest of them needs, then each left and right pane's last column and last column shown whole. Frozen
-    /// panes are left as they are.
+    /// came to the front or went behind (18.00 in 1.00 and 1.5): each upper and lower pane's last row, the row headings
+    /// as wide as the largest of them needs, then each left and right pane's last column and last column shown whole.
+    /// A pane a hidden split would make keeps what it had.
     /// </summary>
     public static void Refresh(ExcelWindow window, ExcelSheetState state, WindowRect? screen = null, bool active = true)
     {
-        if (!window.PanesFrozen && state.CachedRowHeight != 0)
+        if (state.CachedRowHeight != 0)
         {
             Recount(window, state, screen ?? WindowRect.Of(window), active);
         }
@@ -323,16 +326,22 @@ internal readonly struct WindowPane
 
     // A pane's top, bottom, left and right, in pixels of the window's contents less the scroll bars a window in front
     // shows: an upper pane down to the horizontal split, or the bottom without one, a lower pane from the split bar past
-    // it; the same across for left and right (09.00 in 1.00).
+    // it, or a pixel past a frozen line; the same across for left and right (09.00 in 1.00, 09.02 in 1.5).
     private static (int Top, int Bottom, int Left, int Right) Edges(ExcelWindow window, int pane, WindowRect screen, bool active)
     {
         int scrollBar = active ? WindowGeometry.ScrollBar : 0;
         int height = screen.Height - scrollBar, width = screen.Width - scrollBar;
-        int across = window.HorizontalSplit != 0 ? window.HorizontalSplit : height;
-        int down = window.VerticalSplit != 0 ? window.VerticalSplit : width;
+        int bar = window.PanesFrozen ? FrozenLine : WindowGeometry.SplitBar;
+        int across = SplitAcross(window) is > 0 and var y ? y : height;
+        int down = SplitDown(window) is > 0 and var x ? x : width;
         bool lower = IsLower(pane), right = IsRight(pane);
-        return (lower ? across + WindowGeometry.SplitBar : 0, lower ? height : across, right ? down + WindowGeometry.SplitBar : 0, right ? width : down);
+        return (lower ? across + bar : 0, lower ? height : across, right ? down + bar : 0, right ? width : down);
     }
+
+    // The splits, negative when the window is too small to show them (spec §13).
+    private static int SplitAcross(ExcelWindow window) => (short)window.HorizontalSplit;
+
+    private static int SplitDown(ExcelWindow window) => (short)window.VerticalSplit;
 
     // The rows a pane this many pixels high shows at all, below the heading row if it shows it: a row whose top line
     // alone shows does not count.
@@ -347,7 +356,7 @@ internal readonly struct WindowPane
     private static void Recount(ExcelWindow window, ExcelSheetState state, WindowRect screen, bool active)
     {
         int rowHeight = state.CachedRowHeight, lastRow = 0;
-        for (int pane = UpperLeftPane; pane <= (window.HorizontalSplit != 0 ? LowerLeftPane : UpperLeftPane); pane += ColumnPartner)
+        for (int pane = UpperLeftPane; pane <= (SplitAcross(window) > 0 ? LowerLeftPane : UpperLeftPane); pane += ColumnPartner)
         {
             var (top, bottom, _, _) = Edges(window, pane, screen, active);
             bool lower = IsLower(pane);
@@ -367,7 +376,7 @@ internal readonly struct WindowPane
         }
 
         window.RowHeadingWidth = HeadingWidthFor(state.BoldDigitWidth, lastRow);
-        for (int pane = UpperLeftPane; pane <= (window.VerticalSplit != 0 ? RowPartner : UpperLeftPane); pane += RowPartner)
+        for (int pane = UpperLeftPane; pane <= (SplitDown(window) > 0 ? RowPartner : UpperLeftPane); pane += RowPartner)
         {
             var (_, _, left, right) = Edges(window, pane, screen, active);
             bool rightPane = IsRight(pane);

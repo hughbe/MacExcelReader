@@ -448,7 +448,10 @@ the sheet links to; each entry's `Names` are the names the sheet uses from that 
 
 Excel 1.5 can save **version-18** files (`document.Version` is 18) when a document uses something older
 releases cannot read; the library reads and writes them, including their longer number-format and window
-records. Setting `document.Version` converts the number formats to that version's form.
+records. Setting `document.Version` converts the number formats to that version's form. A window's
+`PanesFrozen`, `FrozenRow`, `FrozenColumn` and `GridlineColor` live in the longer window record: setting one on a
+window read from a version-17 file extends its record as Excel 1.5 does for a new window, and saving it frozen or
+coloured needs `document.Version` 18.
 
 ## Sheet settings, protection and printing
 

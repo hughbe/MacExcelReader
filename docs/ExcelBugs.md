@@ -306,3 +306,12 @@ Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` R04).
 SORT recalculates the formulas it moves, but not an array formula moving with its line: `{=A3:A5*2}` moved from
 column C to column A by sorting columns is `{=#REF!*2}` and still shows 2, 4 and 6, while the formulas depending
 on its new cells are recalculated with those values. The runner does the same.
+
+## SPLIT refused for negative rows still moves the right panes (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, December 2026 (`Split Panes` SP05).
+
+`SPLIT(columns, rows)` works out the columns first and, in a window not split down, sets the column the right panes
+start at, then gives #VALUE! for a negative row count (`0f.47` in 1.5) without splitting: `SPLIT(2,-1)` on an
+unsplit window leaves it unsplit but its right panes starting at column C, where a later split down shows them from.
+The runner does the same.
