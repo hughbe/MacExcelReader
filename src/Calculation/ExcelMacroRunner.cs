@@ -1012,7 +1012,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.FormulaFindNext or FunctionNumber.FormulaFindPrev:
                 return active is null ? Operand.Missing : Find(active, Runner.LastSearch with { Backward = number == FunctionNumber.FormulaFindPrev });
             case FunctionNumber.Table:
-                return Table(arguments, active);
+                return Table(e, arguments, active);
             case FunctionNumber.FormulaGoto:
                 return FormulaGoto(e, arguments, active);
             case FunctionNumber.New:
@@ -1117,7 +1117,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(ExcelError.Reference);
         }
 
-        if (areas.Count == 0 || areas.Exists(area => area.Source != active) || activeAreas.Exists(area => area.Source != active))
+        // Cells on another document give #REF! (`Other Documents`: SELECT($A$1) of the macro sheet).
+        if (areas.Exists(area => !IsOn(e, area, active)) || activeAreas.Exists(area => !IsOn(e, area, active)))
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        if (areas.Count == 0)
         {
             return Operand.Missing;
         }
@@ -1650,13 +1656,20 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         var value = default(ExcelValue);
         if (refersTo.Kind == OperandKind.Reference)
         {
-            var area = refersTo.GetArea(0);
-            if (area.Source != active || refersTo.AreaCount != 1)
+            // Cells on another document give #REF!; a union defines the name as it (`Other Documents`).
+            var parts = new string[refersTo.AreaCount];
+            for (int i = 0; i < parts.Length; i++)
             {
-                return Operand.Missing;
+                var area = refersTo.GetArea(i);
+                if (!IsOn(e, area, active))
+                {
+                    return Operand.Of(ExcelError.Reference);
+                }
+
+                parts[i] = Absolute(area);
             }
 
-            definition = "=" + Absolute(area);
+            definition = "=" + string.Join(',', parts);
         }
         else
         {

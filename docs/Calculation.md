@@ -372,6 +372,10 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
     from the selection's first cell: `SELECT("R1C1:R2C2","R[1]C[1]")` makes B2 active (`Reference Arguments`, on
     Constant Cells unprotected, in Excel 1.00 and 1.5).
   * A SORT key outside the selection gives #VALUE! (`2c.03`), and so does PASTE.SPECIAL with nothing copied.
+  * Cells on another document, the macro sheet's own among them, give SELECT, DEFINE.NAME, SORT's keys and TABLE's
+    inputs #REF!, while COLUMN.WIDTH takes their columns on the active document (`Other Documents`:
+    `COLUMN.WIDTH(12,$A$1)` of the macro sheet sets column A). DEFINE.NAME given a union defines the name as it
+    (`=$A$1,$B$2`). Both releases agree.
   * `FONT("Nowhere",10)` gives #VALUE! for a font the System lacks, and FONT's size is a word from 4 to 127.
     `CREATE.NAMES` with labels and nothing left to name, as from a single cell, gives #VALUE!. A width over 765
     pixels gives `COLUMN.WIDTH` #VALUE!.

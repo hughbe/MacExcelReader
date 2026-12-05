@@ -38,11 +38,8 @@ internal sealed partial class CommandSession
                 return Operand.Of(ExcelError.Reference);
             }
 
-            if (areas.Exists(area => area.Source != active))
-            {
-                return Operand.Missing;
-            }
-
+            // Cells on another document stand for their columns of this one (`Other Documents`: COLUMN.WIDTH(12,$A$1) of
+            // the macro sheet sets column A).
             foreach (var area in areas)
             {
                 if (!state.SetColumnWidthInCharacters(area.FirstColumn, area.LastColumn, width))

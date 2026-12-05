@@ -172,7 +172,7 @@ internal sealed partial class CommandSession
     /// with one argument, which takes a second input from memory (Excel bugs), is not carried out; a protected document
     /// gives #VALUE! (4b.05 in 1.00).
     /// </summary>
-    private Operand Table(ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    private Operand Table(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (rowArgument, columnArgument) = arguments;
         // A protected document gives #VALUE! (4b.05 in 1.00).
@@ -189,8 +189,10 @@ internal sealed partial class CommandSession
         // The inputs are read first, text naming no cells giving #REF! (`Command Arguments`: TABLE(99), TABLE("a")).
         var rowAreas = new List<CellArea>();
         var columnAreas = new List<CellArea>();
+        // Inputs on another document give #REF! too (`Other Documents`).
         if (rowArgument.IsGiven() && !TryReferenceAreas(rowArgument, active, rowAreas)
-            || columnArgument.IsGiven() && !TryReferenceAreas(columnArgument, active, columnAreas))
+            || columnArgument.IsGiven() && !TryReferenceAreas(columnArgument, active, columnAreas)
+            || rowAreas.Exists(area => !IsOn(e, area, active)) || columnAreas.Exists(area => !IsOn(e, area, active)))
         {
             return Operand.Of(ExcelError.Reference);
         }
@@ -376,6 +378,9 @@ internal sealed partial class CommandSession
 
         return TryR1C1Areas(text, target, areas, from ?? Runner.ActiveCell);
     }
+
+    // Whether an area is on the active document: one with no source is on the sheet the formula is on, the macro sheet.
+    private static bool IsOn(FormulaEvaluator e, in CellArea area, ExcelCalculator active) => (area.Source ?? e.Calculator) == active;
 
     // A reference argument as the commands read one (61.10 in 1.00): a reference's areas, or text (a number or logical
     // value taken as its text) as FORMULA.GOTO reads it, relative parts from the cell given or the active cell. False,

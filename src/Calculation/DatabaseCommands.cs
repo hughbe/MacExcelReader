@@ -97,10 +97,11 @@ internal sealed partial class CommandSession
                 return Operand.Of(ExcelError.Reference);
             }
 
+            // A key on another document gives #REF! (`Other Documents`).
             var cell = areas[0];
-            if (cell.Source != active)
+            if (!IsOn(e, cell, active))
             {
-                return Operand.Missing;
+                return Operand.Of(ExcelError.Reference);
             }
 
             int line = rows ? cell.FirstColumn : cell.FirstRow;

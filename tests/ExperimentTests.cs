@@ -2872,14 +2872,17 @@ public class ExperimentTests
     [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel150)]
     [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel100)]
     [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel150)]
+    [InlineData("other-documents.txt", "Test:DO", "Other Documents", ExcelVersion.Excel100)]
+    [InlineData("other-documents.txt", "Test:DO", "Other Documents", ExcelVersion.Excel150)]
     public void EdgeArguments_AreWhatExcelGave(string data, string title, string sample, ExcelVersion version)
     {
         // Excel 1.00 and 1.5 ran SORT and EXTRACT on several ranges, EXTRACT with names on two rows or naming no field
         // (#VALUE!), DATA.SERIES over lines starting with text or a blank (left as they are) and TABLE over one row or
         // column (#VALUE!) and over several ranges (a table in each, in turn, until a single row refuses it), DATA.SERIES
         // with arguments left out (rows, linear or dates by the first cell's format, days, step 1, whatever came before)
-        // and PASTE.SPECIAL of values after CUT, on Constant Cells. The runner gives what each gave and saves the sheet
-        // Excel saved.
+        // and PASTE.SPECIAL of values after CUT, and the commands given the macro sheet's own cells (#REF!, but
+        // COLUMN.WIDTH takes their columns), on Constant Cells. The runner gives what each gave and saves the sheet Excel
+        // saved.
         var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         RunCommandsGivingWhatExcelGave(data, version, Load("Excel 1.00/Constant Cells"), runner =>
         {
@@ -2890,6 +2893,7 @@ public class ExperimentTests
         var ours = ExcelDocument.Read(disk[title + "1"]);
         AssertSameCells(excel, ours);
         Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+        Assert.Equal(excel.State.GetColumnWidth(0), ours.State.GetColumnWidth(0));
     }
 
     // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
