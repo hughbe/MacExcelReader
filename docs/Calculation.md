@@ -437,9 +437,11 @@ The editing commands were checked the same way (`Editing Commands`: the macro sh
   with the formats. A copied formula's relative references move by as many rows and columns as the cell did
   (`=$D$1+D1` filled right from F1 is `=$D$1+E1` in G1); absolute ones stay. A reference moved off the sheet is
   #REF! (`=J1+1` in J2 copied to J1 is `=#REF!+1`).
-* `COPY()` remembers the selection and `PASTE()` copies it, formats and all, into the selection: as many times as
-  fit when the selection is a whole number of copies each way (E1 pasted on Q1:Q3 fills all three), otherwise once
-  at its first cell. Empty cells copy as empty.
+* `COPY()` remembers the selection and `PASTE()` copies it, formats and all, into the selection (`3e.0d` in 1.00).
+  Each way, a selection one cell across takes one copy, running on from it, and a larger one must hold a whole
+  number of copies, which fill it (E1 pasted on Q1:Q3 fills all three); otherwise, or when the copy would run off
+  the sheet, `PASTE()` gives #VALUE! and pastes nothing (Excel's alert: "Copy and Paste areas are different
+  shapes"; `Paste Fewer Rows Than Copied`, `Paste Rows Not Whole Copies`). Empty cells copy as empty.
 * `CUT()` then `PASTE()` moves the cells to the selection's first cell, leaving the source empty, and every
   reference to an area inside what was cut moves with it: `=SUM(M1:M3)` and `=M2` become `=SUM(O5:O7)` and `=O6`
   when M1:M3 is moved to O5. A reference reaching outside what was cut moves each of its two corners that was cut,
@@ -1093,9 +1095,12 @@ over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`
   inside the cut cells (I08 pastes C3:C5 on C4); refused, #VALUE! (A07, T04, I05, I06, I09, P24). An array or table
   moved whole keeps working: its range, its cells' pointers to its first cell, an array's shared expression and a
   table's inputs all follow (A06, A17, T05).
-* `COPY` and `PASTE` gives #VALUE! and changes nothing when the paste overlaps the copied cells other than at their
-  own place, whatever they hold (R24, R31: A3:A5 pasted at A4 or A5; P17 and Q05 paste onto themselves); why is
-  (unknown). Otherwise each copy is checked as it is pasted; a refused one stops the paste with the alert, the
+* `COPY` and `PASTE` within one sheet gives #VALUE! and changes nothing when the paste overlaps the copied cells
+  and they are not where one of its copies goes: each way, the copied cells must start a whole number of copies
+  from the paste's first cell (`3e.0d` in 1.00, which shows "Selection is invalid"). So A3:A5 pasted at A4, A5 or
+  A1 is refused (R24, R31, `Paste Above Copied`), and A3:A4 on A2:A5 (`Paste Tiled Across Copied`), whatever the
+  cells hold; pasted onto themselves (P17, Q05), or A3 on A1:A5 and A3:A4 on A1:B4, they are pasted
+  (`Paste Cell Tiled Over Itself`, `Paste Tiled Both Ways Over Copied`). Otherwise each copy is checked as it is pasted; a refused one stops the paste with the alert, the
   copies before it stay, and `PASTE` still gives TRUE (A12, P01, P26, Q02). A copied part of an array pastes as an
   array over the cells it lands on, its relative references moved by as far as its first cell is from the copied
   array's: C4 of the array pasted at H7 is `{=F7:F9*2}` (A09). A copied table cell pastes as its value (P25, T12);

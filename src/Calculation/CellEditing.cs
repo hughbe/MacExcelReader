@@ -69,8 +69,10 @@ internal static class CellEditing
     }
 
     /// <summary>
-    /// PASTE and PASTE.SPECIAL of copied cells (`Array Editing`). A paste overlapping the copied cells, not at their own
-    /// place, gives #VALUE! and changes nothing (R24, R31, P18). Each copy is checked as it is pasted, and a refused
+    /// PASTE and PASTE.SPECIAL of copied cells (`Array Editing`). Each way, a paste area one cell
+    /// across takes one copy and a larger one must be a whole number of copies (3e.0d in 1.00: "Copy and Paste areas
+    /// are different shapes"); a paste overlapping the copied cells must have them on one of its copies ("Selection is
+    /// invalid"; R24, R31, P18). Either refusal gives #VALUE! and changes nothing. Each copy is checked as it is pasted, and a refused
     /// one stops the paste, the copies before it staying and the command still giving TRUE: without an operation, one
     /// over part of an array formula or table (A12, P01, R07); with one, one landing on a table cell, or on any array
     /// cell when more than one cell was copied (`2c.08` in 1.00; R10).
@@ -79,10 +81,15 @@ internal static class CellEditing
     {
         int rows = source.LastRow - source.FirstRow + 1, columns = source.LastColumn - source.FirstColumn + 1;
         int targetRows = target.LastRow - target.FirstRow + 1, targetColumns = target.LastColumn - target.FirstColumn + 1;
-        int down = targetRows % rows == 0 ? targetRows / rows : 1;
-        int across = targetColumns % columns == 0 ? targetColumns / columns : 1;
+        int down = targetRows == 1 ? 1 : targetRows % rows == 0 ? targetRows / rows : 0;
+        int across = targetColumns == 1 ? 1 : targetColumns % columns == 0 ? targetColumns / columns : 0;
+        if (down == 0 || across == 0 || target.FirstRow + down * rows > ExcelCellGrid.MaxRows || target.FirstColumn + across * columns > ExcelCellGrid.MaxColumns)
+        {
+            return EditOutcome.Illegal;
+        }
+
         var whole = Clip(target.FirstRow, target.FirstColumn, down * rows, across * columns);
-        if (Overlaps(whole, source) && whole.First != source.First)
+        if (Overlaps(whole, source) && ((source.FirstRow - whole.FirstRow) % rows != 0 || (source.FirstColumn - whole.FirstColumn) % columns != 0))
         {
             return EditOutcome.Illegal;
         }

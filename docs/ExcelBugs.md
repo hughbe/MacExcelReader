@@ -306,14 +306,6 @@ then takes the box around the two, so a reference that reaches outside the cut c
 did: `=SUM(A3:A5)` with A4:A6 cut to H7 is `=SUM(A3:H8)`, and `A4:A6` with A3:A5 cut to H7 is `A6:H8`. In P13 that
 put F5's `=SUM(A3:H8)` inside its own area. The runner does the same.
 
-## PASTE fails on cells overlapping what was copied (Excel 1.00)
-
-Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` R24, R31, P18, I07).
-
-A macro's `PASTE` of copied cells whose paste overlaps them, other than exactly on top of them, gives #VALUE! and
-pastes nothing, even on a sheet with nothing but constants: A3:A5 copied and pasted at A4 or at A5 leaves the sheet
-as it was. What makes it fail is (unknown); pasting the cells onto themselves works. The runner does the same.
-
 ## Refused pastes and fills still give TRUE (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` A12, A16, R10, R12).
