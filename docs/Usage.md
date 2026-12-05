@@ -412,6 +412,8 @@ ChartDocument chart = runner.ChartsByTitle["Chart1"];             // NEW(2)'s ch
 runner.Mac.ScreenWidth = 512;                              // the Mac's own facts, for GET.WORKSPACE and GET.DOCUMENT;
 runner.Mac.ScreenHeight = 305;                             // the workspace, with no MESSAGE line: NEW.WINDOW, FULL, MESSAGE
 runner.Mac.DocumentFolder = name => "Test";
+runner.Mac.ListFolder = folder => folder is "" ? [new("Budget"), new("Old", IsFolder: true)] : null;   // FILES (1.5)
+runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;                              // DIRECTORY (1.5)
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
 Console.WriteLine(runner.ActiveCell);
 ExcelValue total = runner.GetMacroValue(ExcelCellAddress.Parse("Y1"));   // a macro cell's last result or SET.VALUE

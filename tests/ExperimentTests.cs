@@ -2580,6 +2580,100 @@ public class ExperimentTests
         static string[] Definitions(ExcelDocument document) => [.. document.Names.Select(n => n.Name + "=" + n.GetDefinitionText(document))];
     }
 
+    public static TheoryData<string, string> UncompilableTextCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "uncompilable-text.txt")).Where(l => !l.StartsWith('#')))
+        {
+            string name = line.Split('\t')[0];
+            data.Add("1.00", name);
+            data.Add("1.5", name);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(UncompilableTextCases))]
+    public void UncompilableText_IsRefusedAsExcelDid(string release, string name)
+    {
+        // Excel 1.00 and 1.5 ran FORMULA, FORMULA.ARRAY, FORMULA.FILL and DEFINE.NAME on a worksheet with text their
+        // compiler refuses: incomplete formulas and macro-sheet functions (tests/Data/uncompilable-text.txt). Each gives
+        // #VALUE! and changes nothing.
+        bool is15 = release == "1.5";
+        var version = is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "uncompilable-text.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros, version));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, version));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load(is15 ? $"Excel 1.5/Uncompilable Text/{name} 1.5" : "Excel 1.00/Uncompilable Text/" + name);
+        AssertSameCells(excel, sheet);
+        Assert.Equal(excel.Names.Select(n => n.Name), sheet.Names.Select(n => n.Name));
+    }
+
+    public static TheoryData<string> FilesAndFoldersCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "files-folders.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(FilesAndFoldersCases))]
+    public void FilesAndFolders_AreWhatExcel15Gave(string name)
+    {
+        // Excel 1.5 ran FILES and DIRECTORY with patterns, folders, numbers, logicals and errors on the harness's MFS
+        // disk (tests/Data/files-folders.txt). The File Manager, played here by the test, lists that disk as it was
+        // then: Driver, the run's cases in order, and the saves of those before; and knows the disk and the current
+        // folder, both Test. Each command gives what Excel's gave.
+        var lines = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "files-folders.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
+        var fields = lines.Single(l => l[0] == name);
+        var run = lines.Select(l => l[0]).Where(c => c[..2] == name[..2]).ToList();
+        var disk = new List<MacFolderItem> { new("Driver") };
+        disk.AddRange(run.Select(c => new MacFolderItem(c)));
+        disk.AddRange(run.TakeWhile(c => c != name).Select(c => new MacFolderItem(c + " saved")));
+
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 1) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[1 + 2 * i], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        runner.Mac.ListFolder = folder => folder is "" or ":" or "Test:" ? disk : null;
+        runner.Mac.CurrentFolder = path => path is null or ":" or "Test:" ? "Test" : null;
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[1 + 2 * i]} {fields[2 + 2 * i]}", $"{fields[1 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        if (name == "FE11")
+        {
+            AssertSameCells(Load("Excel 1.5/Files And Folders/Files Array Formula 1.5"), sheet);
+        }
+    }
+
     [Fact]
     public void MacroLoopsAndReferenceText_AreWhatExcel15Gave()
     {

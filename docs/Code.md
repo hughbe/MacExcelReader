@@ -39,6 +39,7 @@ The tables the spec reads from Excel's global data, as offsets into `PCOD` 0:
 |-------|------|------|------|-----|------|
 | Operator characters (pairs tokens with `+ - = > ^ / * & : < , < < >`) | `0xCFD` | `0xCD5` | `0xCE9` | | §15.1 |
 | Function table (10-byte entries) | `0x1B8C` | | `0x1512` | `0x1C92` | §15.3 |
+| Function numbers, internal against file (279 pairs of words, sorted by internal number) | | | | `0x12C8` | §2.2 |
 | Function names (Pascal strings; COUNT at `0x00B`, TRUE at 0) | `0x14FA` | `STR#` 257 | `STR#` 257, read into `g0812` | | §15.3 |
 | Fill and line patterns (8 bytes each) | `0x254C` | | | | §16.4 |
 

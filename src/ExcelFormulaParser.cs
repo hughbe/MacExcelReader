@@ -1291,6 +1291,12 @@ internal static class ExcelFormulaParser
                     throw new ExcelFormulaSyntaxException($"{function.Name} is only for a chart's series formulas", name.Position);
                 }
 
+                // Nor a macro sheet's function in another document's formula (`Files And Folders` FE11).
+                if (function.IsMacroOnly && _document is { Kind: not ExcelDocumentKind.MacroSheet })
+                {
+                    throw new ExcelFormulaSyntaxException($"{function.Name} is only for macro sheets", name.Position);
+                }
+
                 if (function.IsVolatile)
                 {
                     _isVolatile = true;

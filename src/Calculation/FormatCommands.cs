@@ -230,7 +230,7 @@ internal sealed partial class CommandSession
                     {
                         if (R1C1Formula.TryParse(value.Text, address, document) is not { } formula)
                         {
-                            return Operand.Of(false);
+                            return Operand.Of(ExcelError.Value);
                         }
 
                         document.Cells[address].SetFormula(formula);
@@ -270,7 +270,7 @@ internal sealed partial class CommandSession
         }
         catch (ExcelFormulaSyntaxException)
         {
-            return Operand.Of(false);
+            return Operand.Of(ExcelError.Value);
         }
 
         Recalculate(active);

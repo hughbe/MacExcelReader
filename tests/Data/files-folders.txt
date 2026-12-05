@@ -1,0 +1,39 @@
+# Files And Folders: Excel 1.5 ran each case's commands on its own copy of tests/Data/Blank 1.5 Input, giving the
+# result after each. A run's cases were on one MFS disk named Test, after Driver and in this order, and each case's
+# save, `<case> saved`, went on the end of the disk when it finished. `FE11` was saved as
+# tests/Samples/Excel 1.5/Files And Folders/Files Array Formula 1.5.
+# case<TAB>command<TAB>result...
+FD01	=DIRECTORY()	Test
+FD02	=DIRECTORY("Test")	#VALUE!	=DIRECTORY()	Test
+FD03	=DIRECTORY("Nope")	#VALUE!
+FD04	=DIRECTORY("")	#VALUE!
+FD05	=DIRECTORY(1)	#VALUE!
+FD06	=DIRECTORY(TRUE)	#VALUE!
+FD07	=FILES()	Driver
+FD08	=FILES("Test:")	#N/A
+FD09	=FILES("Test:*")	Driver
+FD10	=FILES("*")	Driver
+FD11	=FILES("Nope:")	#N/A
+FD12	=FILES(1)	#N/A
+FD13	=FILES("")	Driver
+FD14	=COLUMNS(FILES())	36	=ISNA(FILES())	FALSE
+FD15	=DIRECTORY(":")	Test
+FD16	=FILES("Test:F*")	FD01
+FD17	=DIRECTORY("Test:")	Test
+FD18	=FILES("Test:","x")	#N/A
+FD19	=DIRECTORY(NA())	#N/A
+FD20	=FILES(NA())	#N/A
+FD21	=DIRECTORY("Test:Nope")	#VALUE!
+FD22	=FILES(TRUE)	#N/A
+FE01	=COLUMNS(FILES())	13	=INDEX(FILES(),1,1)	Driver	=INDEX(FILES(),1,2)	FE01	=INDEX(FILES(),1,3)	FE02	=INDEX(FILES(),1,4)	FE03	=INDEX(FILES(),1,5)	FE04	=INDEX(FILES(),1,6)	FE05	=INDEX(FILES(),1,7)	FE06	=INDEX(FILES(),1,8)	FE07	=INDEX(FILES(),1,9)	FE08	=INDEX(FILES(),1,10)	FE09	=INDEX(FILES(),1,11)	FE10	=INDEX(FILES(),1,12)	FE11	=INDEX(FILES(),1,13)	FE12	=INDEX(FILES(),1,14)	#REF!	=INDEX(FILES(),1,15)	#REF!	=INDEX(FILES(),1,16)	#REF!	=INDEX(FILES(),1,17)	#REF!	=INDEX(FILES(),1,18)	#REF!	=INDEX(FILES(),1,19)	#REF!	=INDEX(FILES(),1,20)	#REF!	=INDEX(FILES(),1,21)	#REF!	=ROWS(FILES())	1
+FE02	=FILES("fe0?")	FE01	=COLUMNS(FILES("fe0?"))	9	=INDEX(FILES("FE0?"),1,2)	FE02
+FE03	=COLUMNS(FILES("*1*"))	5	=INDEX(FILES("*1*"),1,1)	FE01	=INDEX(FILES("*1*"),1,2)	FE10	=INDEX(FILES("*1*"),1,3)	FE11
+FE04	=FILES("driver")	Driver	=FILES("D?????")	Driver	=FILES("D????")	#N/A	=FILES("D???????")	#N/A	=FILES("*r")	Driver	=FILES("**r")	Driver	=FILES("Dr*r")	Driver	=FILES("D*v*")	Driver
+FE05	=FILES("Test:*","x")	Driver	=FILES("*",TRUE)	Driver	=FILES("*",1)	Driver	=FILES(,"x")	Driver
+FE06	=FILES(":*")	Driver	=FILES("::*")	#N/A	=FILES("Nope:*")	#N/A	=FILES("Test::*")	#N/A	=FILES("Test:*:")	#N/A
+FE07	=DIRECTORY("::")	#VALUE!	=DIRECTORY("Test::")	#VALUE!	=DIRECTORY("Nope:")	#VALUE!	=DIRECTORY(":Test")	#VALUE!	=DIRECTORY()	Test
+FE08	=COLUMNS(FILES("*saved"))	7	=INDEX(FILES("*saved"),1,1)	FE01 saved	=FILES("FE0? saved")	FE01 saved	=FILES("? *")	#N/A	=FILES("*?")	Driver
+FE09	=FILES("?")	#N/A	=FILES("??")	#N/A	=FILES("*E*")	Driver	=FILES("Driver*")	Driver	=FILES("Driver?")	#N/A	=FILES("*Driver")	Driver
+FE10	=FILES(" *")	#N/A	=FILES("Fe10")	FE10	=COLUMNS(FILES("FE1*"))	3	=INDEX(FILES("FE1*"),1,1)	FE10	=INDEX(FILES("FE1*"),1,2)	FE11
+FE11	=SELECT(!A1:C1)	TRUE	=FORMULA.ARRAY("=FILES()")	#VALUE!	=FORMULA(ROWS(FILES()))	TRUE
+FE12	=TYPE(FILES())	64	=ISTEXT(FILES())	TRUE

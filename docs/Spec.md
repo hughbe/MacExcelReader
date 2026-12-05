@@ -1440,7 +1440,7 @@ Function flags:
 
 | Flag | Meaning |
 |-----:|---------|
-| `0x01` | Macro sheets only |
+| `0x01` | Macro sheets only: the compiler takes the function only in a macro sheet's formulas, so FORMULA of `=DOCUMENTS()` on a worksheet gives #VALUE! (`Uncompilable Text` samples) |
 | `0x02` | Charts only: set on SERIES and on the unnamed placeholders 176, 203 and 204. The compiler takes a function only when this flag matches whether the active document is a chart, so these compile only in a chart's series formulas and no other function compiles there; Excel 1.00's FORMULA would not enter `=SERIES("a",R1C1,R1C2,1)` in a macro-sheet cell (`Empty Arguments` sample). Paste Function leaves them out. |
 | `0x04` | Has a dialog-box form: the compiler accepts `NAME?(…)` only for functions with this flag |
 | `0x08` | Volatile: set on INDEX, RAND, NOW, AREAS, ROWS and COLUMNS; formulas that call these start with `19 01` |

@@ -754,7 +754,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Hpage or FunctionNumber.Vscroll or FunctionNumber.Hscroll or FunctionNumber.ShowActiveCell or
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
             FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
-            FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup;
+            FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.Files or
+            FunctionNumber.Directory;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -803,6 +804,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return WindowList(sorted: number == FunctionNumber.Documents);
             case FunctionNumber.Links:
                 return Links(e, arguments, active);
+            case FunctionNumber.Files:
+                return Files(e, arguments);
+            case FunctionNumber.Directory:
+                return Directory(e, arguments);
             case FunctionNumber.Alert:
                 return Alert(e, arguments);
             case FunctionNumber.Move or FunctionNumber.Size:
@@ -1017,7 +1022,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     }
 
     /// <summary>
-    /// FORMULA(text): enters a formula (R1C1 text, refused as FALSE when it is not one) or a value in the active cell,
+    /// FORMULA(text): enters a formula (R1C1 text, #VALUE! when Excel cannot compile it) or a value in the active cell,
     /// text read as a typed entry is: a number, a date (shown m/d/yy), TRUE or FALSE, or else text.
     /// </summary>
     private Operand Formula(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
@@ -1038,10 +1043,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         var value = e.ToValue(valueArgument);
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
-            // Refused text leaves the cell as it was.
+            // Text Excel cannot compile gives #VALUE! and leaves the cell as it was (`Uncompilable Text`).
             if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document) is not { } formula)
             {
-                return Operand.Of(false);
+                return Operand.Of(ExcelError.Value);
             }
 
             document.Cells[Runner.ActiveCell].SetFormula(formula);
@@ -1411,7 +1416,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
             catch (ExcelFormulaSyntaxException)
             {
-                return Operand.Of(false);
+                return Operand.Of(ExcelError.Value);
             }
         }
 

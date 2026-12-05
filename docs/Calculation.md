@@ -310,7 +310,10 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
 * `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
-  (`=$C$2*2`). Other text is read as a typed entry: a number, TRUE or FALSE in any case, an error value (`#n/a`,
+  (`=$C$2*2`). Text the compiler refuses, A1 references, an incomplete formula (`=1+`, `=SUM(1`) or a function
+  that is not for the document (a macro sheet's, `=DOCUMENTS()`, on a worksheet; spec §15.3), gives #VALUE! and
+  changes nothing, in FORMULA, FORMULA.FILL, FORMULA.ARRAY and DEFINE.NAME alike, in Excel 1.00 and 1.5
+  (`Uncompilable Text`). Other text is read as a typed entry: a number, TRUE or FALSE in any case, an error value (`#n/a`,
   `Sort` samples), a date or time (Text and conversion, below), or else text. A number or logical value given as such
   is entered as it is. Typed, a number is (`Typed Entries`): in parentheses or after a sign, negative or not, then a
   dollar sign, or after it a sign, each followed by any spaces (`- 5`, `$ 5`, `$-5`, `($5)`; `-(5)` is text); then
@@ -371,6 +374,21 @@ learns what is open from `ExcelMacroRunner.Windows`):
 * `LINKS(document)` gives the names of the documents a document links to, in the order its external-document table
   lists them (spec §8), leaving out its entries for itself and the active sheet; with no argument, the active
   document's. A document with no links, or one that is not open, gives #N/A.
+* Excel 1.5's `FILES(path)` gives the names of the files in a folder as one row, in the File Manager's order (on a
+  flat MFS disk, the order the files were put on it), and `DIRECTORY(path)` makes a folder the current one, the one
+  the Open dialog starts in, and gives the current folder's path (`68.16`, `68.1c` and `68.1d` in 1.5; `Files And
+  Folders`, run on the harness's MFS disk, `Test`). The File Manager's part, what a folder holds and which folder a
+  path names, the runner asks of the host (`ExcelMacintosh.ListFolder` and `CurrentFolder`):
+  * FILES splits its text at the last colon: the folder is what comes before, with the colon (`Test:`, `:Old:`, `::`),
+    relative to the current folder, and none is the current folder; the pattern is what comes after, matched against
+    all of each name with `?` and `*` as wildcards and case ignored, as the criteria match (`fe0?` lists `FE01`
+    to `FE09`). With no argument, or empty text, the pattern is `*`. Folders and invisible files are left out. No match,
+    a folder there is none of, or nothing after the last colon (`Test:`) give #N/A. Numbers and logicals serve as
+    their text, and a second argument is ignored.
+  * DIRECTORY's path is relative to the current folder, so `Test:` and `:` name the disk Test at its top, and `Test`
+    alone would be a folder named Test in it. A path that names no folder, or empty text, gives #VALUE!. The current
+    folder's path is its disk's and folders' names joined by colons: `Test`, or `Test:Old` inside the folder Old.
+    On a Mac without HFS in its ROM DIRECTORY gives FALSE.
 * `ALERT(message, type)` and `INPUT(prompt, type, title)` wait for someone at the keyboard, so the runner asks the
   `Alert` and `Input` the host sets. ALERT gives TRUE for OK and FALSE for Cancel, which only type 1 offers. INPUT
   gives FALSE for Cancel, and reads an answer this way (Excel 1.5, answered by the harness, `Macro Open Items`):
@@ -1053,7 +1071,7 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), FILES and DIRECTORY, and the commands
+* Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), and the commands
   not above: PRINT and PRINTER.SETUP, the chart commands, and of the window commands MOVE and SIZE of a chart: a
   function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
