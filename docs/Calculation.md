@@ -1146,8 +1146,10 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP, and of the window commands MOVE and
   SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
   it.
-* Whether the chart commands of Excel 1.03 and later change a chart as 1.00's do; the runner carries them out as 1.00
-  does in every release.
+* A new chart's record in Excel 1.03 and later. The chart commands give 1.00's results in 1.03, 1.04 and 1.5 (all
+  1,122 of the `Chart Commands` runs) and change the chart the same way, but the chart NEW(2) makes differs: 1.03
+  and 1.04 give every font size 10 where 1.00 gives 9 (offsets 59, 83, 167, 285 and 331), and 1.5 also changes
+  bytes 5, 23, 28, 30, 142, 164, 276, 290 and 336. `CreateFromRange` and the runner make 1.00's in every release.
 * Whether the menu functions match an accented menu or command name without regard to accents, as names are (spec
   §11): the runs used unaccented names only.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
