@@ -2672,6 +2672,43 @@ public class ExperimentTests
         Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
     }
 
+    [Theory]
+    [InlineData("a", "Test:MA")]
+    [InlineData("b", "Test:MB")]
+    [InlineData("c", "Test:MC")]
+    public void MenuFunctions_GiveWhatExcelGave(string run, string title)
+    {
+        // Excel 1.5's Driver added, changed and deleted bars, menus and commands with the menu functions, with a sheet
+        // and then a chart in front, and recorded what each gave (tests/Data/menu-functions-*.txt): the runner gives the
+        // same from its model of the menu bars.
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"menu-functions-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros, ExcelVersion.Excel150));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input"))),
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([title, "Driver"]);
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][1]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+    }
+
     public static TheoryData<string, string> UncompilableTextCases()
     {
         var data = new TheoryData<string, string>();

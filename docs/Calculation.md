@@ -634,6 +634,37 @@ what Excel works out when it draws the chart (spec §16.5).
 * `SELECT.CHART()` and `COPY.CHART(as)` change nothing and give TRUE; COPY.CHART takes 1 (as shown) or 2 (as
   printed).
 
+### Menu functions
+
+Excel 1.5's Driver added, changed and deleted bars, menus and commands with the menu functions, with a worksheet and
+then a chart in front, and recorded what each gave (`Menu Functions`, `tests/Data/menu-functions-*.txt`, 246
+commands); `ExcelMacroRunner` keeps the bars as Excel does and gives the same. The menus stay changed after the macro
+ends, until Excel quits.
+
+* **Bars.** Bar 1 is shown with a worksheet or macro sheet in front, 2 with a chart and 3 with no document. ADD.BAR
+  adds a bar with no menus and gives its number, the lowest free one from 7 to 21, and #VALUE! once all 15 are taken;
+  4 to 6 name no bar. `SHOW.BAR(bar)` shows an added bar; SHOW.BAR() and SHOW.BAR of a built-in bar go back to the bar
+  of the document in front. `GET.BAR()` gives the bar shown: the added bar, which stays when a chart comes to the
+  front, or else the built-in bar of the document in front. `DELETE.BAR(bar)` deletes an added bar that is not shown.
+* **Menus.** A bar's menus are numbered from 1 without the Apple menu: bar 1 has File, Edit, Formula, Format, Data,
+  Options, Macro and Window, bar 2 File, Edit, Gallery, Chart, Format, Macro and Window, and bar 3 File, Edit and
+  Window. `ADD.MENU(bar, ref)` adds a menu at the bar's end and gives its number: the reference's first row names it
+  and each row after holds a command's name and macro; a reference of one row gives #REF!. `DELETE.MENU(bar, menu)`
+  deletes an added menu, and those after it move up.
+* **Commands.** `ADD.COMMAND(bar, menu, ref)` adds a command for each row of the reference at the menu's end and gives
+  the first one's number. A menu's items are numbered from 1, separators and Excel's own items counted: File has 13 on
+  bars 1 and 2 and 6 on bar 3, Edit 12, 7 and 5, Formula 11, Format 7 on both bars, Data 10, Options 15, Macro 5,
+  Gallery 9 and Chart 12. The Window menu, which lists the open windows, takes no commands. `ENABLE.COMMAND(bar, menu,
+  command, enable)`, `CHECK.COMMAND(bar, menu, command, check)`, `RENAME.COMMAND(bar, menu, command, name)` and
+  `DELETE.COMMAND(bar, menu, command)` work on the commands a macro added, separators among them (CHECK.COMMAND of
+  one gives TRUE); Excel's own items give #VALUE!, and so does command 0. The logical value may be a number; the new
+  name must be text.
+
+A bar is a number taken whole (TRUE is 1, text that reads as a number that number). A menu or command is text, its
+name, matched whole without regard to case (`Thr` does not name `Thr…`, and the text `15` names no command 15), the
+first that matches; or a number taken whole, its position. Each gives #VALUE! for a bar, menu or command that is not
+there and for an argument it cannot convert.
+
 The window commands were run by Excel 1.00's Driver on a 512 by 342 pixel Mac Plus screen, on a worksheet whose
 window showed 19 whole rows, saving it after most (`Window Commands`, `tests/Data/window-*.txt`): scrolling on V,
 SELECT on S, FULL on F and Z, NEW.WINDOW on N, and on two windows of W with WINDOWS() after each. Each gives TRUE
@@ -1112,9 +1143,13 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's menu and dialog functions (ADD.MENU, DIALOG.BOX and the rest), and the commands
-  not above: PRINT and PRINTER.SETUP, the chart commands in Excel 1.03 and later, which the runner carries out as 1.00 does, and of the window commands MOVE and SIZE of a chart: a
-  function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
+* Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP, and of the window commands MOVE and
+  SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
+  it.
+* Whether the chart commands of Excel 1.03 and later change a chart as 1.00's do; the runner carries them out as 1.00
+  does in every release.
+* Whether the menu functions match an accented menu or command name without regard to accents, as names are (spec
+  §11): the runs used unaccented names only.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
 * Whether a union worked out on another document grows it in any case other than a macro's on a worksheet (spec
   §6.1): a worksheet formula's union of another worksheet's cells, or a macro's of its own macro sheet's.

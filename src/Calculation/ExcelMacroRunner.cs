@@ -142,6 +142,9 @@ public sealed class ExcelMacroRunner
     /// <summary>Gets the chart in the front window, or null when a sheet is in front.</summary>
     public Charts.ChartDocument? ActiveChart { get; internal set; }
 
+    // The menu bars as Excel 1.5's menu functions have changed them in this session.
+    internal MenuBarSet MenuBars { get; } = new();
+
     // Brings a chart's window to the front, active.
     internal void ShowChart(string title, Charts.ChartDocument chart)
     {
@@ -759,7 +762,9 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.GalleryBar or FunctionNumber.GalleryColumn or FunctionNumber.GalleryLine or FunctionNumber.GalleryPie or
             FunctionNumber.GalleryScatter or FunctionNumber.Combination or FunctionNumber.MainChartType or
             FunctionNumber.OverlayChartType or FunctionNumber.Preferred or FunctionNumber.Legend or FunctionNumber.SelectChart or
-            FunctionNumber.CopyChart;
+            FunctionNumber.CopyChart or FunctionNumber.AddBar or FunctionNumber.ShowBar or FunctionNumber.DeleteBar or
+            FunctionNumber.GetBar or FunctionNumber.AddMenu or FunctionNumber.DeleteMenu or FunctionNumber.AddCommand or
+            FunctionNumber.EnableCommand or FunctionNumber.CheckCommand or FunctionNumber.RenameCommand or FunctionNumber.DeleteCommand;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -823,6 +828,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Legend(e, arguments);
             case FunctionNumber.SelectChart or FunctionNumber.CopyChart:
                 return ChartOnly(e, number, arguments);
+            case FunctionNumber.AddBar or FunctionNumber.ShowBar or FunctionNumber.DeleteBar or FunctionNumber.GetBar
+                or FunctionNumber.AddMenu or FunctionNumber.DeleteMenu or FunctionNumber.AddCommand or FunctionNumber.EnableCommand
+                or FunctionNumber.CheckCommand or FunctionNumber.RenameCommand or FunctionNumber.DeleteCommand:
+                return Menus(e, number, arguments);
             case FunctionNumber.Files:
                 return Files(e, arguments);
             case FunctionNumber.Directory:
