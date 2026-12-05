@@ -3318,6 +3318,10 @@ public class ExperimentTests
         ["Layout Legend Corner Categories"] = 6,
         ["Draw Zero Stacked Area"] = 8,
         ["Font Codes H3"] = 7,
+        // MOVE and SIZE: charts sized 40 pixels high, whose plot area Excel stops at a quarter of the chart area, and
+        // 82 high (`Move And Size`).
+        ["Chart Size Zero"] = 1, ["Chart Size Small"] = 1, ["Chart Size Fractions"] = 1, ["Chart Size Zero Height"] = 1,
+        ["Chart Size Height Only"] = 3, ["Chart Size Short"] = 3,
     };
 
     public static TheoryData<string> AxisCharts() => new(AllSamples()
@@ -4895,6 +4899,72 @@ public class ExperimentTests
             {
                 string name = save["=SAVE.AS(\"".Length..^"\")".Length];
                 AssertSameChart(sample, ChartDocument.Load(SamplePath($"Excel {release}/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("1.00", "mv")]
+    [InlineData("1.00", "mw")]
+    [InlineData("1.5", "mv")]
+    [InlineData("1.5", "mw")]
+    public void MoveAndSize_AreWhatExcelSaved(string release, string run)
+    {
+        // Excel 1.00 and 1.5 moved and sized new charts of A1:D3 of New Charts Input and new sheets, to the screen's
+        // edges and past them, with fractions, text and arguments left out, and saved each (tests/Data/move-and-size-*.txt).
+        // Excel 1.00 refuses what lies off the screen and keeps the window on it; Excel 1.5 refuses only a y above it,
+        // and both keep the title bar below the formula bar and a window no smaller than its least size.
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", $"move-and-size-{run}.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToArray();
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i][0], macros));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var worksheet1 = ExcelDocument.CreateWorksheet();
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
+            DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
+            WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange(["Test:" + run.ToUpperInvariant(), "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"));
+        int result = release == "1.5" ? 2 : 1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Assert.Equal($"{lines[i][0]} {lines[i][result]}", $"{lines[i][0]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        foreach (var line in lines)
+        {
+            if (line is not [var save, _, _, var sample])
+            {
+                continue;
+            }
+
+            byte[] ours = disk[save["=SAVE.AS(\"".Length..^"\")".Length]];
+            string path = $"Excel {release}/Move And Size/{sample}";
+            if (sample.StartsWith("Chart", StringComparison.Ordinal))
+            {
+                var (excel, chart) = (ChartDocument.Load(SamplePath(path)), ChartDocument.Read(ours));
+                Assert.Equal((sample, excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight),
+                    (sample, chart.WindowTop, chart.WindowLeft, chart.WindowHeight, chart.WindowWidth, chart.ChartWidth, chart.ChartHeight));
+            }
+            else
+            {
+                var (excel, sheet) = (Load(path).Windows[0], ExcelDocument.Read(ours).Windows[0]);
+                Assert.Equal((sample, excel.Top, excel.Left, excel.Bottom, excel.Right, excel.BottomRow, excel.RightColumn),
+                    (sample, sheet.Top, sheet.Left, sheet.Bottom, sheet.Right, sheet.BottomRow, sheet.RightColumn));
             }
         }
     }

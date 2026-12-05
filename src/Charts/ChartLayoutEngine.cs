@@ -441,6 +441,19 @@ internal sealed class ChartLayoutEngine
     {
         var box = _chart.PlotArea.Box;
         int saved = vertical ? box.Height : box.Width;
+        var area = _chart.ChartArea.Box;
+        if (saved == (vertical ? area.Height : area.Width) / 4)
+        {
+            // Shrink stopped the plot area at a quarter of the chart area, so the labels' room cannot be added back:
+            // the provisional rectangle is the one before them (`Chart Size Zero`, 40 pixels square).
+            var rect = new Rect(area.Height, 0, 0, area.Width);
+            Border(ref rect, area);
+            Title(ref rect, area);
+            Legend(ref rect, area);
+            AxisTitles(ref rect, area);
+            return vertical ? rect.Height : rect.Width;
+        }
+
         int length = saved;
         for (int i = 0; i < 8; i++)
         {

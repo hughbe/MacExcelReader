@@ -406,8 +406,25 @@ learns what is open from `ExcelMacroRunner.Windows`):
     the type as `ARGUMENT` gives its value one: `12%` is 0.12, `1/2/84` 29221, `1` for type 4 TRUE, `#N/A` for 16
     #N/A.
   * An answer the type cannot take (`abc` for type 1) brings up "Number is invalid" and is asked for again.
-* `MOVE(x, y)` and `SIZE(width, height)` move and size the active window: the runner changes its saved rectangle as
-  GET.WINDOW reads it (below), and works out again the rows and columns it shows (`SIZE(300,200)` on V: A1:C12, F01).
+* `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
+  1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
+  x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken whole
+  (`MOVE(2.7,3.9)` is `MOVE(2,3)`), an argument left out keeps what the window has, and text gives #VALUE!. Then:
+
+  | | Excel 1.00 and 1.01 | Excel 1.03 on |
+  |---|---|---|
+  | MOVE's x | −screen width to screen width, else #VALUE!; a window entirely left of the screen moves to end at its left edge (`MOVE(-512,342)` on a 310-wide chart: left −310), and one past its right edge to it (`MOVE(600,…)` gives #VALUE!, `MOVE(512,…)` left 511) | −32765 to 32767, else #VALUE!; nothing more (`MOVE(-512,342)`: left −513) |
+  | MOVE's y | 0 to the screen's height (342 on a Mac Plus), else #VALUE! | 0 to 32767, else #VALUE! |
+  | Both | The title bar stays below the formula bar and MESSAGE's line: the top is at least where a zoomed window's contents start, 55 on a Mac Plus (`MOVE(2.7,3.9)` and `MOVE(512,0)`: top 55) | The same |
+  | SIZE's width and height | 0 to the screen's width and height, else #VALUE! | 0 to 32766, else #VALUE! |
+  | Least size | A chart 40 by 40; a sheet the room for five-digit row headings in bold digits, 13 more and a scroll bar wide, and a row, 8 more and a scroll bar high (68 by 36 in Geneva 10) | The same |
+  | Greatest size | The screen's width by the workspace's height less a formula bar (512 by 289 on a Mac Plus) | A sheet 10000 by 10000, a chart 640 wide by 819 high |
+
+  A sheet then shows the rows and columns its rectangle holds (`SIZE(300,200)` on V: A1:C12, F01), and a chart's
+  drawing is its contents less 16 pixels each way for the scroll bars, in twips (spec §16.6; `SIZE(300,200)`: 5680 by
+  3320). Moving or sizing a zoomed window starts from its zoomed rectangle and leaves it unzoomed (`17.10`). Excel
+  1.00 and 1.5 moved and sized new charts and sheets to every edge and past them (`Move And Size`); the runner gives
+  their results and rectangles.
 
 The formatting and settings commands were checked the same way (`Format Commands`: the macro sheet `FM saved`, its
 `Fmt1` run on `tests/Data/Format Cells Input` to give `Format Cells`, `Fmt2` on `Format Array Input` to give `Format
@@ -1150,7 +1167,6 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP, and of the window commands MOVE and
-  SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
-  it.
+* Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP. A function macro that uses one keeps
+  its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).

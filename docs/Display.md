@@ -573,7 +573,10 @@ then it measures again the labels along the top and bottom (a bar chart's value 
 labels) in the narrower width, and takes the room off the bottom and top.
 
 The saved plot area is the provisional one less this room, so a chart Excel has drawn gives back the provisional
-plot area and with it *n* (`ChartDocument.GetLabelSpaces`; `GetTickLabelSize` gives the label box). Label counts worked out this way reproduce Excel's
+plot area and with it *n* (`ChartDocument.GetLabelSpaces`; `GetTickLabelSize` gives the label box), except where
+the room stopped at a quarter of the chart area (below): there the provisional plot area is laid out forward from the
+chart area instead (`Chart Size Zero`, a chart sized to 40 pixels square, whose category labels, wrapped to its
+9-pixel plot area, would otherwise give back a provisional height of six labels where Excel counted none). Label counts worked out this way reproduce Excel's
 scales for all 728 chart saves of the experiments, among them 495 library charts in windows from 100 to 340
 points, with labels in the System font (Chicago 12), Geneva 9 and New York 9.
 

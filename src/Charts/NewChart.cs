@@ -11,6 +11,9 @@ internal static class NewChart
     internal const short WindowHeight = 200, WindowWidth = 310;
     private const int ScrollBar = 16, TwipsPerPixel = 20;
 
+    /// <summary>The drawing's width or height in twips for a window's contents that wide or high (spec §16.6).</summary>
+    internal static short DrawingSize(int contents) => (short)((contents - ScrollBar) * TwipsPerPixel);
+
     // Each series' label strings are its name, ".", and one of these (spec §16.9).
     private const string FirstLabelPart = "X", SecondLabelPart = "Y";
 
@@ -71,8 +74,8 @@ internal static class NewChart
             WindowLeft = WindowLeft,
             WindowHeight = WindowHeight,
             WindowWidth = WindowWidth,
-            ChartWidth = (WindowWidth - ScrollBar) * TwipsPerPixel,
-            ChartHeight = (WindowHeight - ScrollBar) * TwipsPerPixel,
+            ChartWidth = DrawingSize(WindowWidth),
+            ChartHeight = DrawingSize(WindowHeight),
         };
         var chart = Chart.CreateNew(version);
         document.Charts.Add(chart);

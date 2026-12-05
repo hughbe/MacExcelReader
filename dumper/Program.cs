@@ -725,6 +725,7 @@ sealed class ChartCommand : Command<ChartSettings>
     internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
         AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {Program.YesNo(document.PageSetup is not null)}");
+        AnsiConsole.MarkupLine($"[bold]Window[/] top {document.WindowTop}, left {document.WindowLeft}, height {document.WindowHeight}, width {document.WindowWidth}; drawing {document.ChartWidth} × {document.ChartHeight} twips");
         foreach (var chart in document.Charts)
         {
             var table = new Table().Title($"[bold]{(chart == document.MainChart ? "Main" : "Overlay")} chart[/]").AddColumn("Field").AddColumn("Value");

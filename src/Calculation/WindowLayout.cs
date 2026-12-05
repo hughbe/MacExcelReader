@@ -35,6 +35,12 @@ internal static class WindowLayout
     /// <summary>The workspace's height as GET.WORKSPACE(14) reports it, less MESSAGE's line if it shows.</summary>
     public static int WorkspaceHeight(int workspaceHeight, bool message) => workspaceHeight - (message ? MessageLineHeight : 0);
 
+    /// <summary>
+    /// The tallest content Excel 1.00 and 1.01 size a window to: the workspace's height, less MESSAGE's line if it shows,
+    /// less a formula bar's (17.06 in 1.00; `Move And Size`: 289 on a Mac Plus).
+    /// </summary>
+    public static int MaxWindowHeight(int workspaceHeight, bool message) => WorkspaceHeight(workspaceHeight, message) - FormulaBarHeight;
+
     /// <summary>The screen's last pixel row, from the workspace's height without MESSAGE's line.</summary>
     public static int ScreenBottom(int workspaceHeight) => workspaceHeight + BarsHeight;
 
