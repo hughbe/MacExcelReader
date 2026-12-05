@@ -109,13 +109,15 @@ An empty worksheet missing only its last 3 bytes (section 7's page-break counts 
 with "Sorry, a system error occurred. coprocessor not installed". Excel 1.00 and 1.5 refuse the same file with
 an error, as all three do for files cut shorter (spec §17.2; docs/Testing.md).
 
-## Some DATE arguments give nonsense (Excel 1.00)
+## Some DATE arguments give nonsense (Excel 1.00 to 1.5)
 
 `DATE(1904,1,0)` gives 15824.73037037 and `DATE(2040,12,31)` 328.73037037037, neither a date at all; the day
 before 1 January 1904 should be #NUM! and the last day of 2040 is 50039. The Macintosh ROM's Date2Secs counts the
 days in a 16-bit word, so day 0 is 65,535 days on, and the seconds in 32 bits, which 2040's last days pass; Excel
 counts a day past 28 on from the 1st, so 31 December 2040 is 1 December plus 30 days (docs/Calculation.md). `DATE(1984,0,1)` gives 29701 (26 April
-1985) rather than 1 December 1983, and `DATE(1984,1,-1)` gives 1 January 1984 (`Calc 2` sample).
+1985) rather than 1 December 1983, and `DATE(1984,1,-1)` gives 1 January 1984 (`Calc 2` sample). Excel 1.03 refuses a date in 2040 after
+6 February, the last day the ROM counts, by the month and day given, so `DATE(2040,12,31)` is #NUM! there; the rest
+stay, `DATE(1904,1,0)` and `DATE(2040,1,40)` (49713, past 6 February) included, through 1.5 (`Date Limits`).
 
 ## ACTIVATE needs the window title (Excel 1.00)
 

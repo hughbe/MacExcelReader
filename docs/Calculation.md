@@ -17,11 +17,12 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 Besides formulas written to test one function, random formulas nesting the functions in one another, of every type
 and with arguments of the wrong type among them, were built from fixed seeds: 2,400 of the 1.00 functions calculated
 by Excel 1.00 (`tests/Data/calc-random-1.00.txt` and `calc-random-s2-1.00.txt` to `calc-random-s4-1.00.txt`; the
-`Calc Random` samples) and 1,178 of the 1.5 functions calculated by Excel 1.5 (`calc-random-1.5.txt`,
-`calc-random-s16-1.5.txt`). `ExcelCalculator`
-gives every one as Excel did but four lookups that read memory (Excel bugs); those it did not at first led to the
-rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, powers of negative zero, `SEARCH` and
-`LOG` below.
+`Calc Random` samples), 600 calculated by Excel 1.03 (`calc-random-s5-1.03.txt`) and 1,767 of the 1.5 functions
+calculated by Excel 1.5 (`calc-random-1.5.txt`, `calc-random-s16-1.5.txt`, `calc-random-s17-1.5.txt`). `ExcelCalculator`
+gives every one as Excel did but lookups that read memory and a `PPMT` that takes an earlier formula's payment
+(Excel bugs); those it did not at first led to the
+rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, powers of negative zero, `SEARCH`, `LOG`,
+1.03's `DATE` and date parts below.
 
 ## Numbers
 
@@ -125,14 +126,17 @@ rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, power
 ## Dates and times
 
 * Serial numbers are days from 1 January 1904 (0), up to 31 December 2040: `DATE(2040,1,1)` is 49674 and
-  `DATE(2041,1,1)` and `DATE(1903,12,31)` are #NUM!. `DATE` (`2f.0e`, `11.20`) adds 1900 to any year below 1904,
+  `DATE(2041,1,1)` and `DATE(1903,12,31)` are #NUM!. From Excel 1.03 a year of 2040 with a month past February, or
+  February with a day past 6, is #NUM! too (`Date Limits`, the same in 1.5; 1.01 as 1.00). `DATE` (`2f.0e`, `11.20`) adds 1900 to any year below 1904,
   moves the year by (month − 1)/12 truncated (so month 0 stays 0), and counts a day past 28 on from the 1st; it then
   asks the Macintosh ROM's Date2Secs for the seconds since 1904, which counts the days in a 16-bit word and the
   seconds in 32 bits, both wrapping, and turns the seconds back into days, taking a count past 2³¹ as 24,855 days on.
   That is where its odd dates come from ([Excel bugs](ExcelBugs.md)). `TIME` (`2f.0f`) is #NUM! for any negative
   part, carries seconds into minutes and minutes into hours, and wraps the hours at 24.
 * `DAY`, `MONTH`, `YEAR`, `WEEKDAY`, `HOUR`, `MINUTE` and `SECOND` (`09.1b`, `2f.10`) add half a second to the
-  serial, convert it to seconds and split them with the ROM's Secs2Date. The interpreter's conversion of a number to
+  serial, convert it to seconds without its sign and split them with the ROM's Secs2Date. Excel 1.03 (`07.1b` in
+  1.03) drops the sign before adding the half second, so a negative serial gives its magnitude's parts there:
+  `HOUR(-2.5)` is 11 in 1.00 and 1.01 (2.5 less half a second) and 12 from 1.03 (`Date Parts Negative`). The interpreter's conversion of a number to
   a whole number drops its sign and keeps 16 bits, read as signed: `DAY(-1)` is 1, `DATE(1984,1,-1)` is 1 January
   1984 and `DATE(1904,1,65535)` has day −1. `TIME`'s parts are held at 32767 and its carries are 16-bit words, so
   `TIME(100000,0,0)` is 7:00 and `TIME(0,32767,32767)` #NUM!. These give all 694 formulas of

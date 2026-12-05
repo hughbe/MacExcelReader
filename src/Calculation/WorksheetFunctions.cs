@@ -1099,7 +1099,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        return ExcelDates.TryDate(y, m, d, out double serial) ? Operand.Of(serial) : Operand.Of(ExcelError.Number);
+        return ExcelDates.TryDate(y, m, d, e.Version, out double serial) ? Operand.Of(serial) : Operand.Of(ExcelError.Number);
     }
 
     // TIME: a negative part is #NUM!; the parts carry and the hours wrap at 24 (docs/Calculation.md).
@@ -1128,7 +1128,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        if (!ExcelDates.TryParts(serial, out var parts))
+        if (!ExcelDates.TryParts(serial, e.Version, out var parts))
         {
             return Operand.Of(ExcelError.Number);
         }

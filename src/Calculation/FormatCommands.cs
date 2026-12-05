@@ -417,7 +417,7 @@ internal sealed partial class CommandSession
                 {
                     value = type == SeriesType.Growth ? arithmetic.Multiply(value, step) : arithmetic.Add(value, step);
                 }
-                else if (!TryNextDate(first.Number, unit, step, i, out value))
+                else if (!TryNextDate(first.Number, unit, step, i, Runner.Version, out value))
                 {
                     return Operand.Missing;
                 }
@@ -451,7 +451,7 @@ internal sealed partial class CommandSession
     // 2/4/84 on one is Tuesday 2/7, Monday back one Friday), or added to the month or year, a day past the month's end
     // running on into the next (1/31/84 on one month is 3/2/84, back two 12/1/83; 2/29/84 on a year 3/1/85). The time
     // of day is kept (`Edge Commands`, `Open Commands`, `Last Commands`).
-    private static bool TryNextDate(double first, DateUnit unit, double step, int i, out double next)
+    private static bool TryNextDate(double first, DateUnit unit, double step, int i, ExcelVersion version, out double next)
     {
         next = first;
         double day = Math.Floor(first);
@@ -469,7 +469,7 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        if (!ExcelDates.TryParts(day, out var parts))
+        if (!ExcelDates.TryParts(day, version, out var parts))
         {
             return false;
         }

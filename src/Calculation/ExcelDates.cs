@@ -10,6 +10,9 @@ internal static class ExcelDates
     public const int FirstYear = 1904;
     public const int LastYear = 2040;
 
+    // The last day of LastYear the ROM's 16-bit day count reaches: 6 February.
+    private const int LastMonth = 2, LastDay = 6;
+
     private const int SecondsPerDay = 86400;
 
     // Days from 1 January 1904 to a date in range, as Date2Secs counts them.
@@ -17,11 +20,12 @@ internal static class ExcelDates
 
     /// <summary>
     /// DATE (<c>2f.0e</c>, <c>11.20</c> in 1.00): a year below 1904 has 1900 added, months past December or before
-    /// January move the year by whole years (truncating, so month 0 stays 0), and a year outside 1904–2040 is #NUM!.
+    /// January move the year by whole years (truncating, so month 0 stays 0), and a year outside 1904–2040 is #NUM!,
+    /// as from Excel 1.03 is a date in 2040 after 6 February.
     /// A day past 28 is counted on from the 1st. The ROM works out the seconds since 1904 in 16-bit days and 32 bits,
     /// so day 0 or a negative day, or month 0, gives a date far away (docs/ExcelBugs.md).
     /// </summary>
-    public static bool TryDate(double year, double month, double day, out double serial)
+    public static bool TryDate(double year, double month, double day, ExcelVersion version, out double serial)
     {
         int y = ToInteger(year), m = ToInteger(month), d = ToInteger(day);
         if (y < FirstYear)
@@ -31,7 +35,12 @@ internal static class ExcelDates
 
         y += (m - 1) / 12;
         m = (m - 1) % 12 + 1;
-        if (y is < FirstYear or > LastYear)
+
+        // Excel 1.03 (0f.23 in 1.03) also refuses a date of 2040 after the last day the ROM counts, 6 February, by its
+        // month and day as given (`Date Limits`): DATE(2040,2,7) is #NUM!, where 1.00 and 1.01 give a date far away,
+        // though DATE(2040,1,40) still passes.
+        if (y is < FirstYear or > LastYear
+            || (version >= ExcelVersion.Excel103 && y == LastYear && (m > LastMonth || (m == LastMonth && d > LastDay))))
         {
             serial = 0;
             return false;
@@ -129,12 +138,15 @@ internal static class ExcelDates
         return (ushort)days + remaining / (double)SecondsPerDay;
     }
 
-    // A date and time from a serial (09.1b): the serial to the nearest second, then Secs2Date. A count of seconds that
-    // does not fit, or is -1, is not a date.
-    public static bool TryParts(double serial, out DateParts parts)
+    // A date and time from a serial (09.1b in 1.00): the serial to the nearest second, then Secs2Date. A count of
+    // seconds that does not fit, or is -1, is not a date. The conversion to seconds drops the sign; Excel 1.03 (07.1b)
+    // drops it before adding the half second rather than after, so HOUR(-2.5) is 12 there and 11 in 1.00 and 1.01
+    // (`Date Parts Negative`).
+    public static bool TryParts(double serial, ExcelVersion version, out DateParts parts)
     {
         parts = default;
-        double seconds = Math.Abs((serial + BitConverter.UInt64BitsToDouble(0x3ED845C8A0CE5129)) * SecondsPerDay);
+        double half = BitConverter.UInt64BitsToDouble(0x3ED845C8A0CE5129);
+        double seconds = Math.Abs(((version >= ExcelVersion.Excel103 ? Math.Abs(serial) : serial) + half) * SecondsPerDay);
         if (!(seconds < 4294967296.0) || (uint)seconds == uint.MaxValue)
         {
             return false;
