@@ -70,7 +70,7 @@ public class ChartDocumentTests
         chart.SetLegendFont(new ChartFont(3, 15, false, true));
         chart.LegendSpacingCode = 3;
         chart.OverlayFlags = 0x0C;
-        chart.PlotNarrowing = 266;
+        chart.GapAbovePlot = 266;
         var scale = chart.ValueScale;
         scale.Minimum = -10;
         scale.Maximum = 20;
@@ -114,7 +114,7 @@ public class ChartDocumentTests
         Assert.Equal(new ChartFont(3, 18, false, true), reread.GetLegendFont(8));
         Assert.Equal(200, reread.LegendSpacing);
         Assert.Equal(0x0C, reread.OverlayFlags);
-        Assert.Equal(266, reread.PlotNarrowing);
+        Assert.Equal(266, reread.GapAbovePlot);
         Assert.False(reread.SharesValueAxisScale);
     }
 
@@ -157,7 +157,7 @@ public class ChartDocumentTests
     {
         var document = ChartDocument.Create(ChartType.ColumnOrBar);
         document.CodeSegment = new byte[] { 1, 2, 3 };
-        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", PrintHeadings = true };
+        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", FitToPage = true };
         document.PageSetup.SetPrintRecord(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i).ToArray());
         document.Charts.Insert(0, Chart.Create(ChartType.Line));
         document.MainChart.SeriesWords.AddRange([10, 20]);
@@ -178,7 +178,7 @@ public class ChartDocumentTests
             Assert.Equal([1, 2, 3], reread.CodeSegment.ToArray());
             Assert.Equal(document.PageSetup.ToArray(), reread.PageSetup!.ToArray());
             Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.BottomMargin, reread.PageSetup.LeftMargin, reread.PageSetup.RightMargin));
-            Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.PrintHeadings));
+            Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.FitToPage));
             Assert.Equal(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i), reread.PageSetup.PrintRecord.ToArray());
             Assert.Equal([10, 20], reread.MainChart.SeriesWords);
             Assert.Single(reread.MainChart.PointFormats);

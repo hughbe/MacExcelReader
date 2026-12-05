@@ -47,7 +47,9 @@ The library targets .NET 9 and has no dependencies.
 - **Charts.** Type and options, axes and scales, legend, titles, data labels, free text and arrows, point
   formats, overlay charts and the series data, in Microsoft Chart's 8-byte decimal numbers. Automatic axis
   scales are worked out as Excel 1.00 draws them, to the bit. `ChartDocument.CreateFromRange` charts a range of a
-  sheet as Excel 1.00's New does: its series, names, categories, values and formats.
+  sheet as Excel 1.00's New does: its series, names, categories, values and formats. `ChartPrinting` gives how
+  Excel 1.00 prints a chart: the rectangle of the page it fills, the sizes its fonts print at, and the layout it
+  prints with and the one COPY.CHART(2) leaves behind.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus

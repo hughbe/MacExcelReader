@@ -5,11 +5,12 @@ namespace MacExcelReader.Rendering;
 /// <summary>
 /// Draws a chart's window as Excel 1.00 shows it on a Macintosh screen (docs/Display.md, "Drawing a chart"): the frame,
 /// the axes and their ticks, labels and titles, the legend and the series, laid out as
-/// <see cref="ChartDocument.LayOut"/> gives.
+/// <see cref="ChartDocument.LayOut(Chart, MacFontSet, ExcelVersion)"/> gives.
 /// </summary>
 public static class ChartRenderer
 {
-    private const int TwipsPerPixel = 20;
+    // The twips Excel adds for a pixel whatever the device: pens, gaps and offsets it gives in twips.
+    private const int ScreenPixel = 20;
 
     /// <summary>
     /// Draws a chart document's window at the size it was saved, as Excel 1.00 draws it.
@@ -29,10 +30,10 @@ public static class ChartRenderer
         var bitmap = new MonoBitmap(width + (frame ? 3 : 0), height + (frame ? 21 : 0));
         var canvas = new Canvas(bitmap, x0, y0, document, width, height);
         // The main chart, then the overlay over it.
-        new ChartPainter(document, document.MainChart, fonts, canvas, version).Paint();
+        new ChartPainter(document, document.MainChart, fonts, canvas, version, ChartDevice.Screen).Paint();
         if (document.OverlayChart is { } overlay && document.GetSeries(overlay).Count > 0)
         {
-            new ChartPainter(document, overlay, fonts, canvas, version).Paint();
+            new ChartPainter(document, overlay, fonts, canvas, version, ChartDevice.Screen).Paint();
         }
 
         DrawGrowBox(canvas, width, height);
@@ -63,14 +64,19 @@ public static class ChartRenderer
         private readonly int _pixelWidth, _pixelHeight, _twipWidth, _twipHeight;
 
         public Canvas(MonoBitmap bitmap, int x, int y, ChartDocument document, int width, int height)
+            : this(bitmap, x, y, width - 16, height - 16, document.ChartWidth, document.ChartHeight)
+        {
+        }
+
+        public Canvas(MonoBitmap bitmap, int x, int y, int dotsWide, int dotsHigh, int twipsWide, int twipsHigh)
         {
             _bitmap = bitmap;
             _x = x;
             _y = y;
-            _pixelWidth = width - 16;
-            _pixelHeight = height - 16;
-            _twipWidth = Math.Max(1, (int)document.ChartWidth);
-            _twipHeight = Math.Max(1, (int)document.ChartHeight);
+            _pixelWidth = dotsWide;
+            _pixelHeight = dotsHigh;
+            _twipWidth = Math.Max(1, twipsWide);
+            _twipHeight = Math.Max(1, twipsHigh);
         }
 
         public MonoBitmap Bitmap => _bitmap;
@@ -549,7 +555,7 @@ public static class ChartRenderer
     }
 
     // Draws one chart (the main chart or the overlay) into the canvas.
-    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas, ExcelVersion version)
+    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas, ExcelVersion version, ChartDevice device)
     {
         // Chart coordinates are the chart area's, inside the drawing's margins.
         private readonly int _left = chart.DrawingMargins.Left;
@@ -561,7 +567,7 @@ public static class ChartRenderer
         {
             if (chart.Type == ChartType.Pie)
             {
-                _engine = new ChartLayoutEngine(document, chart, fonts, version);
+                _engine = new ChartLayoutEngine(document, chart, fonts, version, device);
                 DrawChartAndPlotAreas();
                 DrawPie();
                 DrawLegend();
@@ -569,7 +575,7 @@ public static class ChartRenderer
                 return;
             }
 
-            _engine = new ChartLayoutEngine(document, chart, fonts, version);
+            _engine = new ChartLayoutEngine(document, chart, fonts, version, device);
             DrawChartAndPlotAreas();
             DrawGridlines();
             DrawAxes();
@@ -615,11 +621,11 @@ public static class ChartRenderer
                 var area = chart.ChartArea.Box;
                 var plot = chart.PlotArea.Box;
                 Span<Range> lines = stackalloc Range[16];
-                var (count, width) = ChartLayoutEngine.Wrap(series[0].Name, area.Width * 4 / 5 / TwipsPerPixel, style, lines);
-                int boxWidth = (width + 2) * TwipsPerPixel, boxHeight = (count * (font.Ascent + font.Descent + font.Leading) + 2) * TwipsPerPixel;
+                var (count, width) = ChartLayoutEngine.Wrap(series[0].Name, device.DotsAcross(area.Width * 4 / 5), style, lines);
+                int boxWidth = device.TwipsAcross(width + 2), boxHeight = device.TwipsDown(count * (font.Ascent + font.Descent + font.Leading) + 2);
                 // Below the chart area's border, which takes its weight and two pixels off the top (37.04).
                 var border = chart.ChartArea.Border;
-                int inset = border.Pattern != ChartPattern.None ? ((int)border.Weight + 2) * TwipsPerPixel : 0;
+                int inset = border.Pattern != ChartPattern.None ? ((int)border.Weight + 2) * ScreenPixel : 0;
                 var box = new ChartBox((short)(area.Height - inset - boxHeight), (short)(plot.Left + (plot.Width - boxWidth) / 2), (short)boxHeight, (short)boxWidth);
                 DrawTextBox(series[0].Name, box, style, ChartHorizontalAlignment.Center);
             }
@@ -696,12 +702,12 @@ public static class ChartRenderer
             var (font, bold, italic) = style;
             var (left, top) = TextPoint(box.Left, box.Top + box.Height);
             // Excel draws the text clipped to its box (33.1b in 1.00, 33.1d in 1.5), rounded out to whole pixels (38.04).
-            int clipRight = left + canvas.Across(box.Width + TwipsPerPixel - 1);
+            int clipRight = left + canvas.Across(box.Width + device.TwipsAcross(1) - 1);
 
             // A border moves the text in by its pen and narrows its room (33.1b).
             left += pen;
             top += pen;
-            int inner = box.Width / TwipsPerPixel - 2 - 2 * pen;
+            int inner = device.DotsAcross(box.Width) - 2 - 2 * pen;
             int lineHeight = font.Ascent + font.Descent + font.Leading;
             Span<Range> lines = stackalloc Range[64];
             int count = vertical ? content.Length : ChartLayoutEngine.Wrap(content, inner, style, lines).Lines;
@@ -814,8 +820,8 @@ public static class ChartRenderer
             var end = hasHead && !open ? (((barb1.Item1 + barb2.Item1) / 2 + tip.X) / 2, ((barb1.Item2 + barb2.Item2) / 2 + tip.Y) / 2) : (tip.X, tip.Y);
             int weight = (int)line.Weight;
             // The pen is the weight's twips square (38.01), and every line starts half of it left and up (38.06).
-            int offsetX = canvas.Across(-(TwipsPerPixel * (weight + 1) >> 1)), offsetY = -canvas.Down(TwipsPerPixel * (weight + 1) >> 1);
-            canvas.PenSize = (canvas.Across(TwipsPerPixel * (weight + 1)), canvas.Down(TwipsPerPixel * (weight + 1)));
+            int offsetX = canvas.Across(-(ScreenPixel * (weight + 1) >> 1)), offsetY = -canvas.Down(ScreenPixel * (weight + 1) >> 1);
+            canvas.PenSize = (canvas.Across(ScreenPixel * (weight + 1)), canvas.Down(ScreenPixel * (weight + 1)));
             canvas.Line(tail.X + offsetX, tail.Y + offsetY, end.Item1 + offsetX, end.Item2 + offsetY, pen);
             if (hasHead && open)
             {
@@ -929,7 +935,7 @@ public static class ChartRenderer
                 int format = _engine.NumberLabelFormatFor(xAxis: true);
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, plot.Width / Math.Max(1, ticks) / TwipsPerPixel, style, format, number, document.NumberFormatSource, version);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, device.DotsAcross(plot.Width / Math.Max(1, ticks)), style, format, number, document.NumberFormatSource, version);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -958,11 +964,11 @@ public static class ChartRenderer
         {
             var font = style.Font;
             var plot = chart.PlotArea.Box;
-            var (_, boxWidth) = document.GetTickLabelSize(chart, fonts, axis);
+            var (_, boxWidth) = _engine.GetTickLabelSize(axis == ChartAxisKind.Category);
             int tick = (axis == ChartAxisKind.Value ? chart.ValueAxis : chart.CategoryAxis).TickLength;
             var (boxLeft, _) = TextPoint(plot.Left - 2 * tick - boxWidth, 0);
-            int right = boxLeft + boxWidth / TwipsPerPixel - 1;
-            int boxHeight = (font.Ascent + font.Descent + font.Leading + 2) * TwipsPerPixel;
+            int right = boxLeft + device.DotsAcross(boxWidth) - 1;
+            int boxHeight = device.TwipsDown(font.Ascent + font.Descent + font.Leading + 2);
             var (_, top) = TextPoint(0, y + boxHeight / 2);
             // The label's box is as wide as its text, trailing spaces included, and its line is centred in it by its width
             // without them (33.1d, 33.1f), so a trailing space moves the text right by half its width.
@@ -982,7 +988,7 @@ public static class ChartRenderer
             var (count, width) = ChartLayoutEngine.Wrap(label, slot, style, lines);
             count = Math.Max(1, Math.Min(count, lines.Length));
             int lineHeight = font.Ascent + font.Descent + font.Leading;
-            int boxHeight = (count * lineHeight + 2) * TwipsPerPixel;
+            int boxHeight = device.TwipsDown(count * lineHeight + 2);
             int topAt = axis.TickLabelPosition switch
             {
                 TickLabelPosition.Low => plot.Top - 2 * axis.TickLength,
@@ -990,7 +996,7 @@ public static class ChartRenderer
                 _ => axis.LineAt - 2 * axis.TickLength,
             };
             var (_, top) = TextPoint(0, topAt);
-            var (boxLeft, _) = TextPoint(x - (width + 2) * TwipsPerPixel / 2, 0);
+            var (boxLeft, _) = TextPoint(x - device.TwipsAcross(width + 2) / 2, 0);
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
@@ -1160,7 +1166,7 @@ public static class ChartRenderer
             {
                 var template = chart.PointLabelTemplate;
                 string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s]);
-                int gap = 2 * TwipsPerPixel;
+                int gap = 2 * ScreenPixel;
                 if (centredLabel)
                 {
                     if (bar)
@@ -1209,12 +1215,12 @@ public static class ChartRenderer
             var (left, top, right, bottom) = PlotRectangle();
             if (chart.Type is ChartType.Line or ChartType.Area or ChartType.Scatter)
             {
-                bottom += canvas.Down(3 * TwipsPerPixel);
+                bottom += canvas.Down(3 * ScreenPixel);
             }
 
             if (chart.Type == ChartType.Scatter)
             {
-                right += canvas.Across(3 * TwipsPerPixel);
+                right += canvas.Across(3 * ScreenPixel);
             }
 
             var (areaLeft, areaTop, areaRight, areaBottom) = AreaRectangle(chart.ChartArea.Box);
@@ -1239,7 +1245,7 @@ public static class ChartRenderer
                 upward = !upward;
             }
 
-            return axis + (upward ? TwipsPerPixel / 2 : -TwipsPerPixel / 2);
+            return axis + (upward ? ScreenPixel / 2 : -ScreenPixel / 2);
         }
 
         // Where a value falls along the value axis, in twips from the chart area's foot or left (37.23).
@@ -1545,9 +1551,9 @@ public static class ChartRenderer
             var style = _engine.TextFont(template);
             var font = style.Font;
             Span<Range> lines = stackalloc Range[16];
-            var (count, width) = ChartLayoutEngine.Wrap(text, chart.ChartArea.Box.Width / 5 / TwipsPerPixel, style, lines);
+            var (count, width) = ChartLayoutEngine.Wrap(text, device.DotsAcross(chart.ChartArea.Box.Width / 5), style, lines);
             int lineHeight = font.Ascent + font.Descent + font.Leading;
-            int boxWidth = (width + 2) * TwipsPerPixel, boxHeight = (Math.Max(1, count) * lineHeight + 2) * TwipsPerPixel;
+            int boxWidth = device.TwipsAcross(width + 2), boxHeight = device.TwipsDown(Math.Max(1, count) * lineHeight + 2);
             int left = align switch { 0 => x - (boxWidth >> 1), 1 => x, _ => x - boxWidth };
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
@@ -1622,7 +1628,7 @@ public static class ChartRenderer
 
                 if (stacked)
                 {
-                    top -= layout.Spacing + ((count == 0 ? font.Ascent : count * lineHeight) + 2) * TwipsPerPixel;
+                    top -= layout.Spacing + device.TwipsDown((count == 0 ? font.Ascent : count * lineHeight) + 2);
                 }
                 else if (++column == layout.Columns)
                 {
@@ -1760,7 +1766,7 @@ public static class ChartRenderer
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * TwipsPerPixel, LineValueAt(all, s, i, scatter), 1, 1);
+                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * ScreenPixel, LineValueAt(all, s, i, scatter), 1, 1);
                     }
 
                     ClipToWidenedPlotArea();
@@ -1917,7 +1923,7 @@ public static class ChartRenderer
         // A chart point (twips) as a pixel, for a line of a one-pixel pen centred on it: the pen hangs half a pixel
         // left of and above the point.
         private (int X, int Y) LinePoint(int x, int y)
-            => canvas.Point(_left + x - TwipsPerPixel * (_penWeight + 1) / 2, _bottom + y + TwipsPerPixel * (_penWeight + 1) / 2);
+            => canvas.Point(_left + x - ScreenPixel * (_penWeight + 1) / 2, _bottom + y + ScreenPixel * (_penWeight + 1) / 2);
 
         // The weight of the line being drawn: the pen is its twips square, (weight + 1) × 20, mapped across and down
         // (38.00, 38.01), and a line starts half of it left of and above its point (38.06).
@@ -1934,7 +1940,7 @@ public static class ChartRenderer
         // A weight's pen, in pixels across and down (38.01).
         private (int Width, int Height) PenSize(ChartLineWeight weight)
         {
-            int w = (int)weight, twips = TwipsPerPixel * (w + 1);
+            int w = (int)weight, twips = ScreenPixel * (w + 1);
             return w <= 2 ? (canvas.Across(twips), canvas.Down(twips)) : (0, 0);
         }
 

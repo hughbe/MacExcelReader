@@ -560,6 +560,38 @@ public sealed class ChartDocument
     public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => new ChartLayoutEngine(this, chart, fonts, version).LayOut();
 
     /// <summary>
+    /// Lays a chart out as Excel 1.00 draws it for the printer (docs/Display.md, "Printing a chart"): as
+    /// <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/> does on screen, but with its text measured in the
+    /// printer's dots, in the sizes <see cref="ChartPrinting.FontSize"/> gives, and mapped onto the drawing's twips as
+    /// the dots of <see cref="ChartPrinting.Rectangle"/> cover them.
+    /// </summary>
+    /// <param name="chart">The main or overlay chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release laying it out.</param>
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(printing);
+        return new ChartLayoutEngine(this, chart, fonts, version, printing.Device).LayOut();
+    }
+
+    /// <summary>
+    /// Lays a chart out as Excel 1.00 leaves it once COPY.CHART has copied it as shown when printed, the layout the chart
+    /// is then saved with (docs/Display.md, "Printing a chart"): Excel draws it again with the printer's dots still mapped
+    /// onto the twips but the fonts back at their own sizes, so its text is measured in screen pixels counted as the
+    /// printer's dots.
+    /// </summary>
+    /// <param name="chart">The main or overlay chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release laying it out.</param>
+    public ChartLayout LayOutAfterCopyAsPrinted(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(printing);
+        return new ChartLayoutEngine(this, chart, fonts, version, printing.DeviceAfterCopy).LayOut();
+    }
+
+    /// <summary>
     /// Gets the size, in twips, of the box Excel 1.00 lays out for an axis's largest tick label (<c>37.09</c>): its
     /// lines of text and widest line with a pixel of margin all round. Number labels run from the scale's minimum to its
     /// maximum in major units, in General, on one line each. Category labels wrap to a category's share of the plot
@@ -575,7 +607,7 @@ public sealed class ChartDocument
 
     /// <summary>
     /// Works out every automatic scale field of the document's charts as Excel 1.00 does when it draws them in their
-    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
+    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
     /// scatter X axis from its data (<see cref="GetDataRange"/>) and the tick labels that fit along it
     /// (<see cref="GetLabelSpaces"/>). Fixed fields stay as they are. A pie chart, which has no axes, and a chart with
     /// no series keep their scales.

@@ -618,8 +618,23 @@ var (min, max) = chart.GetDataRange(chart.MainChart);                     // the
 var (height, width) = chart.GetTickLabelSize(chart.MainChart, fonts, ChartAxisKind.Category);   // in twips
 ```
 
-`LayOut` gives the layout Excel draws a chart with (chart area, margins, plot area, tick length and the label
-counts), including for a chart Excel has not drawn, with its title, legend and axis titles.
+`LayOut` gives the layout Excel draws a chart with (chart area, margins, plot area, tick length, the label counts
+and the gap above the plot area the title stands on), including for a chart Excel has not drawn, with its title,
+legend and axis titles.
+
+`ChartPrinting` is how Excel 1.00 prints a chart for its page setup ([Display](Display.md), "Printing a chart"), or
+with Page Setup's defaults when it has none: the printer, Fit to Page, the rectangle of the page the drawing fills, in
+the printer's dots, and the size each font prints at. `LayOut` with it gives the printed layout, and
+`LayOutAfterCopyAsPrinted` the layout COPY.CHART(2) leaves and Excel saves:
+
+```csharp
+var printing = ChartPrinting.Create(chart, fonts);
+var (top, left, bottom, right) = printing.Rectangle;                 // 218, 40, 502, 600 for a 310 by 200 window
+int titleSize = printing.FontSize(family: 0, size: 12);               // 19 on the ImageWriter: Chicago 19
+var printed = chart.LayOut(chart.MainChart, fonts, printing);
+var saved = chart.LayOutAfterCopyAsPrinted(chart.MainChart, fonts, printing);
+bool fit = chart.PageSetup?.FitToPage ?? true;                        // Fit to Page, or Screen Size
+```
 
 `ChartAxisKind.Category` is a scatter chart's X axis where a method takes an axis. `GetLabelFont` gives an axis's
 font as Excel opens it, from the hidden font or, for charts whose version lacks bit 2, the Microsoft Chart codes

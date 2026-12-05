@@ -287,10 +287,11 @@ public sealed class Chart
     public int FirstOverlaySeries { get => GetField(0, 2, 8); set => SetField(0, 2, 8, value); }
 
     /// <summary>
-    /// Gets or sets how much narrower the plot area became when Excel laid out the axes and tick labels, in twips: the
-    /// width before layout less the width after (chart header word 6, spec §16.5).
+    /// Gets or sets how far below the room the chart area's border and title leave the plot area's upper edge lies, in
+    /// twips, as Excel last laid the chart out: the legend and the labels' room above the plot area, or 0 (chart header
+    /// word 6, spec §16.5). Excel stands the title on it when it draws the chart.
     /// </summary>
-    public short PlotNarrowing { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
+    public short GapAbovePlot { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets or sets the column/bar overlap percentage; negative when "Overlapped" is on.</summary>
     public short Overlap { get => unchecked((short)GetWord(8)); set => SetWord(8, unchecked((ushort)value)); }

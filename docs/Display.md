@@ -661,6 +661,10 @@ legends in every position and axis titles among them, and library charts Excel h
 (`ChartDocument.LayOut`). Charts Excel 1.03 and 1.5 saved differ by a pixel or so in places: 1.03's value labels of
 fractions and its scatter X labels, 1.5's automatic titles and automatic axis titles.
 
+Last, `37.03` saves how far the plot area's upper edge lies below the room the border and title left (spec §16.5,
+word 6): the legend's and the labels' room above the plot area, or 0 when the plot area reaches the title's room. All
+325 charts Excel 1.00 saved that the library lays out as saved give it back (`ChartLayout.GapAbovePlot`).
+
 ## Drawing a chart
 
 Excel 1.00 draws a chart in twips and maps each point to the window's pixels as it goes (`32.04`): across, a twip
@@ -830,8 +834,12 @@ current), and is General when that sheet is not open. Value labels right-aligned
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
 centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
 axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
-powers of ten. Titles are drawn in their saved boxes, each line centred a pixel inside; the automatic title is
-centred over the plot area at the top of the chart area.
+powers of ten. Titles are placed as they are drawn (`33.0d` sizes each with `33.1d`, `33.05` places it, and the box
+is saved): the chart title centred over the plot area, its box's foot the gap above the plot area (above) and 5% of
+the chart area's height above the plot area's top, raised by half its shadow, which puts it under the border (68
+titles in the samples, `ChartTitle_StandsOnTheGapAbovePlot`); the axis titles centred along the plot area at the edge
+of the room its labels leave (`33.06`, from the plot area and the provisional one, `37.3e`). Each line is centred a
+pixel inside the box. The automatic title is centred over the plot area at the top of the chart area.
 
 Drawn this way, all 107 chart windows captured from Excel 1.00's screen match it pixel for pixel, title bar and
 frame included: line, column, bar, area, scatter, logarithmic and pie charts, stacked and 100%, with overlays,
@@ -876,11 +884,66 @@ runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw La
 sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
 captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
 
+## Printing a chart
+
+Excel 1.00 prints a chart, and COPY.CHART(2) copies it as shown when printed, by drawing it once in the printer's
+dots (`30.21` from the print code `51.34`; `5a.0c`, which calls the print code itself, `51.28`, for COPY.CHART). Print
+Preview refuses a chart with an alert (`0x1D2`, `0x1C7` in 1.5), so a chart's printed drawing is seen only on paper
+or in COPY.CHART(2)'s picture (`Copy Printed Title`).
+
+**The page.** A chart's page setup (spec §16.6) gives the print record, the margins and Fit to Page. A chart without
+one prints with Page Setup's defaults (`51.16`): the ImageWriter, US Letter, margins of 0.75 inch left and right and
+1 inch top and bottom, and Fit to Page.
+
+**The rectangle** (`30.22`, `30.0f`). The drawing keeps its twips, the chart's drawing width and height (spec
+§16.6), and is scaled into the space the page gives it: with Fit to Page the printable rectangle less the margins,
+with Screen Size the window's contents, its pixels taken as dots. The space's twips are its dots × 1440 over the
+printer's resolution each way (80 dots an inch across and 72 down for the ImageWriter). The drawing takes the
+window's proportions: when the space is taller than they need, its height is the space's dots down scaled by the
+drawing's height over the space's twips and then by the space's twips across over the drawing's width, each
+truncated, and it is as wide as the space; otherwise the same across. It is centred in the space, which stands at the
+printable rectangle's corner: a chart in a 310 by 200 window, 5880 by 3320 twips, fills 560 by 284 dots at 218, 40 on
+US Letter (`ChartPrinting.Rectangle`). Lengths and points map between the dots and the twips by the rectangle's sides
+over the drawing's, truncated (`32.01`, `32.02`), as on screen, where the rectangle is the window less 16 pixels.
+
+**Fonts** (`33.22`, `30.26`, `30.27`). With Fit to Page on the ImageWriter each font is drawn at the size that fits
+the dots its screen size covers. Excel takes the screen size's line height (ascent, descent and leading) and widest
+character in bold italic, which bold makes a pixel wider, as twips at 20 a pixel and then as dots, the height less
+one. It tries the sizes from 2 up until one's widest character reaches that width or its line height that height,
+and steps back one from a size over either, or from 128. Then it takes the largest size of the family with a bitmap
+no larger, unless four-fifths of the size it found is larger than that, when it keeps the size it found; with no
+bitmap that small, the smallest the family has. The application font (1) is Geneva. On the LaserWriter each size is
+scaled by the space's width over the window's less 16. With Screen Size, or another printer, fonts keep their sizes.
+In `Copy Printed Title`'s picture the title, the System font at 12, is Chicago 19 and the labels, Geneva 9, Geneva 14
+(`ChartPrinting.FontSize`).
+
+**The layout** is the screen's ("Laying out a chart", above), with the text measured in the printer's dots at those
+sizes and mapped onto the twips: a label's height is its line height in dots as twips, a slot or room in twips is
+taken as dots to wrap and format in, and a legend key's ascent is scaled by the vertical resolution over the
+horizontal one (9/10 on the ImageWriter, `33.1d`). What Excel gives in twips stays in twips: a border's weight and two
+pixels, the 20 twips beside an axis title and the legend, a 0's width in the smallest category slot
+(`ChartDocument.LayOut` with a `ChartPrinting`). Titles are placed from that layout as the chart is drawn (`33.05`,
+above).
+
+**COPY.CHART(2)** then lays the chart out again (`5a.0c`) with the printer's dots still mapped onto the twips but the
+fonts at their own sizes and the legend key at its screen scale, and leaves it so: Excel saves that layout, 2949 by
+5137 twips of plot area where the screen's is 2773 by 5061 (`Copy Chart As Printed`), and the 12 `Copy Printed`
+samples of column, line and bar charts, labels in five fonts, a title and legend, axis titles and two window sizes
+give it back (`ChartDocument.LayOutAfterCopyAsPrinted`). The layout does not move the titles: `Copy Printed Title`'s
+stands where the printed drawing put it, as wide as 'Sales' is in Chicago 19, centred over the printed plot area, and
+only its box's size is the new layout's. COPY.CHART(1), as shown on screen, leaves the screen's layout (`Copy Shown
+Column`).
+
 ## Open questions
 
-* How Excel lays out a chart it draws as printed. COPY.CHART(2), as shown when printed, leaves the chart with that
-  drawing's plot area, 2949 × 5137 twips where the screen's is 2773 × 5061 in the same chart area, and COPY.CHART(1)
-  the screen's (`Copy Chart As Printed`, `Copy Chart As Shown`, Excel 1.00); the library lays out only the screen's.
+* How Excel's printed drawing places the value axis: in `Copy Printed Title`'s picture the plot area's left edge and
+  foot lie about a dot from where the library's printed layout puts them (x 55 and y 244 in the picture), with the
+  fonts' widths and heights agreeing. Until that is settled the library does not draw a printed chart, and the runner
+  prints no chart.
+* Why a chart's page setup, once Excel has printed or copied the chart as printed without one, has margins of 1, 9,
+  0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
+  chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the
+  defaults the charts had before Excel copied them.
 * How Excel formats value labels in format 63, which a new chart gives series whose values' formats differ
   (docs/Calculation.md, "New charts"): it draws them wider than General, the plot area 15 pixels narrower in `Value
   Formats` (labels 0 to 2 by 0.2) and 6 in `Mixed Value Formats`; the library lays them out in General.

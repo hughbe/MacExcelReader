@@ -3766,8 +3766,11 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
         return chart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
-            && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !s_layoutNotScreens.Contains(Path.GetFileName(path));
+            && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
     }));
+
+    private static bool IsLayoutNotScreens(string path)
+        => s_layoutNotScreens.Contains(Path.GetFileName(path)) || Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal);
 
     // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
     private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
@@ -3791,12 +3794,104 @@ public class ExperimentTests
         Assert.Equal(shown.MainChart.ChartArea.Box, printed.MainChart.ChartArea.Box);
     }
 
+    public static TheoryData<string> ChartsCopiedAsPrinted() => new(AllSamples().Where(path =>
+        Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) || Path.GetFileName(path) == "Copy Chart As Printed"));
+
+    [Theory]
+    [MemberData(nameof(ChartsCopiedAsPrinted))]
+    public void CopyChartAsPrinted_SavesTheLayoutItLeaves(string path)
+    {
+        // Needs Excel's fonts. COPY.CHART(2) draws the chart as the ImageWriter prints it (the charts had no page setup,
+        // so Page Setup's defaults: US Letter, Fit to Page), then lays it out again with the printer's dots still mapped
+        // onto the drawing but its fonts back at their own sizes, and Excel saves that layout: column, line and bar
+        // charts, labels in five fonts, a title and legend, axis titles, and two window sizes.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile(path));
+        var chart = document.MainChart;
+        document.PageSetup = null;
+        var layout = document.LayOutAfterCopyAsPrinted(chart, fonts, ChartPrinting.Create(document, fonts));
+        Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
+        Assert.Equal(chart.GapAbovePlot, layout.GapAbovePlot);
+    }
+
+    [Fact]
+    public void CopyChartAsPrinted_DrawsInThePrintersDots()
+    {
+        // Needs Excel's fonts. The picture COPY.CHART(2) put on the Clipboard for a chart in a 310 by 200 window: the
+        // drawing's 5880 by 3320 twips fill the ImageWriter's printable rectangle (72 by 80 dots an inch, US Letter
+        // less Page Setup's default margins) with the window's proportions, 560 by 284 dots, centred; the title, the
+        // System font at 12, is drawn in Chicago 19 and the labels, Geneva 9, in Geneva 14, the largest sizes whose
+        // line heights and widest characters fit the dots their screen sizes cover.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Copy Printed Title"));
+        document.PageSetup = null;
+        var printing = ChartPrinting.Create(document, fonts);
+        Assert.Equal(ChartPrinterKind.ImageWriter, printing.Printer);
+        Assert.True(printing.FitToPage);
+        Assert.Equal((218, 40, 502, 600), printing.Rectangle);
+        var picture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Copy Printed Title.pict"));
+        // The picture's frame: 0, 0, 284, 560.
+        Assert.Equal([0, 0, 0, 0, 1, 0x1C, 2, 0x30], picture[2..10]);
+        Assert.Equal(19, printing.FontSize(0, 12));
+        Assert.Equal(14, printing.FontSize(3, 9));
+        Assert.Equal(14, printing.FontSize(1, 9));
+
+        // The title was placed as printed: on the printed layout's gap above its plot area, centred over it at the
+        // width 'Sales' takes in Chicago 19 (53 dots and one each side, 577 twips); the layout Excel saved afterwards
+        // resized its box but did not move it.
+        var chart = document.MainChart;
+        var printed = document.LayOut(chart, fonts, printing);
+        var title = chart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
+        Assert.Equal(printed.PlotArea.Top + printed.PlotArea.Height + printed.GapAbovePlot + printed.ChartArea.Height * 5 / 100, title.Top);
+        Assert.Equal((2 * printed.PlotArea.Left + printed.PlotArea.Width) / 2 - (577 >> 1), title.Left);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllChartsWithTitles))]
+    public void ChartTitle_StandsOnTheGapAbovePlot(string path)
+    {
+        // Excel places a chart's title each time it draws it (33.05): centred over the plot area, its box's foot the
+        // gap above the plot area (spec §16.5 word 6) and 5% of the chart area's height above the plot area's top, and
+        // half its shadow higher. COPY.CHART(2) places it as printed and then only resizes it (Copy Printed Title).
+        var document = ChartDocument.Load(SampleFile(path));
+        foreach (var chart in document.Charts)
+        {
+            foreach (var text in chart.Texts)
+            {
+                if (text.Kind != ChartTextKind.ChartTitle || text.Area.Box.Height == 0)
+                {
+                    continue;
+                }
+
+                var (plot, area, box) = (chart.PlotArea.Box, chart.ChartArea.Box, text.Area.Box);
+                int gap = document.Charts.Max(c => (int)c.GapAbovePlot);
+                int shadow = text.Area.HasShadow ? Math.Min(area.Width, area.Height) / 40 : 0;
+                Assert.Equal(plot.Top + plot.Height + gap + area.Height * text.HorizontalPosition / 100 + (shadow >> 1), box.Top);
+                Assert.Equal((2 * plot.Left + plot.Width) / 2 - (box.Width >> 1), box.Left);
+            }
+        }
+    }
+
+    public static TheoryData<string> AllChartsWithTitles() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01
+        && !Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal)
+        && ChartDocument.Load(SampleFile(path)).Charts.Any(c => c.Texts.Any(t => t.Kind == ChartTextKind.ChartTitle && t.Area.Box.Height > 0))));
+
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>
     {
         var document = ChartDocument.Load(SampleFile(path));
         return document.MainChart.Type != ChartType.Pie && document.Series.Count > 0 && document.OverlayChart is null
             && SampleRelease(path) != "1.00"
-            && !s_layoutNeedsSource.Contains(Path.GetFileName(path)) && !s_layoutNotScreens.Contains(Path.GetFileName(path));
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path)) && !IsLayoutNotScreens(path);
     }));
 
     [Theory]
@@ -3855,6 +3950,7 @@ public class ExperimentTests
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
         Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
         Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
+        Assert.Equal(chart.GapAbovePlot, layout.GapAbovePlot);
     }
 
     [Theory]

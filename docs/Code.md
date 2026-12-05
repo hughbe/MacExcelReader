@@ -242,7 +242,8 @@ release is given.
 * `37.2b`: …the categories between tick labels to place them
 * `37.13` in 1.00: …series, worked out when the chart is drawn
 * `0f.05` in 1.00: …whatever the file had (0 in a new chart
-* `37.03` in 1.00: …the width before layout less the width after
+* `37.03` in 1.00: …the room the chart area's border and title leave, in twips
+* `33.05`, `33.07` in 1.00: …Excel stands the title on it when it draws the chart
 * `37.03` in 1.00: …drawing size (§16.6) when it draws the chart
 * `36.02`: …only then does a click find the legend
 * `30.1b` in 1.00: …LEGEND and Chart > Add Legend set it
@@ -255,6 +256,7 @@ release is given.
 
 * `30.0f` in 1.00: …scroll bar, at 72 pixels to the inch
 * `31.00`: …pixels. Excel scales the chart's fonts from them
+* `30.22`, `51.16` in 1.00: …with byte 32 replaced by Fit to Page
 
 **16.7 Text objects**
 

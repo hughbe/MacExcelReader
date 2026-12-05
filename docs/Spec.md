@@ -1964,7 +1964,7 @@ library charts had them, Excel labels a series or point with the series' name in
 
 **A new chart.** New makes the same record whatever the range (34 charts, the `New Charts` and `File Commands`
 samples): a column chart with these bytes, in words. The fields worked out when the chart is drawn (the category
-count, the narrowing, the margins, the chart and plot areas' boxes, the axes' tick lengths and positions, and the
+count, the gap above the plot area, the margins, the chart and plot areas' boxes, the axes' tick lengths and positions, and the
 automatic scale's minimum, maximum, units and crossing) stay 0 until Excel draws it; the pointers at 130 and 358 are
 left over from memory, and 360 holds the number of series.
 
@@ -2011,7 +2011,7 @@ Excel 1.5 also stores the category count as a word at 4–5 (below).
 | 2 | Word: **chart type** (below) |
 | 4 | Byte: the number of categories, the largest point count of the chart's series, worked out when the chart is drawn (12 for `PROFIT CHART` once Excel has drawn it, 0 in overlays). The drawing code divides it by the categories between tick labels to place them. |
 | 5 | Byte: not used. Excel 1.00 to 1.06 never write it (1.06 still stores the category count as a byte at offset 4), so it keeps whatever the file had (0 in a new chart). Excel 1.5 widens the category count to a word over bytes 4–5 (it stores and reads a word), so a chart Excel 1.5 saved last has 0 in byte 4 and the count here: `PROFIT CHART` has 0 and 12. Every main chart in the 1.00 and 1.03 samples that began as `PROFIT CHART` still has that 12; charts made by the library and saved by Excel 1.00 have 0. |
-| 6 | Word: how much narrower the plot became when Excel laid out the axis and tick labels, the width before layout less the width after: 266 for `PROFIT CHART`'s column, line, area and scatter forms, 116 for its bar forms, 300 or 405 for its pie forms. |
+| 6 | Word: how far the plot area's upper edge lies below the room the chart area's border and title leave, in twips, as the chart was last laid out: the room the legend and the tick labels take above the plot area, or 0 when the plot area reaches up to the title. Excel stands the title on it when it draws the chart (docs/Display.md, "Laying out a chart"). 266 for `PROFIT CHART`'s column, line, area and scatter forms, 116 for its bar forms, 300 or 405 for its pie forms. |
 | 8 | Word: % overlap (column/bar). Negative means the "Overlapped" option is on; the magnitude is the percentage. |
 | 10 | Word: % cluster spacing (column/bar) |
 | 12 | Word: angle of the first pie slice, degrees from vertical (0–359) |
@@ -2166,7 +2166,7 @@ After the last chart:
 | 8 bytes | Window position and size: the top and left of the window's contents in global (screen) coordinates, then its height and width in pixels. A first window opens at 58, 4; Excel's cascade moves each new one 12 down and 8 right (73, 17; 85, 25 …). |
 | 2 words | The chart's drawing width and height in twips (1/1440 inch): the window's content size less 16 pixels of scroll bar, at 72 pixels to the inch. `CLOCK.CH`'s window is 295 by 243 pixels and these are 5580 and 4540, 279 by 227 pixels. Excel scales the chart's fonts from them. |
 | word | 1 if a page setup follows, else 0 |
-| 62 bytes | First 62 bytes of the Page Setup record (§14). Byte 32 carries the "print row and column headings" flag. |
+| 62 bytes | First 62 bytes of the Page Setup record (§14), with byte 32 replaced by Fit to Page: 1 to print the chart as large as the page allows, 0 to print it at its window's size (Screen Size); docs/Display.md, "Printing a chart". |
 | 58 bytes | Zero |
 | 4 × 8 bytes | Margins as decimal numbers, in the order top, bottom, left, right |
 | 256 bytes | Header: a Pascal string in a fixed 256-byte field |

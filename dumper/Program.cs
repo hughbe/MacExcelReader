@@ -724,7 +724,7 @@ sealed class ChartCommand : Command<ChartSettings>
 
     internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
-        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {Program.YesNo(document.PageSetup is not null)}");
+        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, bottom {setup.BottomMargin}, left {setup.LeftMargin}, right {setup.RightMargin})" : "no")}");
         AnsiConsole.MarkupLine($"[bold]Window[/] top {document.WindowTop}, left {document.WindowLeft}, height {document.WindowHeight}, width {document.WindowWidth}; drawing {document.ChartWidth} × {document.ChartHeight} twips");
         foreach (var chart in document.Charts)
         {
@@ -759,7 +759,7 @@ sealed class ChartCommand : Command<ChartSettings>
             }
 
             var (top, left) = chart.DrawingMargins;
-            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, narrowed by {chart.PlotNarrowing}; tick length {chart.ValueAxis.TickLength}");
+            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, {chart.GapAbovePlot} below the title; tick length {chart.ValueAxis.TickLength}");
             if (fonts is not null && chart.Type != ChartType.Pie)
             {
                 // The label boxes Excel lays out and how many labels it reckons fit (37.09, 37.0a; docs/Display.md).
