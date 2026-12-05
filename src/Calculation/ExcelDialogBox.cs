@@ -54,13 +54,19 @@ public enum ExcelDialogItemType
     /// <summary>One of the System's icons, its text 1 to 3 (17).</summary>
     Icon = 17,
 
-    /// <summary>A list of the files in a folder (18).</summary>
+    /// <summary>
+    /// A list meant for the files in a folder (18), which Excel 1.5 for the Macintosh makes a list box (15) of the cells
+    /// its text names.
+    /// </summary>
     LinkedFileListBox = 18,
 
-    /// <summary>A list of the folders on a disk (19).</summary>
+    /// <summary>
+    /// A list meant for the folders on a disk (19), which Excel 1.5 for the Macintosh makes a list box (15) of the cells
+    /// its text names.
+    /// </summary>
     LinkedDriveDirectoryBox = 19,
 
-    /// <summary>The name of the folder shown (20).</summary>
+    /// <summary>Text meant for the folder shown (20), which Excel 1.5 for the Macintosh shows as text (5).</summary>
     DirectoryText = 20,
 }
 

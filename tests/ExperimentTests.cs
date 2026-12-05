@@ -3300,6 +3300,10 @@ public class ExperimentTests
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
     public void DialogBox_IsWhatExcel15Gave(int run)
     {
         // Excel 1.5 ran Go (tests/Data/dialog-box-<run>.txt) on DW, each DIALOG.BOX answered by the harness: Return, or
@@ -3345,9 +3349,9 @@ public class ExperimentTests
         runner.WriteFile = (_, _) => true;
         bool ran = runner.Run("Go");
 
-        for (int row = 0; row < 60; row++)
+        for (int row = 0; row < 545; row++)
         {
-            foreach (int column in new[] { 10, 24 })
+            foreach (int column in new[] { 10, 18, 24 })
             {
                 var address = new ExcelCellAddress(row, column);
                 var theirs = excel.Cells.Find(row, column)?.Value ?? ExcelValue.Empty;
@@ -3364,7 +3368,11 @@ public class ExperimentTests
             4 => ["Vb", "Vb"],                                  // Va's table ends in a blank row, so #VALUE!
             5 => ["Ca", "Cb", "Cc", "Cd"],
             6 => ["Sa", "Sb", "Sc", "Sd"],
-            _ => ["Va", "Vc", "Ve"],
+            7 => ["Va", "Vc", "Ve"],
+            8 => ["L64", "G63", "U64", "B63", "Fl", "Big"],          // 64 items at most, groups' frames among them
+            9 => ["Ints"],
+            10 => ["Nk", "Ns"],
+            _ => ["Fmt"],
         };
         Assert.Equal(titles, asked);
         Assert.True(ran);

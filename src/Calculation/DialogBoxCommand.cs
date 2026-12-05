@@ -21,8 +21,8 @@ internal sealed partial class CommandSession
 
     private const int DialogColumns = (int)DialogColumn.Value + 1;
 
-    // Excel 1.5 counts the items it makes against a limit, a titled option group and a group box each taking one more for
-    // its frame, and refuses a fifth list (`49.00` in 1.5); the exact limit is not settled (docs/Calculation.md).
+    // Excel 1.5 makes at most 64 items, a titled option group and a group box each taking a second for its frame, and at
+    // most four lists (`49.00` in 1.5).
     private const int MaxDialogItems = 64, MaxDialogLists = 4;
 
     // The icons an icon item's text numbers: stop, note and caution.
@@ -102,8 +102,7 @@ internal sealed partial class CommandSession
         ExcelDialogItem? group = null;
         for (int row = top + 1; row <= table.LastRow; row++)
         {
-            if (count >= MaxDialogItems
-                || !TryCellNumber(e.CellValue(table, row, left), out int? typeNumber)
+            if (!TryCellNumber(e.CellValue(table, row, left), out int? typeNumber)
                 || typeNumber is not { } number || number < (int)ExcelDialogItemType.DefaultOkButton || number > (int)ExcelDialogItemType.DirectoryText
                 || !TryPlace(e, table, row, out int? x, out int? y, out int? width, out int? height))
             {
@@ -171,6 +170,11 @@ internal sealed partial class CommandSession
         }
 
         FinishGroup();
+        if (count > MaxDialogItems)
+        {
+            return false;
+        }
+
         string title = e.CellValue(table, top, left + (int)DialogColumn.Text) is { IsEmpty: false } titleCell && e.TryText(titleCell, out string titleText, out _) ? titleText : "";
         ExcelDialogItem? focus = null;
         foreach (var item in items)
@@ -240,8 +244,8 @@ internal sealed partial class CommandSession
         }
     }
 
-    // What an item starts with, from its last column (`49.01` in 1.5): an edit box the value as text, a formula or a
-    // reference shown in A1 style; a check box ticked by TRUE, clear when empty and grey for anything else; a list the
+    // What an item starts with, from its last column (`49.01` in 1.5): an edit box the value as its cell shows it, a
+    // formula or a reference in A1 style; a check box ticked by TRUE, clear when empty and grey for anything else; a list the
     // cells its text names, R1C1 style, on the table's document or after "!" the active one, or a name, its choice a
     // number cut to a whole one, 1 when empty or below 1, none past its cells or for text. False for an edit box whose
     // text its type cannot take.
@@ -250,7 +254,11 @@ internal sealed partial class CommandSession
         var value = e.CellValue(table, row, table.FirstColumn + (int)DialogColumn.Value);
         if (item.IsEdit)
         {
-            string text = value.IsEmpty || !e.TryText(value, out string t, out _) ? "" : t;
+            // The box starts from the value as its cell shows it in its column (`49.0d` in 1.5): 3.7 formatted 0 is 4, and
+            // General in the macro sheet's standard column 10 characters, so 2147483648.9 is 2147483649 (`Dialog Box`).
+            var document = (table.Source ?? e.Calculator).Document;
+            int column = table.FirstColumn + (int)DialogColumn.Value;
+            string text = value.IsEmpty ? "" : ExcelValueFormatter.FormatInColumn(value, document.Cells.Find(row, column), document, column, Runner.Version);
             if (item.Type == ExcelDialogItemType.FormulaEdit && text.StartsWith('=') && R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _))
             {
                 text = a1;
@@ -269,7 +277,8 @@ internal sealed partial class CommandSession
             case ExcelDialogItemType.CheckBox:
                 item.IsChecked = value.Kind == ExcelValueKind.Boolean ? value.Boolean : value.IsEmpty ? false : null;
                 break;
-            case ExcelDialogItemType.ListBox or ExcelDialogItemType.LinkedListBox:
+            case ExcelDialogItemType.ListBox or ExcelDialogItemType.LinkedListBox or ExcelDialogItemType.LinkedFileListBox
+                or ExcelDialogItemType.LinkedDriveDirectoryBox:
             {
                 item.ListItems = ListItems(e, item.Text, active);
                 item.Selected = Choice(value, item.ListItems.Count);

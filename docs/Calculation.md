@@ -522,15 +522,23 @@ learns what is open from `ExcelMacroRunner.Windows`):
     | 15 | List box |
     | 16 | List box that fills the edit box above it |
     | 17 | Icon: 1 stop, 2 note, 3 caution, its number the text |
-    | 18 | List box of files |
-    | 19 | List box of folders |
-    | 20 | Name of the folder shown |
+    | 18 | List box, as 15 (meant for files) |
+    | 19 | List box, as 15 (meant for folders) |
+    | 20 | Text, as 5 (meant for the folder's name) |
+
+    Excel 1.5 for the Mac makes the same item of types 15, 18 and 19 (`49.01` reads every list's cells from its
+    text), and only type 16 fills the edit box above it; type 20 makes the same text item as 5 (`49.00`'s item
+    kinds). Lists of types 18 and 19 kept their choices 2 and 3 (`Dialog Box` 8).
 
   * DIALOG.BOX gives #VALUE! for a table narrower than seven columns or shorter than two rows, a type that is not a
     number from 1 to 20 (21, text, or a blank row), an option button with no group above it, an icon other than 1 to
-    3, a fifth list box, and an edit box whose value its type cannot take (`abc` for type 7). Excel 1.5 also counts
-    the items it makes, a titled group and a group box taking two, against a limit; the exact limit is **(unknown)**.
-  * Each item starts from its value. An edit box shows it as text, a formula or reference held as R1C1 text in the
+    3, a fifth list box, an edit box whose value its type cannot take (`abc` for type 7), and more than 64 items
+    (`49.00` counts them as it makes them). A group with a title and every group box count twice, for their frames:
+    64 rows of plain items work, 65 do not, nor 64 holding a titled group or a group box (`Dialog Box` 8).
+  * Each item starts from its value. An edit box shows it as its cell shows it in its column (`49.0d`): 3.7
+    formatted `0` starts as `4`, 0.123 formatted `0%` as `12%`, and General in the macro sheet's standard column has
+    10 characters, so 2147483648.9 starts as `2147483649` and −2147483647.9 as `-2.147E+09`, where a column 220
+    pixels wide shows every digit (`Dialog Box` 9 to 11). A formula or reference held as R1C1 text shows in the
     sheet's own style. A check box is ticked by TRUE, clear when empty or FALSE, and grey for anything else, 1, 0 and
     the text `TRUE` included. A group or list box chooses the value cut to a whole number (1.7 is 1), the first for
     blank or below 1, and nothing past its options or for text.
@@ -543,7 +551,7 @@ learns what is open from `ExcelMacroRunner.Windows`):
     | Item | Written |
     |---|---|
     | Edit box for text | The text: `5` stays the text `"5"` |
-    | Edit box for a whole number | The number cut toward zero: 2.5 is 2, −2.5 is −2; 40000 stays 40000 |
+    | Edit box for a whole number | The number cut toward zero, of any size: 2.5 is 2, −2.5 is −2, 1E+20 stays 1E+20 (`49.0b`) |
     | Edit box for a number | The number: 12.5 |
     | Edit box for a formula | R1C1 text relative to the active cell: `=A1+1` with A1 active is `=RC+1` |
     | Edit box for a reference | The active document's name and the R1C1 reference: `$A$1` is `DW!R1C1` |
@@ -557,8 +565,7 @@ learns what is open from `ExcelMacroRunner.Windows`):
     (formulas) and 8 (references).
   * A table on a macro sheet is written without recalculating the macro sheet; on a worksheet the change
     recalculates what it touches.
-  * What types 18 to 20 show in a real folder, what an integer box does with a number past a word, and whether
-    refusals bring up an alert without `ERROR(FALSE)` are **(unknown)**.
+  * Whether a refusal brings up an alert without `ERROR(FALSE)` is **(unknown)**.
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
   1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
   x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken as a word

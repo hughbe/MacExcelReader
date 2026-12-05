@@ -465,6 +465,11 @@ public static class ExcelValueFormatter
         return Fit(cell.Value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version).Text;
     }
 
+    // A value as Excel shows it in a cell's column, the cell (if any) giving its format and style: what FormatCell gives
+    // for a value a macro holds apart from the cell's record.
+    internal static string FormatInColumn(ExcelValue value, ExcelCell? cell, ExcelDocument document, int column, ExcelVersion version)
+        => Fit(value, cell?.NumberFormat ?? 0, cell?.Bold ?? false, cell?.Italic ?? false, document, column, version).Text;
+
     /// <summary>
     /// Formats a cell's value as Excel shows it in its column, as
     /// <see cref="FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion)"/> does, without creating the cell.
