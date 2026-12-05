@@ -284,7 +284,12 @@ The leading `=` is optional. It supports:
 - defined names and calls to user-defined function macros (`=MYMACRO(1,2)`, `='Other Sheet'!MACRO(1)`);
 - external references (`Budget!A1`, `'My Budget'!A1`, `Budget!Total`) and the active sheet (`!A1`), which
   need a matching entry in `document.ExternalDocuments`, with the names used from it in that entry's
-  `Names`.
+  `Names`. Pass `addExternalDocuments: true` to have `Parse` add what is missing, as Excel does when a formula
+  naming it is typed (nothing is added if the text does not compile):
+
+  ```csharp
+  var formula = ExcelFormula.Parse("='My Budget'!Total*2", document, addExternalDocuments: true);
+  ```
 
 **Excel versions.** The encoding differs slightly between releases, and Excel 1.5 adds functions. Pass the
 release the file is for; the default, `ExcelVersion.Excel100`, produces formulas every Excel 1.x reads:

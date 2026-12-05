@@ -661,4 +661,26 @@ public class FormulaParserTests
         Assert.Equal(aex, ExcelFormula.Parse("=AEX", document).FixupWords.ToArray()[0]);
         Assert.Equal(aaex, ExcelFormula.Parse("=aæx", document).FixupWords.ToArray()[0]);
     }
+
+    [Fact]
+    public void Parse_AddExternalDocuments_AddsWhatTheFormulaNames()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
+        var formula = ExcelFormula.Parse("='My Budget'!Total+budget!A1+'It''s'!B2+!C3", document, addExternalDocuments: true);
+        Assert.Equal(["Budget", "My Budget", "It's", "\0"], document.ExternalDocuments.Select(d => d.Name));
+        Assert.Equal(["Total"], document.ExternalDocuments[1].Names);
+        Assert.Equal("='My Budget'!Total+Budget!A1+'It''s'!B2+!C3", formula.ToText(document));
+    }
+
+    [Fact]
+    public void Parse_AddExternalDocuments_AddsNothingWhenTheTextIsRefused()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=Other!A1+Budget!Rate+", document, addExternalDocuments: true));
+        Assert.Equal(["Budget"], document.ExternalDocuments.Select(d => d.Name));
+        Assert.Empty(document.ExternalDocuments[0].Names);
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=Other!A1", document));
+    }
 }

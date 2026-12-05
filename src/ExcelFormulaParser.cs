@@ -34,18 +34,55 @@ internal static class ExcelFormulaParser
     /// every Excel 1.x can read; Excel 1.5 adds functions and encodes a few things differently (spec §15.4).
     /// </param>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="addExternalDocuments">
+    /// Whether a document or a name in one that the document's external-document list lacks is added to it, as Excel
+    /// adds it when a formula naming it is entered (spec §10); nothing is added when the text does not compile.
+    /// </param>
+    internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
+        bool addExternalDocuments = false)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false);
+        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false)
+        {
+            AddExternalDocuments = addExternalDocuments && document is not null,
+        };
+        int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
             return ExcelFormula.FromCompiled(compiler.Expression.AsSpan(), compiler.Fixups.AsSpan());
         }
+        catch when (names is not null)
+        {
+            // Take back what the text added before it failed.
+            RestoreExternalNames(document!, names);
+            throw;
+        }
         finally
         {
             compiler.Dispose();
+        }
+    }
+
+    // How many names each external document lists, to take back with RestoreExternalNames what a compilation added.
+    internal static int[] ExternalNameCounts(ExcelDocument document)
+    {
+        var counts = new int[document.ExternalDocuments.Count];
+        for (int i = 0; i < counts.Length; i++)
+        {
+            counts[i] = document.ExternalDocuments[i].Names.Count;
+        }
+
+        return counts;
+    }
+
+    internal static void RestoreExternalNames(ExcelDocument document, int[] counts)
+    {
+        var externals = document.ExternalDocuments;
+        externals.RemoveRange(counts.Length, externals.Count - counts.Length);
+        for (int i = 0; i < counts.Length; i++)
+        {
+            externals[i].Names.RemoveRange(counts[i], externals[i].Names.Count - counts[i]);
         }
     }
 
@@ -566,6 +603,9 @@ internal static class ExcelFormulaParser
         // long cannot compile; stopping there also keeps the recursion off the end of the stack.
         private const int MaxDepth = 256;
         private int _depth;
+
+        // Whether an external document or name the document lacks is added to its list rather than refused.
+        public bool AddExternalDocuments;
 
         private int _highestFunction;
         private bool _isVolatile;
@@ -1454,6 +1494,12 @@ internal static class ExcelFormulaParser
                 }
             }
 
+            if (AddExternalDocuments)
+            {
+                entry.Names.Add(name.ToString());
+                return entry.Names.Count;
+            }
+
             throw new ExcelFormulaSyntaxException(
                 $"Unknown name '{name}' in external document '{entry.Name.Replace("\0", "(active sheet)")}'; add it to that entry's Names first",
                 position);
@@ -1474,6 +1520,12 @@ internal static class ExcelFormulaParser
                     {
                         return i + 1;
                     }
+                }
+
+                if (AddExternalDocuments)
+                {
+                    _document.ExternalDocuments.Add(new ExcelExternalDocument(raw.IsEmpty ? "\0" : escaped ? Unescape(raw, '\'') : raw.ToString()));
+                    return _document.ExternalDocuments.Count;
                 }
             }
 

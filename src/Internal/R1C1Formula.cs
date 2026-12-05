@@ -16,17 +16,22 @@ internal static class R1C1Formula
     /// <summary>
     /// Compiles R1C1 formula text for a cell of a document, or returns null when Excel would refuse it.
     /// </summary>
-    public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document)
+    /// <param name="addExternalDocuments">
+    /// Whether another document the text names is added to the document's external-document list, as entering a
+    /// formula adds it; nothing is added when the text is refused.
+    /// </param>
+    public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document, bool addExternalDocuments = false)
     {
         if (!TryToA1(text, cell, out string a1, out int references))
         {
             return null;
         }
 
+        int[]? names = addExternalDocuments ? ExcelFormulaParser.ExternalNameCounts(document) : null;
         ExcelFormula formula;
         try
         {
-            formula = ExcelFormula.Parse(a1, document);
+            formula = ExcelFormulaParser.Parse(a1, document, addExternalDocuments: addExternalDocuments);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -43,7 +48,17 @@ internal static class R1C1Formula
             }
         }
 
-        return found == references ? formula : null;
+        if (found != references)
+        {
+            if (names is not null)
+            {
+                ExcelFormulaParser.RestoreExternalNames(document, names);
+            }
+
+            return null;
+        }
+
+        return formula;
     }
 
     /// <summary>

@@ -488,7 +488,12 @@ formula is `=D20` in A1 with a 21 × 5 table (last-index form) whatever size the
   `B2:B16384`) does not count for rows and one running to column IV (`1:3`, `B2:IV2`) not for columns;
 * the definition of every name a formula uses, followed through the names it uses in turn, with relative rows
   and columns taken from the cell that uses the name (§11). A name no formula uses does not count;
-* not a reference to another document (§10);
+* not a reference to another document (§10). Typing such a formula grows the other document instead, if it is a
+  worksheet open in Excel, by this same rule: `=SUM('Other'!A1:G12)` and `='Other'!J20` typed on one sheet leave
+  `Other` with a 21 × 11 table, a union's areas count (`=SUM(('Other'!A1:A2,'Other'!A14,'Other'!I2))` makes it
+  15 × 10), and a volatile formula's references do not (`=AREAS(('Other'!A1:A2,'Other'!A30))` adds nothing), in
+  Excel 1.00 and 1.5 alike (`Other Sheet Ranges`, `Other Sheet Union`, `Other Sheet Areas`, each saved with the
+  sheet typed on, `… Typed`, whose own table stays as it was);
 * nothing in a volatile formula (one starting `19 01`, §15.2: INDEX, RAND, NOW, AREAS, ROWS, COLUMNS and Excel
   1.5's CELL), which Excel recalculates every time rather than through its dependencies: `=D20+NOW()`,
   `=AREAS(D20)`, `=INDEX(D20:D21,1)` and `=CELL("width",D20)` leave the table as it is, while `=ROW(D20)`,
@@ -515,8 +520,9 @@ In Excel 1.00 to 1.04, so does a union or intersection that a macro works out on
 take in the areas it gives, by the same rule. `=AREAS((!A1:A2,!E1:E2))` in a macro leaves the active sheet's table
 6 columns wide, and `=AREAS(!A1:C1 !B1:E1)`, whose areas are B1:C1, 4; `=SELECT((!A1,!10:10),!A1)` adds rows to
 row 10 and no columns, and `=SELECT((!A1,!D:D),!A1)` columns to D and no rows. A single range does not count:
-`=SELECT(!C1:C2)` and `=SUM(!A1:H1)` leave the table as it is, as does selecting a range anywhere. Excel 1.5 grows
-the table for none of these (`Union Growth`, in each release).
+`=SELECT(!C1:C2)` and `=SUM(!A1:H1)` leave the table as it is, as does selecting a range anywhere. A macro's union of
+its own macro sheet's cells does not grow the macro sheet: `=AREAS(($Z$300,$AA$310))` left one 4 × 5 in Excel 1.00
+(`Macro Sheet Union`). Excel 1.5 grows the table for none of these (`Union Growth`, in each release).
 
 ### 6.2 Password hash
 

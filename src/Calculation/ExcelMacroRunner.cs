@@ -218,6 +218,25 @@ public sealed class ExcelMacroRunner
         }
     }
 
+    // Entering a formula grows each other open worksheet it refers to, to take the cells in as that sheet's own formulas
+    // would (spec §6.1), unions' areas included; a volatile formula's references do not count (`Other Sheet` samples).
+    internal void GrowReferencedSheets(ExcelDocument document, ExcelFormula formula)
+    {
+        if (ExcelDocument.IsVolatile(formula.Expression))
+        {
+            return;
+        }
+
+        ExcelDocument.VisitExternalReferences(formula, (external, range) =>
+        {
+            string name = document.ExternalDocuments[external - 1].Name;
+            if (name is not ("" or "\0") && DocumentTitled(name) is { Kind: ExcelDocumentKind.Worksheet } sheet && sheet != document)
+            {
+                sheet.GrowCellsInUse([range]);
+            }
+        });
+    }
+
     // The document a window title shows: one the runner brought up, the active document for the front window, or what
     // the resolver finds.
     internal ExcelDocument? DocumentTitled(string title)
@@ -1072,12 +1091,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
             // Text Excel cannot compile gives #VALUE! and leaves the cell as it was (`Uncompilable Text`).
-            if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document) is not { } formula)
+            if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true) is not { } formula)
             {
                 return Operand.Of(ExcelError.Value);
             }
 
             document.Cells[Runner.ActiveCell].SetFormula(formula);
+            Runner.GrowReferencedSheets(document, formula);
             Runner.Entered(document, Runner.ActiveCell);
             Recalculate(active);
             return Operand.Of(true);
@@ -1415,7 +1435,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 // Text Excel cannot compile, such as A1 references, gives #VALUE! (`Recalculation` R08: "=$D$2").
-                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
+                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
                 {
                     return Operand.Of(ExcelError.Value);
                 }

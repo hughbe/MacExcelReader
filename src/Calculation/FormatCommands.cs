@@ -231,12 +231,13 @@ internal sealed partial class CommandSession
                     var address = new ExcelCellAddress(row, column);
                     if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
                     {
-                        if (R1C1Formula.TryParse(value.Text, address, document) is not { } formula)
+                        if (R1C1Formula.TryParse(value.Text, address, document, addExternalDocuments: true) is not { } formula)
                         {
                             return Operand.Of(ExcelError.Value);
                         }
 
                         document.Cells[address].SetFormula(formula);
+                        Runner.GrowReferencedSheets(document, formula);
                     }
                     else
                     {

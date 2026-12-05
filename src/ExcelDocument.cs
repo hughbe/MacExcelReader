@@ -1195,6 +1195,61 @@ public sealed class ExcelDocument
         }
     }
 
+    /// <summary>
+    /// Visits each cell and area a cell formula refers to on another document: the 1-based index of the
+    /// <see cref="ExternalDocuments"/> entry and the cells. Names it uses are not followed.
+    /// </summary>
+    internal static void VisitExternalReferences(ExcelFormula formula, Action<int, ExcelRange> visit)
+    {
+        ReadOnlySpan<byte> expression = formula.Expression, fixups = formula.Fixups;
+        int external = 0, position = 0;
+        try
+        {
+            foreach (var token in FormulaTokens.Enumerate(expression))
+            {
+                switch (token.Code)
+                {
+                    case FormulaTokens.ExternalSheet:
+                        external = FormulaTokens.ReadWord(fixups, ref position);
+                        break;
+                    case 0x1B:
+                        external = 0;
+                        break;
+                    case FormulaTokens.Name:
+                        FormulaTokens.Skip(fixups, ref position, 2);
+                        break;
+                    case FormulaTokens.Array:
+                        FormulaTokens.SkipArrayBlock(fixups, ref position);
+                        break;
+                    case FormulaTokens.MemoryArea:
+                        FormulaTokens.Skip(fixups, ref position, FormulaTokens.ReadWord(fixups, ref position) * 6);
+                        break;
+                    case 0x24 or 0x2C when external != 0 && token.Offset + 4 <= expression.Length:
+                    {
+                        int row = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]) & 0x3FFF;
+                        int column = expression[token.Offset + 3];
+                        visit(external, new ExcelRange(row, column, row, column));
+                        break;
+                    }
+
+                    case 0x25 or 0x2D when external != 0 && token.Offset + 7 <= expression.Length:
+                    {
+                        int firstRow = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]) & 0x3FFF;
+                        int lastRow = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 3)..]) & 0x3FFF;
+                        int firstColumn = expression[token.Offset + 5], lastColumn = expression[token.Offset + 6];
+                        visit(external, new ExcelRange(Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn),
+                            Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn)));
+                        break;
+                    }
+                }
+            }
+        }
+        catch (ExcelFormatException)
+        {
+            // A damaged formula refers to nothing.
+        }
+    }
+
     // A reference's row (from its row word) or column as an index. In a definition a relative one is an offset from
     // the cell the name is used in, and wraps round the sheet: one row up from row 1 is row 16384 (spec §11).
     private static int ResolveRow(int rowWord, int from, bool definition) =>

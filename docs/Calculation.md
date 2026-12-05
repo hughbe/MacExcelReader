@@ -308,14 +308,17 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
 * `SELECT(cells, active cell)` selects cells on the active document; the active cell is the first of the selection
   unless given. `ACTIVE.CELL()` and `SELECTION()` are references to them. In Excel 1.00 to 1.04 a union or
   intersection a macro works out on a worksheet, in SELECT or any other function, grows the sheet's cells in use to
-  its areas, which a single range does not; Excel 1.5 does not (spec §6.1, `Union Growth`).
+  its areas, which a single range does not; Excel 1.5 does not, and no release grows a macro sheet for a union of
+  its own cells (spec §6.1, `Union Growth`).
 * `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
   (`=$C$2*2`). Text the compiler refuses, A1 references, an incomplete formula (`=1+`, `=SUM(1`) or a function
   that is not for the document (a macro sheet's, `=DOCUMENTS()`, on a worksheet; spec §15.3), gives #VALUE! and
   changes nothing, in FORMULA, FORMULA.FILL, FORMULA.ARRAY and DEFINE.NAME alike, in Excel 1.00 and 1.5
-  (`Uncompilable Text`). Other text is read as a typed entry: a number, TRUE or FALSE in any case, an error value (`#n/a`,
+  (`Uncompilable Text`). A formula naming another document adds it to the sheet's list of external documents as the
+  formula names it, `Test:UP` for `'Test:UP'!R1C1` (spec §10), and grows it if it is an open worksheet, as typing
+  does (spec §6.1, `Other Sheet` samples). Other text is read as a typed entry: a number, TRUE or FALSE in any case, an error value (`#n/a`,
   `Sort` samples), a date or time (Text and conversion, below), or else text. A number or logical value given as such
   is entered as it is. Typed, a number is (`Typed Entries`): in parentheses or after a sign, negative or not, then a
   dollar sign, or after it a sign, each followed by any spaces (`- 5`, `$ 5`, `$-5`, `($5)`; `-(5)` is text); then
@@ -1151,5 +1154,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
   it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
-* Whether a union worked out on another document grows it in any case other than a macro's on a worksheet (spec
-  §6.1): a worksheet formula's union of another worksheet's cells, or a macro's of its own macro sheet's.

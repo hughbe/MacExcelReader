@@ -2710,6 +2710,88 @@ public class ExperimentTests
         Assert.True(ran);
     }
 
+    public static TheoryData<string, string> OtherSheetGrowthCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var fields in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "other-sheet-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            data.Add(fields[0], fields[1]);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherSheetGrowthCases))]
+    public void OtherSheetGrowth_IsWhatExcelSaved(string name, string release)
+    {
+        // Excel 1.00 and 1.5 typed formulas with FORMULA on one sheet that refer to another, open behind it
+        // (tests/Data/other-sheet-growth.txt): the sheet referred to grows to the cells, as a sheet grows to its own
+        // formulas' (spec §6.1), unions' areas included and a volatile formula's not; the sheet typed on stays as it was
+        // and lists the other sheet as written in the formula.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "other-sheet-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name && l[1] == release);
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 3) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[3 + 2 * i], macros, version));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        string input = Path.Combine(AppContext.BaseDirectory, "Data", version == ExcelVersion.Excel150 ? "Blank 1.5 Input" : "Format Blank Input");
+        var (sheet, typed) = (ExcelDocument.Read(File.ReadAllBytes(input)), ExcelDocument.Read(File.ReadAllBytes(input)));
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = sheet,
+            DocumentResolver = file => file.EndsWith(":" + fields[2], StringComparison.Ordinal) ? null : typed,
+            WriteFile = (file, bytes) => { disk[file] = bytes; return true; },
+        };
+        runner.Mac.ScreenWidth = 512;
+        runner.Mac.ScreenHeight = 305;
+        runner.Windows.AddRange([version == ExcelVersion.Excel150 ? fields[2] : "Test:" + fields[2], "Driver"]);
+        bool ran = runner.Run("Go");
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[3 + 2 * i]} {fields[4 + 2 * i]}", $"{fields[3 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        Assert.True(ran);
+        foreach (var (document, sample) in (ReadOnlySpan<(ExcelDocument, string)>)[(sheet, name), (typed, name + " Typed")])
+        {
+            var excel = Load($"Excel {release}/Union Growth/{sample}");
+            using var stream = new MemoryStream();
+            document.Write(stream);
+            var saved = ExcelDocument.Read(stream.ToArray());
+            Assert.Equal((sample, excel.Cells.RowCount, excel.Cells.ColumnCount), (sample, saved.Cells.RowCount, saved.Cells.ColumnCount));
+            Assert.Equal(excel.ExternalDocuments.Select(d => d.Name), saved.ExternalDocuments.Select(d => d.Name));
+        }
+    }
+
+    [Theory]
+    [InlineData("Macro Sheet Union", 2.0)]
+    [InlineData("Macro Sheet Range", 0.0)]
+    public void MacroSheetUnion_DoesNotGrowItsOwnSheet(string name, double first)
+    {
+        // Excel 1.00 ran a macro, RUN(!D1) from the Driver, whose formulas take a union and a range of its own macro
+        // sheet's cells, =AREAS(($Z$300,$AA$310)) and =SUM($Z$300:$AA$310), then saved the macro sheet: neither grew it,
+        // as a macro's union on a worksheet grows the worksheet (spec §6.1).
+        var excel = Load($"Excel 1.00/Union Growth/{name}");
+        var macros = ExcelDocument.Read(excel.ToArray());
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel100) { ActiveDocument = macros };
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(first, runner.GetMacroValue(new ExcelCellAddress(0, 3)).Number);
+        using var stream = new MemoryStream();
+        macros.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
     public static TheoryData<string, string> UncompilableTextCases()
     {
         var data = new TheoryData<string, string>();
