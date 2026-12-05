@@ -1841,7 +1841,7 @@ Line format word at offset 2, and the area format's word at offset 2:
 | Bits | Meaning |
 |-----:|---------|
 | 15–12 | Weight (below) |
-| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)** |
+| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)**. Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear bit 10 of the gridlines they show (§16.10) |
 | 9–0 | Not used |
 
 Line weight:
@@ -1969,6 +1969,24 @@ left over from memory, and 360 holds the number of series.
 | 312 | as at 266 with `6050` for `6040` | Built-in text object −1 |
 | 358 | `0000 0000 0000 0000` | No data-point formats |
 | 366 | `0001 0C00 0000 0000 B000 0000` | Default series format |
+
+Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
+samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
+and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, whose meaning is
+**(unknown)**:
+
+| Offset | 1.00–1.04 | 1.5 | Field |
+|-------:|---|---|---|
+| 23 | `00` | `3F` | Overlay option word, low byte |
+| 28 | `00` | `10` | Chart area format, byte 4 |
+| 30 | `F0` | `E0` | Chart area flags: bit 12 clear |
+| 142 | `00` | `10` | Plot area format, byte 4 |
+| 164 | `00` | `10` | Legend area format, byte 4 |
+| 276 | `00` | `02` | Text object −2, byte 10 |
+| 290 | `00` | `10` | Text object −2's area format, byte 4 |
+| 336 | `00` | `10` | Text object −1's area format, byte 4 |
+
+Excel 1.5 also stores the category count as a word at 4–5 (below).
 
 **Chart header** (18 bytes):
 
@@ -2453,6 +2471,12 @@ flags, percentages bit 9 (§16.8); "solid" is pattern 1 and "50% grey" pattern 3
 
 Every area format, and line formats 1–6, clear the crossing bit at 133; line format 7 sets it.
 
+Excel 1.03, 1.04 and 1.5 make the same changes (`Chart Commands` in each release), from their own new chart (§16.5),
+but for two in 1.5: Line format 6 also shows the category axis's major gridlines in 50% grey, and Line formats 4–6
+and Scatter formats 4 and 5 clear bit 10 of the word of each gridline they show (§16.4), which a later format's reset
+leaves clear. Bit 12 of the plot area's flags (offset 144) is also clear in 1.5's saves of a pie chart with no
+overlay, and set in a main chart with an overlay; what clears and sets it is **(unknown)** (§18).
+
 **COMBINATION** resets the main chart as above, gives it the format's type, and replaces any overlay with a new
 one: a new chart's record (§16.5) of the format's overlay type with both axes' lines at pattern 0 and the four
 overlay option flags set. Format 2 and 3's overlay shows its value axis (line pattern 1) and crosses at the last
@@ -2545,6 +2569,9 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 None of these affects reading the samples or writing valid files.
 
+* What clears and sets bit 12 of the plot area's flags in Excel 1.5 (§16.10): it is clear in every chart saved as a
+  lone pie or as a pie overlay, or that had been a lone pie, and set in every main chart with an overlay; Gallery
+  formats do not reset it.
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
 
 ---

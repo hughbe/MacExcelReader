@@ -579,6 +579,7 @@ class and sub-code, as Excel saves them:
 
 ```csharp
 var fromSheet = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:D4"), "Sales");
+var as15 = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:D4"), "Sales", ExcelVersion.Excel150); // 1.5's new chart
 fromSheet.Series[0].SetValueFormat(6);   // $#,##0.00: class 4, sub-code 2
 ```
 

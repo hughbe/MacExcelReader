@@ -75,7 +75,7 @@ internal sealed partial class CommandSession
         }
         else
         {
-            ApplyGalleryFormat(document, number, format);
+            ApplyGalleryFormat(document, number, format, Runner.Version);
         }
 
         Redrawn(document);
@@ -84,7 +84,7 @@ internal sealed partial class CommandSession
 
     // A Gallery format of the main chart (spec §16.10): the chart is first reset, keeping its legend, fonts, areas and
     // text, then given the format's kind and options.
-    private static void ApplyGalleryFormat(ChartDocument document, FunctionNumber number, int format)
+    private static void ApplyGalleryFormat(ChartDocument document, FunctionNumber number, int format, ExcelVersion version)
     {
         var chart = document.MainChart;
         var (type, bar) = number switch
@@ -227,6 +227,39 @@ internal sealed partial class CommandSession
 
                 break;
         }
+
+        if (version >= ExcelVersion.Excel150)
+        {
+            ApplyGalleryFormat150(chart, type, format);
+        }
+    }
+
+    // What Excel 1.5's Line formats 4 to 6 and Scatter formats 4 and 5 do beyond 1.00's (`Chart Commands` in 1.5): Line 6
+    // also shows the category axis's major gridlines in 50% grey, and the gridlines each shows have bit 10 of their
+    // line format clear. A later format's reset leaves that bit as it is.
+    private static void ApplyGalleryFormat150(Chart chart, ChartType type, int format)
+    {
+        var (category, value) = (chart.CategoryAxis, chart.ValueAxis);
+        switch (type, format)
+        {
+            case (ChartType.Line, 4):
+                value.MajorGridlines.Flag10 = false;
+                break;
+            case (ChartType.Line, 5):
+                category.MajorGridlines.Flag10 = value.MajorGridlines.Flag10 = false;
+                break;
+            case (ChartType.Line, 6):
+                category.MajorGridlines.Pattern = ChartPattern.Gray;
+                category.MajorGridlines.Flag10 = value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                break;
+            case (ChartType.Scatter, 4):
+                value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                break;
+            case (ChartType.Scatter, 5):
+                category.MajorGridlines.Flag10 = category.MinorGridlines.Flag10 = false;
+                value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                break;
+        }
     }
 
     // The overlap of stacked bars and columns, and of Bar and Column format 4 (spec §16.5, word 8).
@@ -275,7 +308,7 @@ internal sealed partial class CommandSession
     // column chart (1, 2), line chart (3) or stacked area chart (4), with a new overlay of the later half of the series:
     // a line chart with its axes hidden (1), a line chart whose value axis shows, crossing at the last category (2, 3),
     // or a column chart (4).
-    private static void Combination(ChartDocument document, int format)
+    private void Combination(ChartDocument document, int format)
     {
         var main = document.MainChart;
         ResetForGallery(document, main, format switch { 3 => ChartType.Line, 4 => ChartType.Area, _ => ChartType.ColumnOrBar }, bar: false);
@@ -359,7 +392,7 @@ internal sealed partial class CommandSession
         }
 
         RemoveOverlay(document);
-        document.MainChart.RestoreNewRecord();
+        document.MainChart.RestoreNewRecord(Runner.Version);
         PlotSeries(document);
         Redrawn(document);
         return Operand.Of(true);
@@ -445,9 +478,9 @@ internal sealed partial class CommandSession
 
     // A new overlay of the given kind: a new chart's record with its axes hidden and every overlay option flag set
     // (spec §16.5), plotting the later half of the series, or every series after a pie's one.
-    private static Chart AddOverlay(ChartDocument document, ChartType type, bool bar)
+    private Chart AddOverlay(ChartDocument document, ChartType type, bool bar)
     {
-        var overlay = Chart.CreateNew();
+        var overlay = Chart.CreateNew(Runner.Version);
         overlay.Type = type;
         overlay.IsBar = bar;
         if (type == ChartType.Scatter)

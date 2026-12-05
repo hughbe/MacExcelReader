@@ -4748,14 +4748,28 @@ public class ExperimentTests
         }
     }
 
-    [Theory]
-    [InlineData("g", "Test:G")]
-    [InlineData("x", "Test:X")]
-    [InlineData("z", "Test:Z")]
-    [InlineData("h", "Test:H")]
-    [InlineData("j", "Test:J")]
-    public void ChartCommands_AreWhatExcelMade(string run, string title)
+    public static TheoryData<string, string> ChartCommandRuns()
     {
+        var data = new TheoryData<string, string>();
+        foreach (string release in (string[])["1.00", "1.03", "1.04", "1.5"])
+        {
+            foreach (string run in (string[])["g", "x", "z", "h", "j"])
+            {
+                data.Add(release, run);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ChartCommandRuns))]
+    public void ChartCommands_AreWhatExcelMade(string release, string run)
+    {
+        // Excel 1.03, 1.04 and 1.5 ran the same commands and gave the same results; their charts differ from 1.00's only
+        // in the record a new chart starts with (spec §16.5).
+        var version = release switch { "1.03" => ExcelVersion.Excel103, "1.04" => ExcelVersion.Excel104, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 };
+        string title = "Test:" + run.ToUpperInvariant();
         // Excel 1.00's Driver charted A1:D3 of New Charts Input (and ranges of numbers it filled in) with NEW(2), then
         // ran every Gallery format, COMBINATION, MAIN.CHART.TYPE, OVERLAY.CHART.TYPE, PREFERRED, LEGEND, SELECT.CHART
         // and COPY.CHART on the chart, alone and one after another, and saved each chart (tests/Data/chart-commands-*.txt).
@@ -4775,7 +4789,7 @@ public class ExperimentTests
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var worksheet1 = ExcelDocument.CreateWorksheet();
-        var runner = new ExcelMacroRunner(macros)
+        var runner = new ExcelMacroRunner(macros, version)
         {
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
             DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
@@ -4797,7 +4811,7 @@ public class ExperimentTests
             if (line is [var save, _, var sample])
             {
                 string name = save["=SAVE.AS(\"".Length..^"\")".Length];
-                AssertSameChart(sample, ChartDocument.Load(SamplePath("Excel 1.00/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
+                AssertSameChart(sample, ChartDocument.Load(SamplePath($"Excel {release}/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
             }
         }
     }
@@ -4853,6 +4867,10 @@ public class ExperimentTests
             }
 
             Array.Clear(record, LegendBox, 8);
+            // Excel 1.5 widens the category count, which drawing works out, to a word over bytes 4 and 5, and clears and
+            // sets bit 12 of the plot area's flags as it draws pies, which the runner does not model (spec §18).
+            record[CategoryCountLowByte] = 0;
+            record[PlotAreaFlags] |= PlotAreaBit12;
             // Excel writes the X-axis scale's marker and, with data-point formats, the head of their list from memory.
             bool hasXScale = record[XScaleMarker] != 0 || record[XScaleMarker + 1] != 0;
             (record[XScaleMarker], record[XScaleMarker + 1]) = (0, (byte)(hasXScale ? 1 : 0));
@@ -4867,7 +4885,8 @@ public class ExperimentTests
 
     // Record offsets (spec §16.5): the legend's box, which Excel works out when it draws the legend, and two words Excel
     // saves from memory, the X-axis scale's marker and the head of the data-point formats' list.
-    private const int LegendBox = 168, XScaleMarker = 136, PointFormatListHead = 362;
+    private const int LegendBox = 168, XScaleMarker = 136, PointFormatListHead = 362, CategoryCountLowByte = 5, PlotAreaFlags = 144;
+    private const byte PlotAreaBit12 = 0x10;
 
     [Theory]
     [InlineData("New Chart C1", "D1:F3")]

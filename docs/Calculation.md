@@ -615,7 +615,10 @@ the chart commands on the chart, alone and one after another, and saved the char
 `tests/Data/chart-commands-*.txt`, 122 charts). Each works on the chart in front and gives #VALUE! with a sheet in
 front. A format or type number is taken whole (2.7 is 2, 1.9 is 1), and one the command does not have gives
 #VALUE!. Without its argument a command shows its dialog. The runner makes each chart as Excel saved it, but for
-what Excel works out when it draws the chart (spec §16.5).
+what Excel works out when it draws the chart (spec §16.5). Excel 1.03, 1.04 and 1.5 give the same results and
+change the chart the same way, from their own new chart, but for what 1.5's Line and Scatter formats add (spec §16.10);
+the runner makes each release's chart, all 488 as Excel saved them but for a plot-area bit 1.5 changes as it draws
+pies.
 
 * `GALLERY.AREA(n)`, `GALLERY.BAR`, `GALLERY.COLUMN`, `GALLERY.LINE`, `GALLERY.PIE`, `GALLERY.SCATTER` and
   `COMBINATION(n)` give the main chart Gallery format *n* (spec §16.10) and TRUE: Area has 5 formats, Bar, Column and
@@ -1146,10 +1149,6 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Excel 1.5's DIALOG.BOX, and the commands not above: PRINT and PRINTER.SETUP, and of the window commands MOVE and
   SIZE of a chart. A function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at
   it.
-* A new chart's record in Excel 1.03 and later. The chart commands give 1.00's results in 1.03, 1.04 and 1.5 (all
-  1,122 of the `Chart Commands` runs) and change the chart the same way, but the chart NEW(2) makes differs: 1.03
-  and 1.04 give every font size 10 where 1.00 gives 9 (offsets 59, 83, 167, 285 and 331), and 1.5 also changes
-  bytes 5, 23, 28, 30, 142, 164, 276, 290 and 336. `CreateFromRange` and the runner make 1.00's in every release.
 * Whether the menu functions match an accented menu or command name without regard to accents, as names are (spec
   §11): the runs used unaccented names only.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).

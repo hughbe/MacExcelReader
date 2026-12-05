@@ -72,7 +72,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0]);
+        var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0], Runner.Version);
         PlaceNewChart(chart);
         StoreSelection();
         Runner.ShowChart(ChartTitle + ++Runner.ChartsCreated, chart);

@@ -26,7 +26,7 @@ internal static class NewChart
     // its name and the first series' row or column holds the categories.
     private readonly record struct Shape(bool SeriesInRows, bool Names, bool Categories);
 
-    public static ChartDocument Create(ExcelDocument sheet, ExcelRange range, string sheetTitle)
+    public static ChartDocument Create(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version)
     {
         var shape = Divide(sheet, range);
         bool inRows = shape.SeriesInRows;
@@ -74,7 +74,7 @@ internal static class NewChart
             ChartWidth = (WindowWidth - ScrollBar) * TwipsPerPixel,
             ChartHeight = (WindowHeight - ScrollBar) * TwipsPerPixel,
         };
-        var chart = Chart.CreateNew();
+        var chart = Chart.CreateNew(version);
         document.Charts.Add(chart);
         for (int i = 0; i < seriesCount; i++)
         {

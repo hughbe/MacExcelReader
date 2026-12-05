@@ -99,11 +99,12 @@ public sealed class ChartDocument
     /// <param name="sheet">The sheet the range is on.</param>
     /// <param name="range">The cells to chart.</param>
     /// <param name="sheetTitle">The sheet's window title, which the series name as their document (<c>Test:Sales</c>).</param>
-    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle)
+    /// <param name="version">The release whose new chart to make: its fonts and bytes differ (spec §16.5).</param>
+    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version = ExcelVersion.Excel100)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentException.ThrowIfNullOrEmpty(sheetTitle);
-        return NewChart.Create(sheet, range, sheetTitle);
+        return NewChart.Create(sheet, range, sheetTitle, version);
     }
 
     /// <summary>Reads a chart document from a file.</summary>

@@ -474,7 +474,50 @@ public sealed class Chart
     /// and the default series format with automatic line, area and marker. The fields Excel works out when it draws
     /// the chart (the category count, margins, boxes, tick lengths and positions, and the automatic scale) are 0.
     /// </summary>
-    public static Chart CreateNew() => new(Convert.FromHexString(NewRecord));
+    public static Chart CreateNew() => CreateNew(ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Creates the chart record the given release makes for a new chart (spec §16.5, "A new chart"): Excel 1.00's, with
+    /// every font Geneva 10 from Excel 1.03 on, and Excel 1.5's further bytes.
+    /// </summary>
+    public static Chart CreateNew(ExcelVersion version) => new(NewRecordFor(version));
+
+    // A new chart's record in a release (`Chart Commands` in each release). Excel 1.03 gives a new font the default font
+    // it reads from its resources, Geneva 10, where 1.00 sets Geneva 9 (docs/Display.md): the tick labels', the legend's
+    // and the two label templates' saved sizes. Excel 1.5 also sets bytes whose meaning is (unknown) (spec §16.5).
+    private static byte[] NewRecordFor(ExcelVersion version)
+    {
+        var chart = new Chart(Convert.FromHexString(NewRecord));
+        if (version >= ExcelVersion.Excel103)
+        {
+            chart.CategoryAxis.SavedFontSize = chart.ValueAxis.SavedFontSize = DefaultFontSize103;
+            chart.LegendSavedFontSize = DefaultFontSize103;
+            chart.Data[SeriesLabelTemplateOffset + ChartText.SavedFontSizeOffset] = DefaultFontSize103;
+            chart.Data[PointLabelTemplateOffset + ChartText.SavedFontSizeOffset] = DefaultFontSize103;
+        }
+
+        if (version >= ExcelVersion.Excel150)
+        {
+            foreach (var (offset, value) in s_newRecord150)
+            {
+                chart.Data[offset] = value;
+            }
+        }
+
+        return chart.Data;
+    }
+
+    // The size of the default font Excel 1.03 and later read from their resources.
+    private const byte DefaultFontSize103 = 10;
+
+    // The built-in text objects' offsets in the record (spec §16.5).
+    private const int SeriesLabelTemplateOffset = 266, PointLabelTemplateOffset = 312;
+
+    // The bytes Excel 1.5 sets in a new chart's record beyond 1.03's, the same in all 122 charts of `Chart Commands`:
+    // the overlay-option word's low byte, byte 4 of the chart area's, plot area's and legend's area formats and of the
+    // label templates' (offset 24 within each), the chart area's flags without bit 12, and byte 10 of object −2.
+    private static readonly (int Offset, byte Value)[] s_newRecord150 =
+        [(23, 0x3F), (28, 0x10), (30, 0xE0), (142, 0x10), (164, 0x10), (276, 0x02), (290, 0x10), (336, 0x10)];
 
     // The offset and size of the default series format in the record.
     private const int DefaultSeriesFormatOffset = 366;
@@ -484,9 +527,9 @@ public sealed class Chart
     /// preferred format Excel starts with: the record's fields, data-point formats and X-axis scale. Its text objects
     /// and series stay.
     /// </summary>
-    internal void RestoreNewRecord()
+    internal void RestoreNewRecord(ExcelVersion version)
     {
-        Convert.FromHexString(NewRecord).CopyTo(Data, 0);
+        NewRecordFor(version).CopyTo(Data, 0);
         PointFormats.Clear();
         XAxisScale = null;
     }
@@ -639,6 +682,22 @@ public sealed class ChartLineFormat
             BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)((word & 0x0FFF) | (((int)value & 0xF) << 12)));
         }
     }
+
+    /// <summary>
+    /// Gets or sets bit 10 of the word at offset 2 (spec §16.4), whose meaning is unknown: set in every line of a new
+    /// chart, and cleared by some of Excel 1.5's Gallery formats in the gridlines they show.
+    /// </summary>
+    public bool Flag10
+    {
+        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & Flag10Mask) != 0;
+        set
+        {
+            ushort word = BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2));
+            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | Flag10Mask : word & ~Flag10Mask));
+        }
+    }
+
+    private const int Flag10Mask = 0x0400;
 }
 
 /// <summary>
