@@ -37,9 +37,15 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || Runner.Selection.Count != 1)
+        if (active is null)
         {
             return Operand.Missing;
+        }
+
+        // A selection of several ranges gives #VALUE! (2c.02 in 1.00; `Edge Arguments`).
+        if (Runner.Selection.Count != 1)
+        {
+            return Operand.Of(ExcelError.Value);
         }
 
         var range = Runner.Selection[0];
@@ -366,17 +372,17 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || Runner.Selection.Count != 1
-            || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        if (active is null || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
         {
             return Operand.Missing;
         }
 
+        // Several ranges, names on more than one row, or a name that is no field of the database give #VALUE!
+        // (`Edge Arguments`: M19:M20, N19 holding zz, and M19 with N19).
         var document = active.Document;
-        var names = Runner.Selection[0];
-        if (names.FirstRow != names.LastRow)
+        if (Runner.Selection is not [var names] || names.FirstRow != names.LastRow)
         {
-            return Operand.Missing;
+            return Operand.Of(ExcelError.Value);
         }
 
         var fields = new int[names.LastColumn - names.FirstColumn + 1];
@@ -385,7 +391,7 @@ internal sealed partial class CommandSession
             fields[i] = WorksheetFunctions.DatabaseField(e, database, active.GetCellValue(names.FirstRow, names.FirstColumn + i));
             if (fields[i] < 0)
             {
-                return Operand.Missing;
+                return Operand.Of(ExcelError.Value);
             }
         }
 

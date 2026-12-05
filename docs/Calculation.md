@@ -520,7 +520,7 @@ macro sheet is in `tests/Data/format-commands.txt`):
   10). Weekdays count the days and two more for each weekend passed: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then
   Monday 2/6; back, Monday 1/30 then Friday 1/27; from Saturday 2/4/84, Tuesday 2/7. Months and years run a day past
   the month's end on into the next: 1/31/84 by months is 3/2/84, 3/31/84, 5/1/84, 5/31/84, back by months 12/31/83,
-  12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of 0 repeats the date.
+  12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of 0 repeats the date. A line whose first cell is not a number, blank or text, is left as it is and the others go on (`Series And Tables`: P1 holding `x` and R1 blank left, Q and S filled; Excel 1.00 and 1.5).
 * `CREATE.NAMES(top, left)` names each column after the text in its top row, for the cells below, and each row after
   its left column's text, for the cells right of it: `Alpha` is `=$P$2`, `Gamma` `=$T$1`. With both, the corner's
   text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label's spaces become underscores
@@ -566,7 +566,8 @@ Input`, a database D1:F8 with criteria H1:H2; the macro sheets are in `tests/Dat
   from `=E3*10`), and selects the names with what it copied (J1:K1 to J1:K5). It empties the cells below even when
   nothing matches, and keeps those cells' formats: a cell formatted bold and `0.00` takes the copied text and stays
   so. With unique TRUE, a record whose copied fields all equal those of one already copied, text ignoring case (`b`
-  and `B`), is left out.
+  and `B`), is left out. Names on more than one row, a name that is no field of the database, or a selection of
+  several ranges give #VALUE! (`Edge Arguments`, Excel 1.00 and 1.5); so does SORT on several ranges.
 * `DATA.DELETE()` deletes the matching records, the database's cells below each moving up, so `Database` shrinks
   from D1:F8 to D1:F4 for four records.
 
@@ -583,7 +584,9 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   leaving out hidden columns. It gives TRUE when it finds one and FALSE, changing nothing, when not. Arguments left
   out take the last search's, and `FORMULA.FIND.NEXT()` and `.PREV()` repeat it forward or back.
 * `TABLE(row input, column input)` makes a table (Tables, below) of the selection's cells below its first row and right
-  of its first column, with the record spec §12.6 describes.
+  of its first column, with the record spec §12.6 describes. A selection of one row or column gives #VALUE!; one of
+  several ranges makes a table of each in turn, and a range of one row or column gives #VALUE! there, the tables
+  before it kept (`Series And Tables`: H40:I41 made, then H45:I45 refused).
 * `FORMULA.GOTO(reference)` selects the reference, the first cell of its last area active, and scrolls the window
   only as far as it must to show that area whole: a target above or left of what shows comes to the top or left
   edge, one below or right to the last whole row or column; one in view does not scroll (`1e.11` in 1.00, `Last

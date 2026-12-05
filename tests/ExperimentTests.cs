@@ -2865,6 +2865,29 @@ public class ExperimentTests
         AssertSameCells(excel, ours);
     }
 
+    [Theory]
+    [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel100)]
+    [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel150)]
+    [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel100)]
+    [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel150)]
+    public void EdgeArguments_AreWhatExcelGave(string data, string title, string sample, ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 ran SORT and EXTRACT on several ranges, EXTRACT with names on two rows or naming no field
+        // (#VALUE!), DATA.SERIES over lines starting with text or a blank (left as they are) and TABLE over one row or
+        // column (#VALUE!) and over several ranges (a table in each, in turn, until a single row refuses it), on
+        // Constant Cells. The runner gives what each gave and saves the sheet Excel saved.
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave(data, version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Windows.AddRange([title, "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load((version == ExcelVersion.Excel100 ? "Excel 1.00/" : "Excel 1.5/") + sample);
+        var ours = ExcelDocument.Read(disk[title + "1"]);
+        AssertSameCells(excel, ours);
+        Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+    }
+
     // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
     // sheet given or a new one, checking the runner gives the same.
     private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)

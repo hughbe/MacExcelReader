@@ -195,29 +195,35 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Reference);
         }
 
-        if (arguments.Length != 2 || Runner.Selection.Count != 1)
-        {
-            return Operand.Missing;
-        }
-
-        var selection = Runner.Selection[0];
-        if (selection.LastRow == selection.FirstRow || selection.LastColumn == selection.FirstColumn
-            || !TryInput(rowAreas, active, out var rowInput) || !TryInput(columnAreas, active, out var columnInput)
+        if (arguments.Length != 2 || !TryInput(rowAreas, active, out var rowInput) || !TryInput(columnAreas, active, out var columnInput)
             || rowInput is null && columnInput is null)
         {
             return Operand.Missing;
         }
 
-        // The table's cells across part of an array formula or table give #VALUE! (`4b.06` in 1.00; `Array Editing`
-        // R15); over a whole table they replace it (R21).
-        var cells = new ExcelRange(selection.FirstRow + 1, selection.FirstColumn + 1, selection.LastRow, selection.LastColumn);
-        if (ChangesPartOfShared(active.Document, [cells]))
+        // Each range of the selection becomes a table in turn; one of a single row or column gives #VALUE!, the tables
+        // before it kept (`Edge Arguments`: H40:I41 made before H45:I45 refused it).
+        foreach (var selection in Runner.Selection)
         {
-            return Operand.Of(ExcelError.Value);
+            if (selection.LastRow == selection.FirstRow || selection.LastColumn == selection.FirstColumn)
+            {
+                Recalculate(active);
+                return Operand.Of(ExcelError.Value);
+            }
+
+            // The table's cells across part of an array formula or table give #VALUE! (`4b.06` in 1.00; `Array Editing`
+            // R15); over a whole table they replace it (R21).
+            var cells = new ExcelRange(selection.FirstRow + 1, selection.FirstColumn + 1, selection.LastRow, selection.LastColumn);
+            if (ChangesPartOfShared(active.Document, [cells]))
+            {
+                Recalculate(active);
+                return Operand.Of(ExcelError.Value);
+            }
+
+            active.Document.SetTable(cells, rowInput, columnInput);
+            Runner.Entered(active.Document, cells);
         }
 
-        active.Document.SetTable(cells, rowInput, columnInput);
-        Runner.Entered(active.Document, cells);
         Recalculate(active);
         return Operand.Of(true);
     }

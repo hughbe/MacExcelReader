@@ -1,0 +1,23 @@
+# DATA.SERIES over lines whose first cell is text or blank, and TABLE over several ranges one of which is a single row, on Constant Cells, as Excel 1.00's and 1.5's Driver ran them (`Series And Tables`), in order: the command, what 1.00 gave and what 1.5 gave.
+=SELECT(!$P$1)	TRUE	TRUE
+=FORMULA("x")	TRUE	TRUE
+=SELECT(!$Q$1)	TRUE	TRUE
+=FORMULA(5)	TRUE	TRUE
+=SELECT(!$S$1)	TRUE	TRUE
+=FORMULA(7)	TRUE	TRUE
+=SELECT(!$P$1:$S$3)	TRUE	TRUE
+=DATA.SERIES(2,1,1,1,10)	TRUE	TRUE
+=SELECT(!$P$10)	TRUE	TRUE
+=FORMULA(1)	TRUE	TRUE
+=SELECT(!$P$11)	TRUE	TRUE
+=FORMULA("y")	TRUE	TRUE
+=SELECT(!$P$12)	TRUE	TRUE
+=FORMULA(2)	TRUE	TRUE
+=SELECT(!$P$10:$R$12)	TRUE	TRUE
+=DATA.SERIES(1,1,1,1,10)	TRUE	TRUE
+=SELECT("R40C8:R41C9,R45C8:R45C9")	TRUE	TRUE
+=TABLE(!$A$1,!$A$2)	#VALUE!	#VALUE!
+=SELECT("R50C8:R50C9,R52C8:R53C9")	TRUE	TRUE
+=TABLE(!$A$1,!$A$2)	#VALUE!	#VALUE!
+=SELECT(!$H$30)	TRUE	TRUE
+=SAVE.AS("Test:SZ1")	TRUE	TRUE

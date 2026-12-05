@@ -396,9 +396,10 @@ internal sealed partial class CommandSession
         for (int line = 0; line < lines; line++)
         {
             int row = down ? range.FirstRow : range.FirstRow + line, column = down ? range.FirstColumn + line : range.FirstColumn;
+            // A line whose first cell is not a number, blank or text, is left as it is (4b.0b in 1.00; `Edge Arguments`).
             if (active.GetCellValue(row, column) is not { Kind: ExcelValueKind.Number } first)
             {
-                return Operand.Missing;
+                continue;
             }
 
             double value = first.Number;
