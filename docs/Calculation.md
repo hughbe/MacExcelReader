@@ -14,6 +14,11 @@ of its record so that Excel 1.00 puts it on the list of formulas waiting to be r
 recalculation instead (its state word 0x018 set to 1, `recalc 1` in the formula list) works as well (`Calc 3`). Two things that do not work: a macro sheet, whose
 formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on formulas that are not waiting.
 
+Besides formulas written to test one function, 600 random formulas nesting the 1.00 functions in one another, of
+every type and with arguments of the wrong type among them, were built from a fixed seed (`tests/Data/calc-random-1.00.txt`,
+the `Calc Random` samples). `ExcelCalculator` gives every one of them as Excel 1.00 did; the 16 it did not at first led
+to the rules on lookups, `AND` and `OR`, `TEXT`, `NPV` and overflow below.
+
 ## Numbers
 
 * The four operators give exactly the IEEE double result: `0.1+0.2` is `3FD3333333333334` (0.30000000000000004,
@@ -27,7 +32,10 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   and a negative number to a fractional power are #NUM!. `-2^2` is 4 (the minus binds first) and `2^3^2` is 64 (left
   to right).
 * No result is outside the normal double range: overflow (`2^1023*2`, `1E308*10`, `EXP(710)`) is #NUM!, and
-  underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!.
+  underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!. The error is the result
+  of the operator or function that overflowed, so the formula goes on from it: `ISERROR(2^1023*2)` and
+  `ISERROR(TEXT(NPER(-0.05,1,100,0,1),"0.00"))` are TRUE, `TYPE(2^1023*2)` is 16, and `#N/A&NPER(0.01,0,0)` is #N/A,
+  the first operand's error (`Calc Types`, Excel 1.00 to 1.5).
 * A product with a zero operand, or a quotient with a zero dividend, is +0 whatever the signs (CODE 1 `0x20fe`,
   `0x2222` in 1.00), and a sum with a zero operand is the other one, the first when both are zero, so `-0+0` is −0:
   `IPMT(0,1,3,1000)` is 0, not −0 (`Functions 1.5 Math`).
@@ -83,7 +91,9 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
   k = (g − 1)/rate, times (1 + rate) for payments at the start; then PV = −(k·pmt + fv)/g, FV = −(pv·g + k·pmt),
   PMT = −(pv·g + fv)/k and NPER = ln((c − fv·rate)/(c + pv·rate))/ln(1 + rate) with c = pmt, times (1 + rate) at the
   start. `NPV` (`42.00`, the callbacks 20 and 12 of `12.02`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor
-  built up by repeated multiplication. `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
+  built up by repeated multiplication. As in `SUM`, a reference or an array gives only its numbers, while a value
+  given directly is converted (`NPV(0.1,TRUE)` and `NPV(0.1,"1")` count 1, `NPV(0.1,"a")` is #VALUE!); with no
+  numbers at all `NPV` is 0, or #DIV/0! at a rate of −1 (`Calc Types`). `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
   negative; `STDEV` is its square root.
 * `RATE` and `IRR` (`4a.02`) share a secant search. A guess (0.1 if left out, 0 if its place is empty) of −1 or
   less is #VALUE!. f is worked out at the guess x₀ and at x₁ = x₀ ± 0.001, minus for f(x₀) below 0; then the two
@@ -155,6 +165,17 @@ formulas Excel calculates only when they run as a macro, and CALCULATE.NOW on fo
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`.
 * `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
 * `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses.
+* `TEXT` takes a logical value as its format in no release, and a number in Excel 1.01 and later only, as its text
+  (`TEXT(1,5)` is `5`, #VALUE! in 1.00). Up to Excel 1.04 it formats only a number: TRUE and FALSE as 1 and 0 (from a
+  cell too), text that reads as a number (`TEXT("1/2/84","0")` is `29221`) and an empty cell as 0; other text, `""`
+  among it, is #VALUE!. Excel 1.5 formats text that reads as a number too, but gives other text back unchanged and a
+  logical value as `TRUE` or `FALSE`, whatever the format (`Calc Types`).
+* Excel 1.00's format compiler takes as literals only its separators (space, `(`, `)`, `+`, `,`, `-`, `/`, `:`), so a
+  format with any other character outside quotes is #VALUE! in `TEXT` (`TEXT(12,"0 kg")`, `TEXT(1,"5")`). Excel 1.01
+  and later take any character that is not part of a format as a literal (`12 kg`, `5`); a format letter still has
+  to make a format, so `TEXT(12,"y")` and `TEXT(12,"0E")` stay #VALUE!. The French 1.01 has its own letters (spec
+  §7), `a` for the year and `j` for the day: `TEXT(12,"ddd")` is `ddd` and `TEXT(12,"y")` `y`, and `abc`, `a0.0`
+  and `AB` are #VALUE!, a single `a` being no year (`Text Formats Plain`, Excel 1.00, 1.01 and 1.03).
 * `TEXT` (`43.00`) compiles its format text with the compiler in a mode (`g0826`) that takes neither the word
   General nor a `*` fill, so `TEXT(x,"General")`, `TEXT(x,"General;@")` (1.5 as well) and `TEXT(x,"0*-")` are
   #VALUE!. It then formats as a cell does, and is #VALUE! where the value's section is a date Excel cannot show
@@ -1139,11 +1160,45 @@ on opening, and `IS Functions`):
   (`"10"<"9"`).
   Numbers sort before text, and text before TRUE and FALSE (`1<"a"`, `"a"<TRUE`, `TRUE>1`).
 * TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`.
+* `AND` and `OR` convert a value given directly (a number is TRUE unless 0, `"TRUE"` is TRUE, other text #VALUE!), but
+  take only TRUE and FALSE from a reference or an array, passing over numbers, text and empty cells. With no logical
+  value to go by they are #VALUE!: `OR(E1:E3)` of numbers, `OR({1,2,3})`, `AND(F1:F3)` of empty cells. So
+  `OR({FALSE,1})` is FALSE and `AND({TRUE,0})` TRUE. An error anywhere is the result (`Calc Types`, Excel 1.00 and
+  1.5).
 * `IF` works out only the branch its condition takes: the jump after the condition skips the first branch when it
   is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
   is a range or array in an array formula takes every branch (Arrays, above).
 * `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case.
+
+## Lookups
+
+What Excel 1.00 to 1.5 give in the `Calc Types` samples (Excel 1.00, 1.03 and 1.5; 1.04 the same as 1.03), the same
+in every release but for `MATCH`:
+
+* `LOOKUP`, `VLOOKUP`, `HLOOKUP` and `MATCH` search only the values of the looked-up value's type, passing over the
+  others and empty cells: `LOOKUP("c",{"a",1,"b"})` is `b`, `LOOKUP(1.5,{1,"a",2})` 1, and `LOOKUP(TRUE,{1,2,3})`,
+  `LOOKUP("abc",{1,2,3})` and `LOOKUP("1/2/84",E1:E3)` of numbers are #N/A. The search goes from the start and stops
+  at the first value of that type greater than the one looked up, so an unsorted vector gives the last value not
+  greater before it (`LOOKUP(20,D1:D8)` over 5, −2.5, 12, 0 among text and logical values is 0). An empty cell looked
+  up is 0.
+* `LOOKUP` with two arguments searches the first row of an array wider than tall, otherwise its first column, and
+  gives the same place in the last row or column. With three it gives the place found in the result vector: a
+  reference is followed along its row if it has one row, otherwise down its column, even past its end
+  (`LOOKUP(3,E1:E3,D1:D2)` is D3, `LOOKUP(2,{1,2,3},D1)` E1). A result of more than one row and column is #N/A. An
+  array result gives the place found when it lies the same way as an array lookup vector and is long enough
+  (`LOOKUP(2,{1;2;3},{10;20;30})` is 20). Otherwise what Excel gives depends on what is left over in memory: after a
+  lookup vector that is a reference, an array lying the other way or one too short, the same formula gave #VALUE! on
+  one sheet and a number on another (`LOOKUP(2,{1;2;3},{10,20,30})` #VALUE! and 20, `LOOKUP(3,{1,2,3},{10,20})` 1),
+  and sheets of such lookups have stopped Excel 1.00 and 1.03 (Excel bugs). The library gives #VALUE! there.
+* `VLOOKUP` and `HLOOKUP` search first, so a value not found is #N/A whatever the index; then an index below 1 is
+  #VALUE! and one past the table #REF!, for a reference as for an array.
+* `MATCH` of a table of more than one row and column is #N/A. A type above 0 (2 and 0.5 too) finds the last value not
+  greater, below 0 the last not smaller, and 0 the first equal. Excel 1.00 gives for type 0 one more than the place of
+  the last value of the looked-up type before the one found, rather than its own place: `MATCH("x",{1,2,"x"},0)` is 1,
+  `MATCH(3,G1:G3,0)` with G2 empty 2, and `MATCH(FALSE,D1:D8,0)` 5 for the FALSE in D8 after TRUE in D4. Without other
+  types or empty cells before it the two are the same. Excel 1.01 and later give the value's own place (Excel bugs;
+  `Text Formats Plain`).
 * Excel 1.5's `ISTEXT`, `ISNUMBER`, `ISBLANK`, `ISLOGICAL` and `ISNONTEXT` take a reference whole and look at its
   first cell (`ISNUMBER(D1:D2)` beside neither row is TRUE for 5 in D1); `ISERR` takes a value, so a range beside
   neither row is #VALUE!, an error. `ISERR` is TRUE for every error but #N/A. Empty text is text, not blank: only an

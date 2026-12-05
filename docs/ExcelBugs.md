@@ -171,6 +171,25 @@ exponents in a section, as the library does, and so does TEXT when they are in t
 with a system error (ID = 02), whichever section the value uses: `TEXT(100,";####0.0E+0"" kg""0.00E+00;…")`
 crashes, though 100 takes the empty first section. All seven such formats crashed, and no other format did.
 
+## MATCH of type 0 gives the wrong place after other types (Excel 1.00)
+
+`MATCH(value, vector, 0)` passes over values of other types and empty cells, as every lookup does, but gives one
+more than the place of the last value of the looked-up type before the one it found, the place a type 1 search would
+have kept, rather than the found value's own: `MATCH("x",{1,2,"x"},0)` is 1, `MATCH(3,{1,"a",3},0)` 2 and, with 5,
+−2.5, `abc`, TRUE, 12, 0, `1/2/84` and FALSE in D1:D8, `MATCH(FALSE,D1:D8,0)` 5. With nothing of another type
+before it the place is right. Excel 1.01 and later give 3, 3 and 8 (`Calc Types` and `Text Formats Plain` samples;
+docs/Calculation.md).
+
+## LOOKUP reads a result array it should not (Excel 1.00, 1.03)
+
+`LOOKUP(value, lookup, result)` with an array as the result gives the place found only when the result lies the same
+way as an array lookup vector and is long enough. After a lookup vector that is a reference, or with a result lying
+the other way or too short, it reads from what is left over in memory: `LOOKUP(2,{1;2;3},{10,20,30})` was #VALUE! on
+a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20;30})` #VALUE! and 30,
+`LOOKUP(3,{1,2,3},{10,20})` 1 and `LOOKUP(2,{1,2,3},{10;20;30})` 5.5E−302. Sheets of a hundred lookups with some of
+these among them stopped Excel 1.00 and 1.03 with a system error (ID = 02) as they recalculated, though each formula
+alone did not (docs/Calculation.md).
+
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 
 Seen in Excel 1.03; the whole-row and array-formula ones also in Excel 1.5. These look like mismatches but the formula is right:

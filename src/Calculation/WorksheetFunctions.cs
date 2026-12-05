@@ -366,7 +366,7 @@ internal static partial class WorksheetFunctions
     private static Operand Logical(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool and)
     {
         var values = t_values ??= [];
-        bool result = and;
+        bool result = and, counted = false;
         foreach (var argument in arguments)
         {
             values.Clear();
@@ -378,7 +378,9 @@ internal static partial class WorksheetFunctions
                     return Operand.Of(value.Error);
                 }
 
-                if (!direct && value.Kind is not (ExcelValueKind.Number or ExcelValueKind.Boolean))
+                // In a reference or an array only TRUE and FALSE count, so OR({1,2,3}) and OR(E1) of a number are
+                // #VALUE!, there being nothing to go by (`Calc Types`).
+                if (!direct && value.Kind != ExcelValueKind.Boolean)
                 {
                     continue;
                 }
@@ -389,10 +391,11 @@ internal static partial class WorksheetFunctions
                 }
 
                 result = and ? result && b : result || b;
+                counted = true;
             }
         }
 
-        return Operand.Of(result);
+        return counted ? Operand.Of(result) : Operand.Of(ExcelError.Value);
     }
 
     private static Operand Not(FormulaEvaluator e, in Operand logical)
@@ -559,9 +562,9 @@ internal static partial class WorksheetFunctions
         }
 
         double quotient = e.Arithmetic.Divide(x, y);
-        if (e.Arithmetic.Failed)
+        if (e.Arithmetic.TakeError() is { } failed)
         {
-            return Operand.Of(e.Arithmetic.Error);
+            return Operand.Of(failed);
         }
 
         double f = Math.Floor(quotient);
@@ -677,29 +680,44 @@ internal static partial class WorksheetFunctions
     /// </summary>
     private static Operand TextFunction(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
+        // The format must be text: Excel 1.00 takes no number for it (TEXT(1,5) is #VALUE!; 1.01 and later "5") and no
+        // release a logical value. Up to Excel 1.04 TEXT formats only numbers, TRUE as 1 and text that reads as one;
+        // Excel 1.5 formats text that reads as a number and gives other text and logical values back as text,
+        // TEXT("abc","0") "abc" and TEXT(TRUE,"0") "TRUE" (`Calc Types`).
         var (valueArgument, formatArgument) = arguments;
         var value = e.ToValue(valueArgument);
+        bool excel15 = e.Version >= ExcelVersion.Excel150;
+        if (e.ToValue(formatArgument).Kind is var formatKind && (formatKind == ExcelValueKind.Boolean || formatKind == ExcelValueKind.Number && e.Version < ExcelVersion.Excel101))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (!TryText(e, formatArgument, out string formatText, out var error))
         {
             return error;
         }
 
+        if (excel15 && value.Kind == ExcelValueKind.Boolean)
+        {
+            return Operand.Of(value.Boolean ? "TRUE" : "FALSE");
+        }
+
         if (!e.TryNumber(value, out double number, out var code))
         {
-            return value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
+            return excel15 && value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
         }
 
         ExcelNumberFormat format;
         try
         {
-            format = NumberFormatCompiler.Compile(formatText, e.Version, textSection: e.Version >= ExcelVersion.Excel150, forText: true);
+            format = NumberFormatCompiler.Compile(formatText, e.Version, textSection: excel15, forText: true);
         }
         catch (FormatException)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        return format.TryFormatForText(number, out string text) ? Operand.Of(text) : Operand.Of(ExcelError.Value);
+        return format.TryFormatForText(number, out string formatted) ? Operand.Of(formatted) : Operand.Of(ExcelError.Value);
     }
 
     // FIXED and DOLLAR: the number rounded to so many decimals and shown with commas, DOLLAR's with a dollar sign and a
@@ -852,7 +870,9 @@ internal static partial class WorksheetFunctions
     }
 
     // The position of the last value not greater than the one looked up in a sorted vector, as LOOKUP, VLOOKUP and
-    // HLOOKUP and MATCH's type 1 find it; -1 if every value is greater.
+    // HLOOKUP and MATCH's type 1 find it; -1 if every value is greater. Only values of the looked-up value's type take
+    // part: empty cells and the other types are passed over, so LOOKUP("c",{"a",1,"b"}) is "b" and LOOKUP(TRUE,{1,2,3})
+    // #N/A (`Calc Types`).
     private static int FindSorted(Grid grid, bool down, ExcelValue value)
     {
         int count = down ? grid.Rows : grid.Columns;
@@ -860,7 +880,7 @@ internal static partial class WorksheetFunctions
         for (int i = 0; i < count; i++)
         {
             var candidate = down ? grid[i, 0] : grid[0, i];
-            if (candidate.IsEmpty)
+            if (candidate.Kind != value.Kind)
             {
                 continue;
             }
@@ -876,10 +896,19 @@ internal static partial class WorksheetFunctions
         return found;
     }
 
+    // The value looked up: an empty cell is 0 (`COMMISSION TEMPLATE` looks up an empty code and finds 0's rate).
+    private static ExcelValue LookupValue(FormulaEvaluator e, in Operand operand)
+        => e.ToValue(operand) is { IsEmpty: false } value ? value : 0;
+
+    private static bool IsTwoDimensional(Grid grid) => grid.Rows > 1 && grid.Columns > 1;
+
+    // LOOKUP (docs/Calculation.md, "Lookups"): with two arguments, the first row of an array wider than tall (else its
+    // first column) searched and the same place in the last row (or column) given back; with three, the place found in
+    // the lookup vector taken in the result vector.
     private static Operand Lookup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (lookupValue, lookupVector, resultVector) = arguments;
-        var value = e.ToValue(lookupValue);
+        var value = LookupValue(e, lookupValue);
         if (value.Kind == ExcelValueKind.Error)
         {
             return Operand.Of(value);
@@ -888,7 +917,6 @@ internal static partial class WorksheetFunctions
         var vector = new Grid(e, lookupVector);
         if (arguments.Length == 2)
         {
-            // An array form: look in the first column (or row, when it is wider than tall) and return from the last.
             bool down = vector.Rows >= vector.Columns;
             int i = FindSorted(vector, down, value);
             return i < 0 ? Operand.Of(ExcelError.NotAvailable) : down ? vector.Cell(i, vector.Columns - 1) : vector.Cell(vector.Rows - 1, i);
@@ -896,20 +924,41 @@ internal static partial class WorksheetFunctions
 
         bool vertical = vector.Columns == 1;
         int found = FindSorted(vector, vertical, value);
-        if (found < 0)
+        var result = new Grid(e, resultVector);
+        if (found < 0 || IsTwoDimensional(result))
         {
             return Operand.Of(ExcelError.NotAvailable);
         }
 
-        var result = new Grid(e, resultVector);
-        return result.Columns == 1 ? (found < result.Rows ? result.Cell(found, 0) : Operand.Of(ExcelError.Reference))
-            : (found < result.Columns ? result.Cell(0, found) : Operand.Of(ExcelError.Reference));
+        if (result.IsReference)
+        {
+            // The cell so far along the result's own row, or its column, even past its end: LOOKUP(3,E1:E3,D1:D2) is
+            // D3 and LOOKUP(2,{1,2,3},D1) E1.
+            int row = result.Rows == 1 ? 0 : found, column = result.Rows == 1 ? found : 0;
+            var area = resultVector.GetArea(0);
+            return area.FirstRow + row < ExcelCellGrid.MaxRows && area.FirstColumn + column < ExcelCellGrid.MaxColumns
+                ? result.Cell(row, column)
+                : Operand.Of(ExcelError.Reference);
+        }
+
+        // An array is #VALUE! after a lookup vector that is a reference, and is read along the lookup vector's
+        // direction: a row it does not have is #VALUE! (LOOKUP(2,{1;2;3},{10,20,30})). A column it does not have Excel
+        // reads past the array's end, from what is left over in memory, and this gives #VALUE! there too.
+        if (vector.IsReference)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int r = vertical ? found : 0, c = vertical ? 0 : found;
+        return r < result.Rows && c < result.Columns ? result.Cell(r, c) : Operand.Of(ExcelError.Value);
     }
 
+    // VLOOKUP and HLOOKUP: the search comes first, so a value not found is #N/A whatever the index; then an index
+    // below 1 is #VALUE! and one past the table #REF!, a reference's included (`Calc Types`).
     private static Operand TableLookup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical)
     {
         var (lookupValue, tableArgument, indexArgument) = arguments;
-        var value = e.ToValue(lookupValue);
+        var value = LookupValue(e, lookupValue);
         if (value.Kind == ExcelValueKind.Error)
         {
             return Operand.Of(value);
@@ -921,21 +970,31 @@ internal static partial class WorksheetFunctions
         }
 
         var table = new Grid(e, tableArgument);
+        int found = FindSorted(table, vertical, value);
+        if (found < 0)
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
         int n = (int)Math.Truncate(index);
         if (n < 1 || n > (vertical ? table.Columns : table.Rows))
         {
             return Operand.Of(n < 1 ? ExcelError.Value : ExcelError.Reference);
         }
 
-        int found = FindSorted(table, vertical, value);
-        return found < 0 ? Operand.Of(ExcelError.NotAvailable) : vertical ? table.Cell(found, n - 1) : table.Cell(n - 1, found);
+        return vertical ? table.Cell(found, n - 1) : table.Cell(n - 1, found);
     }
 
-    // MATCH: type 1 the last value not greater, 0 the first equal (ignoring case), -1 the last not smaller.
+    // MATCH: type above 0 the last value not greater, 0 the first equal (ignoring case), below 0 the last not smaller,
+    // among the values of the looked-up value's type; a table of more than one row and column is #N/A. Excel 1.00's type
+    // 0 gives one more than the place of the last value of that type before the one found, not that one's own place, so
+    // MATCH("x",{1,2,"x"},0) is 1; Excel 1.01 and later give 3 (`Calc Types`).
+    private const ExcelVersion ExactMatchPlaceFixed = ExcelVersion.Excel101;
+
     private static Operand Match(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (lookupValue, lookupArray, matchType) = arguments;
-        var value = e.ToValue(lookupValue);
+        var value = LookupValue(e, lookupValue);
         if (value.Kind == ExcelValueKind.Error)
         {
             return Operand.Of(value);
@@ -948,13 +1007,18 @@ internal static partial class WorksheetFunctions
         }
 
         var grid = new Grid(e, lookupArray);
+        if (IsTwoDimensional(grid))
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
         bool down = grid.Columns == 1;
         int count = down ? grid.Rows : grid.Columns;
         int found = -1;
         for (int i = 0; i < count; i++)
         {
             var candidate = down ? grid[i, 0] : grid[0, i];
-            if (candidate.IsEmpty)
+            if (candidate.Kind != value.Kind)
             {
                 continue;
             }
@@ -964,9 +1028,11 @@ internal static partial class WorksheetFunctions
             {
                 if (order == 0)
                 {
-                    found = i;
-                    break;
+                    found = e.Version >= ExactMatchPlaceFixed ? i : found + 1;
+                    return Operand.Of(found + 1);
                 }
+
+                found = i;
             }
             else if (type > 0 ? order <= 0 : order >= 0)
             {
@@ -978,7 +1044,7 @@ internal static partial class WorksheetFunctions
             }
         }
 
-        return found < 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
+        return found < 0 || type == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
     }
 
     // ---- Dates --------------------------------------------------------------------------------------------------
@@ -1061,11 +1127,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(code);
         }
 
-        if (numbers.Count == 0)
-        {
-            return Operand.Of(ExcelError.Value);
-        }
-
+        // No numbers at all is 0, or #DIV/0! at a rate of -1 (`Calc Types`).
         return Settle(e, NetPresentValue(ref e.Arithmetic, rate, numbers));
     }
 
@@ -1076,7 +1138,7 @@ internal static partial class WorksheetFunctions
     // callbacks 20 and 12 of 12.02).
     private static double DiscountedSum(ref ExcelArithmetic arithmetic, double rate, List<double> numbers)
     {
-        double g = arithmetic.Add(1, rate), factor = 1, total = numbers[0];
+        double g = arithmetic.Add(1, rate), factor = 1, total = numbers.Count == 0 ? 0 : numbers[0];
         for (int i = 1; i < numbers.Count; i++)
         {
             factor = arithmetic.Multiply(factor, g);
@@ -1148,7 +1210,7 @@ internal static partial class WorksheetFunctions
 
     // A result, or the error the formula's arithmetic flagged.
     private static Operand Settle(FormulaEvaluator e, double value)
-        => e.Arithmetic.Failed ? Operand.Of(e.Arithmetic.Error) : Operand.Of(value);
+        => e.Arithmetic.TakeError() is { } error ? Operand.Of(error) : Operand.Of(value);
 
     /// <summary>
     /// RATE (<c>4a.02</c>, <c>4a.04</c>): the rate at which FV(rate, nper, pmt, pv, type) comes to fv, found as IRR

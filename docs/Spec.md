@@ -607,7 +607,11 @@ descriptors and all but four of its bodies: 5 and 6 are `#,##0 $;-#,##0 $` and `
 currency token after a space and a minus sign for negatives, and 10 and 18 are `d/m/yy` and `d/m/yy h:mm`. The
 currency token shows the System's symbol: `$` under an English System. From 1.01 the format compiler also takes the section separator and the format letters from a table
 of characters, so a translated Excel reads and shows its own
-letters for the same tokens.
+letters for the same tokens: the French 1.01's `STR` 484 is `;#0.%,:/ -+()/\*amjhmsE/"` where its `STR` 485 has
+the English `…ymdhmsE…`, so `a` is its year and `j` its day, and its General is `Standard` (`STR#` 261). Excel 1.00's
+compiler takes as a literal only a separator (space, `(`, `)`, `+`, `,`, `-`, `/`, `:`) and refuses any other
+character outside quotes; Excel 1.01 and later take any character that is not part of a format as a literal (`0 kg`;
+`Text Formats Plain`).
 
 | # | Format | # | Format |
 |--:|--------|--:|--------|

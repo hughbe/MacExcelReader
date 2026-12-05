@@ -2,7 +2,8 @@ namespace MacExcelReader;
 
 /// <summary>
 /// Excel 1.x's floating point: IEEE doubles, but a result too small for a normal double is 0 (no denormals), and an
-/// overflow or a division by zero raises a flag that turns the formula's result into an error (docs/Calculation.md).
+/// overflow or a division by zero raises a flag that makes the result of the operator or function that raised it an
+/// error (docs/Calculation.md).
 /// </summary>
 internal struct ExcelArithmetic
 {
@@ -15,6 +16,23 @@ internal struct ExcelArithmetic
 
     // The error the flags stand for: #DIV/0! when a division by zero was flagged, otherwise #NUM! (4a.00's ending).
     public readonly ExcelError Error => DivideByZero ? ExcelError.DivideByZero : ExcelError.Number;
+
+    /// <summary>
+    /// The error the flags stand for, clearing them, or null when none is raised: an operator or a function that
+    /// overflowed gives the error as its own result, so the rest of the formula goes on from it (`ISERROR(2^1023*2)`
+    /// is TRUE).
+    /// </summary>
+    public ExcelError? TakeError()
+    {
+        if (!Failed)
+        {
+            return null;
+        }
+
+        var error = Error;
+        this = default;
+        return error;
+    }
 
     public double Add(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && !IsZero(a) && !IsZero(b) ? Round(a + b) : AddUnpacked(a, b);
 

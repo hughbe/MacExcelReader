@@ -1594,7 +1594,7 @@ internal sealed class FormulaEvaluator
             return ExcelValue.FromError(ExcelError.DivideByZero);
         }
 
-        return code switch
+        double result = code switch
         {
             0x03 => _arithmetic.Add(a, b),
             0x04 => _arithmetic.Subtract(a, b),
@@ -1602,6 +1602,9 @@ internal sealed class FormulaEvaluator
             0x06 => _arithmetic.Divide(a, b),
             _ => _arithmetic.Power(a, b),
         };
+
+        // An overflow makes this operation's result the error, which ISERROR and TYPE then see (`Calc Types`).
+        return _arithmetic.TakeError() is { } failed ? ExcelValue.FromError(failed) : result;
     }
 
     private static ExcelValue Concatenate(ExcelValue left, ExcelValue right)

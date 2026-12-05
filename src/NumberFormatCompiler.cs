@@ -11,6 +11,12 @@ internal static class NumberFormatCompiler
     // Room past MaxBody for the bytes a section adds after its last length check (header, pad, colour).
     private const int Slack = 16;
 
+    // The modes a section is compiled in: for the TEXT function; taking any character that is not part of a format as a
+    // literal, as Excel 1.01 and later do (Excel 1.00 takes only its separators); and with the French 1.01's letters,
+    // its STR 484 (";#0.%,:/ -+()/\*amjhmsE/"" where 1.00's code has ymd): a for the year and j for the day, and
+    // Standard for General (STR# 261).
+    private const int ForText = 8, AnyLiteral = 16, French = 32;
+
 
     /// <summary>
     /// Compiles a whole format; <paramref name="textSection"/> asks for Excel 1.5's four-slot form, and
@@ -21,7 +27,7 @@ internal static class NumberFormatCompiler
     {
         ArgumentNullException.ThrowIfNull(text);
         Span<byte> body = stackalloc byte[MaxBody + Slack];
-        int mode = forText ? 8 : 0;
+        int mode = (forText ? ForText : 0) | (version >= ExcelVersion.Excel101 ? AnyLiteral : 0) | (version == ExcelVersion.Excel101 ? French : 0);
         return version >= ExcelVersion.Excel150
             ? CompileExcel15(text, body, textSection, mode)
             : CompileExcel100(text, body, mode);
@@ -173,6 +179,10 @@ internal static class NumberFormatCompiler
         private readonly int _start;
         private readonly bool _excel15;
         private readonly bool _forText;
+        private readonly bool _anyLiteral;
+        private readonly char _dayLetter;
+        private readonly char _yearLetter;
+        private readonly string _generalWord;
         private int _count;
         private int _i;
         private int _header;
@@ -204,7 +214,12 @@ internal static class NumberFormatCompiler
             _excel15 = excel15;
             _header = _firstDigit = _exponent = _lastHour = _color = -1;
             _at = (flagsIn & 2) != 0;
-            _forText = (flagsIn & 8) != 0;
+            _forText = (flagsIn & ForText) != 0;
+            _anyLiteral = (flagsIn & AnyLiteral) != 0;
+            bool french = (flagsIn & French) != 0;
+            _dayLetter = french ? 'j' : 'd';
+            _yearLetter = french ? 'a' : 'y';
+            _generalWord = french ? "Standard" : "General";
             _numeric = (flagsIn & 4) != 0;
             _generalLike = !_numeric && !_at;
         }
@@ -380,22 +395,36 @@ internal static class NumberFormatCompiler
                     return;
             }
 
-            char lower = char.ToLowerInvariant(ch);
-            switch (lower)
+            // The French 1.01's General and AM/PM begin with its letters s and a, so they are looked for first there
+            // **(assumed)**; elsewhere no letter begins them.
+            if (_yearLetter != 'y' && TryWord())
             {
-                case 'e':
-                    Exponent(ch);
-                    return;
-                case 'd':
-                case 'm' when !_hourPending:
-                    DayOrMonth(lower);
-                    return;
-                case 'h' or 'm' or 's':
-                    HourMinuteSecond(lower);
-                    return;
-                case 'y':
-                    Year();
-                    return;
+                return;
+            }
+
+            char lower = char.ToLowerInvariant(ch);
+            if (lower == 'e')
+            {
+                Exponent(ch);
+                return;
+            }
+
+            if (lower == _dayLetter || lower == 'm' && !_hourPending)
+            {
+                DayOrMonth(lower, day: lower == _dayLetter);
+                return;
+            }
+
+            if (lower is 'h' or 'm' or 's')
+            {
+                HourMinuteSecond(lower);
+                return;
+            }
+
+            if (lower == _yearLetter)
+            {
+                Year();
+                return;
             }
 
             // Excel 1.5 keeps any other character as a literal; Excel 1.00 only its separators, General and AM/PM.
@@ -405,12 +434,32 @@ internal static class NumberFormatCompiler
                 return;
             }
 
+            if (TryWord())
+            {
+                return;
+            }
+
+            if (_anyLiteral)
+            {
+                // Excel 1.01 and later keep it as a literal: TEXT(12,"0 kg") is "12 kg" where Excel 1.00 gives #VALUE!
+                // (`Text Formats Plain`).
+                Literal(ch);
+            }
+            else
+            {
+                throw Fail($"'{ch}' is not part of a number format in Excel 1.00; put it in quotes or after a backslash.");
+            }
+        }
+
+        // General, A/P or AM/PM starting at the character just read.
+        private bool TryWord()
+        {
             var rest = _text.AsSpan(_i - 1);
-            if (!_forText && !_general && _header < 0 && !_date && rest.StartsWith("General", StringComparison.OrdinalIgnoreCase))
+            if (!_forText && !_general && _header < 0 && !_date && rest.StartsWith(_generalWord, StringComparison.OrdinalIgnoreCase))
             {
                 Emit(0x01);
                 _general = true;
-                _i += "General".Length - 1;
+                _i += _generalWord.Length - 1;
             }
             else if (rest.StartsWith("A/P", StringComparison.OrdinalIgnoreCase))
             {
@@ -424,8 +473,10 @@ internal static class NumberFormatCompiler
             }
             else
             {
-                throw Fail($"'{ch}' is not part of a number format in Excel 1.0x; put it in quotes or after a backslash.");
+                return false;
             }
+
+            return true;
         }
 
         private void QuotedString()
@@ -563,7 +614,7 @@ internal static class NumberFormatCompiler
             Emit(0);
         }
 
-        private void DayOrMonth(char c)
+        private void DayOrMonth(char c, bool day)
         {
             if (_general || _header >= 0 || _at)
             {
@@ -578,7 +629,7 @@ internal static class NumberFormatCompiler
                 k++;
             }
 
-            Emit((byte)((c == 'd' ? 0x0B : 0x0F) + k));
+            Emit((byte)((day ? 0x0B : 0x0F) + k));
             _date = true;
         }
 
@@ -618,14 +669,14 @@ internal static class NumberFormatCompiler
 
         private void Year()
         {
-            if (_header >= 0 || _general || _at || char.ToLowerInvariant(Peek()) != 'y')
+            if (_header >= 0 || _general || _at || char.ToLowerInvariant(Peek()) != _yearLetter)
             {
                 throw Fail("A year is yy or yyyy.");
             }
 
             _numeric = true;
             _i++;
-            if (char.ToLowerInvariant(Peek()) == 'y' && char.ToLowerInvariant(Peek(1)) == 'y')
+            if (char.ToLowerInvariant(Peek()) == _yearLetter && char.ToLowerInvariant(Peek(1)) == _yearLetter)
             {
                 Emit(0x1A);
                 _i += 2;

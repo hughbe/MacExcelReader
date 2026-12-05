@@ -30,6 +30,7 @@ public class CalculatorTests
         // result Excel saved: a number to the bit. tests/Data/calc-differences.txt lists the ones that still differ.
         var known = File.ReadLines(DifferencesFile).Where(l => !l.StartsWith('#')).Select(l => string.Join('\t', l.Split('\t')[..2])).ToHashSet();
         var differ = new List<string>();
+        var details = new Dictionary<string, string>();
         int same = 0;
         foreach (string path in TestData.AllSamples().Order(StringComparer.Ordinal))
         {
@@ -88,12 +89,14 @@ public class CalculatorTests
                 }
                 else
                 {
-                    differ.Add($"{path.Replace('\\', '/')}\t{address}");
+                    string key = $"{path.Replace('\\', '/')}\t{address}";
+                    differ.Add(key);
+                    details[key] = $"{key}\t{formula}\tExcel {Show(formula.Result)}, calculated {Show(value)}";
                 }
             }
         }
 
-        Assert.Empty(differ.Except(known));
+        Assert.True(!differ.Except(known).Any(), string.Join('\n', differ.Except(known).Select(k => details[k])));
         Assert.Empty(known.Except(differ));
         Assert.True(same > 2700, $"{same} formulas match");
     }
@@ -104,6 +107,10 @@ public class CalculatorTests
 
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
+
+    private static string Show(ExcelValue value) => value.Kind == ExcelValueKind.Number
+        ? $"{BitConverter.DoubleToInt64Bits(value.Number):X16} {value.Number:R}"
+        : value.ToString();
 
     private static bool Same(ExcelValue a, ExcelValue b) => a.Kind == b.Kind && (a.Kind == ExcelValueKind.Number
         ? BitConverter.DoubleToInt64Bits(a.Number) == BitConverter.DoubleToInt64Bits(b.Number)
@@ -156,6 +163,39 @@ public class CalculatorTests
     [InlineData("=COUNT(1,\"a\",TRUE,1/0)=2", true)]
     public void Comparisons_OrderNumbersTextAndLogicals(string formula, bool expected)
         => Assert.Equal(ExcelValue.FromBoolean(expected), Evaluate(formula));
+
+    // What Excel 1.00 and 1.5 gave in the Calc Types samples, as text: a value as the formula's result shows it.
+    [Theory]
+    [InlineData("=LOOKUP(\"c\",{\"a\",1,\"b\"})", "b", "b")]          // other types are passed over
+    [InlineData("=LOOKUP(TRUE,{1,2,3})", "#N/A", "#N/A")]
+    [InlineData("=VLOOKUP(0,{1,2;3,4},3)", "#N/A", "#N/A")]                // the search before the index
+    [InlineData("=VLOOKUP(2,{1,2;3,4},3)", "#REF!", "#REF!")]
+    [InlineData("=MATCH(2,{1,2;3,4})", "#N/A", "#N/A")]                    // a table is no vector
+    [InlineData("=MATCH(\"x\",{1,2,\"x\"},0)", "1", "3")]               // Excel 1.00's wrong place
+    [InlineData("=OR({1,2,3})", "#VALUE!", "#VALUE!")]                     // only logical values count in an array
+    [InlineData("=OR({FALSE,1})", "FALSE", "FALSE")]
+    [InlineData("=AND(TRUE,{1,0})", "TRUE", "TRUE")]
+    [InlineData("=TEXT(\"abc\",\"0\")", "#VALUE!", "abc")]
+    [InlineData("=TEXT(TRUE,\"0\")", "1", "TRUE")]
+    [InlineData("=TEXT(1,5)", "#VALUE!", "5")]
+    [InlineData("=NPV(0.1,{\"a\",\"b\"})", "0", "0")]                  // no numbers is 0
+    [InlineData("=ISERROR(2^1023*2)", "TRUE", "TRUE")]                     // an overflow is the operator's result
+    [InlineData("=#N/A&NPER(0.01,0,0)", "#N/A", "#N/A")]
+    public void TypedArguments_AreWhatExcelGave(string formula, string excel100, string excel15)
+    {
+        foreach (var (version, expected) in new[] { (ExcelVersion.Excel100, excel100), (ExcelVersion.Excel150, excel15) })
+        {
+            var document = ExcelDocument.CreateWorksheet();
+            var calculator = new ExcelCalculator(document, version);
+            Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula), new ExcelCellAddress(0, 0), out var value));
+            Assert.Equal(expected, value.Kind switch
+            {
+                ExcelValueKind.Number => value.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ExcelValueKind.Boolean => value.Boolean ? "TRUE" : "FALSE",
+                _ => value.ToString(),
+            });
+        }
+    }
 
     // Excel's results as calc-1.00.txt records them: a double's bits, or an error.
     public static TheoryData<string, string> MeasuredFormulas()
