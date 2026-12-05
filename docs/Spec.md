@@ -413,7 +413,7 @@ table).
 | 0x25A | long | 0 | Head of the row page-break list in memory (rebuilt from §14) |
 | 0x25E | long | 0 | Head of the column page-break list in memory (rebuilt from §14) |
 | 0x262 | word | 0 | Cached: 1 if `Print_Area` refers to cells |
-| 0x264 | word | 0 | Cached: width in pixels of the print-title columns, the sum of the widths of `Print_Titles`'s whole columns |
+| 0x264 | word | 0 | Cached: width of the print-title columns, the sum of the widths of `Print_Titles`'s whole columns: in pixels, or with a TTY printer chosen when it was worked out, in characters, ⌊(*w* + ⌊*d*/2⌋ − 5) / *d*⌋ + 1 for a column *w* pixels wide, *d* the digit width at 0x254 (`Tty Print Titles`) |
 | 0x266 | long | | Pointer used by the print-title and print code. Open resets it. |
 | 0x26A | word | 0 | Cached: number of print-title rows, those of `Print_Titles`'s whole rows |
 | 0x26C | word | 0 | Cached: 1 if the print area is one range |

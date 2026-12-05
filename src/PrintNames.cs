@@ -57,10 +57,10 @@ internal static class PrintNames
     /// <summary>
     /// Works out the state's print fields from the names again (51.38 in 1.00), as Excel does after a name, a column
     /// width, the print area or titles, or an edit that moves references changes: whether there is a print area and
-    /// its range when it is one, and the print titles' columns' width and rows. Titles that cannot be titles count as
-    /// none.
+    /// its range when it is one, and the print titles' columns' width, in pixels or, with a TTY printer chosen, in the
+    /// characters it prints them in, and rows. Titles that cannot be titles count as none.
     /// </summary>
-    public static void Update(ExcelDocument document)
+    public static void Update(ExcelDocument document, ExcelPrinterType printer)
     {
         var state = document.State;
         var area = PrintAreaRanges(document);
@@ -86,7 +86,7 @@ internal static class PrintNames
                     width = 0;
                     for (int column = title.FirstColumn; column <= title.LastColumn; column++)
                     {
-                        width += state.GetColumnWidth(column);
+                        width += printer == ExcelPrinterType.Tty ? TtyCharacters(state.GetColumnWidth(column), state.DigitWidth) : state.GetColumnWidth(column);
                     }
                 }
             }
@@ -95,6 +95,11 @@ internal static class PrintNames
         state.PrintTitleColumnsWidth = (ushort)width;
         state.PrintTitleRowCount = (ushort)rows;
     }
+
+    // The characters a TTY printer gives a column of so many pixels (51.27 in 1.00): the pixels less the column's
+    // padding, in the standard font's digits rounded to the nearest, and one more; none for a hidden column.
+    private static int TtyCharacters(int pixels, int digitWidth)
+        => pixels == 0 || digitWidth == 0 ? 0 : (pixels + digitWidth / 2 - ExcelSheetState.ColumnPadding) / digitWidth + 1;
 
     /// <summary>
     /// The ranges a reference's text names, such as <c>$C$10:$F$20</c> or <c>$1:$2,$A:$A</c>: whole rows run across

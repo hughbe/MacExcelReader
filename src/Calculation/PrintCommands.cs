@@ -157,7 +157,7 @@ internal sealed partial class CommandSession
         }
 
         name.SetDefinition(text.ToString(), default, document);
-        PrintNames.Update(document);
+        PrintNames.Update(document, Runner.Printer.Type);
         Recalculate(active);
         return Operand.Of(true);
     }

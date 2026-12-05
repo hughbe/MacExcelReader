@@ -1629,7 +1629,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             }
         }
 
-        PrintNames.Update(document);
+        PrintNames.Update(document, Runner.Printer.Type);
         Recalculate(active);
         return Operand.Of(true);
     }
@@ -1650,7 +1650,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         name.Definition = ReadOnlyMemory<byte>.Empty;
-        PrintNames.Update(active.Document);
+        PrintNames.Update(active.Document, Runner.Printer.Type);
         Recalculate(active);
         return Operand.Of(true);
     }
@@ -1752,7 +1752,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         {
             // Moving cells moves the names' references, the print names' among them (4e.04 in 1.00).
             Runner.Clipboard = null;
-            PrintNames.Update(active.Document);
+            PrintNames.Update(active.Document, Runner.Printer.Type);
         }
 
         return Done(active, done);
@@ -1838,7 +1838,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             ShiftPageBreaks(active.Document, rows, at, insert ? count : -count);
         }
 
-        PrintNames.Update(active.Document);
+        PrintNames.Update(active.Document, Runner.Printer.Type);
 
         // Inserting or deleting recalculates every formula, even when it moves nothing (`Recalculation` SI1–SM1).
         Runner.RecalculateAll(active.Document);

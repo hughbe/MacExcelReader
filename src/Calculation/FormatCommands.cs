@@ -52,7 +52,7 @@ internal sealed partial class CommandSession
         }
 
         Refreeze(active.Document);
-        PrintNames.Update(active.Document);
+        PrintNames.Update(active.Document, Runner.Printer.Type);
         Runner.Changed.Add(active.Document);
         return Operand.Of(true);
     }

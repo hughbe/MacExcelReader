@@ -2764,6 +2764,36 @@ public class ExperimentTests
             (mine.Top, mine.Left, mine.Bottom, mine.Right, mine.TopRow, mine.LeftColumn, mine.BottomRow, mine.RightColumn));
     }
 
+    [Theory]
+    [InlineData("Titles Macintosh", "=SELECT(!$A:$B)|=SET.PRINT.TITLES()")]
+    [InlineData("Titles Tty", "=PRINTER.SETUP(2)|=SELECT(!$A:$B)|=SET.PRINT.TITLES()")]
+    [InlineData("Titles Tty Then Width", "=PRINTER.SETUP(2)|=SELECT(!$A:$B)|=SET.PRINT.TITLES()|=SELECT(!$A$1)|=COLUMN.WIDTH(20)")]
+    [InlineData("Titles Then Tty", "=SELECT(!$A:$B)|=SET.PRINT.TITLES()|=PRINTER.SETUP(2)")]
+    public void TtyPrintTitles_AreCountedInCharacters(string sample, string commands)
+    {
+        // Excel 1.00 set print titles on Constant Cells with a Macintosh or a TTY printer chosen, and changed a title
+        // column's width or the printer after (Tty Print Titles): with a TTY printer the titles' width is in the
+        // characters it prints each column in, 11 for 75 pixels and 21 for 145, and choosing the printer afterwards
+        // leaves the width the titles were given.
+        var lines = commands.Split('|');
+        var macros = ExcelDocument.CreateMacroSheet();
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(lines[i], macros, addExternalDocuments: true));
+        }
+
+        macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = Load("Excel 1.00/Constant Cells");
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        var excel = Load($"Excel 1.00/Tty Print Titles/{sample}");
+        Assert.Equal((excel.State.PrintTitleColumnsWidth, excel.State.PrintTitleRowCount, excel.State.GetColumnWidth(0)),
+            (sheet.State.PrintTitleColumnsWidth, sheet.State.PrintTitleRowCount, sheet.State.GetColumnWidth(0)));
+    }
+
     // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
     // sheet given or a new one, checking the runner gives the same.
     private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)

@@ -867,7 +867,9 @@ case but for the printer driver's version in a new print record, docs/Display.md
 * After either, a name defined or deleted (`14.19`), a column width, or an edit that moves references (`4f.02`),
   Excel works out the state's print fields again from the names in the third and fourth slots of the name table,
   whatever they are called (`51.38`, `51.39`; spec §6): whether `Print_Area` refers to cells and, when one range,
-  that range; the width of the title columns, the sum of their widths; and the number of title rows. Titles that
+  that range; the width of the title columns, the sum of their widths, or with a TTY printer chosen of the
+  characters it prints each in (`51.27`: 11 for 75 pixels in Geneva 10, `Tty Print Titles`); and the number of title
+  rows. Choosing the printer leaves the width as it was until the next of these. Titles that
   cannot be titles count as none (PC01–PC09). SET.DATABASE and SET.CRITERIA do not (`14.1a` alone).
 * `PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` (`51.04`) sets what is given, starting
   from Page Setup's defaults (docs/Display.md) on a document with no print record, and stores the printable rectangle
@@ -1198,4 +1200,3 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
 * Excel 1.5's DIALOG.BOX. A function macro that uses it keeps
   its saved result, and `ExcelMacroRunner.Run` returns false at it. The runner does not print: PRINT gives what Excel
   gives without printing, and does not carry out a print preview or printing a chart.
-* The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
