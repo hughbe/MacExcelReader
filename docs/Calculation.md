@@ -1421,7 +1421,6 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* The runner does not print or preview a chart: how Excel lays out a chart drawn for printing is open (Display).
 * The runner runs every macro as under `ERROR(FALSE)`. With error checking on, Excel reports a failing command with
   "Macro error at cell" (`67.0b` in 1.5) and lets the person continue, halt or step; which of the commands' refusals
   go through it is **(unknown)**, settled so far only for DIALOG.BOX's.

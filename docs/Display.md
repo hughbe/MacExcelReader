@@ -679,7 +679,7 @@ the plot areas overlapped again.
 
 Each step takes its room off one side (`37.0f`), but never leaves less than a quarter of the chart area's width or
 height; below the plot area the top first moves up as far as the chart area allows. Laid out this way, every chart
-Excel 1.00 saved comes out with the plot area and tick length it saved, overlays among them: charts with titles,
+Excel 1.00 saved comes out with the plot area and tick length it saved, overlays included: charts with titles,
 legends in every position and axis titles among them, and library charts Excel had not drawn before
 (`ChartDocument.LayOut`). Charts Excel 1.03 and 1.5 saved differ by a pixel or so in places: 1.03's value labels of
 fractions and its scatter X labels, 1.5's automatic titles and automatic axis titles.
