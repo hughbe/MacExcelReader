@@ -2580,6 +2580,44 @@ public class ExperimentTests
         static string[] Definitions(ExcelDocument document) => [.. document.Names.Select(n => n.Name + "=" + n.GetDefinitionText(document))];
     }
 
+    public static TheoryData<string> UnlockedCellsCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "unlocked-cells.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(UnlockedCellsCases))]
+    public void UnlockedCells_AreWhereExcel100Went(string name)
+    {
+        // Excel 1.00 ran UNLOCKED.NEXT and UNLOCKED.PREV from one cell, through ranges and unions, on a protected sheet
+        // with cells unlocked inside and beyond the cells in use, none unlocked, and a hidden column
+        // (tests/Data/unlocked-cells.txt), recording the active cell after each. The runner goes where Excel went, and
+        // leaves the selection and cells as Excel saved them.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "unlocked-cells.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load("Excel 1.00/Unlocked Cells/" + name);
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+        Assert.Equal((excel.Windows[0].ActiveRow, excel.Windows[0].ActiveColumn), ((ushort)runner.ActiveCell.Row, (byte)runner.ActiveCell.Column));
+        AssertSameCells(excel, sheet);
+    }
+
     public static TheoryData<string, string> UncompilableTextCases()
     {
         var data = new TheoryData<string, string>();

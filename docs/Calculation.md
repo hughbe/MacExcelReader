@@ -672,6 +672,15 @@ when carried out.
   back from the column one at a time while the widths before it are no more than (*room* + 2) ÷ 4 and, with its own,
   less than *room*. A row or column in view stays where it is. SELECT(!$Z$100) from A1 made row 96 and column Y the
   top left; S01 to S25 go both ways by wide and narrow columns.
+* `UNLOCKED.NEXT()` and `UNLOCKED.PREV()` move the active cell as the Enter key does (`1e.05`, `1e.06` and
+  `1e.07` in 1.00; `Unlocked Cells`): forward or back along the rows of its range of the selection, from the end of
+  one row to the start of the next, and from the end of the range to the start of the next range, round from the
+  last to the first. A cell in a hidden column is passed over, and from one nothing moves. On a protected document
+  they stop only at an unlocked cell, and a selection of one cell stands for the cells in use, those of the file and
+  any given a value or formatting since (spec §6.1): from A1 with B2 and C4 unlocked, B2, C4, B2. The active cell
+  and its range are first kept within the cells in use, so from E10 on a sheet using A1:B4 the next is still B2. With
+  nowhere else to go, such as on a protected sheet with no unlocked cell, the active cell stays. A one-cell
+  selection moves with the active cell; a larger one stays. Both give TRUE.
 * `SELECT.LAST.CELL()` selects the cell in the last row and column of the cell table (spec §6.1), Z100 on a sheet
   whose last cells are Z100 and F40, and scrolls only as far as it must to show it, as FORMULA.GOTO does (`1e.12`).
 

@@ -755,7 +755,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
             FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
             FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.Files or
-            FunctionNumber.Directory;
+            FunctionNumber.Directory or FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev;
 
     /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
@@ -804,6 +804,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return WindowList(sorted: number == FunctionNumber.Documents);
             case FunctionNumber.Links:
                 return Links(e, arguments, active);
+            case FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev:
+                return UnlockedNextOrPrevious(active, forward: number == FunctionNumber.UnlockedNext);
             case FunctionNumber.Files:
                 return Files(e, arguments);
             case FunctionNumber.Directory:

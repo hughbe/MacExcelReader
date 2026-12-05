@@ -2508,6 +2508,9 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
+* When formatting a blank cell takes it into the cells in use (§6.1). Excel 1.00 saved a sheet that used A1:B4 as 5
+  rows × 4 columns after CELL.PROTECTION unlocked a blank C4 (`Unlocked Cells` samples), yet Excel's files can carry
+  formatting in their margin; the library grows the table only for values.
 
 ---
 
