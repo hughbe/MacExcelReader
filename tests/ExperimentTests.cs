@@ -2870,12 +2870,16 @@ public class ExperimentTests
     [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel150)]
     [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel100)]
     [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel150)]
+    [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel100)]
+    [InlineData("series-defaults.txt", "Test:DS", "Series Defaults", ExcelVersion.Excel150)]
     public void EdgeArguments_AreWhatExcelGave(string data, string title, string sample, ExcelVersion version)
     {
         // Excel 1.00 and 1.5 ran SORT and EXTRACT on several ranges, EXTRACT with names on two rows or naming no field
         // (#VALUE!), DATA.SERIES over lines starting with text or a blank (left as they are) and TABLE over one row or
-        // column (#VALUE!) and over several ranges (a table in each, in turn, until a single row refuses it), on
-        // Constant Cells. The runner gives what each gave and saves the sheet Excel saved.
+        // column (#VALUE!) and over several ranges (a table in each, in turn, until a single row refuses it), DATA.SERIES
+        // with arguments left out (rows, linear or dates by the first cell's format, days, step 1, whatever came before)
+        // and PASTE.SPECIAL of values after CUT, on Constant Cells. The runner gives what each gave and saves the sheet
+        // Excel saved.
         var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         RunCommandsGivingWhatExcelGave(data, version, Load("Excel 1.00/Constant Cells"), runner =>
         {

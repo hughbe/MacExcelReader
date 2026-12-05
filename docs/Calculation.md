@@ -506,7 +506,9 @@ macro sheet is in `tests/Data/format-commands.txt`):
   or an error landed on leave the target's value, and so does a copied TRUE, FALSE or error, while a copied formula
   still combines (`=1>0` added to 5 is `=5+(1>0)`). Pasting everything takes the copied cells' formats, an empty
   one's included (`Edge Commands`, `Open Commands`, `Last Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
-  pastes blanks too. `CANCEL.COPY()` forgets what was copied.
+  pastes blanks too. After `CUT`, pasting the values or formats leaves the cut cells as they were, as after `COPY`
+  (`Series Defaults`: `PASTE.SPECIAL(3)`); the runner does not paste formulas after `CUT`, which was not tried.
+  `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
   selection, its references relative to the active cell.
@@ -520,7 +522,7 @@ macro sheet is in `tests/Data/format-commands.txt`):
   10). Weekdays count the days and two more for each weekend passed: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then
   Monday 2/6; back, Monday 1/30 then Friday 1/27; from Saturday 2/4/84, Tuesday 2/7. Months and years run a day past
   the month's end on into the next: 1/31/84 by months is 3/2/84, 3/31/84, 5/1/84, 5/31/84, back by months 12/31/83,
-  12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of 0 repeats the date. A line whose first cell is not a number, blank or text, is left as it is and the others go on (`Series And Tables`: P1 holding `x` and R1 blank left, Q and S filled; Excel 1.00 and 1.5).
+  12/1/83, 10/31/83; 2/29/84 by years 3/1/85 and on to 2/29/88. A step of 0 repeats the date. A line whose first cell is not a number, blank or text, is left as it is and the others go on (`Series And Tables`: P1 holding `x` and R1 blank left, Q and S filled; Excel 1.00 and 1.5). Arguments left out are not the last series' but rows, days and a step of 1, and the type is dates when the selection's first cell has a date format, otherwise linear (`4b.07`; `Series Defaults`: after `DATA.SERIES(2,2,1,2)`, `DATA.SERIES()` steps a row by 1, and `DATA.SERIES(2,3)` after months steps days). A protected document gives #VALUE!.
 * `CREATE.NAMES(top, left)` names each column after the text in its top row, for the cells below, and each row after
   its left column's text, for the cells right of it: `Alpha` is `=$P$2`, `Gamma` `=$T$1`. With both, the corner's
   text names everything below and right of it (`Corner2` is `=$Q$7:$R$8`). A label's spaces become underscores

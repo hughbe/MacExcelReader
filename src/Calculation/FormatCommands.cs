@@ -247,7 +247,9 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (cut || source != active.Document)
+        // After CUT it pastes the values or formats as after COPY, leaving the cells cut (`Series Defaults`:
+        // PASTE.SPECIAL(3)); formulas pasted after CUT were not tried.
+        if (cut && part is PastePart.All or PastePart.Formulas || source != active.Document)
         {
             return Operand.Missing;
         }
@@ -340,11 +342,23 @@ internal sealed partial class CommandSession
     private Operand DataSeries(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (inArgument, typeArgument, unitArgument, stepArgument, stopArgument) = arguments;
-        var (unit, direction, type) = (DateUnit.Day, SeriesIn.Rows, SeriesType.Linear);
         if (active is null)
         {
             return Operand.Missing;
         }
+
+        // A protected document gives #VALUE! (4b.07 in 1.00).
+        if (active.Document.State.IsProtected)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        // Left out, the direction is rows, the unit days and the step 1, whatever was used last; the type is dates when
+        // the selection's first cell has a date format and otherwise linear (4b.07 in 1.00; `Series Defaults`: after
+        // DATA.SERIES(2,2,1,2), DATA.SERIES() steps a row by 1).
+        var start = Runner.Selection[0];
+        bool dated = ExcelValueFormatter.IsDateFormat(active.Document.Cells.Find(start.FirstRow, start.FirstColumn)?.NumberFormat ?? 0, active.Document);
+        var (unit, direction, type) = (DateUnit.Day, SeriesIn.Rows, dated ? SeriesType.Date : SeriesType.Linear);
 
         // A code out of range gives #VALUE!, each checked in turn (4b.07 in 1.00; `Command Arguments`: DATA.SERIES(99)).
         if (inArgument.IsGiven() && !TryCode(e, inArgument, SeriesIn.Rows, SeriesIn.Columns, out direction)
@@ -352,12 +366,6 @@ internal sealed partial class CommandSession
             || unitArgument.IsGiven() && !TryCode(e, unitArgument, DateUnit.Day, DateUnit.Year, out unit))
         {
             return Operand.Of(ExcelError.Value);
-        }
-
-        // Left out, the direction and type are the Data Series dialog's last, which the runner does not know.
-        if (!inArgument.IsGiven() || !typeArgument.IsGiven())
-        {
-            return Operand.Missing;
         }
 
         // A table cell in the selection, or an array formula not inside one of its rows, refuses the series with an
