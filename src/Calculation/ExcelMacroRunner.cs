@@ -783,7 +783,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.SelectLastCell or FunctionNumber.NewWindow or FunctionNumber.Full or FunctionNumber.Split or
             FunctionNumber.FreezePanes or FunctionNumber.SetPageBreak or FunctionNumber.RemovePageBreak or
             FunctionNumber.SetPrintArea or FunctionNumber.SetPrintTitles or FunctionNumber.PageSetup or FunctionNumber.PrinterSetup or
-            FunctionNumber.Files or
+            FunctionNumber.Print or FunctionNumber.Files or
             FunctionNumber.Directory or FunctionNumber.UnlockedNext or FunctionNumber.UnlockedPrev or FunctionNumber.GalleryArea or
             FunctionNumber.GalleryBar or FunctionNumber.GalleryColumn or FunctionNumber.GalleryLine or FunctionNumber.GalleryPie or
             FunctionNumber.GalleryScatter or FunctionNumber.Combination or FunctionNumber.MainChartType or
@@ -911,9 +911,29 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.EditDelete or FunctionNumber.Insert:
                 return InsertOrDelete(e, arguments, active, insert: number == FunctionNumber.Insert);
             case FunctionNumber.FormatNumber:
-                return Format(e, arguments, active, (cell, value) => cell.NumberFormat = FormatIndex(active!.Document, value), text: true);
+                return FormatNumber(e, arguments, active);
             case FunctionNumber.Alignment:
-                return Format(e, arguments, active, (cell, value) => cell.Alignment = (ExcelAlignment)((int)value.Number - 1), text: false);
+            {
+                // ALIGNMENT(1 general to 5 fill), taken as a word (07.11 in 1.00): one out of range gives #VALUE!.
+                const int General = 1, Fill = 5;
+                if (active is null || arguments.Length == 0)
+                {
+                    return Operand.Missing;
+                }
+
+                if (!TryWord(e, arguments[0], General, General, Fill, out int alignment))
+                {
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                foreach (var cell in SelectedCells(active.Document))
+                {
+                    cell.Alignment = (ExcelAlignment)(alignment - General);
+                }
+
+                return Operand.Of(true);
+            }
+
             case FunctionNumber.Style:
             {
                 // STYLE(bold, italic).
@@ -1037,6 +1057,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return PageSetup(e, arguments, active);
             case FunctionNumber.PrinterSetup:
                 return PrinterSetup(e, arguments);
+            case FunctionNumber.Print:
+                return Print(e, arguments, active);
             default:
                 return Operand.Missing;
         }
@@ -1312,11 +1334,34 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Operand.Of(true);
     }
 
+    // A number as most commands take one (15.0b in 1.00, 16.0b in 1.5): its floor, held within a word, so −0.5 is −1 and
+    // 40000 is 32767.
+    internal static int ToWord(double number) => number < short.MinValue ? short.MinValue : number >= short.MaxValue ? short.MaxValue : (int)Math.Floor(number);
+
+    // A number taken as a word (ToWord) that must lie from min to max, or the default when left out; false for one out
+    // of range or a value that is not a number.
+    internal static bool TryWord(FormulaEvaluator e, in Operand argument, int missing, int min, int max, out int value)
+    {
+        value = missing;
+        if (!argument.IsGiven())
+        {
+            return true;
+        }
+
+        if (!e.TryNumber(e.ToValue(argument), out double number, out _))
+        {
+            return false;
+        }
+
+        value = ToWord(number);
+        return value >= min && value <= max;
+    }
+
     // The range Excel 1.03 on takes MOVE's coordinates in, x − 1 and y − 1 within a word less one either end, and SIZE's
     // width and height up to.
     private const int MinCoordinate15 = -32765, MaxCoordinate15 = 32767, MaxSize15 = 32766;
 
-    // A coordinate as MOVE and SIZE take it: the default when left out, else a number taken whole, which must lie in
+    // A coordinate as MOVE and SIZE take it: the default when left out, else a number taken as a word, which must lie in
     // the range given (where known).
     private static bool TryWhole(FormulaEvaluator e, in Operand argument, int missing, int? min, int? max, out int value)
     {
@@ -1331,13 +1376,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return false;
         }
 
-        number = Math.Truncate(number);
-        if (number < (min ?? MinCoordinate15) || number > (max ?? MaxCoordinate15))
+        int whole = ToWord(number);
+        if (whole < (min ?? MinCoordinate15) || whole > (max ?? MaxCoordinate15))
         {
             return false;
         }
 
-        value = (int)number;
+        value = whole;
         return true;
     }
 
@@ -1615,13 +1660,18 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     {
         var (typeArgument, _) = arguments;
 
-        if (active is null || arguments.Length == 0 || !e.TryNumber(e.ToValue(typeArgument), out double typeNumber, out _)
-            || (ClearType)(int)typeNumber is not (ClearType.All or ClearType.Formats or ClearType.Formulas) || typeNumber != Math.Truncate(typeNumber))
+        if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        var type = (ClearType)(int)typeNumber;
+        // The type is taken as a word (24.02 in 1.00): CLEAR(2.5) clears formats, CLEAR(0.5) gives #VALUE!.
+        if (!TryWord(e, typeArgument, (int)ClearType.All, (int)ClearType.All, (int)ClearType.Formulas, out int typeNumber))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var type = (ClearType)typeNumber;
         if (type != ClearType.Formats && ChangesPartOfShared(active.Document, Runner.Selection))
         {
             return Operand.Of(ExcelError.Value);
@@ -1754,10 +1804,15 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             rows = !wholeColumns;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
-        else if (shiftArgument.IsGiven() && e.TryNumber(e.ToValue(shiftArgument), out double shift, out _)
-            && shift == Math.Truncate(shift) && (ShiftDirection)(int)shift is ShiftDirection.Sideways or ShiftDirection.Vertically)
+        else if (shiftArgument.IsGiven())
         {
-            rows = (ShiftDirection)(int)shift == ShiftDirection.Vertically;
+            // The direction is taken as a word (4d.07 in 1.00): one out of range gives #VALUE!.
+            if (!TryWord(e, shiftArgument, (int)ShiftDirection.Sideways, (int)ShiftDirection.Sideways, (int)ShiftDirection.Vertically, out int shift))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            rows = (ShiftDirection)shift == ShiftDirection.Vertically;
             (bandFirst, bandLast) = rows ? (range.FirstColumn, range.LastColumn) : (range.FirstRow, range.LastRow);
         }
         else
@@ -1791,25 +1846,18 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return Done(active, outcome);
     }
 
-    // FORMAT.NUMBER(text) and ALIGNMENT(type) on the selection.
-    private Operand Format(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, Action<ExcelCell, ExcelValue> apply, bool text)
+    // FORMAT.NUMBER(format text): the selection's cells take the format, found or added.
+    private Operand FormatNumber(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        var (valueArgument, _) = arguments;
-
-        if (active is null || arguments.Length == 0)
+        if (active is null || arguments.Length == 0 || e.ToValue(arguments[0]) is not { Kind: ExcelValueKind.Text } format)
         {
             return Operand.Missing;
         }
 
-        var value = e.ToValue(valueArgument);
-        if (text ? value.Kind != ExcelValueKind.Text : !e.TryNumber(value, out double number, out _) || number is < 1 or > 5)
-        {
-            return Operand.Missing;
-        }
-
+        int index = FormatIndex(active.Document, format);
         foreach (var cell in SelectedCells(active.Document))
         {
-            apply(cell, value.Kind == ExcelValueKind.Text ? value : ExcelValue.FromNumber(Math.Truncate(value.Kind == ExcelValueKind.Number ? value.Number : 0)));
+            cell.NumberFormat = index;
         }
 
         return Operand.Of(true);

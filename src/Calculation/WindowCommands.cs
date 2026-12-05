@@ -547,7 +547,7 @@ internal sealed partial class CommandSession
             return Operand.Of(error);
         }
 
-        count = Math.Truncate(count);
+        count = ToWord(count);
         if (Math.Abs(count) > MaxScrollCount)
         {
             return Operand.Of(ExcelError.Value);

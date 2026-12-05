@@ -280,7 +280,7 @@ public class MacroRunnerTests
     [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {
-        var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=PRINT()", "=FORMULA(\"after\")", "=RETURN()");
+        var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=UNDO()", "=FORMULA(\"after\")", "=RETURN()");
         Assert.False(runner.Run("Go"));
         Assert.Equal("before", sheet.Cells["B1"].Value.ToString());
     }

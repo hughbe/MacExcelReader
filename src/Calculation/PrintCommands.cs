@@ -252,7 +252,7 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// PRINTER.SETUP(type, port, baud) (51.03 in 1.00): the printer, 1 Macintosh or 2 TTY, and for a TTY printer its
-    /// port, 1 printer or 2 modem, and baud rate, 1 to 6 for 300 to 9600. Each is a number taken whole, the one chosen
+    /// port, 1 printer or 2 modem, and baud rate, 1 to 6 for 300 to 9600. Each is a number taken as a word, the one chosen
     /// when left out; with a Macintosh printer the port and baud rate are not looked at, though each given must still be
     /// a number. One out of its range is #VALUE! and changes nothing (`Printer Setup`).
     /// </summary>
@@ -300,9 +300,66 @@ internal sealed partial class CommandSession
                 return false;
             }
 
-            number = Math.Truncate(number);
-            choice = number >= 1 && number <= count ? (int)number - 1 : null;
+            int whole = ToWord(number);
+            choice = whole >= 1 && whole <= count ? whole - 1 : null;
             return true;
         }
+    }
+
+    /// <summary>
+    /// PRINT(range, from, to, copies, feed) (51.07 in 1.00): range 1 all pages or 2 from page to page (1 and 9999 when
+    /// left out, to not before from), up to 32767 copies, and feed 1 or 2, each a number taken as a word; from and to
+    /// are looked at only for a range of pages. Excel 1.5 (58.07) takes PRINT(range, from, to, copies, draft, preview,
+    /// what, color, feed): a logical fifth argument is passed over (a number there is the feed, as in 1.00), the
+    /// preview and color are logical values, and what is not looked at. One out of range gives #VALUE!. Printing gives a
+    /// document without Page Setup's settings the defaults, as PAGE.SETUP does, and TRUE (`Print Commands`). The runner
+    /// prints nothing, and does not carry out a print preview or printing a chart.
+    /// </summary>
+    private Operand Print(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        const int AllPages = 1, PageRange = 2, FirstPage = 1, LastPage = 9999, MostPages = short.MaxValue, Feeds = 2;
+        var (rangeArgument, fromArgument, toArgument, copiesArgument, feedOrDraftArgument, previewArgument, _, _, feedArgument) = arguments;
+        foreach (var argument in arguments)
+        {
+            if (argument.IsGiven() && !e.TryNumber(e.ToValue(argument), out _, out _))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+        }
+
+        if (!TryWord(e, rangeArgument, AllPages, AllPages, PageRange, out int range))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (range == PageRange && (!TryWord(e, fromArgument, FirstPage, 0, MostPages, out int from)
+            || !TryWord(e, toArgument, LastPage, 0, MostPages, out int to) || to < from))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        bool feedIsDraft = Runner.Version >= ExcelVersion.Excel150 && e.ToValue(feedOrDraftArgument).Kind == ExcelValueKind.Boolean;
+        if (!TryWord(e, copiesArgument, 1, 0, MostPages, out _)
+            || !feedIsDraft && !TryWord(e, feedOrDraftArgument, 1, 1, Feeds, out _)
+            || !TryWord(e, feedArgument, 1, 1, Feeds, out _))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool preview, out _) && preview)
+        {
+            return Operand.Missing;
+        }
+
+        var document = active.Document;
+        if (document.PrintSetup is null)
+        {
+            var setup = ExcelPrintSetup.CreateDefault();
+            setup.UpdatePrintableArea();
+            document.PrintSetup = setup;
+            Runner.Changed.Add(document);
+        }
+
+        return Operand.Of(true);
     }
 }

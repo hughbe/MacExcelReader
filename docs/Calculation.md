@@ -336,6 +336,13 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   italic) and keeps the values, and `CLEAR(3)` clears its formulas and values and keeps the formats.
   `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
+* A command takes most of its numbers as a word, through one routine (`15.0b` and `13.0f` in 1.00): the number's
+  floor, held within −32768 to 32767, then checked against the command's range, the setting kept when the argument is
+  left out. So `ALIGNMENT(1.5)` is `ALIGNMENT(1)` and `CLEAR(2.5)` `CLEAR(2)`, `CLEAR(0.5)` and `PRINT(2,-0.5)` give
+  #VALUE! (−0.5 is −1), and `PRINT(1,1,1,32768)` prints 32767 copies. ALIGNMENT, CLEAR, NEW, FONT's size,
+  PASTE.SPECIAL, SORT, DATA.SERIES, CALCULATION, INSERT and EDIT.DELETE's direction, FORMULA.FIND, SAVE.AS's type,
+  the scroll commands, MOVE, SIZE, COPY.CHART, ALERT, PRINT and PRINTER.SETUP take them so, in 1.00 and 1.5 alike
+  (`Word Arguments`); a number out of range gives #VALUE! and changes nothing.
 * A command given an error where the function table's argument type takes none (spec §15.3) gives #VALUE!, whatever
   the error, and is not carried out (`Error Arguments`: every command the runner carries out, given `#N/A`, `NA()` or
   `#DIV/0!`, in Excel 1.00 and 1.5). LINKS, FILES and DIRECTORY, which only read, give the error back as worksheet
@@ -412,8 +419,9 @@ learns what is open from `ExcelMacroRunner.Windows`):
   * An answer the type cannot take (`abc` for type 1) brings up "Number is invalid" and is asked for again.
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
   1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
-  x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken whole
-  (`MOVE(2.7,3.9)` is `MOVE(2,3)`), an argument left out keeps what the window has, and text gives #VALUE!. Then:
+  x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken as a word
+  (below: `MOVE(2.7,3.9)` is `MOVE(2,3)`, `MOVE(-0.5,60)` is `MOVE(-1,60)`, and in 1.5 `MOVE(40000,60)` is
+  `MOVE(32767,60)`, `Word Arguments`), an argument left out keeps what the window has, and text gives #VALUE!. Then:
 
   | | Excel 1.00 and 1.01 | Excel 1.03 on |
   |---|---|---|
@@ -745,7 +753,8 @@ when carried out.
 * `SHOW.CLIPBOARD()` brings up the Clipboard's window (`68.00` in 1.00). It is not a document, so WINDOWS() leaves it
   out, and the next CLOSE closes it, the document behind in front again.
 * `VLINE(rows)` and `HLINE(columns)` scroll by that many rows or columns, down or right for a positive count, the
-  fraction cut off (`VLINE(0.6)` does nothing, `HLINE(1.5)` scrolls one); `VPAGE(pages)` and `HPAGE(pages)` scroll
+  count taken as a word (`VLINE(0.6)` does nothing, `HLINE(1.5)` scrolls one and `VLINE(-0.5)` one back,
+  `Word Arguments`); `VPAGE(pages)` and `HPAGE(pages)` scroll
   page by page (`18.06`, `18.07`, `18.04` and `18.05` in 1.00). A count beyond ±16,384 is #VALUE! (`15.0b`). A page
   down or up is the rows the pane shows whole (19): ⌊(*height* − *row height* + 1) ÷ *row height*⌋ below the heading
   row, ⌊*height* ÷ *row height*⌋ in a pane without one, which leaves out a last row whose bottom line alone is cut off
@@ -875,6 +884,13 @@ case but for the printer driver's version in a new print record, docs/Display.md
   printer an out-of-range port or baud rate is not refused, though text that is not a number still is. One out of its
   range gives #VALUE! and changes nothing; otherwise TRUE. A Macintosh printer keeps the TTY port and baud rate chosen
   before. Excel 1.5 gives the same for every call (`Printer Setup`).
+* `PRINT(range, from, to, copies, feed)` (`51.07`) prints the active document: range 1 every page or 2 the pages from
+  `from` to `to` (1 and 9999 when left out, 0 to 32767, `to` not before `from`), 0 to 32767 copies, and feed 1 or 2;
+  `from` and `to` are looked at only for a range of pages, though each argument given must be a number. One out of
+  range gives #VALUE!. Excel 1.5 (`58.07`) takes `PRINT(range, from, to, copies, draft, preview, what, color, feed)`:
+  a logical fifth argument is passed over and a number there is the feed, as in 1.00; the preview and color are
+  logical values, `what` is not looked at, and the ninth is the feed again. Printing gives a document without a print
+  record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`).
 
 The runner carries out NEW.WINDOW, FULL and MESSAGE given the screen's size (`Mac.ScreenWidth` and
 `Mac.ScreenHeight`, the workspace's height as GET.WORKSPACE(14) gives it with no message showing, the screen's less
@@ -1179,6 +1195,7 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* Excel 1.5's DIALOG.BOX, and the command not above, PRINT. A function macro that uses one keeps
-  its saved result, and `ExcelMacroRunner.Run` returns false at it.
+* Excel 1.5's DIALOG.BOX. A function macro that uses it keeps
+  its saved result, and `ExcelMacroRunner.Run` returns false at it. The runner does not print: PRINT gives what Excel
+  gives without printing, and does not carry out a print preview or printing a chart.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).

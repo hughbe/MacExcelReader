@@ -122,11 +122,22 @@ internal sealed partial class CommandSession
     // by the Mac's screen width. A font the library has no metrics for is not carried out.
     private Operand Font(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
+        // The size, from 4 to 127 points, is taken as a word (07.19 in 1.00): FONT("Geneva", 10.5) is 10 points, and one
+        // out of range gives #VALUE!.
+        const int SmallestSize = 4, LargestSize = 127;
         var (nameArgument, sizeArgument) = arguments;
-        if (active is null || arguments.Length < 2
-            || !FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font
-            || !e.TryNumber(e.ToValue(sizeArgument), out double size, out _) || size != Math.Truncate(size)
-            || !active.Document.State.SetStandardFont(font, (int)size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
+        if (active is null || arguments.Length < 2)
+        {
+            return Operand.Missing;
+        }
+
+        if (!TryWord(e, sizeArgument, active.Document.State.StandardFontSize, SmallestSize, LargestSize, out int size))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!FormulaEvaluator.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font
+            || !active.Document.State.SetStandardFont(font, size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
         {
             return Operand.Missing;
         }
@@ -587,23 +598,24 @@ internal sealed partial class CommandSession
         {
             case FunctionNumber.Calculation:
             {
-                if (!TryCode(e, first, 1, 3, out int type))
+                // CALCULATION(1 automatic, 2 automatic except tables or 3 manual, iteration, maximum iterations from 1 to
+                // 32767, maximum change), the type and count taken as words (27.07 in 1.00): one out of range gives #VALUE!.
+                const int Automatic = 1, ExceptTables = 2, Manual = 3;
+                int current = active.Document.State.CalculationMode switch
                 {
-                    return Operand.Missing;
+                    ExcelCalculationMode.Automatic => Automatic,
+                    ExcelCalculationMode.AutomaticExceptTables => ExceptTables,
+                    _ => Manual,
+                };
+                if (!TryWord(e, first, current, Automatic, Manual, out int type)
+                    || !TryWord(e, third, active.Document.State.MaxIterations, 1, short.MaxValue, out int maxIterations))
+                {
+                    return Operand.Of(ExcelError.Value);
                 }
 
-                var mode = type switch { 1 => ExcelCalculationMode.Automatic, 2 => ExcelCalculationMode.AutomaticExceptTables, _ => ExcelCalculationMode.Manual };
+                var mode = type switch { Automatic => ExcelCalculationMode.Automatic, ExceptTables => ExcelCalculationMode.AutomaticExceptTables, _ => ExcelCalculationMode.Manual };
                 bool? iteration = Logical(e, second);
-                double? maxIterations = null, maxChange = null;
-                if (third.IsGiven())
-                {
-                    if (!e.TryNumber(e.ToValue(third), out double count, out _) || count is < 1 or > short.MaxValue)
-                    {
-                        return Operand.Missing;
-                    }
-
-                    maxIterations = Math.Truncate(count);
-                }
+                double? maxChange = null;
 
                 if (fourth.IsGiven())
                 {
@@ -619,7 +631,7 @@ internal sealed partial class CommandSession
                 {
                     state.CalculationMode = mode;
                     state.Iteration = iteration ?? state.Iteration;
-                    state.MaxIterations = (ushort)(maxIterations ?? state.MaxIterations);
+                    state.MaxIterations = (ushort)maxIterations;
                     state.MaxChange = maxChange ?? state.MaxChange;
                 };
                 break;
@@ -699,7 +711,7 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
-    // A whole-number code from first to last, as an enum.
+    // A code from first to last, taken as a word, as an enum.
     private static bool TryCode<T>(FormulaEvaluator e, in Operand argument, T first, T last, out T code) where T : struct, Enum
     {
         code = first;
@@ -712,16 +724,10 @@ internal sealed partial class CommandSession
         return true;
     }
 
+    // A code from first to last, given and taken as a word (15.0b in 1.00): 1.5 is 1, and 0.5 is out of range.
     private static bool TryCode(FormulaEvaluator e, in Operand argument, int first, int last, out int code)
     {
         code = 0;
-        if (!argument.IsGiven() || !e.TryNumber(e.ToValue(argument), out double number, out _)
-            || number != Math.Truncate(number) || number < first || number > last)
-        {
-            return false;
-        }
-
-        code = (int)number;
-        return true;
+        return argument.IsGiven() && TryWord(e, argument, first, first, last, out code);
     }
 }

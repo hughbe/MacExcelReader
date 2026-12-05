@@ -2556,21 +2556,7 @@ public class ExperimentTests
         Assert.Equal(
             (theirs.HasPrintArea, theirs.PrintAreaIsOneRange, theirs.PrintAreaRange, theirs.PrintTitleColumnsWidth, theirs.PrintTitleRowCount),
             (ours.HasPrintArea, ours.PrintAreaIsOneRange, ours.PrintAreaRange, ours.PrintTitleColumnsWidth, ours.PrintTitleRowCount));
-        Assert.Equal(excel.PrintSetup is null, sheet.PrintSetup is null);
-        if (excel.PrintSetup is { } expected && sheet.PrintSetup is { } actual)
-        {
-            // Page Setup's default print record comes from the printer driver, whose version leads it: 2 for the
-            // ImageWriter driver of 1.00's System, 3 for the one 1.5 ran under.
-            int version = is15 ? sizeof(ushort) : 0;
-            Assert.Equal(Convert.ToHexString(expected.PrintRecord[version..]), Convert.ToHexString(actual.PrintRecord[version..]));
-            Assert.Equal(
-                (expected.Header, expected.Footer, expected.PrinterMessage, expected.LeftMargin, expected.RightMargin, expected.TopMargin, expected.BottomMargin),
-                (actual.Header, actual.Footer, actual.PrinterMessage, actual.LeftMargin, actual.RightMargin, actual.TopMargin, actual.BottomMargin));
-            Assert.Equal(
-                (expected.PrintHeadings, expected.PrintGridlines, expected.PrintableArea, expected.TtyLeftMargin, expected.TtyPrintWidth, expected.TtyTopMargin, expected.TtyPrintLength),
-                (actual.PrintHeadings, actual.PrintGridlines, actual.PrintableArea, actual.TtyLeftMargin, actual.TtyPrintWidth, actual.TtyTopMargin, actual.TtyPrintLength));
-        }
-
+        AssertSamePrintSetup(excel.PrintSetup, sheet.PrintSetup, is15);
         AssertSameCells(excel, sheet);
         for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
         {
@@ -2740,9 +2726,47 @@ public class ExperimentTests
         Assert.Equal(original.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)), saved.Cells.NonEmptyCells.Select(c => (c.Address, c.Value)));
     }
 
-    // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a function the release does not have), on
-    // the sheet given or a new one, checking the runner gives the same.
-    private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null)
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void PrintArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver ran PRINT on Constant Cells with arguments in and out of range, fractions, text,
+        // errors, and 1.5's later arguments (tests/Data/print-arguments.txt): the runner gives what each gave, and the
+        // sheet gains the print setup Excel saved ("Print Arguments"), Page Setup's defaults.
+        var runner = RunCommandsGivingWhatExcelGave("print-arguments.txt", version, Load("Excel 1.00/Constant Cells"));
+        var saved = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Print Arguments" : "Excel 1.5/Print Arguments");
+        AssertSamePrintSetup(saved.PrintSetup, runner.ActiveDocument!.PrintSetup, version == ExcelVersion.Excel150);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void WordArguments_AreWhatExcelGave(ExcelVersion version)
+    {
+        // Excel 1.00's and 1.5's Driver gave the commands that take a number as a word fractions, negative fractions and
+        // numbers past a word on Constant Cells (tests/Data/word-arguments.txt): each takes the floor, held within a
+        // word, so ALIGNMENT(1.5) is 1, VLINE(-0.5) scrolls up a row and MOVE(40000, y) in 1.5 is MOVE(32767, y). The
+        // runner gives what each gave and saves the sheet Excel saved ("Word Arguments").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        RunCommandsGivingWhatExcelGave("word-arguments.txt", version, Load("Excel 1.00/Constant Cells"), runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            runner.Windows.AddRange(["Test:FL", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load(version == ExcelVersion.Excel100 ? "Excel 1.00/Word Arguments" : "Excel 1.5/Word Arguments");
+        var ours = ExcelDocument.Read(disk["Test:FL1"]);
+        AssertSameCells(excel, ours);
+        var (theirs, mine) = (excel.Windows[0], ours.Windows[0]);
+        Assert.Equal((theirs.Top, theirs.Left, theirs.Bottom, theirs.Right, theirs.TopRow, theirs.LeftColumn, theirs.BottomRow, theirs.RightColumn),
+            (mine.Top, mine.Left, mine.Bottom, mine.Right, mine.TopRow, mine.LeftColumn, mine.BottomRow, mine.RightColumn));
+    }
+
+    // Runs a file of commands, each with what Excel 1.00 and 1.5 gave ("-" for a command the release did not run), on the
+    // sheet given or a new one, checking the runner gives the same.
+    private static ExcelMacroRunner RunCommandsGivingWhatExcelGave(string data, ExcelVersion version, ExcelDocument? sheet = null, Action<ExcelMacroRunner>? setUp = null)
     {
         int column = version == ExcelVersion.Excel100 ? 1 : 2;
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", data)).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Where(l => l[column] != "-").ToArray();
@@ -2757,6 +2781,7 @@ public class ExperimentTests
 
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet ?? ExcelDocument.CreateWorksheet() };
+        setUp?.Invoke(runner);
         bool ran = runner.Run("Go");
         for (int i = 0; i < lines.Length; i++)
         {
@@ -3939,6 +3964,25 @@ public class ExperimentTests
         => cell is null || (!cell.HasValue && cell.NumberFormat == 0 && !cell.Bold && !cell.Italic && cell.Alignment == ExcelAlignment.General)
             ? string.Empty
             : $"{cell.Formula?.ToText(document)}|{cell.Type}|{cell.Value}|{cell.NumberFormat}|{cell.Bold}|{cell.Italic}|{cell.Alignment}";
+
+    // A print setup the runner made against Excel's save of it, the driver's version leading the print record aside.
+    private static void AssertSamePrintSetup(ExcelPrintSetup? excel, ExcelPrintSetup? ours, bool is15)
+    {
+        Assert.Equal(excel is null, ours is null);
+        if (excel is { } expected && ours is { } actual)
+        {
+            // Page Setup's default print record comes from the printer driver, whose version leads it: 2 for the
+            // ImageWriter driver of 1.00's System, 3 for the one 1.5 ran under.
+            int version = is15 ? sizeof(ushort) : 0;
+            Assert.Equal(Convert.ToHexString(expected.PrintRecord[version..]), Convert.ToHexString(actual.PrintRecord[version..]));
+            Assert.Equal(
+                (expected.Header, expected.Footer, expected.PrinterMessage, expected.LeftMargin, expected.RightMargin, expected.TopMargin, expected.BottomMargin),
+                (actual.Header, actual.Footer, actual.PrinterMessage, actual.LeftMargin, actual.RightMargin, actual.TopMargin, actual.BottomMargin));
+            Assert.Equal(
+                (expected.PrintHeadings, expected.PrintGridlines, expected.PrintableArea, expected.TtyLeftMargin, expected.TtyPrintWidth, expected.TtyTopMargin, expected.TtyPrintLength),
+                (actual.PrintHeadings, actual.PrintGridlines, actual.PrintableArea, actual.TtyLeftMargin, actual.TtyPrintWidth, actual.TtyTopMargin, actual.TtyPrintLength));
+        }
+    }
 
     private static void AssertSameCells(ExcelDocument excel, ExcelDocument ours, Func<int, int, bool>? skip = null)
     {
