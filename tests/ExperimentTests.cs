@@ -2616,6 +2616,60 @@ public class ExperimentTests
         Assert.Equal(excel.Windows[0].Selection, runner.Selection);
         Assert.Equal((excel.Windows[0].ActiveRow, excel.Windows[0].ActiveColumn), ((ushort)runner.ActiveCell.Row, (byte)runner.ActiveCell.Column));
         AssertSameCells(excel, sheet);
+
+        // A blank cell unlocked beyond the cells in use takes its row and column in, with the margin after them.
+        using var stream = new MemoryStream();
+        sheet.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
+    }
+
+    public static TheoryData<string> UnionGrowthCases()
+        => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "union-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(UnionGrowthCases))]
+    public void UnionGrowth_IsWhatExcelSaved(string name)
+    {
+        // Excel 1.00, 1.03, 1.04 and 1.5 ran unions, intersections and ranges of the active sheet's cells in a macro,
+        // through SELECT, AREAS, ROWS, COUNT and SUM, and the same in formulas entered on the sheet
+        // (tests/Data/union-growth.txt). Each gives what Excel's gave, and the sheet is saved with Excel's table: 1.00 to
+        // 1.04 take a union's or intersection's areas into the cells in use, 1.5 does not.
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "union-growth.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).Single(l => l[0] == name);
+        var (release, version) = fields[1] switch
+        {
+            "1.03" => ("1.03", ExcelVersion.Excel103),
+            "1.04" => ("1.04", ExcelVersion.Excel104),
+            "1.5" => ("1.5", ExcelVersion.Excel150),
+            _ => ("1.00", ExcelVersion.Excel100),
+        };
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        int count = (fields.Length - 2) / 2;
+        for (int i = 0; i < count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(fields[2 + 2 * i], macros));
+        }
+
+        macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", version == ExcelVersion.Excel150 ? "Blank 1.5 Input" : "Format Blank Input")));
+        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        for (int i = 0; i < count; i++)
+        {
+            Assert.Equal($"{fields[2 + 2 * i]} {fields[3 + 2 * i]}", $"{fields[2 + 2 * i]} {runner.GetMacroValue(new ExcelCellAddress(i, 0))}");
+        }
+
+        var excel = Load($"Excel {release}/Union Growth/{name}");
+        Assert.Equal(excel.Windows[0].Selection, runner.Selection);
+        AssertSameCells(excel, sheet);
+        using var stream = new MemoryStream();
+        sheet.Write(stream);
+        var saved = ExcelDocument.Read(stream.ToArray());
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (saved.Cells.RowCount, saved.Cells.ColumnCount));
     }
 
     public static TheoryData<string, string> UncompilableTextCases()

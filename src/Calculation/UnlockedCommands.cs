@@ -1,5 +1,3 @@
-using MacExcelReader.Internal;
-
 namespace MacExcelReader;
 
 /// <summary>
@@ -51,7 +49,8 @@ internal sealed partial class CommandSession
         if (locking)
         {
             // The cell and its range are kept within the cells in use; one cell stands for all of them.
-            (rows, columns) = CellsInUse(document);
+            document.UpdateExtent();
+            (rows, columns) = (state.GridRows, state.GridColumns);
             (row, column) = (Math.Min(rows, row), Math.Min(columns, column));
             area = single
                 ? new ExcelRange(0, 0, Math.Max(row, rows - 1), Math.Max(column, columns - 1))
@@ -107,32 +106,4 @@ internal sealed partial class CommandSession
         ExcelRange Within(ExcelRange range) => new(
             Math.Min(rows, range.FirstRow), Math.Min(columns, range.FirstColumn), Math.Min(rows, range.LastRow), Math.Min(columns, range.LastColumn));
     }
-
-    /// <summary>
-    /// The rows and columns of cells Excel has in use (spec §6.1): those the document was read with, and any cell
-    /// since given a value or formatting, a blank one unlocked included (`Unlocked Cells`: unlocking C4 on a sheet that
-    /// used A1:B4 takes in column C).
-    /// </summary>
-    private static (int Rows, int Columns) CellsInUse(ExcelDocument document)
-    {
-        var (state, cells) = (document.State, document.Cells);
-        int rows = state.GridRows, columns = state.GridColumns;
-        for (int row = 0; row < cells.RowCount; row++)
-        {
-            for (int column = 0; column < cells.ColumnCount; column++)
-            {
-                cells.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
-                if ((word0, word1, word2) != (0, 0, BlankWord2))
-                {
-                    rows = Math.Max(rows, row + 1);
-                    columns = Math.Max(columns, column + 1);
-                }
-            }
-        }
-
-        return (rows, columns);
-    }
-
-    /// <summary>A blank cell's third word as Excel makes it: locked, and nothing else (spec §9).</summary>
-    private const ushort BlankWord2 = 1 << CellWords.LockedBit;
 }

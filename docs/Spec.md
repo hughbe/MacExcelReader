@@ -504,6 +504,20 @@ the last row and the last column (`Open Refused`: the formula list's first part,
 holding `=IV16384` or `=$IV$16384`), and so does FORMULA for a formula referring to `IU16382`
 (`Name Relative Off`).
 
+Formatting grows the table too. The format commands (number format, alignment, font style, borders and cell
+protection) first take each range of the selection into the rows and columns in use, then format the cells of each
+range within them and the margin after them. A range of whole columns adds no rows and one of whole rows no columns,
+so formatting whole rows or columns formats the margin's cells of them as well, which is how Excel's files come to
+carry formatting in their margin. Excel 1.00 saved a sheet that used A1:B4 as 5 rows × 4 columns after unlocking a
+blank C4, and as 11 × 6 after unlocking a blank E10 (`Unlocked Cells`).
+
+In Excel 1.00 to 1.04, so does a union or intersection that a macro works out on a worksheet: the table grows to
+take in the areas it gives, by the same rule. `=AREAS((!A1:A2,!E1:E2))` in a macro leaves the active sheet's table
+6 columns wide, and `=AREAS(!A1:C1 !B1:E1)`, whose areas are B1:C1, 4; `=SELECT((!A1,!10:10),!A1)` adds rows to
+row 10 and no columns, and `=SELECT((!A1,!D:D),!A1)` columns to D and no rows. A single range does not count:
+`=SELECT(!C1:C2)` and `=SUM(!A1:H1)` leave the table as it is, as does selecting a range anywhere. Excel 1.5 grows
+the table for none of these (`Union Growth`, in each release).
+
 ### 6.2 Password hash
 
 A protected document stores a 16-bit hash of its password, not the password, in state word `0x242`. The
@@ -2508,9 +2522,6 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 None of these affects reading the samples or writing valid files.
 
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
-* When formatting a blank cell takes it into the cells in use (§6.1). Excel 1.00 saved a sheet that used A1:B4 as 5
-  rows × 4 columns after CELL.PROTECTION unlocked a blank C4 (`Unlocked Cells` samples), yet Excel's files can carry
-  formatting in their margin; the library grows the table only for values.
 
 ---
 

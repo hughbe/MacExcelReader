@@ -1681,9 +1681,10 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private static bool? Logical(FormulaEvaluator e, in Operand argument)
         => argument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(argument), out bool value, out _) ? value : null;
 
+    // The cells a format command (FORMAT.NUMBER, ALIGNMENT, STYLE, BORDER, CELL.PROTECTION) reaches.
     private IEnumerable<ExcelCell> SelectedCells(ExcelDocument document)
     {
-        foreach (var range in Runner.Selection)
+        foreach (var range in FormatRanges(document))
         {
             for (int row = range.FirstRow; row <= range.LastRow; row++)
             {
@@ -1693,6 +1694,22 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 }
             }
         }
+    }
+
+    // The selection's ranges as the format commands reach them (03.12 and 24.08 in 1.00): the cells in use (spec §6.1)
+    // first grown to take each in, a range of whole columns adding no rows and one of whole rows no columns, then each
+    // kept to the cells in use and the blank margin after them, which a whole row or column formats too
+    // (`Unlocked Cells`: unlocking a blank C4 takes column C in).
+    internal List<ExcelRange> FormatRanges(ExcelDocument document)
+    {
+        var (rows, columns) = document.GrowCellsInUse([.. Runner.Selection]);
+        var ranges = new List<ExcelRange>(Runner.Selection.Count);
+        foreach (var range in Runner.Selection)
+        {
+            ranges.Add(new ExcelRange(range.FirstRow, range.FirstColumn, Math.Min(range.LastRow, rows), Math.Min(range.LastColumn, columns)));
+        }
+
+        return ranges;
     }
 
     private static ExcelDefinedName? FindName(ExcelDocument document, string text)

@@ -1715,6 +1715,32 @@ internal sealed class FormulaEvaluator
             0x11 => Operand.Of(Bounds(left, right)),
             _ => Intersection(left, right),
         };
+
+        if (code != 0x11)
+        {
+            GrowToUnion(_stack[_count - 1]);
+        }
+    }
+
+    // Excel 1.00 to 1.04 grow a worksheet's cells in use (spec §6.1) to take in the areas a union or intersection in a
+    // macro gives on it, as the format commands do: `=AREAS((!A1:A2,!E1:E2))` takes columns C to E in, and so does
+    // SELECT of a union, which a single range does not (`Union Growth`). Excel 1.5 grows nothing.
+    private void GrowToUnion(in Operand result)
+    {
+        if (Version >= ExcelVersion.Excel150 || result.Kind != OperandKind.Reference
+            || Current.Document.Kind != ExcelDocumentKind.MacroSheet)
+        {
+            return;
+        }
+
+        for (int i = 0; i < result.AreaCount; i++)
+        {
+            var area = result.GetArea(i);
+            if (area.Source?.Document is { Kind: ExcelDocumentKind.Worksheet } sheet)
+            {
+                sheet.GrowCellsInUse([new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn)]);
+            }
+        }
     }
 
     private static Operand Union(in Operand left, in Operand right)

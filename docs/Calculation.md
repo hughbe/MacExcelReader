@@ -306,7 +306,9 @@ documents. `!A1` references in the macro are to the active document. Checked in 
 its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Command Macros Input`):
 
 * `SELECT(cells, active cell)` selects cells on the active document; the active cell is the first of the selection
-  unless given. `ACTIVE.CELL()` and `SELECTION()` are references to them.
+  unless given. `ACTIVE.CELL()` and `SELECTION()` are references to them. In Excel 1.00 to 1.04 a union or
+  intersection a macro works out on a worksheet, in SELECT or any other function, grows the sheet's cells in use to
+  its areas, which a single range does not; Excel 1.5 does not (spec §6.1, `Union Growth`).
 * `FORMULA(value)` enters into the active cell only, whatever the selection. Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
@@ -419,6 +421,10 @@ macro sheet is in `tests/Data/format-commands.txt`):
   Commands`). Outline sets the outside edges even where they are given FALSE, which clears the inside ones: D2:E3
   with every edge, then `BORDER(TRUE,FALSE,FALSE,FALSE,FALSE)`, keeps only its outline (`Last Commands`).
   `CELL.PROTECTION(locked, hidden)` sets the two flags, one left out staying as it was.
+* The format commands (FORMAT.NUMBER, ALIGNMENT, STYLE, BORDER and CELL.PROTECTION) first grow the cells in use to
+  take in the selection, then format each range within them and the margin after them (spec §6.1; the range walker
+  `03.12` growing the table through `24.08` and `03.15` in 1.00). Unlocking a blank C4 on a sheet using A1:B4 takes
+  column C in (`Unlocked Cells`).
 * `FONT(name, size)` sets the standard font, the metrics Excel caches from it and every column's width rescaled to
   it, as spec §6 (`0x042`, `0x244`–`0x254`) describes (`07.1a` and `09.1c` in 1.00). Twelve fonts and sizes were
   checked, sizes the System scales among them (the `Fonts` samples: Geneva 5 to 28, New York 6 to 14, Monaco 9 to 18,
@@ -1084,3 +1090,5 @@ What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-dif
   not above: PRINT and PRINTER.SETUP, the chart commands, and of the window commands MOVE and SIZE of a chart: a
   function macro that uses one keeps its saved result, and `ExcelMacroRunner.Run` returns false at it.
 * The print-title width with a TTY printer chosen, which Excel 1.00 counts in characters (`51.27`).
+* Whether a union worked out on another document grows it in any case other than a macro's on a worksheet (spec
+  §6.1): a worksheet formula's union of another worksheet's cells, or a macro's of its own macro sheet's.

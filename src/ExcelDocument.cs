@@ -882,6 +882,25 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Grows the cells in use (spec §6.1) to take in each area, with the blank margin after them, as Excel's grid-sizing
+    /// does for the format commands and Excel 1.00–1.04's unions in macros: an area running to the last row adds no rows
+    /// and one running to the last column no columns. Returns the rows and columns now in use.
+    /// </summary>
+    internal (int Rows, int Columns) GrowCellsInUse(ReadOnlySpan<ExcelRange> ranges)
+    {
+        UpdateExtent();
+        int rows = State.GridRows, columns = State.GridColumns;
+        foreach (var range in ranges)
+        {
+            rows = Math.Max(rows, range.LastRow == ExcelCellGrid.MaxRows - 1 ? range.FirstRow : range.LastRow + 1);
+            columns = Math.Max(columns, range.LastColumn == ExcelCellGrid.MaxColumns - 1 ? range.FirstColumn : range.LastColumn + 1);
+        }
+
+        Cells.Grow(rows + 1, columns + 1);
+        return (rows, columns);
+    }
+
+    /// <summary>
     /// Sets the grid-size words (spec §6.1) from the cells, as Save and the SYLK export need them.
     /// </summary>
     internal void UpdateExtent()

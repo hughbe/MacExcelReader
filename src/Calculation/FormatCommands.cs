@@ -76,17 +76,20 @@ internal sealed partial class CommandSession
         bool outline = Logical(e, outlineArgument) ?? false;
         bool? left = Logical(e, leftArgument), right = Logical(e, rightArgument), top = Logical(e, topArgument), bottom = Logical(e, bottomArgument);
         var document = active.Document;
-        foreach (var range in Runner.Selection)
+        var ranges = FormatRanges(document);
+        for (int i = 0; i < ranges.Count; i++)
         {
+            // The outline is the selected range's, beyond the cells it reaches.
+            var (range, selected) = (ranges[i], Runner.Selection[i]);
             for (int row = range.FirstRow; row <= range.LastRow; row++)
             {
                 for (int column = range.FirstColumn; column <= range.LastColumn; column++)
                 {
                     var cell = document.Cells[row, column];
-                    cell.LeftBorder = (left ?? cell.LeftBorder) || outline && column == range.FirstColumn;
-                    cell.RightBorder = (right ?? cell.RightBorder) || outline && column == range.LastColumn;
-                    cell.TopBorder = (top ?? cell.TopBorder) || outline && row == range.FirstRow;
-                    cell.BottomBorder = (bottom ?? cell.BottomBorder) || outline && row == range.LastRow;
+                    cell.LeftBorder = (left ?? cell.LeftBorder) || outline && column == selected.FirstColumn;
+                    cell.RightBorder = (right ?? cell.RightBorder) || outline && column == selected.LastColumn;
+                    cell.TopBorder = (top ?? cell.TopBorder) || outline && row == selected.FirstRow;
+                    cell.BottomBorder = (bottom ?? cell.BottomBorder) || outline && row == selected.LastRow;
                 }
             }
         }
