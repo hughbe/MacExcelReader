@@ -951,8 +951,13 @@ pixel a dot). Pie slices, areas and other polygons are drawn but not recorded.
 **The page** (`51.34`). Printing a chart prints each copy on a page of its own, whatever pages PRINT asks for: the
 header, then the chart in its rectangle, then the footer, each band drawn as a sheet's are ("Printing and Print
 Preview", above) but in the application font at its default size, Geneva 12, which Excel sets before each. Page
-Setup's defaults (`51.16`) give a chart the header `&f` and footer `Page &p`, and the page number is 1 on every copy
-(`ChartRenderer.GetPrintedPage`). A macro's PRINT hands the host that page (`ExcelPrintJob.GetChartPicture`).
+Setup's defaults (`51.16`) give a chart the header `&f` and footer `Page &p`, and the page number is 1 on every copy.
+The ImageWriter driver spools the page as a picture framed by the print record's page, and in it the clip is the
+page throughout: none of the header's, labels' or footer's clips is recorded. The first text records a text ratio
+of the page's height and width over themselves. `Print Chart`'s page, printed with PRINT() and read from the Mac's
+memory, is the library's byte for byte (`ChartRenderer.GetPrintedPage`); a macro's PRINT hands the host that page
+(`ExcelPrintJob.GetChartPicture`). Afterwards Excel lays the chart out again for its window, and saves that layout
+with the title left where the printed drawing placed it, only its size the window's (`Print Chart`).
 
 **COPY.CHART(2)** then lays the chart out again (`5a.0c`) with the printer's dots still mapped onto the twips but the
 fonts at their own sizes and the legend key at its screen scale, and leaves it so: Excel saves that layout, 2949 by
@@ -965,8 +970,11 @@ Column`).
 
 ## Open questions
 
-* What the printed page of a chart holds beyond what the code shows: Print Preview refuses charts, so no printed page
-  has been captured, and the page the library records is read from `51.34` and the `Copy Printed Title` drawing.
+* Which clips the ImageWriter driver records when it spools a sheet's page. Printed with PRINT(), `Print Basic`'s
+  page records the page's clip first, then the pane's, the frame's before the last frame and the footer band's, but
+  not the header band's, the first frame's, the row headings' or the columns' that Print Preview records; `Print
+  Header`'s records none after the page's. A chart's page records none, which the library follows. The runner hands
+  the host a sheet's pages as Print Preview records them.
 * Why a chart's page setup, once Excel has printed or copied the chart as printed without one, has margins of 1, 9,
   0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
   chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the

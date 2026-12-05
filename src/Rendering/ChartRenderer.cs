@@ -93,6 +93,7 @@ public static class ChartRenderer
         ArgumentNullException.ThrowIfNull(title);
         var recorder = new PictureRecorder();
         var (page, paper, horizontal, vertical) = ExcelPrintLayout.Geometry(printing.PrintRecord);
+        recorder.SpoolPage(page);
 
         // 51.34 sets the application font at size 0, Geneva 12, before the header and again before the footer, which
         // go where a sheet's do.

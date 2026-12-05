@@ -3859,13 +3859,24 @@ public class ExperimentTests
         // The picture itself: the chart laid out for the printer and recorded as Excel draws it, each tick label erased
         // and clipped to its box, comes out as Excel's byte for byte.
         Assert.Equal(picture, ChartRenderer.GetPrintedPicture(document, fonts, printing));
+    }
 
-        // Printed, the same drawing stands at the rectangle's corner on the page (frame 0, 0, 752, 640), between the
-        // header and footer in Geneva 12 (51.34).
-        var page = ChartRenderer.GetPrintedPage(document, fonts, printing, "Chart1", new DateTime(2026, 12, 5));
-        Assert.Equal([0, 0, 0, 0, 2, 0xF0, 2, 0x80], page[2..10]);
-        Assert.True(page.AsSpan().IndexOf("Chart1"u8) > 0);
-        Assert.Equal([.. "Page 1"u8, 0xFF], page[^7..]);
+    [Fact]
+    public void PrintChart_SpoolsExcelsPage()
+    {
+        // Needs Excel's fonts. The page Excel 1.00 printed for the same chart with PRINT(), as the ImageWriter driver
+        // spooled it (read from the Mac's memory): the header 'Test:Q3' (&f, the window's title with its volume) in
+        // Geneva 12, the drawing COPY.CHART(2) copies moved to the rectangle's corner, and the footer 'Page 1' (51.34).
+        // The spooled page keeps the page's clip throughout and scales its text by the page over itself.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Print Chart"));
+        document.PageSetup = null;
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Print Chart.pict"));
+        Assert.Equal(expected, ChartRenderer.GetPrintedPage(document, fonts, ChartPrinting.Create(document, fonts), "Test:Q3", default));
     }
 
     [Theory]
@@ -3881,9 +3892,40 @@ public class ExperimentTests
             return;
         }
 
+        if (Path.GetFileName(path) == "Print Chart")
+        {
+            return;
+        }
+
         var saved = File.ReadAllBytes(SampleFile(path));
         var document = ChartDocument.Read(saved);
         document.UpdateLayout(fonts);
+        Assert.Equal(saved, document.ToArray());
+    }
+
+    [Fact]
+    public void PrintChart_LeavesTheTitleWherePrinted()
+    {
+        // Needs Excel's fonts. After printing, Excel 1.00 lays the chart out again for its window and saves that, but the
+        // title stays where the printed drawing placed it (33.05), only its size the window's: 2728 and 2639 where the
+        // screen would place it at 2695 and 2616.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var saved = File.ReadAllBytes(SampleFile("Excel 1.00/Chart Print/Print Chart"));
+        var document = ChartDocument.Read(saved);
+        var setup = document.PageSetup;
+        document.PageSetup = null;
+        var printed = ChartDocument.Read(document.ToArray());
+        printed.UpdateLayout(fonts, ChartPrinting.Create(document, fonts));
+        document.UpdateLayout(fonts);
+        var title = document.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle);
+        var placed = printed.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
+        Assert.Equal((2695, 2616), (title.Area.Box.Top, title.Area.Box.Left));
+        title.Area.Box = title.Area.Box with { Top = placed.Top, Left = placed.Left };
+        document.PageSetup = setup;
         Assert.Equal(saved, document.ToArray());
     }
 
@@ -3914,7 +3956,7 @@ public class ExperimentTests
     }
 
     public static TheoryData<string> AllChartsWithTitles() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01
-        && !Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal)
+        && !Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal) && Path.GetFileName(path) != "Print Chart"
         && ChartDocument.Load(SampleFile(path)).Charts.Any(c => c.Texts.Any(t => t.Kind == ChartTextKind.ChartTitle && t.Area.Box.Height > 0))));
 
     public static TheoryData<string> PlainCharts103And15() => new(AllSamples().Where(path => File.ReadAllBytes(SampleFile(path))[0] == 0x01).Where(path =>

@@ -43,7 +43,30 @@ internal sealed class PictureRecorder
     /// <summary>Moves what is drawn from now on by <paramref name="h"/> and <paramref name="v"/> in the picture.</summary>
     public void SetOrigin(int h, int v) => (_originH, _originV) = (h, v);
 
-    public void ClipRect(QdRect r) => _clip = r.Offset(_originH, _originV);
+    // A page the printer driver spools: its clip stays the page and its text has the page's scale (SpoolPage).
+    private (int V, int H)? _textRatio;
+    private (int V, int H) _savedTextRatio = (1, 1);
+    private bool _clipFixed;
+
+    /// <summary>
+    /// Records the page as the ImageWriter driver spools a chart's printed page (docs/Display.md, "Printing a chart"):
+    /// the clip is the page throughout, and the first text records a text ratio of the page's height and width over
+    /// themselves.
+    /// </summary>
+    public void SpoolPage(QdRect page)
+    {
+        _clip = page;
+        _clipFixed = true;
+        _textRatio = (page.Height, page.Width);
+    }
+
+    public void ClipRect(QdRect r)
+    {
+        if (!_clipFixed)
+        {
+            _clip = r.Offset(_originH, _originV);
+        }
+    }
 
     public QdRect Clip => _clip.Offset(-_originH, -_originV);
 
@@ -190,6 +213,14 @@ internal sealed class PictureRecorder
             _savedSize = _txSize;
             _data.Add(0x0D);
             Word(_txSize);
+        }
+
+        if (_textRatio is { } ratio && ratio != _savedTextRatio)
+        {
+            _savedTextRatio = ratio;
+            _data.Add(0x10);
+            Point(ratio.V, ratio.H);
+            Point(ratio.V, ratio.H);
         }
 
         // The step is worked out as one 32-bit subtraction of the packed points, so a step back in h borrows from v.
