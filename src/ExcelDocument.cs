@@ -1039,9 +1039,33 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
+        // Kept until a cell or a name's definition changes, as saving and exporting ask again and again.
+        int version = Cells.ContentVersion;
+        ulong names = NamesFingerprint();
+        if (_referencedExtent is { } kept && kept.Version == version && kept.Names == names)
+        {
+            return (kept.Rows, kept.Columns);
+        }
+
         var extent = new ExtentVisitor();
         VisitReferences(ref extent);
+        _referencedExtent = (version, names, extent.Rows, extent.Columns);
         return (extent.Rows, extent.Columns);
+    }
+
+    private (int Version, ulong Names, int Rows, int Columns)? _referencedExtent;
+
+    // A fingerprint of the names' definitions, in order, which the references formulas make through them follow.
+    internal ulong NamesFingerprint()
+    {
+        var hash = new Fnv1a();
+        foreach (var name in Names)
+        {
+            hash.Add(name.Definition.Span);
+            hash.Add((byte)0);
+        }
+
+        return hash.Value;
     }
 
     // Counts how far references reach: an area running to the last row (or column) does not count for rows (columns).

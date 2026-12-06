@@ -74,7 +74,7 @@ internal sealed class DependencyIndex
     public static DependencyIndex Of(ExcelDocument document)
     {
         var grid = document.Cells;
-        ulong names = NamesFingerprint(document);
+        ulong names = document.NamesFingerprint();
         if (grid.Dependencies is { } index && index._names == names && grid.FormulaLog is { } log)
         {
             if (log.Count > 0)
@@ -378,18 +378,6 @@ internal sealed class DependencyIndex
 
         list.RemoveAt(at);
         return true;
-    }
-
-    private static ulong NamesFingerprint(ExcelDocument document)
-    {
-        var hash = new Fnv1a();
-        foreach (var name in document.Names)
-        {
-            hash.Add(name.Definition.Span);
-            hash.Add((byte)0);
-        }
-
-        return hash.Value;
     }
 
     /// <summary>
