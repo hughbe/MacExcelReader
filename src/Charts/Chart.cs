@@ -681,20 +681,21 @@ public sealed class ChartLineFormat
     }
 
     /// <summary>
-    /// Gets or sets bit 10 of the word at offset 2 (spec §16.4), whose meaning is unknown: set in every line of a new
-    /// chart, and cleared by some of Excel 1.5's Gallery formats in the gridlines they show.
+    /// Gets or sets whether the line or border is automatic (bit 10 of the word at offset 2, spec §16.4): Excel 1.5's
+    /// Patterns dialog shows it as Automatic. Every release sets it when it makes a format; some of Excel 1.5's Gallery
+    /// formats clear it in the gridlines they show.
     /// </summary>
-    public bool Flag10
+    public bool Automatic
     {
-        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & Flag10Mask) != 0;
+        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & AutomaticMask) != 0;
         set
         {
             ushort word = BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2));
-            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | Flag10Mask : word & ~Flag10Mask));
+            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | AutomaticMask : word & ~AutomaticMask));
         }
     }
 
-    private const int Flag10Mask = 0x0400;
+    private const int AutomaticMask = 0x0400;
 }
 
 /// <summary>
@@ -739,10 +740,24 @@ public sealed class ChartAreaFormat
     public bool AutomaticArea { get => (GetWord(6) & 0x1000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x1000 : GetWord(6) & ~0x1000)); }
 
     /// <summary>
-    /// Gets or sets Excel 1.5's two colours for the area (byte 4): the first in the high four bits, the second in the
-    /// low four. Excel 1.00 to 1.04 keep the byte as the file has it (spec §16.4).
+    /// Gets or sets Excel 1.5's foreground colour for the area, the colour of a pattern's set pixels (bits 7–4 of byte
+    /// 4): <see cref="ExcelColor.White"/> in a new format. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
     /// </summary>
-    public byte Colors { get => _data[_offset + 4]; set => _data[_offset + 4] = value; }
+    public ExcelColor ForegroundColor
+    {
+        get => (ExcelColor)(_data[_offset + 4] >> 4);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0x0F) | (((int)value & 0xF) << 4));
+    }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's background colour for the area, the colour of a pattern's clear pixels (bits 3–0 of
+    /// byte 4): <see cref="ExcelColor.Black"/> in a new format.
+    /// </summary>
+    public ExcelColor BackgroundColor
+    {
+        get => (ExcelColor)(_data[_offset + 4] & 0x0F);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0xF0) | ((int)value & 0xF));
+    }
 
     // 37.00: the whole format, as Excel gives an overlay the main chart's area.
     internal void CopyFrom(ChartAreaFormat other) => other._data.AsSpan(other._offset, Size).CopyTo(_data.AsSpan(_offset, Size));
@@ -761,6 +776,20 @@ public sealed class ChartAreaFormat
             SetWord(14, unchecked((ushort)value.Width));
         }
     }
+}
+
+/// <summary>Excel 1.5's background for chart text (spec §16.4).</summary>
+public enum ChartTextBackground
+{
+    /// <summary>White out the text's box when Excel 1.5 draws on a black-and-white screen, or when the text's colour is
+    /// the colour of the area behind it.</summary>
+    Automatic = 0,
+
+    /// <summary>Draw the text over what is behind it.</summary>
+    Transparent = 1,
+
+    /// <summary>White out the text's box.</summary>
+    WhiteOut = 2,
 }
 
 /// <summary>
@@ -796,10 +825,33 @@ public sealed class ChartFontDescriptor
     public byte SizeIndex { get => _data[_offset + 2]; set => _data[_offset + 2] = value; }
 
     /// <summary>
-    /// Gets or sets the style byte: bit 4 bold and bit 5 italic. Excel sets bits 7–6 when it makes a descriptor and
-    /// never reads them.
+    /// Gets or sets Excel 1.5's colour for the text (bits 7–2 of byte 0), which it draws in when
+    /// <see cref="AutomaticColor"/> is clear. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
+    /// </summary>
+    public ExcelColor Color
+    {
+        get => (ExcelColor)(_data[_offset] >> 2);
+        set => _data[_offset] = (byte)((_data[_offset] & 0x03) | (((int)value & 0x3F) << 2));
+    }
+
+    /// <summary>Gets or sets Excel 1.5's background for the text (bits 1–0 of byte 0).</summary>
+    public ChartTextBackground Background
+    {
+        get => (ChartTextBackground)(_data[_offset] & 0x03);
+        set => _data[_offset] = (byte)((_data[_offset] & 0xFC) | ((int)value & 0x03));
+    }
+
+    /// <summary>
+    /// Gets or sets the style byte: bit 4 bold, bit 5 italic and bit 6 Excel 1.5's automatic colour. Excel sets bits
+    /// 7–6 when it makes a descriptor.
     /// </summary>
     public byte Style { get => _data[_offset + 3]; set => _data[_offset + 3] = value; }
+
+    /// <summary>
+    /// Gets or sets whether Excel 1.5 draws the text in its automatic colour, black, rather than <see cref="Color"/>
+    /// (style bit 6).
+    /// </summary>
+    public bool AutomaticColor { get => (Style & 0x40) != 0; set => Style = (byte)(value ? Style | 0x40 : Style & ~0x40); }
 
     /// <summary>Gets or sets whether the text is bold (style bit 4).</summary>
     public bool IsBold { get => (Style & 0x10) != 0; set => Style = (byte)(value ? Style | 0x10 : Style & ~0x10); }

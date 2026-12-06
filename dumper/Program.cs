@@ -781,6 +781,7 @@ sealed class ChartCommand : Command<ChartSettings>
                 }
             }
 
+            table.AddRow("Label templates", $"series {TextColour(chart.SeriesLabelTemplate.Font)}; points {TextColour(chart.PointLabelTemplate.Font)}");
             table.AddRow("Default series format", PointFormat(chart.DefaultSeriesFormat));
             for (int i = 0; i < chart.PointFormats.Count; i++)
             {
@@ -807,7 +808,7 @@ sealed class ChartCommand : Command<ChartSettings>
                         text.IsArrow
                             ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, tip ({text.ArrowTip.X}, {text.ArrowTip.Y}), "
                               + (text.HeadStyle == ArrowHeadStyle.None ? "no head" : $"{text.HeadStyle.ToString().ToLowerInvariant()} head, {text.HeadWidth.ToString().ToLowerInvariant()} width, {text.HeadLength.ToString().ToLowerInvariant()} length")
-                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}");
+                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}, {TextColour(text.Font)}");
                 }
 
                 AnsiConsole.Write(texts);
@@ -834,7 +835,11 @@ sealed class ChartCommand : Command<ChartSettings>
     }
 
     private static string Area(ChartAreaFormat area)
-        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours 0x{area.Colors:X2}";
+        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours {area.ForegroundColor} on {area.BackgroundColor}";
+
+    // Excel 1.5's colour and background for chart text (spec §16.4).
+    private static string TextColour(ChartFontDescriptor font)
+        => $"colour {(font.AutomaticColor ? "automatic" : font.Color.ToString())}, background {font.Background}";
 
     private static string Box(ChartBox box) => $"top {box.Top}, left {box.Left}, {box.Height} × {box.Width}";
 

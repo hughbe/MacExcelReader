@@ -710,8 +710,11 @@ Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `Chart
 
 The chart area, plot area, legend and text boxes each have a `ChartAreaFormat` (`ChartArea`, `PlotArea`,
 `LegendArea`): its `Border`, `BackgroundPattern`, `HasShadow`, `AutomaticSize` and `Box`, and Excel 1.5's
-`AutomaticArea` (the Patterns dialog's Automatic) and `Colors` (foreground in the high four bits, background in the
-low four).
+`AutomaticArea` (the Patterns dialog's Automatic), `ForegroundColor` and `BackgroundColor` (`ExcelColor`, the
+worksheet's eight colours). A line format's `Automatic` is the line's automatic setting. Excel 1.5 also gives text a
+colour and background in its `ChartFontDescriptor`: `AutomaticColor` (black), `Color` and `Background`
+(`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are the
+two built-in text objects data labels are made from.
 
 A chart file stores a copy of the plotted data, so the values are available without the worksheet. Numbers
 in chart files use Microsoft's 8-byte decimal format; `MicrosoftDecimal` converts them. `CategoryCount`,

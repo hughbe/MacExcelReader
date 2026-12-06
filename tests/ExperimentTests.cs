@@ -587,6 +587,46 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("1.00")]
+    [InlineData("1.03")]
+    [InlineData("1.04")]
+    [InlineData("1.5")]
+    public void NewChart_SetsTheFormatBitsNoReleaseReads(string release)
+    {
+        // Every release's New sets bit 13 of each area format's flag word and bits 11 and 10 of each line format's word
+        // (spec §16.4). No release reads bit 13 or bit 11; bit 10 is the automatic line, which Excel 1.5's Line 4 to 6
+        // and Scatter 4 and 5 clear in the gridlines they show.
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/Gallery Column 1")).MainChart;
+        var record = chart.Record;
+        foreach (int area in (ReadOnlySpan<int>)[24, 138, 160, 286, 332])
+        {
+            Assert.True((record[area + 6] & 0x20) != 0, $"area format at {area}");
+        }
+
+        foreach (int line in (ReadOnlySpan<int>)[254, 258])
+        {
+            Assert.Equal(0x0C, record[line + 2] & 0x0C);
+        }
+
+        Assert.True(chart.CategoryAxis.Line.Automatic && chart.ValueAxis.MajorGridlines.Automatic);
+    }
+
+    [Theory]
+    [InlineData("1.00", ChartTextBackground.Automatic)]
+    [InlineData("1.03", ChartTextBackground.Automatic)]
+    [InlineData("1.04", ChartTextBackground.Automatic)]
+    [InlineData("1.5", ChartTextBackground.WhiteOut)]
+    public void NewChart_Excel15WhitesOutTheSeriesLabels(string release, ChartTextBackground series)
+    {
+        // Excel 1.5's New gives built-in text object −2, the template for series data labels, a white-out background;
+        // every release gives both templates the automatic colour, which 1.00 to 1.04 never read (spec §16.4, §16.5).
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/Gallery Column 1")).MainChart;
+        Assert.Equal((series, ChartTextBackground.Automatic), (chart.SeriesLabelTemplate.Font.Background, chart.PointLabelTemplate.Font.Background));
+        Assert.True(chart.SeriesLabelTemplate.Font.AutomaticColor && chart.PointLabelTemplate.Font.AutomaticColor);
+        Assert.Equal((ExcelColor.Black, ExcelColor.Black), (chart.SeriesLabelTemplate.Font.Color, chart.PointLabelTemplate.Font.Color));
+    }
+
+    [Theory]
     [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
     public void ChartAreaFormat_Excel15DrawsEveryChartAreaWithoutAutomaticArea(string path)
     {
@@ -594,13 +634,13 @@ public class ExperimentTests
         // with no background pattern or with its two colours the same and giving it foreground colour 1 (spec §16.4).
         var area = ChartDocument.Load(SampleFile(path)).MainChart.ChartArea;
         if (!path.StartsWith("Excel 1.5/", StringComparison.Ordinal)
-            || (area.BackgroundPattern != ChartPattern.None && area.Colors >> 4 != (area.Colors & 0xF)))
+            || (area.BackgroundPattern != ChartPattern.None && area.ForegroundColor != area.BackgroundColor))
         {
             return;
         }
 
         Assert.False(area.AutomaticArea);
-        Assert.Equal(1, area.Colors >> 4);
+        Assert.Equal(ExcelColor.White, area.ForegroundColor);
     }
 
     [Theory]

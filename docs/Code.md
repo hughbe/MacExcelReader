@@ -229,7 +229,14 @@ release is given.
 * `0f.07` in 1.00, `10.07` in 1.5: …Every release sets it in a new format, and 1.00 to 1.04 never change it
 * `60.26` in 1.5: …Patterns dialog shows the area as Automatic
 * `31.07` in 1.5: …with no background pattern or with its two colours the same
-* `0f.10` in 1.00: …Both set when Excel makes a descriptor (Geneva 9, plain)
+* `0f.07` in 1.00: …Set when Excel makes a format; no release reads it (area bit 13)
+* `0f.08` in 1.00: …Set when Excel makes a format; no release reads it (line bit 11)
+* `60.0b`–`60.29` in 1.5, `60.26` among them: …shows the line as Automatic, sets the bit when Automatic is chosen
+* `35.14`, `3c.03` in 1.00: …Excel 1.00 reads it only in data-point formats
+* Excel 1.5's colour table, eight QuickDraw colour numbers (33, 30, 205, 341, 409, 69, 137, 273) at `0xDF3A` in `PCOD` 2, before the 68000 routine that looks a colour up in it: …from a table of QuickDraw colours in Excel's code
+* `62.00`, `62.02` in 1.5 (the Font dialog), `33.1b` in 1.00, `33.1d` in 1.5 (the text drawer): …Colour of the text, when style bit 6 is clear; Background
+* `10.05` in 1.5: …New gives built-in text object −2 a white-out background
+* `0f.10` in 1.00: …Set when Excel makes a descriptor (Geneva 9, plain)
 * `33.22` in 1.00, `33.24` in 1.5: …bit 4 of the style is bold and bit 5 italic; Excel never reads them
 * `5d.06` in 1.00: …the writer adds `0x80` for style bit 4 and `0x40` for bit 5
 * `5e.13` in 1.00: …the reader converts the codes back: font by range, size index 2 as 18

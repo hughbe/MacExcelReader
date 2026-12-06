@@ -1812,16 +1812,35 @@ Fonts, line formats and area formats appear in several chart records in the same
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used |
+| 0 | Excel 1.5's colour and background (below); 1.00 to 1.04 write 0 in a new descriptor |
 | 1 | Font |
 | 2 | Size |
 | 3 | Style (below) |
+
+Byte 0, in Excel 1.5:
+
+| Bits | Meaning |
+|-----:|---------|
+| 7–2 | Colour of the text (colour values below), when style bit 6 is clear |
+| 1–0 | Background (values below) |
+
+Background:
+
+| Value | Meaning |
+|---:|---|
+| 0 | Automatic |
+| 1 | Transparent |
+| 2 | White out |
+
+How Excel 1.5 draws each is in [Display](Display.md). New gives built-in text object −2 a white-out background
+(§16.5) and every other descriptor automatic.
 
 Style (byte 3):
 
 | Bits | Meaning |
 |-----:|---------|
-| 7–6 | Both set when Excel makes a descriptor (Geneva 9, plain), otherwise kept as the file has them; Excel never reads them |
+| 7 | Set when Excel makes a descriptor (Geneva 9, plain), otherwise kept as the file has it; Excel never reads it |
+| 6 | Automatic colour: Excel 1.5 draws the text in black rather than the colour in byte 0. Set when Excel makes a descriptor; 1.00 to 1.04 never read it |
 | 5 | Italic |
 | 4 | Bold |
 | 3–0 | Not used |
@@ -1857,7 +1876,8 @@ Line format word at offset 2, and the area format's word at offset 2:
 | Bits | Meaning |
 |-----:|---------|
 | 15–12 | Weight (below) |
-| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)**. Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear bit 10 of the gridlines they show (§16.10) |
+| 11 | Set when Excel makes a format; no release reads it |
+| 10 | Automatic line or border: Excel 1.5's Patterns dialog shows the line as Automatic, sets the bit when Automatic is chosen and clears it when anything else is. Set when Excel makes a format; Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear it in the gridlines they show (§16.10). Excel 1.00 reads it only in data-point formats (§16.8) |
 | 9–0 | Not used |
 
 Line weight:
@@ -1884,8 +1904,22 @@ Area format byte 4, in Excel 1.5:
 
 | Bits | Meaning |
 |-----:|---------|
-| 7–4 | Foreground colour: 1 in a new format. The colours' numbering is **(unknown)** |
-| 3–0 | Background colour: 0 in a new format |
+| 7–4 | Foreground colour, of a pattern's set pixels (colour values below): white in a new format |
+| 3–0 | Background colour, of its clear pixels: black in a new format |
+
+Excel 1.5's colours, in area formats and font descriptors, are its eight colours in the order of the worksheet's
+(§7), from a table of QuickDraw colours in Excel's code:
+
+| Value | Colour |
+|---:|---|
+| 0 | Black |
+| 1 | White |
+| 2 | Red |
+| 3 | Green |
+| 4 | Blue |
+| 5 | Yellow |
+| 6 | Magenta |
+| 7 | Cyan |
 
 Area format word at offset 6:
 
@@ -1893,8 +1927,8 @@ Area format word at offset 6:
 |-----:|---------|
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
-| 13 | Set in every area format of a chart New makes; its meaning is **(unknown)** |
-| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the foreground colour to 1, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
+| 13 | Set when Excel makes a format; no release reads it |
+| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the foreground colour to white, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
 | 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
@@ -1997,18 +2031,18 @@ left over from memory, and 360 holds the number of series.
 Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
 samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
 and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, the colours of
-each area format (§16.4) and two whose meaning is **(unknown)**:
+each area format and the series labels' background (§16.4), and one whose meaning is **(unknown)**:
 
 | Offset | 1.00–1.04 | 1.5 | Field |
 |-------:|---|---|---|
 | 23 | `00` | `3F` | Overlay option word, low byte **(unknown)** |
-| 28 | `00` | `10` | Chart area format: foreground colour 1 |
+| 28 | `00` | `10` | Chart area format: foreground colour white |
 | 30 | `F0` | `E0` | Chart area flags: automatic area clear, as Excel 1.5 draws the new chart before it saves it |
-| 142 | `00` | `10` | Plot area format: foreground colour 1 |
-| 164 | `00` | `10` | Legend area format: foreground colour 1 |
-| 276 | `00` | `02` | Text object −2, byte 10 **(unknown)** |
-| 290 | `00` | `10` | Text object −2's area format: foreground colour 1 |
-| 336 | `00` | `10` | Text object −1's area format: foreground colour 1 |
+| 142 | `00` | `10` | Plot area format: foreground colour white |
+| 164 | `00` | `10` | Legend area format: foreground colour white |
+| 276 | `00` | `02` | Text object −2's font descriptor, byte 0: background white out |
+| 290 | `00` | `10` | Text object −2's area format: foreground colour white |
+| 336 | `00` | `10` | Text object −1's area format: foreground colour white |
 
 Excel 1.5 also stores the category count as a word at 4–5 (below).
 
@@ -2307,7 +2341,9 @@ Point format word 2:
 | Bits | Meaning |
 |-----:|---------|
 | 15–12 | Line or border weight (line weight values, §16.4) |
+| 11 | Set when a format is made, never read |
 | 10 | Automatic line or border |
+| 9–0 | Not used |
 
 Point format word 8:
 
@@ -2593,7 +2629,8 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 None of these affects reading the samples or writing valid files.
 
-* Which colours Excel 1.5's colour numbers in an area format's byte 4 stand for (§16.4).
+* What the low byte of Excel 1.5's overlay option word holds: `3F` in a new chart, `0F` in the samples (§16.5).
+* What a series' source marker `1B 06`, which the library's charts have, means (§16.9).
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
 
 ---

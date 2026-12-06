@@ -756,6 +756,11 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   a pixel below its descent (`33.0a`), unless the text's box is filled solid black or white. So a marker, column or
   axis under a label is cut away only behind its lines (`Draw Log Point Below Axis`, `Draw Labels Column
   Negative`, the wrapped labels of `Draw Overlay Axis`). The text is clipped to its box.
+* **Excel 1.5's text colour and background** come from the text's font descriptor (spec §16.4; the text drawer,
+  `33.1b` in 1.00, `33.1d` in 1.5). Automatic colour is black; otherwise the text takes the colour in byte 0. A
+  transparent background skips the test that decides the erasing (`33.1c` in 1.5). Automatic counts as white out on
+  a screen of fewer than four bits a pixel (`09.1a` in 1.5 decides that from the main screen's depth), so on the
+  black-and-white Mac the harness runs, a new chart's labels erase behind themselves as Excel 1.00's do.
 * **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
   run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
@@ -1034,5 +1039,8 @@ Column`).
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
+* What Excel 1.5 erases behind text of automatic or white-out background on a colour screen: `33.1c` compares the
+  text's colour with the area behind it (the plot area for a data label inside it, otherwise the chart area) and
+  changes both, but every capture comes from a black-and-white screen, and the renderer draws as on that.
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
