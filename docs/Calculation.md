@@ -567,11 +567,11 @@ learns what is open from `ExcelMacroRunner.Windows`):
     (formulas) and 8 (references).
   * A table on a macro sheet is written without recalculating the macro sheet; on a worksheet the change
     recalculates what it touches.
-  * With error checking on (no `ERROR(FALSE)`), a refusal reports itself as a failing command does (`67.0b`): a
-    refused cell of the table first brings up "Illegal dialog value at" and the cell (`DM saved!E15` for a type
-    of 21), then "Macro error at cell", which offers Continue, Halt and Step; Return halts the macro. A table too
-    narrow brings up the second alone. A formula giving an error (`=1/0`) brings up neither (`Dialog Box` 12). The
-    runner runs a macro as under `ERROR(FALSE)` (below).
+  * With error checking on (no `ERROR(FALSE)`), a refusal reports itself as a failing command does (Error checking,
+    below; `67.0b` in 1.5): a refused cell of the table first brings up "Illegal dialog value at" and the cell
+    (`DM saved!E15` for a type of 21), then "Macro error at cell". A table too narrow brings up the second alone. A
+    formula giving an error (`=1/0`) brings up neither (`Dialog Box` 12). The runner's `MacroError` hook is asked
+    for the second; the first is a note with only OK.
 * `MOVE(x, y)` and `SIZE(width, height)` move and size the front window, a sheet's or a chart's (`17.10` and `17.08` in
   1.00, `15.11` and `15.09` in 1.03, `0f.16` and `0f.0e` in 1.5). The content rectangle the file saves goes to left
   x − 1 and top y + 17, or takes the width and the height less 18 for the title bar; a number is taken as a word
@@ -800,6 +800,43 @@ the screen's bottom and left of its right edge (`30.01` in 1.00, `New Chart Wind
 so with Worksheet1 there every chart in `New Charts` went to (73, 17); eight charts open at once stepped to (145, 65)
 and the eighth stayed there, on the seventh, and a sheet moved to (73, 17) sent the next chart to (85, 25).
 `CreateFromRange` gives (73, 17), and `ExcelMacroRunner` places the window as Excel does.
+
+### Error checking
+
+A command that fails in a macro run with error checking on stops the macro with an alert (`61.06` in 1.00, `67.0b`
+in 1.5, `Macro Errors` 1 to 3, in Excel 1.00 and 1.5 alike):
+
+| Result | Alert |
+|---|---|
+| #VALUE! | "Macro error at cell", with the macro sheet and the cell |
+| #REF! | "Illegal reference argument at", with the cell (`SELECT("Nope")`, `FORMULA.GOTO("R1C1:R2C2,Nope")`) |
+
+Each offers Continue, Halt and Step, and Return halts the macro. Continue leaves the cell its error and carries on
+with the next cell. A command is a macro-sheet function that gives a logical value (TRUE when done), as every
+command in the menus does, and RUN, CHANGE.LINK, DIALOG.BOX, ADD.BAR, ADD.MENU, ADD.COMMAND and GET.BAR, which give
+other values: in Excel 1.00 the functions of the function table's command families, `0x1C` and `0x20` (spec §15.3,
+`61.06`). The other functions never
+bring up an alert, whatever they give: `SUM("a")`, `NA()`, INDEX's #REF!, GET.NAME of a name the sheet lacks, and in
+1.5 `GET.CELL(99)` or `FILES(1/0)` give their errors to the cell and the macro goes on, and INPUT is not a command.
+ALERT, SET.NAME, SET.VALUE, ECHO and the other macro control functions in family `0x20` (ARGUMENT, RESULT, STEP and
+ERROR) are: `ALERT("x",4)` (a type other than 1 to 3, the number truncated, so 3.9 is 3 and 0.5 fails),
+`SET.NAME(1/0,1)`, `SET.NAME("1x",1)`, `SET.VALUE(!N5,1)` (cells not the macro sheet's own) and `ECHO("a")` each
+bring up "Macro error at cell" (`60.0c` in 1.00, `Macro Errors 4`).
+
+Some commands Excel cannot carry out ask first: OPEN or FILE.DELETE of a file that is not there brings up the file
+dialog, and Cancel there makes the command fail. PASTE with nothing copied, `COLUMN.WIDTH(300)`, `ACTIVATE("Nope")`,
+`STYLE("a")`, `CALCULATION(9)`, a SELECT whose active cell is outside its cells (`SELECT(!Z1,!A1)`), and FORMULA of
+text the compiler refuses or on part of an array each fail; `FORMULA.GOTO("Nope")` is an illegal reference.
+DELETE.NAME of a name the sheet lacks, a SELECT of two areas and FORMULA.FIND that finds its own text give TRUE.
+
+`ERROR(FALSE)` turns checking off: a failing command gives its error and the macro goes on. `ERROR(TRUE)` turns it
+back on. `ERROR(TRUE, cell)` turns checking off and runs the macro at the cell, on the same macro sheet, when a
+command fails, as GOTO does: its RETURN ends the run (`60.0c` in 1.00, `Macro Errors 2`). Each run of a command
+macro (RUN, a menu command, a key) starts with checking on and leaves the state as it found it (`60.00` in 1.00);
+a function macro runs under its caller's checking.
+
+`ExcelMacroRunner` asks its `MacroError` hook with the cell and the alert; true continues and false halts, and
+without the hook a failing command halts the macro. Step is not offered.
 
 ### Chart commands
 
@@ -1430,6 +1467,3 @@ and recalculates what the differences touch (`ExcelCalculator.Recalculate(change
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
 
-* The runner runs every macro as under `ERROR(FALSE)`. With error checking on, Excel reports a failing command with
-  "Macro error at cell" (`67.0b` in 1.5) and lets the person continue, halt or step; which of the commands' refusals
-  go through it is **(unknown)**, settled so far only for DIALOG.BOX's.

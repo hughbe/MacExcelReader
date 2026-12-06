@@ -423,7 +423,9 @@ runner.DialogBox = dialog =>                                     // an ExcelDial
     return dialog.Items.First(item => item.Type == ExcelDialogItemType.DefaultOkButton).Position;   // group's or a
 };                                                               // list's); the button's Position, or null for Cancel
 runner.WriteFile = (name, bytes) => { File.WriteAllBytes(name, bytes); return true; };   // SAVE, SAVE.AS, CLOSE(TRUE)
-runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE
+runner.DeleteFile = name => { File.Delete(name); return true; };                        // FILE.DELETE; false: #VALUE!
+runner.MacroError = error => true;   // a failing command (ExcelMacroError: the Cell and its Kind, Failed for "Macro
+                                     // error at cell" or IllegalReference): true continues, false halts; ERROR(FALSE) skips it
 runner.TimeProvider = clock;                                      // NOW, and the year FORMULA("31 Jan") takes
 ExcelDocument made = runner.DocumentsByTitle["Worksheet2"];      // what NEW and OPEN brought up, by window title
 ChartDocument chart = runner.ChartsByTitle["Chart1"];             // NEW(2)'s charts; ActiveChart while in front

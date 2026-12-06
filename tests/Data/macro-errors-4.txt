@@ -1,0 +1,43 @@
+# Excel 1.00 and 1.5, run as macro-errors-1.txt: SET.VALUE of the active document's cells (!N5) and of the
+# macro sheet's own, and ALERT's type. F "Macro error at cell".
+excel 1.00: T1 F, T2 F, T3 F, T4 F, T5 F, T7 F
+excel 1.5: T1 F, T2 F, T3 F, T4 F, T5 F, T7 F
+# The macro sheet (dumper sheet; with --excel 1.5 for 1.5):
+external !
+name Go =$C$1 command g
+cell N7 =1
+cell N8 5
+cell C1 =ALERT("T1 SET.VALUE(!N5,#DIV/0!)",2)
+cell C2 =SET.VALUE(!N5,#DIV/0!)
+cell C3 =ALERT("T2 SET.VALUE(!N6,NA())",2)
+cell C4 =SET.VALUE(!N6,NA())
+cell C5 =ALERT("T3 SET.VALUE(!N12,TRUE)",2)
+cell C6 =SET.VALUE(!N12,TRUE)
+cell C7 =ALERT("T4 ALERT('zero',0)",2)
+cell C8 =ALERT("zero",0)
+cell C9 =ALERT("T5 ALERT('four',4)",2)
+cell C10 =ALERT("four",4)
+cell C11 =ALERT("T6 ALERT('three point nine',3.9)",2)
+cell C12 =ALERT("three point nine",3.9)
+cell C13 =ALERT("T7 ALERT('half',0.5)",2)
+cell C14 =ALERT("half",0.5)
+cell C15 =ALERT("T8 SET.VALUE($N$5,#DIV/0!)",2)
+cell C16 =SET.VALUE($N$5,#DIV/0!)
+cell C17 =ALERT("T9 SET.VALUE($N$6,NA())",2)
+cell C18 =SET.VALUE($N$6,NA())
+cell C19 =ALERT("T10 SET.VALUE($N$7,1/0)",2)
+cell C20 =SET.VALUE($N$7,1/0)
+cell C21 =ALERT("T11 SET.VALUE($N$8,1/0)",2)
+cell C22 =SET.VALUE($N$8,1/0)
+cell C23 =ALERT("T12 SET.VALUE($N$9:$O$9,{1,2})",2)
+cell C24 =SET.VALUE($N$9:$O$9,{1,2})
+cell C25 =ALERT("T13 SET.VALUE($N$10:$O$10,{1,#N/A})",2)
+cell C26 =SET.VALUE($N$10:$O$10,{1,#N/A})
+cell C27 =ALERT("T14 SET.VALUE($N$11,'#DIV/0!')",2)
+cell C28 =SET.VALUE($N$11,"#DIV/0!")
+cell C29 =ALERT("T15 SET.VALUE($N$12,TRUE)",2)
+cell C30 =SET.VALUE($N$12,TRUE)
+cell C31 =ALERT("T16 SET.VALUE($N$13:$O$13,1/0)",2)
+cell C32 =SET.VALUE($N$13:$O$13,1/0)
+cell C33 =ALERT("T end",2)
+cell C34 =RETURN()

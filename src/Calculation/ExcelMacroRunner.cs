@@ -116,7 +116,10 @@ public sealed class ExcelMacroRunner
     /// </summary>
     public Func<string, byte[], bool>? WriteFile { get; set; }
 
-    /// <summary>Gets or sets what deletes the file FILE.DELETE names, true when deleted. Without it FILE.DELETE is not carried out.</summary>
+    /// <summary>
+    /// Gets or sets what deletes the file FILE.DELETE names, true when deleted; false gives #VALUE!, as Excel gives when
+    /// the file cannot be found. Without it FILE.DELETE is not carried out.
+    /// </summary>
     public Func<string, bool>? DeleteFile { get; set; }
 
     /// <summary>
@@ -271,6 +274,14 @@ public sealed class ExcelMacroRunner
     /// Cancel does. Without it DIALOG.BOX is not carried out.
     /// </summary>
     public Func<ExcelDialogBox, int?>? DialogBox { get; set; }
+
+    /// <summary>
+    /// Gets or sets what answers the alert Excel brings up when a command fails with error checking on, as it is when a
+    /// macro starts and after <c>ERROR(TRUE)</c>: true for Continue, which leaves the cell #VALUE! (#REF! for an illegal
+    /// reference) and carries on, false for Halt, which ends the run. Excel's Step, which runs the macro a cell at a time,
+    /// is not offered. Without it such a failure is not carried out.
+    /// </summary>
+    public Func<ExcelMacroError, bool>? MacroError { get; set; }
 
     /// <summary>
     /// Gets what Excel knows of the Macintosh it runs on, for GET.WORKSPACE and GET.DOCUMENT: the screen, memory, a
@@ -470,7 +481,7 @@ public sealed class ExcelMacroRunner
     public bool Run(ExcelCellAddress start)
     {
         var session = new CommandSession(this);
-        return _macros.TryRunFunctionMacro(start, [], default, session, out _, out _);
+        return _macros.TryRunFunctionMacro(start, [], default, session, errorHandling: null, out _, out _);
     }
 
     /// <summary>
@@ -809,6 +820,17 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.EnableCommand or FunctionNumber.CheckCommand or FunctionNumber.RenameCommand or FunctionNumber.DeleteCommand;
 
     /// <summary>
+    /// Whether Excel runs a function as a command, whose failure a macro reports (docs/Calculation.md, "Error
+    /// checking"): the function table's command classes, which are the macro-only functions giving only TRUE or FALSE
+    /// (the commands, and ARGUMENT, ERROR, ECHO, RESULT, SET.NAME, SET.VALUE and STEP), with RUN, CHANGE.LINK, Excel
+    /// 1.5's DIALOG.BOX and its menu functions that give a number.
+    /// </summary>
+    public static bool IsCommand(FunctionNumber number, ExcelVersion version)
+        => number is FunctionNumber.Run or FunctionNumber.ChangeLink or FunctionNumber.DialogBox or FunctionNumber.AddBar
+            or FunctionNumber.AddMenu or FunctionNumber.AddCommand or FunctionNumber.GetBar
+        || ExcelFunctions.Get((int)number, version) is { IsMacroOnly: true, ReturnType: ExcelValueTypes.Logical };
+
+    /// <summary>
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
     /// </summary>
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
@@ -853,8 +875,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         switch (number)
         {
-            case FunctionNumber.Error or FunctionNumber.Echo or FunctionNumber.Beep:
-                // ERROR, ECHO and BEEP change nothing in the documents.
+            case FunctionNumber.Echo or FunctionNumber.Beep:
+                // ECHO and BEEP change nothing in the documents.
                 return Operand.Of(true);
             case FunctionNumber.Message:
                 return Message(e, arguments);
@@ -1158,6 +1180,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         if (activeAreas.Count > 0)
         {
             cell = new ExcelCellAddress(activeAreas[0].FirstRow, activeAreas[0].FirstColumn);
+
+            // An active cell outside the selection gives #VALUE! (`Macro Errors 2`: SELECT(!Z1,!A1)).
+            if (!Array.Exists(selection, range => range.Contains(cell)))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
         }
 
         Runner.Selection = selection;
@@ -1493,6 +1521,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
+        // A type other than 1 to 3 gives #VALUE! (`Macro Errors 2`: ALERT("x",9)).
+        if ((int)type is < (int)ExcelAlertType.Confirmation or > (int)ExcelAlertType.Caution)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var kind = (ExcelAlertType)(int)type;
         bool ok = Runner.Alert(message, kind);
         return Operand.Of(kind != ExcelAlertType.Confirmation || ok);
@@ -1515,7 +1549,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         var type = (ExcelValueTypes)(int)typeNumber;
         string title = "Input";
-        if (typeNumber < 0 || (type & ~InputTypes) != 0
+        // Excel takes any type, 99 included, and asks (`Macro Errors 3`: INPUT("x",99) cancelled gives FALSE).
+        if (typeNumber < 0
             || (titleArgument.IsGiven() && !e.TryText(e.ToValue(titleArgument), out title, out _)))
         {
             return Operand.Missing;
@@ -1854,7 +1889,18 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     // PASTE: what COPY or CUT took, at the selection (see CellEditing.Paste).
     private Operand Paste(ExcelCalculator? active)
     {
-        if (active is null || Runner.Clipboard is not var (source, range, cut) || source != active.Document)
+        if (active is null)
+        {
+            return Operand.Missing;
+        }
+
+        // Nothing copied gives #VALUE! (`Macro Errors 1`: PASTE after CANCEL.COPY).
+        if (Runner.Clipboard is not var (source, range, cut))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (source != active.Document)
         {
             return Operand.Missing;
         }

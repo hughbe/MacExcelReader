@@ -39,6 +39,20 @@ internal sealed class MacroRun(MacroArgument[] arguments)
 
     // The FOR and WHILE loops under way, innermost last.
     public List<MacroLoop> Loops { get; } = [];
+
+    // ERROR's setting, which the function macros the run calls share.
+    public MacroErrorHandling ErrorHandling { get; set; } = null!;
+}
+
+// ERROR's setting for a macro run (docs/Calculation.md, "Error checking"): whether a failed command brings up Excel's
+// alert, as it does when the run starts, and the macro ERROR(TRUE, ref) sends a failure to instead.
+internal sealed class MacroErrorHandling(MacroRun owner)
+{
+    public MacroRun Owner { get; } = owner;
+
+    public bool Checking { get; set; } = true;
+
+    public ExcelCellAddress? Macro { get; set; }
 }
 
 // A loop under way: the FOR or WHILE cell, and for FOR its counter's name, last value and step, and whether its start and
@@ -737,6 +751,11 @@ internal sealed class FormulaEvaluator
         {
             _count = start + argumentCount;
             var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
+            if (control.IsError && CommandSession.IsCommand(number, Version) && !TryReportFailure(run, ref control))
+            {
+                control = Operand.Missing;
+            }
+
             if (control.Kind != OperandKind.Missing)
             {
                 _count = start;
@@ -794,7 +813,7 @@ internal sealed class FormulaEvaluator
         }
 
         var caller = new CellArea(Cell.Row, Cell.Row, Cell.Column, Cell.Column) { Source = Current };
-        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, _calculator.CurrentRun?.Session, out var returned, out var resultType))
+        if (!macro.TryRunFunctionMacro(new ExcelCellAddress(area.FirstRow, area.FirstColumn), arguments, caller, _calculator.CurrentRun?.Session, _calculator.CurrentRun?.ErrorHandling, out var returned, out var resultType))
         {
             Unsupported();
             return;
@@ -844,15 +863,82 @@ internal sealed class FormulaEvaluator
     /// </summary>
     // The functions that steer a macro's run and read or set its state, rather than work out a value.
     private static bool IsMacroControl(FunctionNumber number)
-        => number is FunctionNumber.Goto or FunctionNumber.Halt or FunctionNumber.Return or FunctionNumber.Argument
+        => number is FunctionNumber.Goto or FunctionNumber.Halt or FunctionNumber.Return or FunctionNumber.Argument or FunctionNumber.Error
             or FunctionNumber.Caller or FunctionNumber.Result or FunctionNumber.SetValue or FunctionNumber.SetName
             or FunctionNumber.Step or FunctionNumber.For or FunctionNumber.While or FunctionNumber.Next or FunctionNumber.Break
             or FunctionNumber.Wait;
+
+    // A command that failed, giving #VALUE! or #REF! (docs/Calculation.md, "Error checking"): with error checking on, the
+    // host answers Excel's alert, Continue leaving the cell the error and Halt ending the run; after ERROR(TRUE, ref) the
+    // run goes on from that macro instead; after ERROR(FALSE) the run carries on. False when it is not carried out.
+    private bool TryReportFailure(MacroRun run, ref Operand result)
+    {
+        var handling = run.ErrorHandling;
+        var kind = result.Value.Error == ExcelError.Reference ? ExcelMacroErrorKind.IllegalReference : ExcelMacroErrorKind.Failed;
+        result = Operand.Of(kind == ExcelMacroErrorKind.IllegalReference ? ExcelError.Reference : ExcelError.Value);
+        if (handling.Checking)
+        {
+            if (run.Session?.Runner.MacroError is not { } answer)
+            {
+                return false;
+            }
+
+            if (!answer(new ExcelMacroError(Cell, kind)))
+            {
+                run.Halted = true;
+                handling.Owner.Halted = true;
+            }
+        }
+        else if (handling.Macro is { } macro)
+        {
+            // Excel goes back to the run's own loop for it, which the runner does only from the run itself.
+            if (handling.Owner != run)
+            {
+                return false;
+            }
+
+            run.Jump = macro;
+        }
+
+        return true;
+    }
 
     private Operand MacroControl(MacroRun run, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         switch (number)
         {
+            case FunctionNumber.Error:
+            {
+                // ERROR(checking, ref): checking on or off; on with a macro on the macro sheet sends failures to it,
+                // without the alert. Left out, checking stays as it was; the macro is dropped either way.
+                var (checkingArgument, macroArgument) = arguments;
+                var handling = run.ErrorHandling;
+                if (checkingArgument.IsGiven())
+                {
+                    if (!TryBoolean(ToValue(checkingArgument), out bool checking, out _))
+                    {
+                        return Operand.Of(ExcelError.Value);
+                    }
+
+                    handling.Checking = checking;
+                }
+
+                handling.Macro = null;
+                if (handling.Checking && macroArgument.IsGiven())
+                {
+                    if (macroArgument.Kind != OperandKind.Reference || (macroArgument.GetArea(0).Source ?? _calculator) != _calculator)
+                    {
+                        return Operand.Missing;
+                    }
+
+                    var area = macroArgument.GetArea(0);
+                    handling.Checking = false;
+                    handling.Macro = new ExcelCellAddress(area.FirstRow, area.FirstColumn);
+                }
+
+                return Operand.Of(true);
+            }
+
             case FunctionNumber.Argument:
             {
                 var (nameArgument, typeArgument) = arguments;
@@ -946,9 +1032,16 @@ internal sealed class FormulaEvaluator
             {
                 // SET.VALUE(cells, values): the macro sheet's cells take the values, each the matching element.
                 var (cells, values) = arguments;
-                if (!values.IsGiven() || cells.Kind != OperandKind.Reference || (cells.GetArea(0).Source ?? _calculator) != _calculator)
+                if (!values.IsGiven())
                 {
                     return Operand.Missing;
+                }
+
+                // A reference to another document gives #VALUE!, and so does `!N5`, the active document's, even while
+                // the macro sheet is the active document (`Macro Errors 3`, `Macro Errors 4`).
+                if (cells.Kind != OperandKind.Reference || cells.GetArea(0).Source is not null)
+                {
+                    return Operand.Of(ExcelError.Value);
                 }
 
                 for (int i = 0; i < cells.AreaCount; i++)
@@ -1265,14 +1358,20 @@ internal sealed class FormulaEvaluator
     private Operand SetName(MacroRun run, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, valueArgument) = arguments;
-        if (arguments.Length == 0 || !TryText(ToValue(nameArgument), out string text, out _))
+        if (arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        if (ReadsAsReference(text))
+        // An error for the name, or text that is not a name, is refused with #VALUE! (`Macro Errors 2`: SET.NAME(1/0,1),
+        // SET.NAME("1x",1)); so is a name that reads as a reference, and the name is left as it was.
+        if (!TryText(ToValue(nameArgument), out string text, out _))
         {
-            // A name that reads as a reference is refused, and the name is left as it was.
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (ReadsAsReference(text) || !CommandSession.IsLabelName(text))
+        {
             return Operand.Of(ExcelError.Value);
         }
 

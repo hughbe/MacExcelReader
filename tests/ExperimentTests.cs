@@ -2335,7 +2335,7 @@ public class ExperimentTests
         var macros = Load("Excel 1.00/Command Macros/CM saved");
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Command Macros Input")));
         var excel = Load("Excel 1.00/Command Macros/Command Macros");
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Fill"));
         Assert.Equal(new ExcelCellAddress(1, 4), runner.ActiveCell);
 
@@ -2377,7 +2377,7 @@ public class ExperimentTests
         var macros = Load("Excel 1.00/Editing Commands/EM saved");
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
         var excel = Load("Excel 1.00/Editing Commands/" + result);
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
 
         static string Show(ExcelDocument document, ExcelCell? cell)
@@ -2445,7 +2445,7 @@ public class ExperimentTests
 
         macros.Cells[commands.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Array Editing Input")));
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < commands.Length; i++)
         {
@@ -2482,7 +2482,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < count; i++)
         {
@@ -2542,7 +2542,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
-        var runner = new ExcelMacroRunner(macros, is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, is15 ? ExcelVersion.Excel150 : ExcelVersion.Excel100) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < count; i++)
         {
@@ -2592,7 +2592,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < count; i++)
         {
@@ -2643,7 +2643,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", version == ExcelVersion.Excel150 ? "Blank 1.5 Input" : "Format Blank Input")));
-        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < count; i++)
         {
@@ -2683,6 +2683,7 @@ public class ExperimentTests
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input"))),
         };
         runner.Mac.ScreenWidth = 512;
@@ -2788,7 +2789,7 @@ public class ExperimentTests
 
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = Load("Excel 1.00/Constant Cells");
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         var excel = Load($"Excel 1.00/Tty Print Titles/{sample}");
         Assert.Equal((excel.State.PrintTitleColumnsWidth, excel.State.PrintTitleRowCount, excel.State.GetColumnWidth(0)),
@@ -2913,7 +2914,7 @@ public class ExperimentTests
         }
 
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet ?? ExcelDocument.CreateWorksheet() };
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet ?? ExcelDocument.CreateWorksheet() };
         setUp?.Invoke(runner);
         bool ran = runner.Run("Go");
         for (int i = 0; i < lines.Length; i++)
@@ -2963,6 +2964,7 @@ public class ExperimentTests
         var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var runner = new ExcelMacroRunner(macros, version)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = sheet,
             DocumentResolver = file => file.EndsWith(":" + fields[2], StringComparison.Ordinal) ? null : typed,
             WriteFile = (file, bytes) => { disk[file] = bytes; return true; },
@@ -2998,7 +3000,7 @@ public class ExperimentTests
         // as a macro's union on a worksheet grows the worksheet (spec §6.1).
         var excel = Load($"Excel 1.00/Union Growth/{name}");
         var macros = ExcelDocument.Read(excel.ToArray());
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel100) { ActiveDocument = macros };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel100) { MacroError = TestData.Continue, ActiveDocument = macros };
         Assert.True(runner.Run("Go"));
         Assert.Equal(first, runner.GetMacroValue(new ExcelCellAddress(0, 3)).Number);
         using var stream = new MemoryStream();
@@ -3043,7 +3045,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, version));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", is15 ? "Blank 1.5 Input" : "Format Blank Input")));
-        var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < count; i++)
         {
@@ -3086,7 +3088,7 @@ public class ExperimentTests
 
         macros.Cells[count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Blank 1.5 Input")));
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = sheet };
         runner.Mac.ListFolder = folder => folder is "" or ":" or "Test:" ? disk : null;
         runner.Mac.CurrentFolder = path => path is null or ":" or "Test:" ? "Test" : null;
         Assert.True(runner.Run("Go"));
@@ -3113,6 +3115,7 @@ public class ExperimentTests
         var excel = Load(folder + "LW saved");
         var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = sheet,
             DocumentResolver = name => name == "LM saved" ? macros : null,
         };
@@ -3186,6 +3189,7 @@ public class ExperimentTests
             new ExcelCalculator(sheet, ExcelVersion.Excel150).Recalculate();   // as Excel did on opening it (its recalc flag)
             var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
             {
+                MacroError = TestData.Continue,
                 ActiveDocument = sheet,
                 DocumentResolver = name => name == "GM saved" ? macrosThen : null,
             };
@@ -3212,6 +3216,61 @@ public class ExperimentTests
         Assert.Equal(222, matched + unsupported.Count);                // of 225: Excel saved C123:C125 empty (spec §12)
     }
 
+    // Excel 1.00 and 1.5 ran Go (tests/Data/macro-errors-*.txt) with error checking on, answering each "Macro error at
+    // cell" and "Illegal reference argument at" with Continue; an ALERT names each test before it runs. The runner,
+    // answered the same way, reports the same failures after the same tests, and leaves each cell of the macro sheet as
+    // Excel saved it, a failed command's #VALUE! or #REF! included.
+    [Theory]
+    [InlineData("1", "1.00")]
+    [InlineData("2", "1.00")]
+    [InlineData("2", "1.5")]
+    [InlineData("3", "1.00")]
+    [InlineData("3", "1.5")]
+    [InlineData("4", "1.00")]
+    [InlineData("4", "1.5")]
+    public void MacroErrors_ReportTheFailuresExcelDid(string run, string release)
+    {
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        string input = $"Macro Errors {run} Input" + (release == "1.5" ? " 1.5" : string.Empty);
+        var macros = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load($"Excel {release}/Macro Errors {run}/EM saved");
+        string prefix = $"excel {release}: ";
+        string expected = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", $"macro-errors-{run}.txt"))
+            .Single(line => line.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+        var reported = new List<string>();
+        string test = string.Empty;
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            ActiveDocument = macros,
+            DeleteFile = _ => false,                    // no Test:Nope to delete
+            Input = (_, _, _) => null,                  // INPUT answered with Cancel
+            Alert = (message, _) =>
+            {
+                test = message.Split(' ')[0];
+                return true;
+            },
+            MacroError = error =>
+            {
+                reported.Add(test + (error.Kind == ExcelMacroErrorKind.IllegalReference ? " R" : " F"));
+                return true;
+            },
+        };
+        runner.Windows.AddRange(["EM", "Driver", "Worksheet1"]);
+        Assert.True(runner.Run("Go"), $"stopped after {test}");
+        Assert.Equal(expected, string.Join(", ", reported));
+        var differences = new List<string>();
+        foreach (var entry in excel.Cells.NonEmptyCells)
+        {
+            var address = new ExcelCellAddress(entry.Row, entry.Column);
+            if (entry.GetCell().Formula is not null && excel.Cells[address].Value.ToString() is var theirs && runner.GetMacroValue(address).ToString() is var ours && theirs != ours)
+            {
+                differences.Add($"{address}: Excel {theirs}, the runner {ours}");
+            }
+        }
+
+        Assert.Empty(differences);
+    }
+
     [Fact]
     public void MacroOpenItems_AreWhatExcel15Gave()
     {
@@ -3227,6 +3286,7 @@ public class ExperimentTests
             var queue = new Queue<string>(answers);
             var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
             {
+                MacroError = TestData.Continue,
                 ActiveDocument = sheet,
                 DocumentResolver = name => name == "OM saved" ? macros : null,
                 Input = (_, _, _) => queue.Dequeue(),
@@ -3319,6 +3379,7 @@ public class ExperimentTests
         var asked = new List<string>();
         var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = Input("DW"),
             DocumentResolver = name => name == "DM saved" ? macros : null,
             DialogBox = dialog =>
@@ -3393,6 +3454,7 @@ public class ExperimentTests
         var jobs = new List<(ExcelPrintJob Job, byte[][] Pictures)>();
         var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = Input("PW"),
             DocumentResolver = name => name == "PM saved" ? macros : null,
             WriteFile = (_, _) => true,
@@ -3457,7 +3519,7 @@ public class ExperimentTests
         }
 
         macros.Cells[row, 2].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel150));
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheetDocument };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = sheetDocument };
         runner.Windows.Add($"PW{sheet}");
         Assert.True(runner.Run("Go"));
         Assert.All(cells, cell => Assert.Equal(excel.Cells[cell.Theirs].Value.ToString(), runner.GetMacroValue(cell.Ours).ToString()));
@@ -3508,7 +3570,7 @@ public class ExperimentTests
         };
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Macro Info Input")));
         var excel = Load(folder + "IW saved");
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents.GetValueOrDefault };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, DocumentResolver = documents.GetValueOrDefault };
         runner.Windows.AddRange(["Test:IW", "Test:Alpha saved", "Test:Zed saved", "Test:IM saved", "Driver", "Worksheet1"]);
         Assert.True(runner.Run("Info"));
 
@@ -4355,7 +4417,7 @@ public class ExperimentTests
 
         // Excel recalculated Format Cells Input, saved needing it, when it opened it, and left B4's =1 at 0 in the others.
         new ExcelCalculator(sheet).RecalculateOpened();
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
 
         static string Show(ExcelDocument document, ExcelCell? cell)
@@ -4527,7 +4589,7 @@ public class ExperimentTests
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Sort Input")));
         var excel = Load("Excel 1.00/Sort Commands/" + result);
         new ExcelCalculator(sheet).Recalculate();
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
         AssertSameCells(excel, sheet);
         Assert.Equal(excel.Windows[0].Selection, runner.Selection);
@@ -4550,7 +4612,7 @@ public class ExperimentTests
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Database Input")));
         var excel = Load("Excel 1.00/Database Commands/" + result);
         new ExcelCalculator(sheet).Recalculate();
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
         AssertSameCells(excel, sheet);
 
@@ -4627,7 +4689,7 @@ public class ExperimentTests
             new ExcelCalculator(sheet).Recalculate();
         }
 
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
 
         AssertSameCells(excel, sheet);
@@ -4686,7 +4748,7 @@ public class ExperimentTests
             sheet.Cells[row, column].Clear();
         }
 
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run("Go"));
         foreach (var (row, column) in tables)
         {
@@ -4747,7 +4809,7 @@ public class ExperimentTests
         new ExcelCalculator(sheet).RecalculateOpened();
 
         // Excel's clock read December 2026, the year `31 Jan` falls in (Typed Entries 2).
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
         Assert.True(runner.Run("Go"));
         AssertSameCells(excel, sheet);
     }
@@ -4763,7 +4825,7 @@ public class ExperimentTests
         var second = after.Cells["E21"].Formula!;
         Assert.Equal((ExcelCellAddress.Parse("Y7"), ExcelCellAddress.Parse("W479")), (second.TableInputs!.Value.RowInput!.Value, second.TableInputs.Value.ColumnInput!.Value));
 
-        var runner = new ExcelMacroRunner(Load("Excel 1.00/Last Commands/TM saved")) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        var runner = new ExcelMacroRunner(Load("Excel 1.00/Last Commands/TM saved")) { MacroError = TestData.Continue, ActiveDocument = ExcelDocument.CreateWorksheet() };
         Assert.False(runner.Run("T1"));
     }
 
@@ -4784,7 +4846,7 @@ public class ExperimentTests
         var macros = Load("Excel 1.5/Goto Frozen/FZM saved");
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
         var excel = Load("Excel 1.5/Goto Frozen/" + result);
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = sheet };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = sheet };
         Assert.True(runner.Run(macro));
         var (window, ours) = (excel.Windows[0], sheet.Windows[0]);
         Assert.Equal(window.Selection, runner.Selection);
@@ -4851,6 +4913,7 @@ public class ExperimentTests
         var saved = new Dictionary<string, byte[]>();
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = sheet,
             WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
         };
@@ -4947,6 +5010,7 @@ public class ExperimentTests
         var saved = new Dictionary<string, byte[]>();
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = sheet,
             DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
             WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
@@ -4995,7 +5059,7 @@ public class ExperimentTests
             macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(steps[i], macros, ExcelVersion.Excel150));
         }
 
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = Load("Excel 1.5/Window Message 1.5") };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = Load("Excel 1.5/Window Message 1.5") };
         runner.Mac.ScreenWidth = 512;
         runner.Mac.ScreenHeight = 305;
         runner.Windows.Add("Test:WM");
@@ -5064,7 +5128,7 @@ public class ExperimentTests
         }
 
         macros.Cells[lines.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, DocumentResolver = documents };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, DocumentResolver = documents };
         runner.Windows.AddRange(documents is null ? ["Test:" + title, "Driver", "Worksheet1"] : ["Test:" + title, "Test:W01:1", "Driver", "Worksheet1"]);
         Assert.True(runner.Run("Go"));
         for (int i = 0; i < lines.Length; i++)
@@ -5101,6 +5165,7 @@ public class ExperimentTests
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "File R Input")));
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = sheet,
             DocumentResolver = name => disk.TryGetValue(name, out var bytes) ? ExcelDocument.Read(bytes) : null,
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
@@ -5132,6 +5197,7 @@ public class ExperimentTests
         byte[]? written = null;
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = source,
             DocumentResolver = name => name == "Test:OT saved" ? target : null,
             WriteFile = (name, bytes) => { written = name == "Test:OT saved" ? bytes : written; return true; },
@@ -5185,6 +5251,7 @@ public class ExperimentTests
         var (sourceTitle, otherTitle) = ("Test:GS" + name, "Test:GT" + name);
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = other,
             DocumentResolver = title => title == sourceTitle ? source : title == otherTitle ? other : null,
         };
@@ -5271,7 +5338,7 @@ public class ExperimentTests
 
         var sheet = ExcelDocument.CreateWorksheet();
         var written = new List<string>();
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = sheet, WriteFile = (name, _) => { written.Add(name); return true; } };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, WriteFile = (name, _) => { written.Add(name); return true; } };
         runner.Windows.AddRange(["Test:D", "Driver", "Worksheet1"]);
         Assert.True(runner.Run("Go"));
         Assert.Equal([true, false, true], [runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(1, 0)).Boolean, runner.GetMacroValue(new ExcelCellAddress(2, 0)).Boolean]);
@@ -5292,7 +5359,7 @@ public class ExperimentTests
         var name = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
         name.SetDefinition("=$A$1", default, missing);
         missing.Names.Add(name);
-        var opener = new ExcelMacroRunner(missing) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        var opener = new ExcelMacroRunner(missing) { MacroError = TestData.Continue, ActiveDocument = ExcelDocument.CreateWorksheet() };
         Assert.True(opener.Run("Go"));
         Assert.Equal(ExcelValue.FromError(ExcelError.Value), opener.GetMacroValue(new ExcelCellAddress(0, 0)));
     }
@@ -5317,7 +5384,7 @@ public class ExperimentTests
         macros.Names.Add(go);
         macros.Cells[0, 0].SetFormula(ExcelFormula.Parse("=ISERROR(OPEN(\"Test:W 01\",0))", macros));
         macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var runner = new ExcelMacroRunner(macros) { ActiveDocument = ExcelDocument.CreateWorksheet(), DocumentResolver = _ => sheet };
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = ExcelDocument.CreateWorksheet(), DocumentResolver = _ => sheet };
         runner.Windows.AddRange(["Driver", "Worksheet1"]);
         Assert.True(runner.Run("Go"));
         Assert.Equal(!opens, runner.GetMacroValue(new ExcelCellAddress(0, 0)).Boolean);
@@ -5494,6 +5561,7 @@ public class ExperimentTests
         var disk = new Dictionary<string, byte[]>();
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "WKS Formats Input"))),
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
         };
@@ -5529,6 +5597,7 @@ public class ExperimentTests
         var worksheet1 = ExcelDocument.CreateWorksheet();
         var runner = new ExcelMacroRunner(macros)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input))),
             DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
@@ -5594,6 +5663,7 @@ public class ExperimentTests
         var worksheet1 = ExcelDocument.CreateWorksheet();
         var runner = new ExcelMacroRunner(macros, version)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
             DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },
@@ -5647,6 +5717,7 @@ public class ExperimentTests
         var worksheet1 = ExcelDocument.CreateWorksheet();
         var runner = new ExcelMacroRunner(macros, version)
         {
+            MacroError = TestData.Continue,
             ActiveDocument = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "New Charts Input"))),
             DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null,
             WriteFile = (name, bytes) => { disk[name] = bytes; return true; },

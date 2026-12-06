@@ -586,7 +586,7 @@ internal sealed partial class CommandSession
 
     // Whether text is a name CREATE.NAMES makes: a letter (an accented one among them, Café, Élan, Œuvre), then letters,
     // digits, periods and underscores, not reading as a reference or a logical value.
-    private static bool IsLabelName(string text)
+    internal static bool IsLabelName(string text)
     {
         if (text.Length == 0 || !(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0])) || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
         {

@@ -252,16 +252,22 @@ local function item_named(w, text)
   return nil
 end
 
--- Whether a dialog's item is a check box (kind 5) that is already ticked: its control's value is 1.
-local function item_checked(w, item)
+-- A dialog's item's kind, without the disabled bit: 4 for a push button, 5 for a check box.
+local function item_kind(w, item)
   local items = r32(w + 156)
-  if items == 0 or r32(items) == 0 then return false end
+  if items == 0 or r32(items) == 0 then return nil, nil end
   local p = (r32(items) & 0xFFFFFF) + 2
   for _ = 2, item do
     local length = r8(p + 13)
     p = p + 14 + length + (length % 2)
   end
-  if r8(p + 12) & 0x7F ~= 5 then return false end
+  return r8(p + 12) & 0x7F, p
+end
+
+-- Whether a dialog's item is a check box (kind 5) that is already ticked: its control's value is 1.
+local function item_checked(w, item)
+  local kind, p = item_kind(w, item)
+  if kind ~= 5 then return false end
   local c = r32(p) & 0xFFFFFF
   return c ~= 0 and r32(c) & 0xFFFFFF ~= 0 and s16((r32(c) & 0xFFFFFF) + 18) == 1
 end
@@ -410,16 +416,19 @@ local function wait_for_alert(text, seconds)
         say("answered \"" .. answer .. "\"")
       end
       -- Each --click item the dialog has, before Return. A check box already ticked, as Print's Preview box stays
-      -- from one Print to the next, is left as it is.
+      -- from one Print to the next, is left as it is. A push button answers the dialog itself, such as "Macro error
+      -- at cell"'s Continue, so no Return follows it.
+      local answered = false
       for _, name in ipairs(CONFIG.clicks) do
         local item = item_named(w.address, name)
-        if item and not item_checked(w.address, item) then
+        if item and not answered and not item_checked(w.address, item) then
+          answered = item_kind(w.address, item) == 4
           click_item(w.address, item)
           wait(1)
           say("clicked \"" .. name .. "\"")
         end
       end
-      key("\r")
+      if not answered then key("\r") end
       wait(2)
     end
     if now() > stop then error("timed out waiting for \"" .. text .. "\"", 0) end

@@ -246,7 +246,7 @@ public sealed class ExcelCalculator
     /// run with its value, converted to RESULT's type; GOTO carries on from another cell; past the last row it is #N/A.
     /// False for a formula the calculator cannot work out.
     /// </summary>
-    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, CommandSession? session, out Operand returned, out ExcelValueTypes resultType)
+    internal bool TryRunFunctionMacro(ExcelCellAddress start, MacroArgument[] arguments, CellArea caller, CommandSession? session, MacroErrorHandling? errorHandling, out Operand returned, out ExcelValueTypes resultType)
     {
         returned = default;
         resultType = FormulaEvaluator.AnyValue;
@@ -255,7 +255,9 @@ public sealed class ExcelCalculator
             return false;
         }
 
+        // A run the runner starts checks for errors afresh; a function macro shares its caller's setting.
         var run = new MacroRun(arguments) { Caller = caller, Session = session };
+        run.ErrorHandling = errorHandling ?? new MacroErrorHandling(run);
         _runs.Push(run);
         try
         {

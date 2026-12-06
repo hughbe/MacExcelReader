@@ -46,7 +46,8 @@ sealed class RunSettings : CommandSettings
     public string[] Drag { get; init; } = [];
 
     [CommandOption("--click <TEXT>")]
-    [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box, unless it is a check box already ticked. Repeatable.")]
+    [Description("In any dialog the script answers with Return while Driver runs, first click the item with this text, such as Print's \"Preview\" check box, unless it is a check box already ticked. A push button so clicked answers the dialog itself, " +
+        "such as \"Continue\" in \"Macro error at cell\". Repeatable.")]
     public string[] Click { get; init; } = [];
 
     [CommandOption("--answer <TEXT>")]

@@ -367,7 +367,8 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        return delete(name) ? Operand.Of(true) : Operand.Missing;
+        // A file that cannot be deleted gives #VALUE!, as Excel's "Can't find" cancelled does (`Macro Errors 1`).
+        return delete(name) ? Operand.Of(true) : Operand.Of(ExcelError.Value);
     }
 
     // A document brought to the front under a title, active with its window's saved selection.

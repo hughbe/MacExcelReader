@@ -81,6 +81,12 @@ internal static class TestData
         return Convert.ToHexString(hash, 0, 4) == "63CE4783";
     }
 
+    /// <summary>
+    /// Answers Excel's alert for a failed command with Continue, which carries on with the cell #VALUE! (or #REF!) as
+    /// Driver's ERROR(FALSE) did in the runs the samples come from.
+    /// </summary>
+    public static bool Continue(ExcelMacroError error) => true;
+
     public static byte[] Sample(string name) => File.ReadAllBytes(SamplePath(name));
 
     public static ExcelDocument Load(string name) => ExcelDocument.Load(SamplePath(name));

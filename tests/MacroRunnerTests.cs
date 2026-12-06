@@ -17,7 +17,7 @@ public class MacroRunnerTests
 
         var sheet = ExcelDocument.CreateWorksheet();
         sheet.Cells["A1"].SetNumber(10);
-        return (new ExcelMacroRunner(macros) { ActiveDocument = sheet }, sheet);
+        return (new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet }, sheet);
     }
 
     [Theory]
@@ -263,7 +263,7 @@ public class MacroRunnerTests
             macros.Cells[i, 2].SetFormula(ExcelFormula.Parse(steps[i], macros, ExcelVersion.Excel150));
         }
 
-        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { ActiveDocument = ExcelDocument.CreateWorksheet() };
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel150) { MacroError = TestData.Continue, ActiveDocument = ExcelDocument.CreateWorksheet() };
         runner.Windows.Add("GW");
         Assert.False(runner.Run("Go"));                                 // nothing known yet
 
