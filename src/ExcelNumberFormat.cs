@@ -644,10 +644,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         Body = original.Body;
     }
 
+    // Built-in formats are shared by every document, so threads formatting at once may tokenise a section together:
+    // each array is published with a compare-and-swap and never changed after, so they all keep the first.
     private List<Token> Tokens(ExcelNumberFormatSection section)
     {
-        var cache = _tokens ??= new List<Token>?[4];
-        return cache[(int)section] ??= Tokenize(GetSection(section));
+        var cache = _tokens ?? (Interlocked.CompareExchange(ref _tokens, new List<Token>?[4], null) ?? _tokens!);
+        ref var slot = ref cache[(int)section];
+        if (slot is { } tokens)
+        {
+            return tokens;
+        }
+
+        tokens = Tokenize(GetSection(section));
+        return Interlocked.CompareExchange(ref slot, tokens, null) ?? tokens;
     }
 
     private static List<Token> Tokenize(ReadOnlySpan<byte> section)

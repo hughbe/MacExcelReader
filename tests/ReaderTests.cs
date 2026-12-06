@@ -144,7 +144,9 @@ public class ReaderTests
 
         var corrupt = ExcelDocument.Read(bytes);
         Assert.Throws<ExcelFormatException>(() => corrupt.Cells["B20"].Formula);
-        Assert.Throws<ExcelFormatException>(() => corrupt.ToArray());
+
+        // Reading it changed nothing, so saving writes the file as it was read.
+        Assert.Equal(bytes, corrupt.ToArray());
     }
 
     [Fact]
@@ -168,6 +170,10 @@ public class ReaderTests
         var reference = references.Current;
         Assert.Throws<ExcelFormatException>(() => reference.TryGetNumber(out _));
         Assert.Throws<ExcelFormatException>(() => _ = document.Cells["A1"].Value);
+
+        // Saved unchanged, the file is written as it was read; changed, the cell is decoded to be written.
+        Assert.Equal(bytes, document.ToArray());
+        document.Cells["B1"].SetNumber(1);
         Assert.Throws<ExcelFormatException>(() => document.ToArray());
     }
 

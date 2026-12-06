@@ -730,7 +730,8 @@ Reading is lazy:
 - A **cell** is created the first time you access it; its **text or formula** is decoded the first time you
   read its value. Numbers are read straight from the buffer each time.
 - **`NonEmptyCells`** scans the cell table without creating anything.
-- **Saving** copies untouched cells byte-for-byte instead of re-encoding them.
+- **Saving** copies unchanged cells byte-for-byte instead of re-encoding them. Reading a cell does not count as a
+  change: a document read and saved without changes is written as it was read.
 - **Saving to a file or stream** (`Save`, `Write`, `ExportSylk`) builds the bytes in a buffer rented from the shared
   pool, so only `ToArray` allocates the file's size.
 - The **embedded code segments** (`CodeSegment1`, `CodeSegment2`) and **name definitions**
@@ -740,11 +741,21 @@ To get the most out of it: walk `NonEmptyCells` and read `Value` or `TryGetNumbe
 than calling `GetCell()`, and use `Read(bytes, copyData: false)` when you own the buffer. See [the README](../README.md#performance) for
 benchmark numbers.
 
+### Threads
+
+Reading is thread-safe. Any number of threads may read one document at once: its cells, values, formulas and
+names, `ExcelValueFormatter`, the renderers and the print layout, and saving it while it is unchanged since it was
+read. What reading creates (cell objects, decoded text and formulas, number-format tokens) is
+published atomically, so every thread sees the same `ExcelCell` and `ExcelFormula` for a cell. Changing a
+document (setting a cell, `SetResult`, the macro runner and calculator, saving once it has changed, which sorts the
+names and sizes the grid) needs the document to itself: no other thread may read or change it meanwhile.
+
 ## Errors
 
 Every problem with a file's contents is reported as `ExcelFormatException`: a wrong magic number or
 version, sections or records that run past the end of the file, unknown formula tokens, and so on. Because
-cells are decoded lazily, a damaged cell surfaces when you read it (or when you save), not from `Read`.
+cells are decoded lazily, a damaged cell surfaces when you read it (or when you save the document after changing
+it), not from `Read`; a document saved unchanged is written as it was read.
 Programming errors such as an out-of-range column, a text value over 255 characters or a number that is
 infinite or not a number throw the usual `ArgumentException` family, when the value is set rather than when the
 document is saved. The test suite corrupts the sample files at random and checks that nothing

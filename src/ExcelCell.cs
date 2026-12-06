@@ -14,18 +14,18 @@ public sealed class ExcelCell
     internal ushort Word2 = 0x4000;
 
     // The second word as written: for a formula, with the type its current value gives.
-    internal ushort TableWord1
-    {
-        get
-        {
-            _ = Type;
-            return Word1;
-        }
-    }
+    internal ushort TableWord1 => _payload is ExcelFormula ? CellWords.WithType(Word1, Type) : Word1;
+
+    /// <summary>
+    /// Whether the cell's content or formats have changed since it was created, so the writer cannot copy its file
+    /// bytes. Reading never sets it.
+    /// </summary>
+    internal bool Edited { get; private set; }
 
     // The value: a string or an ExcelFormula; or, until first access, the file buffer
     // the number, text or formula record is read from at DataOffset. Numbers are never cached, so
-    // reading them does not allocate.
+    // reading them does not allocate. A reader decoding text or a formula publishes it with a compare-and-swap, so
+    // threads reading at once agree on one string or formula (DecodeText, DecodeFormula).
     private object? _payload;
 
     // While _payload is the file buffer, the offset of the cell's data in it; for a number set with SetNumber, the
@@ -64,7 +64,18 @@ public sealed class ExcelCell
     // Tells the grid the cell's content is about to change; formula says whether the cell will hold a formula after.
     private void Changing(bool formula = false)
     {
+        Edited = true;
         _grid?.CellChanging(_key, this, formula || Type is ExcelCellType.Formula or ExcelCellType.NumericFormula);
+    }
+
+    // Its formula, read from the file, is about to change (ExcelFormula.SetResult, renumbering its names).
+    internal void FormulaChanging() => FormatsChanging();
+
+    // Tells the grid the cell's formats are about to change.
+    private void FormatsChanging()
+    {
+        Edited = true;
+        _grid?.CellFormatsChanging(_key);
     }
 
     /// <summary>The fingerprint of an empty cell's content (<see cref="ContentFingerprint"/>).</summary>
@@ -106,19 +117,10 @@ public sealed class ExcelCell
         get
         {
             // A formula's type follows its current value, which ExcelFormula.SetResult can change after the formula
-            // is set: type 5 for a number, 6 for anything else (spec §9, §12.4).
-            if (_payload is ExcelFormula formula)
-            {
-                var type = formula.HasNumericResult ? ExcelCellType.NumericFormula : ExcelCellType.Formula;
-                if (CellWords.Type(Word1) != type)
-                {
-                    Word1 = CellWords.WithType(Word1, type);
-                }
-
-                return type;
-            }
-
-            return CellWords.Type(Word1);
+            // is set: type 5 for a number, 6 for anything else (spec §9, §12.4). TableWord1 writes it.
+            return _payload is ExcelFormula formula
+                ? formula.HasNumericResult ? ExcelCellType.NumericFormula : ExcelCellType.Formula
+                : CellWords.Type(Word1);
         }
 
         private set => Word1 = CellWords.WithType(Word1, value);
@@ -221,7 +223,7 @@ public sealed class ExcelCell
                 throw new ExcelFormatException($"A text cell's data at file offset {DataOffset} runs past the end of the file.");
             }
 
-            _payload = MacRoman.GetString(source.AsSpan(DataOffset + 1, source[DataOffset]));
+            return Publish(source, MacRoman.GetString(source.AsSpan(DataOffset + 1, source[DataOffset])));
         }
 
         return (string?)_payload ?? string.Empty;
@@ -231,11 +233,19 @@ public sealed class ExcelCell
     {
         if (_payload is byte[] source)
         {
-            _payload = ExcelFormula.Read(source, DataOffset);
+            var formula = ExcelFormula.Read(source, DataOffset);
+            formula.Owner = this;
+            return Publish(source, formula);
         }
 
         return (ExcelFormula)_payload!;
     }
+
+    // Replaces the file buffer with what was decoded from it, unless another thread got there first, and gives
+    // whichever is kept.
+    private T Publish<T>(byte[] source, T decoded)
+        where T : class
+        => Interlocked.CompareExchange(ref _payload, decoded, source) is T kept ? kept : decoded;
 
     /// <summary>
     /// Gets the formula of a formula cell, or null.
@@ -394,6 +404,7 @@ public sealed class ExcelCell
     // Takes another cell's formatting (number format, alignment, style, borders, protection), keeping this cell's value.
     internal void CopyFormatsFrom(ExcelCell source)
     {
+        FormatsChanging();
         const ushort formats = CellWords.AlignmentMask | CellWords.NumberFormatMask;
         const ushort arrayFunction = 1 << CellWords.ArrayFunctionBit;
         Word1 = (ushort)((Word1 & ~formats) | (source.Word1 & formats));
@@ -403,6 +414,7 @@ public sealed class ExcelCell
     // Puts the formatting back to a new cell's: General, no style or borders, locked.
     internal void ClearFormats()
     {
+        FormatsChanging();
         Word1 &= unchecked((ushort)~(CellWords.AlignmentMask | CellWords.NumberFormatMask));
         Word2 = (ushort)((Word2 & (1 << CellWords.ArrayFunctionBit)) | (1 << CellWords.LockedBit));
     }
@@ -446,6 +458,7 @@ public sealed class ExcelCell
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 63);
+            FormatsChanging();
             Word1 = CellWords.WithNumberFormat(Word1, value);
         }
     }
@@ -456,13 +469,20 @@ public sealed class ExcelCell
     public ExcelAlignment Alignment
     {
         get => CellWords.Alignment(Word1);
-        set => Word1 = CellWords.WithAlignment(Word1, value);
+        set
+        {
+            FormatsChanging();
+            Word1 = CellWords.WithAlignment(Word1, value);
+        }
     }
 
     private bool GetFlag(int bit) => CellWords.Has(Word2, bit);
 
     private void SetFlag(int bit, bool value)
-        => Word2 = (ushort)(value ? Word2 | (1 << bit) : Word2 & ~(1 << bit));
+    {
+        FormatsChanging();
+        Word2 = (ushort)(value ? Word2 | (1 << bit) : Word2 & ~(1 << bit));
+    }
 
     /// <summary>Gets or sets whether the cell is hidden when the document is protected.</summary>
     public bool IsHidden { get => GetFlag(CellWords.HiddenBit); set => SetFlag(CellWords.HiddenBit, value); }

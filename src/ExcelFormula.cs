@@ -22,10 +22,28 @@ public sealed class ExcelFormula
 
     private ReadOnlySpan<byte> Record => _owned ?? _source.Span;
 
-    private Span<byte> Writable => _owned ??= _source.ToArray();
+    private Span<byte> Writable
+    {
+        get
+        {
+            if (_owned is null)
+            {
+                // The file's bytes no longer stand for the formula: its cell cannot be copied from the file.
+                Owner?.FormulaChanging();
+                _owned = _source.ToArray();
+            }
+
+            return _owned;
+        }
+    }
+
     private readonly int _fixupsOffset;
 
-    // Offset of a text result still undecoded in the record, or -1.
+    // The cell a formula read from a file was decoded for, told when the formula first changes.
+    internal ExcelCell? Owner { get; set; }
+
+    // Offset of a text result in the record, or -1 once SetResult replaces it; and the text, decoded from there on
+    // first use (and published with a compare-and-swap, so threads reading at once agree on it) or set.
     private int _rawTextOffset = -1;
     private string? _text;
 
@@ -105,10 +123,10 @@ public sealed class ExcelFormula
     {
         get
         {
-            if (_rawTextOffset >= 0)
+            if (_rawTextOffset >= 0 && _text is null)
             {
-                _text = MacRoman.GetString(Record.Slice(_rawTextOffset + 1, Record[_rawTextOffset]));
-                _rawTextOffset = -1;
+                string text = MacRoman.GetString(Record.Slice(_rawTextOffset + 1, Record[_rawTextOffset]));
+                return Interlocked.CompareExchange(ref _text, text, null) ?? text;
             }
 
             return _text;

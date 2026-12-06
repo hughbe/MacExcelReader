@@ -212,7 +212,7 @@ public sealed class ExcelDocument
     /// Gets the per-row size hints of the recalculation dependency index (spec §8). Excel rebuilds the
     /// index on open; zeros are always valid.
     /// </summary>
-    public List<ushort> RowIndex => _rowIndex ??= ReadRowIndex();
+    public List<ushort> RowIndex => _rowIndex ?? (Interlocked.CompareExchange(ref _rowIndex, ReadRowIndex(), null) ?? _rowIndex!);
 
     // Read from the file when first used: Excel ignores it, so most callers never do.
     private List<ushort>? _rowIndex;
@@ -1061,11 +1061,15 @@ public sealed class ExcelDocument
 
         var extent = new ExtentVisitor();
         VisitReferences(ref extent);
-        _referencedExtent = (version, names, extent.Rows, extent.Columns);
+        _referencedExtent = new ReferencedExtent(version, names, extent.Rows, extent.Columns);
         return (extent.Rows, extent.Columns);
     }
 
-    private (int Version, ulong Names, int Rows, int Columns)? _referencedExtent;
+    // The last extent worked out, and what it was worked out from: one object, replaced whole, so a thread reading it
+    // while another replaces it sees one extent or the other.
+    private ReferencedExtent? _referencedExtent;
+
+    private sealed record ReferencedExtent(int Version, ulong Names, int Rows, int Columns);
 
     // A fingerprint of the names' definitions, in order, which the references formulas make through them follow.
     internal ulong NamesFingerprint()

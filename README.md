@@ -166,7 +166,8 @@ The [usage guide](https://github.com/hughbe/MacExcelReader/blob/main/docs/Usage.
 Reading is lazy:
 - `Read` builds no cell objects; the grid is attached to the file's cell table.
 - A cell is created when first accessed, and its text or formula is decoded when first read.
-- Saving copies untouched cells byte for byte.
+- Saving copies unchanged cells byte for byte, whether or not they were read.
+- Reading is thread-safe: many threads can read, format and render one document at once.
 
 Measured with BenchmarkDotNet (`benchmarks/`) on an Apple Silicon Mac with .NET 9. "Large" is a generated 2,000 × 20 sheet: 40,000 cells mixing integers, numbers, text and formulas.
 
@@ -259,8 +260,8 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   pixels of the sheet's font at any size, under Excel 1.00's System (every sample uses Geneva 10), where a family
   the System lacks is measured in Geneva as Excel does, or under any System whose fonts you load
   (`ExcelDocument.Fonts`). Colours are not applied, and format text uses the US letters and separators.
-- **Not thread-safe.** Reading a value can decode and cache it, and the grid creates cells on first access, so
-  share a document between threads only behind a lock, even for reading.
+- **One writer at a time.** Any number of threads can read a document at once, but none of them may change it
+  meanwhile, and saving a changed document counts as a change (it sorts the names and sizes the grid).
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.
   No released Excel reads them ([spec §4.1](https://github.com/hughbe/MacExcelReader/blob/main/docs/Spec.md)), so this only matters to a build with a
   different code signature reading the file through a link.
