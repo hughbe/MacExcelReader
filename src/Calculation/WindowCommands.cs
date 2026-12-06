@@ -695,4 +695,217 @@ internal sealed partial class CommandSession
         pane.Show(pane.Top + rows, pane.Left + columns);
         return true;
     }
+
+    // WINDOWS(): the windows' titles front to back; DOCUMENTS(): the documents' names, each once, in name order.
+    private Operand WindowList(bool sorted)
+    {
+        var titles = Runner.Windows;
+        if (titles.Count == 0)
+        {
+            return Operand.Missing;
+        }
+
+        string[] names;
+        if (sorted)
+        {
+            var documents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string title in titles)
+            {
+                documents.Add(Runner.DocumentNameOf(title));
+            }
+
+            names = [.. documents];
+            Array.Sort(names, ExcelText.Compare);
+        }
+        else
+        {
+            names = [.. titles];
+        }
+
+        return Operand.Of(Row(names));
+    }
+
+    // LINKS(document): the documents a document links to, in its external-document table's order, its entries for
+    // itself and the active sheet left out; the active document's with none given. #N/A for none, or a document that
+    // is not open.
+    private Operand Links(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        var (documentArgument, _) = arguments;
+
+        ExcelDocument? document;
+        if (arguments.Length == 0 || documentArgument.Kind == OperandKind.Missing)
+        {
+            document = active?.Document;
+        }
+        else if (e.TryText(e.ToValue(documentArgument), out string text, out _))
+        {
+            document = Runner.Windows.Count > 0 && ExcelText.Equal(text, Runner.Windows[0]) ? Runner.ActiveDocument : Runner.Resolve(text);
+        }
+        else
+        {
+            return Operand.Missing;
+        }
+
+        var names = new List<string>();
+        foreach (var link in document?.ExternalDocuments ?? [])
+        {
+            if (link.Name is not ("" or "\0"))
+            {
+                names.Add(link.Name);
+            }
+        }
+
+        return names.Count == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(Row(names.ToArray()));
+    }
+
+    private static ExcelValue[,] Row(string[] names)
+    {
+        var row = new ExcelValue[1, names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            row[0, i] = names[i];
+        }
+
+        return row;
+    }
+
+    // MOVE(x, y) and SIZE(width, height) on the front window, a sheet's or a chart's (docs/Calculation.md, "Window
+    // commands"; `Move And Size`): its content rectangle, as the file saves it and GET.WINDOW reads it, goes to left =
+    // x − 1 and top = y + 17, or takes width and height − 18 for the title bar, an argument left out keeping what the
+    // window has. Excel 1.00 and 1.01 keep the window on the screen and within the workspace (17.10 and 17.08 in
+    // 1.00), Excel 1.03 on only below the bars and within a size of its own (15.11 and 15.09 in 1.03, 0f.16 and 0f.0e
+    // in 1.5). A sheet then shows the rows and columns its rectangle holds (`Window Commands`: SIZE(300,200) shows A1:C12), a chart a drawing the size of its
+    // contents less the scroll bars. Another window named as the third argument is not carried out.
+    private Operand MoveOrSize(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool move)
+    {
+        var (xOrWidth, yOrHeight, windowArgument) = arguments;
+        var chart = Runner.ActiveChart;
+        var window = chart is null && active is { Document.Windows: [var front, ..] } ? front : null;
+        if ((chart is null && window is null) || windowArgument.IsGiven())
+        {
+            return Operand.Missing;
+        }
+
+        // A zoomed window moves and sizes from where it shows, and is no longer zoomed.
+        var rect = chart is not null
+            ? new WindowRect(chart.WindowTop, chart.WindowLeft, (short)(chart.WindowTop + chart.WindowHeight), (short)(chart.WindowLeft + chart.WindowWidth))
+            : Runner.ScreenRect(window!) ?? WindowRect.Of(window!);
+        bool onScreen = e.Version < ExcelVersion.Excel103;
+        int? screenWidth = Runner.Mac.ScreenWidth, screenHeight = Runner.Mac.ScreenHeight is { } workspace ? WindowLayout.ScreenBottom(workspace) : null;
+        int left = rect.Left, top = rect.Top, width = rect.Width, height = rect.Height;
+        if (move)
+        {
+            // x and y count from the frame's corner: 1 more than the content's left, 18 less than its top. Excel 1.00
+            // takes x from −screen width to screen width and y from 0 to the screen's height, Excel 1.03 on any x
+            // within a word and any y from 0.
+            if (!TryWhole(e, xOrWidth, left + 1, onScreen ? -screenWidth : MinCoordinate15, onScreen ? screenWidth : MaxCoordinate15, out int x)
+                || !TryWhole(e, yOrHeight, top - WindowGeometry.TitleBar + 1, 0, onScreen ? screenHeight : MaxCoordinate15, out int y))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            left = x - 1;
+            if (onScreen && screenWidth is { } right)
+            {
+                // Excel 1.00 and 1.01 keep the right edge on the screen or past its left, and the left edge on it.
+                if (left + width < 0)
+                {
+                    left = -width;
+                }
+
+                left = Math.Min(left, right);
+            }
+
+            // The title bar stays below the formula bar and MESSAGE's line.
+            top = Math.Max(y - 1, Runner.WorkspaceTop - WindowGeometry.TitleBar) + WindowGeometry.TitleBar;
+        }
+        else
+        {
+            if (!TryWhole(e, xOrWidth, width, 0, onScreen ? screenWidth : MaxSize15, out int newWidth)
+                || !TryWhole(e, yOrHeight, height + WindowGeometry.TitleBar, 0, onScreen ? screenHeight : MaxSize15, out int newHeight))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            var (minWidth, minHeight, maxWidth, maxHeight) = SizeLimits(chart is not null, active?.Document.State, onScreen);
+            if (onScreen && screenWidth is { } most && Runner.Mac.ScreenHeight is { } workspaceHeight)
+            {
+                // Excel 1.00 and 1.01 keep a window within the screen's width and the workspace's height less a formula
+                // bar's.
+                maxWidth = most;
+                maxHeight = WindowLayout.MaxWindowHeight(workspaceHeight, Runner.MessageShown);
+            }
+
+            width = Math.Min(Math.Max(newWidth, minWidth), maxWidth);
+            height = Math.Min(Math.Max(newHeight - WindowGeometry.TitleBar, minHeight), maxHeight);
+        }
+
+        if (chart is not null)
+        {
+            (chart.WindowTop, chart.WindowLeft, chart.WindowHeight, chart.WindowWidth) = ((short)top, (short)left, (short)height, (short)width);
+            if (!move)
+            {
+                (chart.ChartWidth, chart.ChartHeight) = (Charts.NewChart.DrawingSize(width), Charts.NewChart.DrawingSize(height));
+            }
+
+            return Operand.Of(true);
+        }
+
+        if (Runner.ZoomedWindows.Remove(window!) && Runner.ZoomedWindow == window)
+        {
+            Runner.Zoomed = false;
+        }
+
+        (window!.Top, window.Left, window.Bottom, window.Right) = ((short)top, (short)left, (short)(top + height), (short)(left + width));
+        PaneSplits.Fit(window, WindowRect.Of(window));
+        WindowPane.Refresh(window, active!.Document.State, Runner.ScreenRect(window));
+        return Operand.Of(true);
+    }
+
+    // The range Excel 1.03 on takes MOVE's coordinates in, x − 1 and y − 1 within a word less one either end, and SIZE's
+    // width and height up to.
+    private const int MinCoordinate15 = -32765, MaxCoordinate15 = 32767, MaxSize15 = 32766;
+
+    // A coordinate as MOVE and SIZE take it: the default when left out, else a number taken as a word, which must lie in
+    // the range given (where known).
+    private static bool TryWhole(FormulaEvaluator e, in Operand argument, int missing, int? min, int? max, out int value)
+    {
+        value = missing;
+        if (!argument.IsGiven())
+        {
+            return true;
+        }
+
+        if (!e.TryNumber(e.ToValue(argument), out double number, out _))
+        {
+            return false;
+        }
+
+        int whole = ToWord(number);
+        if (whole < (min ?? MinCoordinate15) || whole > (max ?? MaxCoordinate15))
+        {
+            return false;
+        }
+
+        value = whole;
+        return true;
+    }
+
+    // The smallest and largest content a window can be sized to (17.06 in 1.00, 15.07 in 1.03, 0f.0b in 1.5): a chart
+    // 40 by 40; a sheet the row headings of five-digit rows in bold digits and a scroll bar wide, and a row, a heading's
+    // margin and a scroll bar high. From Excel 1.03 a sheet grows to 10000 by 10000 and a chart to 640 wide and 819
+    // high; Excel 1.00 bounds both by the screen.
+    private static (int MinWidth, int MinHeight, int MaxWidth, int MaxHeight) SizeLimits(bool chart, ExcelSheetState? state, bool onScreen)
+    {
+        const int ChartMinimum = 40, ChartMaxWidth15 = 640, ChartMaxHeight15 = 819, SheetMaximum15 = 10000;
+        const int HeadingDigits = 5, HeadingRoom = 13, RowRoom = 8, Least = 10;
+        if (chart)
+        {
+            return (ChartMinimum, ChartMinimum, onScreen ? int.MaxValue : ChartMaxWidth15, onScreen ? int.MaxValue : ChartMaxHeight15);
+        }
+
+        int minWidth = Math.Max(HeadingDigits * state!.BoldDigitWidth + HeadingRoom, Least) + WindowGeometry.ScrollBar;
+        int minHeight = Math.Max(state.CachedRowHeight + RowRoom, Least) + WindowGeometry.ScrollBar;
+        return (minWidth, minHeight, onScreen ? int.MaxValue : SheetMaximum15, onScreen ? int.MaxValue : SheetMaximum15);
+    }
 }

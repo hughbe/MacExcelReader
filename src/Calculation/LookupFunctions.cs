@@ -1,0 +1,365 @@
+namespace MacExcelReader;
+
+// The reference and lookup functions: ROW, COLUMN, ROWS, COLUMNS, TYPE, INDEX, LOOKUP, HLOOKUP, VLOOKUP and MATCH.
+internal static partial class WorksheetFunctions
+{
+    private static Operand RowOrColumn(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool row)
+    {
+        var (reference, _) = arguments;
+        if (!reference.IsGiven())
+        {
+            return Operand.Of((row ? e.Cell.Row : e.Cell.Column) + 1);
+        }
+
+        if (reference.Kind != OperandKind.Reference)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        // An array of the rows (or columns) of a longer reference; one value takes its first (docs/Calculation.md).
+        var area = reference.GetArea(0);
+        int count = row ? area.Rows : area.Columns;
+        if (count == 1)
+        {
+            return Operand.Of((row ? area.FirstRow : area.FirstColumn) + 1);
+        }
+
+        var result = row ? new ExcelValue[count, 1] : new ExcelValue[1, count];
+        for (int i = 0; i < count; i++)
+        {
+            result[row ? i : 0, row ? 0 : i] = (row ? area.FirstRow : area.FirstColumn) + i + 1;
+        }
+
+        return Operand.Of(result);
+    }
+
+    // ROWS and COLUMNS: of a reference to several areas #REF! (`Typed Formats`: ROWS((F1:F2,G3))).
+    private static Operand Dimension(in Operand operand, bool rows) => operand.Kind switch
+    {
+        OperandKind.Reference when operand.AreaCount > 1 => Operand.Of(ExcelError.Reference),
+        OperandKind.Reference => Operand.Of(rows ? operand.GetArea(0).Rows : operand.GetArea(0).Columns),
+        OperandKind.Array => Operand.Of(operand.Array!.GetLength(rows ? 0 : 1)),
+        _ when operand.IsError => operand,
+
+        // A single value has no rows or columns: ROWS(1+1) is #VALUE! (`Lookup Values`).
+        _ => Operand.Of(ExcelError.Value),
+    };
+
+    private static Operand Type(FormulaEvaluator e, in Operand operand)
+    {
+        var value = e.ToValue(operand);
+        var type = operand.Kind == OperandKind.Array ? ExcelValueTypes.Array : value.Kind switch
+        {
+            ExcelValueKind.Text => ExcelValueTypes.Text,
+            ExcelValueKind.Boolean => ExcelValueTypes.Logical,
+            ExcelValueKind.Error => ExcelValueTypes.Error,
+            _ => ExcelValueTypes.Number,
+        };
+        return Operand.Of((int)type);
+    }
+
+    // A grid of values: a reference's first area, an array, or a single value.
+    private readonly struct Grid(FormulaEvaluator e, Operand operand)
+    {
+        public int Rows => operand.Kind switch
+        {
+            OperandKind.Reference => operand.GetArea(0).Rows,
+            OperandKind.Array => operand.Array!.GetLength(0),
+            _ => 1,
+        };
+
+        public int Columns => operand.Kind switch
+        {
+            OperandKind.Reference => operand.GetArea(0).Columns,
+            OperandKind.Array => operand.Array!.GetLength(1),
+            _ => 1,
+        };
+
+        public ExcelValue this[int row, int column] => operand.Kind switch
+        {
+            OperandKind.Reference => e.CellValue(operand.GetArea(0), operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column),
+            OperandKind.Array => operand.Array![row, column],
+            _ => e.ToValue(operand),
+        };
+
+        public bool IsReference => operand.Kind == OperandKind.Reference;
+
+        // FindSorted over the cells of a single area, from what the area's document keeps.
+        public bool TryFindSorted(bool down, int count, ExcelValue value, out int found)
+        {
+            found = -1;
+            if (operand.Kind != OperandKind.Reference || operand.AreaCount != 1)
+            {
+                return false;
+            }
+
+            var area = operand.GetArea(0);
+            return e.CalculatorOf(area).TryFindSorted(area.FirstRow, area.FirstColumn, count, down, value, out found);
+        }
+
+        public Operand Cell(int row, int column) => IsReference
+            ? Operand.Of(CellArea.Of(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column) with { Source = operand.GetArea(0).Source })
+            : Operand.Of(this[row, column]);
+    }
+
+    // INDEX: the cell or element at a row and column, counting from 1; outside its array #REF! (docs/Calculation.md).
+    private static Operand Index(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (array, rowArgument, columnArgument) = arguments;
+        if (array.IsError)
+        {
+            // An error in place of the array is the result (INDEX(MINVERSE(singular),2,3) is #NUM!, Excel 1.5).
+            return array;
+        }
+
+        // A single value where the array goes is #VALUE!: the argument takes only a reference or an array (`Formula
+        // Gaps`: INDEX(GET.WINDOW(13),2) of a frozen window's single value, Excel 1.5).
+        if (array.Kind != OperandKind.Reference && !array.IsArrayLike)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var grid = new Grid(e, array);
+        double row = 0, column = 0;
+        if (rowArgument.IsGiven() && !TryNumber(e, rowArgument, out row, out var error))
+        {
+            return error;
+        }
+
+        if (columnArgument.IsGiven() && !TryNumber(e, columnArgument, out column, out error))
+        {
+            return error;
+        }
+
+        int r = (int)Math.Truncate(row), c = (int)Math.Truncate(column);
+        if (grid.Rows == 1 && arguments.Length == 2)
+        {
+            (r, c) = (1, r);
+        }
+
+        if (r < 0 || c < 0 || r > grid.Rows || c > grid.Columns)
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        if (r > 0 && c > 0)
+        {
+            return grid.Cell(r - 1, c - 1);
+        }
+
+        // A row or column of 0 is every row or column: INDEX(D1:E4,0,2) is E1:E4 and INDEX({1,2;3,4},0,2) {2;4}, in every
+        // release (`Index Zero`).
+        int firstRow = r == 0 ? 0 : r - 1, rows = r == 0 ? grid.Rows : 1;
+        int firstColumn = c == 0 ? 0 : c - 1, columns = c == 0 ? grid.Columns : 1;
+        if (array.Kind == OperandKind.Reference)
+        {
+            var area = array.GetArea(0);
+            return Operand.Of(new CellArea(area.FirstRow + firstRow, area.FirstRow + firstRow + rows - 1,
+                area.FirstColumn + firstColumn, area.FirstColumn + firstColumn + columns - 1) { Source = area.Source });
+        }
+
+        var part = new ExcelValue[rows, columns];
+        for (int i = 0; i < rows; i++)
+        {
+            for (int j = 0; j < columns; j++)
+            {
+                part[i, j] = grid[firstRow + i, firstColumn + j];
+            }
+        }
+
+        return Operand.Of(part);
+    }
+
+    // The position of the last value not greater than the one looked up in a sorted vector, as LOOKUP, VLOOKUP and
+    // HLOOKUP and MATCH's type 1 find it; -1 if every value is greater. Only values of the looked-up value's type take
+    // part: empty cells and the other types are passed over, so LOOKUP("c",{"a",1,"b"}) is "b" and LOOKUP(TRUE,{1,2,3})
+    // #N/A (`Calc Types`).
+    private static int FindSorted(Grid grid, bool down, ExcelValue value)
+    {
+        int count = down ? grid.Rows : grid.Columns;
+        if (grid.TryFindSorted(down, count, value, out int sorted))
+        {
+            return sorted;
+        }
+
+        int found = -1;
+        for (int i = 0; i < count; i++)
+        {
+            var candidate = down ? grid[i, 0] : grid[0, i];
+            if (candidate.Kind != value.Kind)
+            {
+                continue;
+            }
+
+            if (FormulaEvaluator.CompareValues(candidate, value) > 0)
+            {
+                break;
+            }
+
+            found = i;
+        }
+
+        return found;
+    }
+
+    // The value looked up: an empty cell is 0 (`COMMISSION TEMPLATE` looks up an empty code and finds 0's rate).
+    private static ExcelValue LookupValue(FormulaEvaluator e, in Operand operand)
+        => e.ToValue(operand) is { IsEmpty: false } value ? value : 0;
+
+    private static bool IsTwoDimensional(Grid grid) => grid.Rows > 1 && grid.Columns > 1;
+
+    // LOOKUP (docs/Calculation.md, "Lookups"): with two arguments, the first row of an array wider than tall (else its
+    // first column) searched and the same place in the last row (or column) given back; with three, the place found in
+    // the lookup vector taken in the result vector.
+    private static Operand Lookup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (lookupValue, lookupVector, resultVector) = arguments;
+        var value = LookupValue(e, lookupValue);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        var vector = new Grid(e, lookupVector);
+        if (arguments.Length == 2)
+        {
+            bool down = vector.Rows >= vector.Columns;
+            int i = FindSorted(vector, down, value);
+            return i < 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(down ? vector[i, vector.Columns - 1] : vector[vector.Rows - 1, i]);
+        }
+
+        // The lookup vector is searched down its first column when it is at least as tall as it is wide, a single value
+        // or element included, and otherwise along its first row (`Lookup Values`).
+        bool vertical = vector.Rows >= vector.Columns;
+        int found = FindSorted(vector, vertical, value);
+        var result = new Grid(e, resultVector);
+        if (found < 0 || IsTwoDimensional(result))
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
+        if (result.IsReference)
+        {
+            // The cell so far along the result's own row, or its column, even past its end: LOOKUP(3,E1:E3,D1:D2) is
+            // D3 and LOOKUP(2,{1,2,3},D1) E1.
+            int row = result.Rows == 1 ? 0 : found, column = result.Rows == 1 ? found : 0;
+            var area = resultVector.GetArea(0);
+            return area.FirstRow + row < ExcelCellGrid.MaxRows && area.FirstColumn + column < ExcelCellGrid.MaxColumns
+                ? Operand.Of(result[row, column])
+                : Operand.Of(ExcelError.Reference);
+        }
+
+        // An array is read along the lookup vector's direction. Across an array of one column, the first place gives its
+        // second element (LOOKUP(1,{1,2},{5;6;7}) is 6) and every later place reads past its end (`Lookup Values`). After a lookup vector that is a reference, down
+        // an array of one row (LOOKUP(1,{1},{5}), LOOKUP(2,{1;2;3},{10,20,30})) or past its end, Excel reads what is left
+        // over in memory, and this gives #VALUE! there.
+        if (vector.IsReference || (vertical && result.Rows == 1))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int r = vertical ? found : result.Rows > 1 ? found * result.Rows + 1 : 0, c = vertical || result.Rows > 1 ? 0 : found;
+        return r < result.Rows && c < result.Columns ? Operand.Of(result[r, c]) : Operand.Of(ExcelError.Value);
+    }
+
+    // VLOOKUP and HLOOKUP: the search comes first, so a value not found is #N/A whatever the index; then an index
+    // below 1 is #VALUE! and one past the table #REF!, a reference's included (`Calc Types`).
+    private static Operand TableLookup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical)
+    {
+        var (lookupValue, tableArgument, indexArgument) = arguments;
+        var value = LookupValue(e, lookupValue);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        if (!TryNumber(e, indexArgument, out double index, out var error))
+        {
+            return error;
+        }
+
+        var table = new Grid(e, tableArgument);
+        int found = FindSorted(table, vertical, value);
+        if (found < 0)
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
+        int n = (int)Math.Truncate(index);
+        if (n < 1 || n > (vertical ? table.Columns : table.Rows))
+        {
+            return Operand.Of(n < 1 ? ExcelError.Value : ExcelError.Reference);
+        }
+
+        return Operand.Of(vertical ? table[found, n - 1] : table[n - 1, found]);
+    }
+
+    // MATCH: type above 0 the last value not greater, 0 the first equal (ignoring case), below 0 the last not smaller,
+    // among the values of the looked-up value's type; a table of more than one row and column is #N/A. Excel 1.00's type
+    // 0 gives one more than the place of the last value of that type before the one found, not that one's own place, so
+    // MATCH("x",{1,2,"x"},0) is 1; Excel 1.01 and later give 3 (`Calc Types`).
+    private const ExcelVersion ExactMatchPlaceFixed = ExcelVersion.Excel101;
+
+    private static Operand Match(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        var (lookupValue, lookupArray, matchType) = arguments;
+        var value = LookupValue(e, lookupValue);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            return Operand.Of(value);
+        }
+
+        double type = 1;
+        if (matchType.IsGiven() && !TryNumber(e, matchType, out type, out var error))
+        {
+            return error;
+        }
+
+        var grid = new Grid(e, lookupArray);
+        if (IsTwoDimensional(grid))
+        {
+            return Operand.Of(ExcelError.NotAvailable);
+        }
+
+        bool down = grid.Columns == 1;
+        int count = down ? grid.Rows : grid.Columns;
+        int found = -1;
+        for (int i = 0; i < count; i++)
+        {
+            var candidate = down ? grid[i, 0] : grid[0, i];
+            if (candidate.Kind != value.Kind)
+            {
+                continue;
+            }
+
+            if (type == 0)
+            {
+                // Text goes through the criteria's matcher, whole, so ? and * are wildcards (`Match Wildcards`). Empty
+                // text matches empty text, and any other text as Excel usually leaves memory (docs/ExcelBugs.md).
+                bool equal = value.Kind == ExcelValueKind.Text
+                    ? value.Text!.Length == 0 || WildcardMatch(candidate.Text!, value.Text!, prefix: false)
+                    : FormulaEvaluator.CompareValues(candidate, value) == 0;
+                if (equal)
+                {
+                    found = e.Version >= ExactMatchPlaceFixed ? i : found + 1;
+                    return Operand.Of(found + 1);
+                }
+
+                found = i;
+                continue;
+            }
+
+            int order = FormulaEvaluator.CompareValues(candidate, value);
+            if (type > 0 ? order <= 0 : order >= 0)
+            {
+                found = i;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return found < 0 || type == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
+    }
+}
