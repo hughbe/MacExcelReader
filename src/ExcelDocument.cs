@@ -725,7 +725,7 @@ public sealed class ExcelDocument
     public bool ExportWks(IBufferWriter<byte> output)
     {
         ArgumentNullException.ThrowIfNull(output);
-        using var writer = new WksWriter(this, output);
+        var writer = new WksWriter(this, output);
         writer.Write();
         return writer.Complete;
     }

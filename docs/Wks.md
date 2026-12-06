@@ -142,10 +142,35 @@ formula.
 | `x%` | `x 100 /`: `05 6400 0C` after the operand |
 
 **Parentheses.** Lotus formulas keep parentheses as a code after their operand, and Excel adds them where Lotus's
-precedence would read the formula differently: after an operand that binds less tightly than the operator taking
-it. Lotus binds ^ tightest (7), then negation and unary + (6), `*` and `/` (5), `+` and `-` (4), comparisons (3),
-#NOT# (2), #AND# and #OR# (1); constants, references, functions and parenthesised operands bind tightest of all,
-and a function takes its arguments as they are. So `=-A1^2`, where Excel negates first, is `01 … 08 04 05 0200 0D`.
+precedence would read the formula differently: after an operand that binds less tightly than the operator or
+function taking it (`72.17`). Lotus binds ^ tightest (7), then negation and unary + (6), `*` and `/` (5), `+` and `-`
+(4), comparisons (3), #NOT# (2), #AND# and #OR# (1). Excel does not keep how tightly an operand binds but reads it
+from a byte of the formula (`72.19`): an operator or function binds by the byte where its token began, and an operand
+by the byte where the token that made it began, which is its own first byte for a constant or reference and the
+operator's or function's code otherwise. A code outside `08`–`17` binds loosest as an operator and tightest as an
+operand, so a function takes its arguments as they are and binds tightest, and `=-A1^2`, where Excel negates first,
+is `01 … 08 04 05 0200 0D`.
+
+Where those bytes are not the ones meant, the parentheses follow the bytes all the same (`WKS Precedence`,
+`WKS Precedence 2`, `WKS Precedence 3`):
+
+* An operand given parentheses moves the byte the result binds by to the one after the last parenthesis put in,
+  the start of the operand above it: `=AND(A1,A2,B1+B2)^2` has none before ^, its #AND# binding by B1's `01`.
+* The top operand's parenthesis goes at the place its operator binds by, which is not the end of the arguments once
+  a function's arguments have grown or shrunk: `=FV(A1=1,B1+2,-A3)` has a `04` after @FV's `3A`.
+* A function whose arguments grew (a `08` or `05 0100 0A` added, @FALSE or IRR's guess written) binds by a byte inside
+  them. In `=PV(A1,B1+B2,C1)^2` the negated `C1` goes first and @PV binds by `B1+B2`'s `09`, as + does, so it takes
+  parentheses before ^; `=CHOOSE(A1,B1=1,$J$1)` binds by `$J$1`'s column byte, `09`, and puts `B1=1` in
+  parentheses.
+* A function whose arguments shrank (a negation or `+ 1` taken off) binds by the byte past the formula's end, left
+  over from the formula translated before it, and the operand that lost its negation or `+ 1` binds as a comparison:
+  Excel reads the byte at address 0 of its memory. After `=A1*A2*A3`, whose `0B` is where `=FV(A1,A2,-A3)` ends,
+  that formula puts `A3` in parentheses.
+* #AND# and #OR# of four arguments or more: Excel puts each operator before the next argument but one, at the start
+  it held for that argument before the last combination moved the arguments down. From the fourth argument that
+  start is the next argument's, or one that does not count the operators put in since:
+  `AND(A1,A2,A3,A4,B1=-B2)` is `A1 A2 14 A3 A4 14 14 … 14`, and `AND(A1,A2,A3,B1=-B2)` puts its `04` before the
+  second `14`.
 
 **Functions.** Lotus gives each function one byte; one Excel calls with a variable number of arguments is followed
 by the count, unless Lotus fixes it (IF, IRR, NPV, PV, FV, PMT, AND, OR). The full table (`74.07`, Excel's
@@ -185,12 +210,13 @@ Every other function refuses the formula, as does a function given an argument L
 **Negating and taking 1** (`72.1a`). The negated payment and the index or field less 1 are folded where they can be:
 a constant is changed in place (`CHOOSE(3,…)` has `05 0200`; it becomes a double past −32768 to 32767), a negation
 is taken off (`PV(r,n,-A1)` has `A1` alone), and `x+1` loses its `+ 1`; anything else gets `08`, or `05 0100 0A`,
-after it. Excel 1.00 folds a constant wrongly, so that a negated or reduced constant that is negative or above 127
-comes out wrong: `FV($C4,A1,2)` has −1 for −2 ([Excel's bugs](ExcelBugs.md)). The library writes the right value.
+after it. Excel looks for the negation or `+` at the byte the operand binds by, so `CHOOSE(NOT(A1)+1,2,3)`, whose
+#NOT# took parentheses, keeps its `+ 1` and has `05 0100 0A` after it. Excel 1.00 folds a constant wrongly: a
+negated or reduced constant that is negative or above 127 comes out wrong (`FV($C4,A1,2)` has −1 for −2), −32768
+negated or less 1 is written as the bytes of +∞ without a code before them, and a negated or reduced `NA()` corrupts
+the formula ([Excel's bugs](ExcelBugs.md)). The library writes the right value, and `1F 08` or `1F 05 0100 0A` for
+`NA()`.
 
 ## Open questions
 
-* Excel takes a function's precedence from the byte where its token began, before any argument was moved or
-  folded, and leaves a fixed-argument function's argument count unset; both change only where parentheses go, and
-  no sample shows a difference. The library uses the function's own precedence and count **(inferred)**.
 * Whether the front window's formula display or anything else changes WINDOW1's cursor and size.

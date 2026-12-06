@@ -5381,6 +5381,74 @@ public class ExperimentTests
         Assert.Equal(Convert.ToHexString(excel), Convert.ToHexString(buffer.WrittenSpan));
     }
 
+    [Theory]
+    [InlineData("WKS Precedence")]
+    [InlineData("WKS Precedence 2")]
+    [InlineData("WKS Precedence 3")]
+    public void ExportWks_ParenthesisesAsExcelDid(string name)
+    {
+        // Excel 1.00 saved each sheet of tests/Data/wks-precedence*.txt as WKS: functions whose arguments it moved or
+        // folded under operators, each binding by the byte where its token began, the bytes left past a formula's end
+        // and AND of four and five arguments (docs/Wks.md, "Parentheses").
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"{name} Input")));
+        var excel = WksFormulas(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", name)));
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.True(sheet.ExportWks(buffer));
+        var mine = WksFormulas(buffer.WrittenSpan.ToArray());
+        Assert.Equal(excel.Keys.Order(), mine.Keys.Order());
+
+        // Excel's folding bugs (docs/ExcelBugs.md): −32767 written as 1, −(−32768) as the bytes of +∞ with no code before
+        // them, and a negated or reduced NA() corrupt. The library writes the right values.
+        var expectedBugs = name switch
+        {
+            "WKS Precedence" => new Dictionary<int, string>
+            {
+                [10] = "05018001FFBFF6BF010080F6BF010080F7BF09390502000D03",
+                [11] = "00000000000000E04001FFBFF5BF010080F5BF010080F6BF09390502000D03",
+            },
+            "WKS Precedence 2" => new Dictionary<int, string>
+            {
+                [14] = "1F0801FFBFF2BF01FFBFF3BF3903",
+                [15] = "1F0501000A050100050200300303",
+                [16] = "01FFBFF0BF0200000000010002001F0501000A5503",
+            },
+            _ => [],
+        };
+
+        foreach (var (row, code) in excel)
+        {
+            if (expectedBugs.TryGetValue(row, out var right))
+            {
+                Assert.NotEqual(code, mine[row]);
+                Assert.Equal(right, mine[row]);
+            }
+            else
+            {
+                Assert.True(code == mine[row], $"Row {row}: Excel {code}, library {mine[row]}");
+            }
+        }
+
+        // Each formula record's code, by row, in hex.
+        static Dictionary<int, string> WksFormulas(byte[] file)
+        {
+            const int FormulaRecord = 0x10;
+            var formulas = new Dictionary<int, string>();
+            for (int at = 0; at + 4 <= file.Length;)
+            {
+                int type = BitConverter.ToUInt16(file, at), length = BitConverter.ToUInt16(file, at + 2);
+                var body = file.AsSpan(at + 4, length);
+                if (type == FormulaRecord)
+                {
+                    formulas[BitConverter.ToUInt16(body[3..])] = Convert.ToHexString(body.Slice(15, BitConverter.ToUInt16(body[13..])));
+                }
+
+                at += 4 + length;
+            }
+
+            return formulas;
+        }
+    }
+
     [Fact]
     public void SaveAsWks_WritesWhatExcelDid()
     {

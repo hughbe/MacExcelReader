@@ -77,8 +77,16 @@ up is written `R[+16381]C[-2]` rather than `R[-3]C[-2]`, while one with an absol
 When the WKS export negates an argument or takes 1 from it ([WKS](Wks.md)), it changes a whole-number constant in
 place (`72.1a` in 1.00). It swaps the constant's bytes to Lotus's order with a sign-extending shift, so the high
 byte of a result that is negative or above 127 comes out `FF`: `FV($C4,A1,2)` should have −2 (`FEFF`) and has −1
-(`FFFF`) (`WKS Mapping 03`). The same code also mishandles a negated `NA()`, a constant of −32768 and a deleted
-area (`2B`), cases no sample reaches. The library writes the right value.
+(`FFFF`) (`WKS Mapping 03`). A result outside a word, which only −32768 gives, should become a double; Excel writes
+the eight bytes of +∞ from the constant's first byte, with no code before them, so Lotus reads `00` and a double made
+of the other seven and the byte after: `PV(A1,B1+B2,-32768)` (`WKS Precedence`).
+
+The same code takes a negated or reduced `NA()` for a number. It reads the eight bytes after the @NA's `1F` as one,
+negates it or takes 1 from it, and writes the bytes of +∞ over the `1F` and the seven bytes after it; where the
+result is a whole number in a word it writes `05` and the number instead and moves the bytes after the @NA six back,
+before the formula's start. Either way the formula is corrupt: `PV(A1,A2,NA())`, `CHOOSE(NA(),1,2)` and
+`VLOOKUP(A1,$A$1:$B$3,NA())` (`WKS Precedence 2`). The library writes the right value, and `1F 08` or
+`1F 05 0100 0A` for `NA()`.
 
 ## SIGN(-0) is −1 (Excel 1.00)
 

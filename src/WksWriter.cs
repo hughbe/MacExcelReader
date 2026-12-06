@@ -10,7 +10,7 @@ namespace MacExcelReader;
 /// (docs/Wks.md). <see cref="Complete"/> is false when something could not be written as it is: a formula written as
 /// its value, a label cut, a name left out.
 /// </summary>
-internal sealed class WksWriter : IDisposable
+internal sealed class WksWriter
 {
     private enum RecordType : ushort
     {
@@ -80,8 +80,6 @@ internal sealed class WksWriter : IDisposable
 
     /// <summary>Whether everything was written as it is.</summary>
     public bool Complete { get; private set; } = true;
-
-    public void Dispose() => _translator.Dispose();
 
     public void Write()
     {

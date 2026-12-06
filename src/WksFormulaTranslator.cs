@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Buffers.Binary;
 
 using MacExcelReader.Internal;
@@ -10,7 +9,7 @@ namespace MacExcelReader;
 /// (docs/Wks.md). Each operand on the stack is a run of bytes in one buffer, in stack order, so combining operands is
 /// appending an operator and reordering arguments is moving runs. A formula Lotus cannot express is refused.
 /// </summary>
-internal sealed class FormulaTranslator : IDisposable
+internal sealed class FormulaTranslator
 {
     // Excel's token codes, class normalised (spec §15).
     private enum Token : byte
@@ -64,11 +63,16 @@ internal sealed class FormulaTranslator : IDisposable
     private const byte SumAttribute = 0x10;
 
     // How strongly Lotus's operators 08–17 bind, from Excel's table. An operand that binds less tightly than the
-    // operator taking it is put in parentheses; functions and constants bind tightest, and a function takes its
-    // arguments as they are.
+    // operator or function taking it is put in parentheses. Any other code binds loosest as an operator and tightest as
+    // an operand.
     private static ReadOnlySpan<byte> Precedences => [6, 4, 4, 5, 5, 7, 3, 3, 3, 3, 3, 3, 1, 1, 2, 6];
     private const byte FirstOperatorCode = 0x08;
     private const byte Tightest = 23, Loosest = 1;
+
+    // An operand whose negation or + 1 was taken off has no byte to bind by: Excel 1.00 reads the byte at address 0 of
+    // its memory, which binds as a comparison does.
+    private const int Cleared = -1;
+    private const byte ClearedPrecedence = 3;
 
     // Excel's capacity: a formula is refused once it reaches 246 bytes, or 40 operands are waiting.
     private const int MaxLength = 246;
@@ -77,27 +81,25 @@ internal sealed class FormulaTranslator : IDisposable
     // The value Excel gives IRR's guess when it is left out: Lotus's ERR.
     private const double MissingGuess = double.PositiveInfinity;
 
-    private enum Shape : byte
-    {
-        Other,
-        Integer,      // a leaf 05 constant
-        Cell,         // a leaf cell reference
-        Range,        // a leaf range
-        Negation,     // ends with Lotus's negation
-        PlusOne,      // ends with + 1
-    }
-
+    // An operand on the stack: a run of bytes from Start to the next operand's start, and the byte its precedence is
+    // read from when an operator or function takes it, which is where the token that made it began. Excel keeps that
+    // position rather than the precedence, so moving, folding or parenthesising the bytes before it changes what it
+    // binds as.
     private struct Operand
     {
         public int Start;
-        public byte Precedence;
-        public Shape Shape;
+        public int Mark;
+        public int TopMark;      // the mark of the last operand it took, to find a + 1
+        public bool TopIsLeaf;   // whether that operand was a constant or reference
     }
 
     private readonly ExcelDocument _document;
-    private readonly Operand[] _operands = new Operand[MaxOperands + 2];
+    private readonly Operand[] _operands = new Operand[MaxOperands + 8];
     private readonly List<int> _expanding = [];
-    private byte[] _code = ArrayPool<byte>.Shared.Rent(512);
+
+    // Excel translates every formula into the same buffer, so a byte past a formula's end is left over from the
+    // formulas before it; a function whose arguments shrank reads its precedence from there.
+    private byte[] _code = new byte[512];
     private int _length;
     private int _count;
     private int _row, _column;
@@ -106,12 +108,6 @@ internal sealed class FormulaTranslator : IDisposable
     private bool _endedWithArea;
 
     public FormulaTranslator(ExcelDocument document) => _document = document;
-
-    public void Dispose()
-    {
-        ArrayPool<byte>.Shared.Return(_code);
-        _code = [];
-    }
 
     /// <summary>
     /// Translates the formula of the cell at <paramref name="row"/>, <paramref name="column"/>; the bytes stay valid
@@ -139,7 +135,7 @@ internal sealed class FormulaTranslator : IDisposable
             return false;
         }
 
-        Append([Return]);
+        Write([Return]);
         code = _code.AsSpan(0, _length);
         return true;
     }
@@ -227,7 +223,7 @@ internal sealed class FormulaTranslator : IDisposable
         {
             bytes[0] = LotusCell;
             area.WriteFirst(bytes[1..], _row, _column);
-            return Leaf(bytes[..5], Shape.Cell);
+            return Leaf(bytes[..5]);
         }
 
         // A value taken from an area (an implicit intersection) has no Lotus equivalent.
@@ -240,7 +236,7 @@ internal sealed class FormulaTranslator : IDisposable
         bytes[0] = LotusRange;
         area.WriteFirst(bytes[1..], _row, _column);
         area.WriteLast(bytes[5..], _row, _column);
-        return Leaf(bytes, Shape.Range);
+        return Leaf(bytes);
     }
 
     private bool Constant(double value)
@@ -260,49 +256,48 @@ internal sealed class FormulaTranslator : IDisposable
     {
         Span<byte> bytes = [LotusInteger, 0, 0];
         BinaryPrimitives.WriteInt16LittleEndian(bytes[1..], value);
-        return Leaf(bytes, Shape.Integer);
+        return Leaf(bytes);
     }
 
-    private bool Leaf(ReadOnlySpan<byte> bytes, Shape shape = Shape.Other)
+    // A constant or reference: an operand that binds by its own first byte.
+    private bool Leaf(ReadOnlySpan<byte> bytes)
     {
-        InsertOperand(_count, bytes, shape);
+        int start = _length;
+        Write(bytes);
+        Combine(keep: 0, count: 0, start);
         return true;
     }
 
-    private bool Operator(byte code, int operands) => Combine(operands, keep: 0, code, argumentCount: -1);
+    private bool Operator(byte code, int operands)
+    {
+        int mark = _length;
+        Write([code]);
+        Combine(keep: 0, operands, mark);
+        return true;
+    }
 
     private bool Function(FunctionNumber number, int argumentCount, bool variable)
     {
-        if (LotusFunction(number) is not byte code)
+        if (LotusFunction(number) is not byte code || _count < argumentCount)
         {
             return false;
         }
 
+        // Where the function's token began: the byte there, once its arguments are moved and folded, decides how
+        // tightly it binds.
+        int mark = _length;
         switch (number)
         {
             case FunctionNumber.Row or FunctionNumber.Column:
                 // The formula's own row or column, as a constant.
                 return argumentCount == 0 && Constant((short)((number == FunctionNumber.Row ? _row : _column) + 1));
             case FunctionNumber.And or FunctionNumber.Or:
-                // Lotus's #AND# and #OR# take two operands, and no range: a, b, c is (a op b) op c.
-                if (argumentCount < 2)
+                if (!Chain(code, argumentCount))
                 {
                     return false;
                 }
 
-                for (int i = _count - argumentCount; i < _count; i++)
-                {
-                    if (_operands[i].Shape == Shape.Range)
-                    {
-                        return false;
-                    }
-                }
-
-                for (; argumentCount > 2; argumentCount--)
-                {
-                    Combine(2, keep: argumentCount - 2, code, argumentCount: -1);
-                }
-
+                argumentCount = 2;
                 variable = false;
                 break;
             case FunctionNumber.If:
@@ -366,10 +361,46 @@ internal sealed class FormulaTranslator : IDisposable
                 break;
         }
 
-        return _count >= argumentCount && Combine(argumentCount, keep: 0, code, variable ? argumentCount : -1);
+        Write(variable ? [code, (byte)argumentCount] : [code]);
+        Combine(keep: 0, argumentCount, mark);
+        return true;
     }
 
-    // Whether the operand `depth` from the top is a cell or range, as Lotus's range arguments need.
+    // Lotus's #AND# and #OR# take two operands, and no range: a, b, c is a b op c op. Excel puts each operator before
+    // the next argument but one, at the start the stack held for it before the last combination moved the arguments
+    // down: from the fourth argument on that is the argument after it, or a start that no longer counts the operators
+    // put in since.
+    private bool Chain(byte code, int argumentCount)
+    {
+        if (argumentCount < 2)
+        {
+            return false;
+        }
+
+        for (int i = _count - argumentCount; i < _count; i++)
+        {
+            if (IsLeaf(i) && _code[_operands[i].Start] == LotusRange)
+            {
+                return false;
+            }
+        }
+
+        int slot = _count - argumentCount + 2;
+        for (int remaining = argumentCount; remaining > 2; remaining--, slot++)
+        {
+            int at = _operands[slot].Start;
+            Insert(at, [code]);
+            Shift(slot, _count - 1, 1);
+            Combine(keep: remaining - 2, count: 2, at);
+        }
+
+        return true;
+    }
+
+    private bool IsLeaf(int index) => _operands[index].Start == _operands[index].Mark;
+
+    // Whether the operand `depth` from the top is a reference, as Lotus's range arguments need: a cell, or anything
+    // that starts with a range.
     private bool IsReference(int depth)
     {
         if (depth >= _count)
@@ -377,8 +408,9 @@ internal sealed class FormulaTranslator : IDisposable
             return false;
         }
 
-        ref var operand = ref _operands[_count - 1 - depth];
-        return operand.Shape == Shape.Cell || _code[operand.Start] == LotusRange;
+        int index = _count - 1 - depth;
+        byte first = _code[_operands[index].Start];
+        return (IsLeaf(index) && first == LotusCell) || first == LotusRange;
     }
 
     private enum Adjustment : byte
@@ -388,8 +420,9 @@ internal sealed class FormulaTranslator : IDisposable
         Percent,
     }
 
-    // Negates the operand `depth` from the top, takes 1 from it or divides it by 100, folding a constant or undoing a
-    // negation or a + 1 where it can.
+    // Negates the operand `depth` from the top, takes 1 from it or divides it by 100. A negation or + 1 that made the
+    // operand is taken off, leaving it with no byte to bind by, and a constant is changed in place; anything else gets
+    // 08, or 05 0100 0A, after it.
     private bool Adjust(int depth, Adjustment adjustment)
     {
         if (depth >= _count)
@@ -400,148 +433,179 @@ internal sealed class FormulaTranslator : IDisposable
         int index = _count - 1 - depth;
         ref var operand = ref _operands[index];
         int end = End(index);
-        switch (adjustment, operand.Shape)
+        if (adjustment != Adjustment.Percent && operand.Mark != Cleared)
         {
-            case (Adjustment.Negate or Adjustment.Decrement, Shape.Integer):
+            if (!IsLeaf(index))
             {
-                int value = BinaryPrimitives.ReadInt16LittleEndian(_code.AsSpan(operand.Start + 1));
-                value = adjustment == Adjustment.Negate ? -value : value - 1;
-                if (value is >= short.MinValue and <= short.MaxValue)
+                int undone = adjustment switch
                 {
-                    BinaryPrimitives.WriteInt16LittleEndian(_code.AsSpan(operand.Start + 1), (short)value);
+                    Adjustment.Negate when _code[operand.Mark] == LotusNegate => 1,
+                    Adjustment.Decrement when _code[operand.Mark] == LotusAdd && operand.TopIsLeaf && IsIntegerOne(operand.TopMark) => 4,
+                    _ => 0,
+                };
+
+                if (undone > 0)
+                {
+                    Remove(end - undone, undone);
+                    operand.Mark = Cleared;
+                    Shift(index + 1, _count - 1, -undone);
                     return true;
                 }
-
-                Span<byte> number = stackalloc byte[9];
-                number[0] = LotusNumber;
-                BinaryPrimitives.WriteDoubleLittleEndian(number[1..], value);
-                Remove(operand.Start + 1, 2, index + 1);
-                Insert(operand.Start + 1, number[1..], index + 1);
-                _code[operand.Start] = LotusNumber;
-                operand.Shape = Shape.Other;
-                return true;
             }
-
-            case (Adjustment.Negate, Shape.Negation):
-                Remove(end - 1, 1, index + 1);
-                operand.Precedence = Tightest;
-                operand.Shape = Shape.Other;
-                return true;
-            case (Adjustment.Decrement, Shape.PlusOne):
-                Remove(end - 4, 4, index + 1);
-                operand.Precedence = Tightest;
-                operand.Shape = Shape.Other;
-                return true;
-            case (Adjustment.Negate, _):
-                return Combine(1, keep: depth, LotusNegate, argumentCount: -1);
-            default:
-                InsertOperand(index + 1, [LotusInteger, adjustment == Adjustment.Percent ? (byte)100 : (byte)1, 0], Shape.Integer);
-                return Combine(2, keep: depth, adjustment == Adjustment.Percent ? LotusDivide : LotusSubtract, argumentCount: -1);
-        }
-    }
-
-    // Applies an operator or function to `count` operands below the top `keep`: each operand that binds less tightly
-    // gets parentheses, then the code (and a function's argument count) follows the last operand.
-    private bool Combine(int count, int keep, byte code, int argumentCount)
-    {
-        int first = _count - keep - count;
-        int last = first + count - 1;
-        byte precedence = OperatorPrecedence(code);
-        bool plusOne = code == LotusAdd && count == 2 && IsOne(last);
-        for (int i = last; i >= first; i--)
-        {
-            if (_operands[i].Precedence < precedence)
+            else if (_code[operand.Start] == LotusInteger)
             {
-                Insert(End(i), [LotusParentheses], i + 1);
+                FoldConstant(index, adjustment);
+                return true;
             }
         }
 
-        Span<byte> bytes = [code, (byte)argumentCount];
-        var codeBytes = argumentCount < 0 ? bytes[..1] : bytes;
-        if (count == 0)
+        if (adjustment == Adjustment.Negate)
         {
-            InsertOperand(first, codeBytes, Shape.Other);
-            _operands[first].Precedence = OperandPrecedence(code);
+            Insert(end, [LotusNegate]);
+            Combine(keep: depth, count: 1, end);
+            Shift(index + 1, _count - 1, 1);
             return true;
         }
 
-        Insert(End(last), codeBytes, last + 1);
-        ref var result = ref _operands[first];
-        result.Precedence = OperandPrecedence(code);
-        result.Shape = code == LotusNegate && count == 1 ? Shape.Negation : plusOne ? Shape.PlusOne : Shape.Other;
-        Array.Copy(_operands, last + 1, _operands, first + 1, _count - last - 1);
-        _count -= count - 1;
+        // The constant becomes an operand above this one, then the operator takes both.
+        bool percent = adjustment == Adjustment.Percent;
+        Insert(end, [LotusInteger, percent ? (byte)100 : (byte)1, 0, percent ? LotusDivide : LotusSubtract]);
+        Combine(keep: depth, count: 0, end);
+        Combine(keep: depth, count: 2, end + 3);
+        Shift(index + 1, _count - 1, 4);
         return true;
     }
 
-    private bool IsOne(int index)
-        => _operands[index].Shape == Shape.Integer && _code[_operands[index].Start + 1] == 1 && _code[_operands[index].Start + 2] == 0;
+    // Negates a constant or takes 1 from it in place, as a double when it no longer fits a word.
+    private void FoldConstant(int index, Adjustment adjustment)
+    {
+        int start = _operands[index].Start;
+        int value = BinaryPrimitives.ReadInt16LittleEndian(_code.AsSpan(start + 1));
+        value = adjustment == Adjustment.Negate ? -value : value - 1;
+        if (value is >= short.MinValue and <= short.MaxValue)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(_code.AsSpan(start + 1), (short)value);
+            return;
+        }
 
-    // Moves the operand `from` from the top so that it is `to` from the top.
+        const int Growth = 6;
+        Insert(start + 3, stackalloc byte[Growth]);
+        _code[start] = LotusNumber;
+        BinaryPrimitives.WriteDoubleLittleEndian(_code.AsSpan(start + 1), value);
+        Shift(index + 1, _count - 1, Growth);
+    }
+
+    private bool IsIntegerOne(int at) => at >= 0 && _code[at] == LotusInteger && _code[at + 1] == 1 && _code[at + 2] == 0;
+
+    // Applies the operator or function whose code was written at the end to `count` operands below the top `keep`.
+    // Each operand that binds less tightly than the byte at `mark` gets parentheses after it, the top operand's going at
+    // `mark` itself; the result binds by the byte after the last parenthesis put in, or by `mark`. With no operands,
+    // pushes the constant or reference at `mark`.
+    private void Combine(int keep, int count, int mark)
+    {
+        int top = _count - 1 - keep;
+        int lowest = top - count + 1;
+        byte binding = OperatorPrecedence(_code[mark]);
+        int topMark = count > 0 ? _operands[top].Mark : Cleared;
+        bool topIsLeaf = count > 0 && IsLeaf(top);
+        int inserted = 0;
+        for (int i = top; i >= lowest; i--)
+        {
+            if (OperandPrecedence(_operands[i].Mark) < binding)
+            {
+                int at = i == _count - 1 ? mark : _operands[i + 1].Start;
+                Insert(at, [LotusParentheses]);
+                mark = at + 1;
+                inserted++;
+            }
+        }
+
+        int start = count > 0 ? _operands[lowest].Start : mark;
+        int slot = count > 0 ? lowest : top + 1;
+        Array.Copy(_operands, top + 1, _operands, slot + 1, keep);
+        _count = slot + 1 + keep;
+        Shift(slot + 1, _count - 1, inserted);
+        _operands[slot] = new Operand { Start = start, Mark = mark, TopMark = topMark, TopIsLeaf = topIsLeaf };
+    }
+
+    // Moves the operand `from` from the top so that it is `to` from the top, its mark moving with it.
     private void Move(int from, int to)
     {
         int index = _count - 1 - from;
         var operand = _operands[index];
         int length = End(index) - operand.Start;
-        var bytes = ArrayPool<byte>.Shared.Rent(length);
+        Span<byte> bytes = length <= 256 ? stackalloc byte[length] : new byte[length];
         _code.AsSpan(operand.Start, length).CopyTo(bytes);
-        Remove(operand.Start, length, index + 1);
+        Remove(operand.Start, length);
         Array.Copy(_operands, index + 1, _operands, index, _count - index - 1);
         _count--;
+        Shift(index, _count - 1, -length);
 
         int target = _count - to;
-        InsertOperand(target, bytes.AsSpan(0, length), operand.Shape);
-        _operands[target].Precedence = operand.Precedence;
-        ArrayPool<byte>.Shared.Return(bytes);
+        int at = to == 0 ? _length : _operands[target].Start;
+        Insert(at, bytes);
+        Array.Copy(_operands, target, _operands, target + 1, _count - target);
+        _count++;
+        int offset = at - operand.Start;
+        _operands[target] = new Operand
+        {
+            Start = at,
+            Mark = operand.Mark == Cleared ? Cleared : operand.Mark + offset,
+            TopMark = operand.TopMark == Cleared ? Cleared : operand.TopMark + offset,
+            TopIsLeaf = operand.TopIsLeaf,
+        };
+        Shift(target + 1, _count - 1, length);
     }
 
     private static byte OperandPrecedence(byte code)
         => code is >= FirstOperatorCode and < FirstOperatorCode + 16 ? Precedences[code - FirstOperatorCode] : Tightest;
+
+    private byte OperandPrecedence(int mark) => mark == Cleared ? ClearedPrecedence : OperandPrecedence(_code[mark]);
 
     private static byte OperatorPrecedence(byte code)
         => code is >= FirstOperatorCode and < FirstOperatorCode + 16 ? Precedences[code - FirstOperatorCode] : Loosest;
 
     private int End(int index) => index + 1 < _count ? _operands[index + 1].Start : _length;
 
-    private void InsertOperand(int index, ReadOnlySpan<byte> bytes, Shape shape)
+    // Moves the operands from `first` to `last` along by `delta` bytes.
+    private void Shift(int first, int last, int delta)
     {
-        int start = index < _count ? _operands[index].Start : _length;
-        Insert(start, bytes, index);
-        Array.Copy(_operands, index, _operands, index + 1, _count - index);
-        _operands[index] = new Operand { Start = start, Precedence = Tightest, Shape = shape };
-        _count++;
+        for (int i = first; i <= last; i++)
+        {
+            ref var operand = ref _operands[i];
+            operand.Start += delta;
+            if (operand.Mark != Cleared)
+            {
+                operand.Mark += delta;
+            }
+
+            if (operand.TopMark != Cleared)
+            {
+                operand.TopMark += delta;
+            }
+        }
     }
 
-    private void Append(ReadOnlySpan<byte> bytes) => Insert(_length, bytes, _count);
+    private void Write(ReadOnlySpan<byte> bytes) => Insert(_length, bytes);
 
-    // Inserts bytes at a position, moving the operands from `firstMoved` on.
-    private void Insert(int position, ReadOnlySpan<byte> bytes, int firstMoved)
+    // Puts bytes in at a position, moving what follows along; the operands are left to the caller.
+    private void Insert(int position, ReadOnlySpan<byte> bytes)
     {
-        if (_length + bytes.Length > _code.Length)
+        if (_length + bytes.Length + 1 > _code.Length)
         {
-            var larger = ArrayPool<byte>.Shared.Rent(Math.Max(_code.Length * 2, _length + bytes.Length));
-            _code.AsSpan(0, _length).CopyTo(larger);
-            ArrayPool<byte>.Shared.Return(_code);
-            _code = larger;
+            Array.Resize(ref _code, Math.Max(_code.Length * 2, _length + bytes.Length + 1));
         }
 
         _code.AsSpan(position, _length - position).CopyTo(_code.AsSpan(position + bytes.Length));
         bytes.CopyTo(_code.AsSpan(position));
         _length += bytes.Length;
-        for (int i = firstMoved; i < _count; i++)
-        {
-            _operands[i].Start += bytes.Length;
-        }
     }
 
-    private void Remove(int position, int length, int firstMoved)
+    // Takes bytes out, leaving those past the new end as they were.
+    private void Remove(int position, int length)
     {
         _code.AsSpan(position + length, _length - position - length).CopyTo(_code.AsSpan(position));
         _length -= length;
-        for (int i = firstMoved; i < _count; i++)
-        {
-            _operands[i].Start -= length;
-        }
     }
 
     // Lotus's function codes for Excel's functions; the others have none.
