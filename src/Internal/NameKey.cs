@@ -11,33 +11,56 @@ internal static class NameKey
     public static string Of(ReadOnlySpan<char> name)
     {
         Span<char> buffer = name.Length <= 128 ? stackalloc char[name.Length * 2] : new char[name.Length * 2];
+        return new string(buffer[..Fold(name, buffer)]);
+    }
+
+    /// <summary>Writes a name's key to <paramref name="key"/>, twice the name's length, and gives its length.</summary>
+    public static int Fold(ReadOnlySpan<char> name, Span<char> key)
+    {
         int length = 0;
         foreach (char c in name)
         {
             switch (c)
             {
                 case 'Æ' or 'æ':
-                    buffer[length++] = 'A';
-                    buffer[length++] = 'E';
+                    key[length++] = 'A';
+                    key[length++] = 'E';
                     break;
                 case 'Œ' or 'œ':
-                    buffer[length++] = 'O';
-                    buffer[length++] = 'E';
+                    key[length++] = 'O';
+                    key[length++] = 'E';
                     break;
                 case 'Ø' or 'ø':
-                    buffer[length++] = 'O';
+                    key[length++] = 'O';
                     break;
                 default:
-                    buffer[length++] = char.ToUpperInvariant(BaseLetter(c));
+                    key[length++] = char.ToUpperInvariant(BaseLetter(c));
                     break;
             }
         }
 
-        return new string(buffer[..length]);
+        return length;
+    }
+
+    /// <summary>Compares two names' keys, ordinally.</summary>
+    public static int Compare(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        Span<char> left = a.Length <= 128 ? stackalloc char[a.Length * 2] : new char[a.Length * 2];
+        Span<char> right = b.Length <= 128 ? stackalloc char[b.Length * 2] : new char[b.Length * 2];
+        return left[..Fold(a, left)].SequenceCompareTo(right[..Fold(b, right)]);
     }
 
     /// <summary>Gets whether two names are the same name to Excel.</summary>
-    public static bool Equal(ReadOnlySpan<char> a, ReadOnlySpan<char> b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || Of(a) == Of(b);
+    public static bool Equal(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+    {
+        if (a.Equals(b, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Plain ASCII keys are the names in capitals, which the comparison above has matched.
+        return !(System.Text.Ascii.IsValid(a) && System.Text.Ascii.IsValid(b)) && Compare(a, b) == 0;
+    }
 
     /// <summary>
     /// Whether a character past ASCII can be in a name (spec §11, tests/Data/name-characters-1.00.txt): a Mac OS Roman
@@ -58,7 +81,7 @@ internal static class NameKey
     // Ÿ, the first Mac OS Roman letter past the ones names can hold.
     private const byte FirstRefusedLetter = 0xD9;
 
-    // A letter with its accent removed; anything else as it is.
+    // A letter with its accent removed; anything else as it is. Mac OS Roman's letters are worked out once.
     private static char BaseLetter(char c)
     {
         if (c < 0x80)
@@ -66,6 +89,24 @@ internal static class NameKey
             return c;
         }
 
+        return c < s_latin.Length ? s_latin[c] : Decompose(c);
+    }
+
+    private static readonly char[] s_latin = MakeLatin();
+
+    private static char[] MakeLatin()
+    {
+        var table = new char[0x250];
+        for (int c = 0; c < table.Length; c++)
+        {
+            table[c] = c < 0x80 ? (char)c : Decompose((char)c);
+        }
+
+        return table;
+    }
+
+    private static char Decompose(char c)
+    {
         var decomposed = c.ToString().Normalize(System.Text.NormalizationForm.FormD);
         return decomposed.Length > 0 && decomposed[0] < 0x80 && char.IsLetter(decomposed[0]) ? decomposed[0] : c;
     }

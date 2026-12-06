@@ -291,7 +291,7 @@ internal sealed class FormulaEvaluator
                     Push(Operand.Missing);
                     break;
                 case 0x17:
-                    Push(Operand.Of(ExcelValue.FromText(MacRoman.GetString(expression.Slice(p + 1, expression[p])))));
+                    Push(Operand.Of(ExcelValue.FromText(MacRoman.GetSharedString(expression.Slice(p + 1, expression[p])))));
                     break;
                 case 0x19:
                 {
@@ -609,7 +609,7 @@ internal sealed class FormulaEvaluator
                 var type = (ExcelValueTypes)block[p++];
                 if (type == ExcelValueTypes.Text)
                 {
-                    array[r, c] = ExcelValue.FromText(MacRoman.GetString(block.Slice(p + 1, block[p])));
+                    array[r, c] = ExcelValue.FromText(MacRoman.GetSharedString(block.Slice(p + 1, block[p])));
                     p += 1 + block[p];
                     continue;
                 }
@@ -699,7 +699,7 @@ internal sealed class FormulaEvaluator
         _ => (1, 1),
     };
 
-    private void Push(Operand operand)
+    private void Push(in Operand operand)
     {
         if (_count == _stack.Length)
         {
@@ -707,18 +707,28 @@ internal sealed class FormulaEvaluator
         }
 
         // A reference inside an external reference is to the other document's cells.
-        if (_source is not null && operand.Kind == OperandKind.Reference)
+        _stack[_count++] = _source is not null && operand.Kind == OperandKind.Reference ? OnSource(operand, _source) : operand;
+    }
+
+    private static Operand OnSource(in Operand reference, ExcelCalculator source)
+    {
+        Operand moved;
+        if (reference.AreaCount == 1)
         {
-            var areas = new CellArea[operand.AreaCount];
+            moved = Operand.Of(reference.GetArea(0) with { Source = source });
+        }
+        else
+        {
+            var areas = new CellArea[reference.AreaCount];
             for (int i = 0; i < areas.Length; i++)
             {
-                areas[i] = operand.GetArea(i) with { Source = _source };
+                areas[i] = reference.GetArea(i) with { Source = source };
             }
 
-            operand = operand.IsArrayClass ? Operand.Of(areas).AsArrayClass() : Operand.Of(areas);
+            moved = Operand.Of(areas);
         }
 
-        _stack[_count++] = operand;
+        return reference.IsArrayClass ? moved.AsArrayClass() : moved;
     }
 
     private bool Require(int operands)

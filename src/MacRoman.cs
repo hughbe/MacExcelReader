@@ -53,6 +53,33 @@ public static class MacRoman
         return new string(chars);
     }
 
+    // Short texts decoded before, by a hash of their bytes: formulas use the same few constants over and over. Entries
+    // are replaced whole, so threads racing on one at worst decode a text again.
+    private const int MaxCachedLength = 32;
+    private static readonly string?[] s_recent = new string?[1024];
+
+    /// <summary>
+    /// Decodes Mac OS Roman bytes, sharing the string for short plain-ASCII text decoded recently, so decoding the same
+    /// constant again allocates nothing.
+    /// </summary>
+    internal static string GetSharedString(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length > MaxCachedLength || !Ascii.IsValid(bytes))
+        {
+            return GetString(bytes);
+        }
+
+        var hash = new HashCode();
+        hash.AddBytes(bytes);
+        ref var slot = ref s_recent[hash.ToHashCode() & (s_recent.Length - 1)];
+        if (slot is { } recent && Ascii.Equals(bytes, recent))
+        {
+            return recent;
+        }
+
+        return slot = Encoding.ASCII.GetString(bytes);
+    }
+
     /// <summary>
     /// Decodes Mac OS Roman bytes into <paramref name="chars"/>, one character per byte, without allocating.
     /// </summary>

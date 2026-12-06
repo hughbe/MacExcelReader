@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -234,6 +235,10 @@ public sealed class ExcelCalculator
     private readonly Stack<MacroRun> _runs = new();
     private readonly Dictionary<int, ExcelValue> _macroValues = [];
     private SortedVectors? _sortedVectors;
+
+    // The formats TEXT compiled, by release and text, null for one that is #VALUE!.
+    private readonly Dictionary<(string Text, ExcelVersion Version), ExcelNumberFormat?> _textFormats = [];
+    private const int MaxTextFormats = 256;
 
     internal Dictionary<string, Operand> MacroNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -523,19 +528,60 @@ public sealed class ExcelCalculator
     /// <param name="changed">The cells entered or cleared, even with what they held, and the formulas using a name that
     /// changed.</param>
     /// <returns>The number of formulas recalculated.</returns>
-    public int Recalculate(IEnumerable<ExcelCellAddress> changed) => Recalculate(changed, kept: null);
+    public int Recalculate(IEnumerable<ExcelCellAddress> changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        return changed switch
+        {
+            ExcelCellAddress[] array => Recalculate(array, kept: null),
+            List<ExcelCellAddress> list => Recalculate(CollectionsMarshal.AsSpan(list), kept: null),
+            _ => Recalculate([.. changed], kept: null),
+        };
+    }
 
     // The same, the formulas in kept changing what depends on them but keeping their own results (an array formula SORT
     // moved, `Array Editing` R04).
-    internal int Recalculate(IEnumerable<ExcelCellAddress> changed, HashSet<int>? kept)
+    internal int Recalculate(ReadOnlySpan<ExcelCellAddress> changed, HashSet<int>? kept)
     {
-        ArgumentNullException.ThrowIfNull(changed);
         var index = DependencyIndex.Of(_document);
 
+        // The sets are kept from one recalculation to the next, as a macro recalculates after every command; taken while
+        // in use, should a recalculation start another.
+        var scratch = _recalculation ?? new Recalculation();
+        _recalculation = null;
+        var (recalculate, queue, waiting) = scratch;
+        recalculate.Clear();
+        queue.Clear();
+        waiting.Clear();
+        try
+        {
+            return Recalculate(changed, kept, index, recalculate, queue, waiting);
+        }
+        finally
+        {
+            // A large set is let go rather than kept.
+            if (recalculate.Count <= MaxKeptRecalculation)
+            {
+                _recalculation = scratch;
+            }
+        }
+    }
+
+    private const int MaxKeptRecalculation = 4096;
+
+    private Recalculation? _recalculation;
+
+    private sealed record Recalculation(HashSet<int> Recalculate, Queue<int> Queue, List<int> Waiting)
+    {
+        public Recalculation()
+            : this([], new Queue<int>(), [])
+        {
+        }
+    }
+
+    private int Recalculate(ReadOnlySpan<ExcelCellAddress> changed, HashSet<int>? kept, DependencyIndex index, HashSet<int> recalculate, Queue<int> queue, List<int> waiting)
+    {
         // The formulas waiting, row by row: those read waiting and not yet recalculated, and volatile ones entered since.
-        var recalculate = new HashSet<int>();
-        var queue = new Queue<int>();
-        var waiting = new List<int>(index.ReadWaiting.Count + _entered.Count);
         waiting.AddRange(index.ReadWaiting);
         foreach (int key in _entered)
         {
@@ -661,6 +707,32 @@ public sealed class ExcelCalculator
         found = -1;
         return _whatIf is null && _macroValues.Count == 0 && length >= SortedVectors.MinLength
             && (_sortedVectors ??= new SortedVectors(_document.Cells)).TryFind(row, column, length, down, value, out found);
+    }
+
+    // A format as TEXT compiles it (Excel 1.5's with a text section), or null where TEXT gives #VALUE!; kept, as
+    // formulas use few formats over and over.
+    internal ExcelNumberFormat? TextFormat(string text, ExcelVersion version)
+    {
+        if (_textFormats.TryGetValue((text, version), out var format))
+        {
+            return format;
+        }
+
+        try
+        {
+            format = NumberFormatCompiler.Compile(text, version, textSection: version >= ExcelVersion.Excel150, forText: true);
+        }
+        catch (FormatException)
+        {
+            format = null;
+        }
+
+        if (_textFormats.Count == MaxTextFormats)
+        {
+            _textFormats.Clear();
+        }
+
+        return _textFormats[(text, version)] = format;
     }
 
     // The value a cell holds for a formula that refers to it: during a recalculation a formula's new result, worked out

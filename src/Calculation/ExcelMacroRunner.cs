@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -226,11 +227,16 @@ public sealed class ExcelMacroRunner
     // would (spec §6.1), unions' areas included; a volatile formula's references do not count (`Other Sheet` samples).
     internal void GrowReferencedSheets(ExcelDocument document, ExcelFormula formula)
     {
-        if (ExcelDocument.IsVolatile(formula.Expression))
+        if (document.ExternalDocuments.Count == 0 || ExcelDocument.IsVolatile(formula.Expression))
         {
             return;
         }
 
+        GrowSheets(document, formula);
+    }
+
+    private void GrowSheets(ExcelDocument document, ExcelFormula formula)
+    {
         ExcelDocument.VisitExternalReferences(formula, (external, range) =>
         {
             string name = document.ExternalDocuments[external - 1].Name;
@@ -576,7 +582,7 @@ public sealed class ExcelMacroRunner
 
         return _entered.TryGetValue(document, out var entered) && entered.Count > 0
             || journal.HasChanges(document.Cells)
-            || _names.TryGetValue(document, out var names) && !names.AsSpan().SequenceEqual(NameFingerprints(document));
+            || _names.TryGetValue(document, out var names) && !SameNames(document, names);
     }
 
     // Cells a command entered since the last recalculation: entering a cell changes it even when it holds what it held
@@ -636,7 +642,8 @@ public sealed class ExcelMacroRunner
         }
         else
         {
-            var changed = new List<ExcelCellAddress>();
+            var changed = _changed;
+            changed.Clear();
             journal.AddChanged(document.Cells, changed);
             if (_entered.TryGetValue(document, out var entered))
             {
@@ -648,13 +655,12 @@ public sealed class ExcelMacroRunner
 
             // A name defined, changed or deleted changes the formulas that use it, directly or through another name,
             // and no others (`Recalculation` N1a, N2a).
-            var names = NameFingerprints(document);
-            if (_names.TryGetValue(document, out var oldNames))
+            if (_names.TryGetValue(document, out var oldNames) && !SameNames(document, oldNames))
             {
                 var users = new NameUsers { Changed = [], Cells = changed };
-                for (int i = 0; i < names.Length; i++)
+                for (int i = 0; i < document.Names.Count; i++)
                 {
-                    if (i >= oldNames.Length || names[i] != oldNames[i])
+                    if (i >= oldNames.Length || NameFingerprint(document.Names[i]) != oldNames[i])
                     {
                         users.Changed.Add(i + 1);
                     }
@@ -666,10 +672,15 @@ public sealed class ExcelMacroRunner
                 }
             }
 
-            calculator.Recalculate(changed, _kept.GetValueOrDefault(document));
+            calculator.Recalculate(CollectionsMarshal.AsSpan(changed), _kept.GetValueOrDefault(document));
         }
 
-        _entered.Remove(document);
+        // The sets are kept for the next command, as a macro enters cell after cell.
+        if (_entered.TryGetValue(document, out var done))
+        {
+            done.Clear();
+        }
+
         _kept.Remove(document);
         if (journal is null)
         {
@@ -680,8 +691,13 @@ public sealed class ExcelMacroRunner
             journal.Clear();
         }
 
-        _names[document] = NameFingerprints(document);
+        if (!_names.TryGetValue(document, out var stored) || !SameNames(document, stored))
+        {
+            _names[document] = NameFingerprints(document);
+        }
     }
+
+    private readonly List<ExcelCellAddress> _changed = [];
 
     // Collects the formulas that use any of a set of names.
     private struct NameUsers : IReferenceVisitor
@@ -710,12 +726,36 @@ public sealed class ExcelMacroRunner
         var fingerprints = new ulong[document.Names.Count];
         for (int i = 0; i < fingerprints.Length; i++)
         {
-            var hash = new Fnv1a();
-            hash.Add(document.Names[i].Definition.Span);
-            fingerprints[i] = hash.Value;
+            fingerprints[i] = NameFingerprint(document.Names[i]);
         }
 
         return fingerprints;
+    }
+
+    // Whether the names' fingerprints are still these.
+    private static bool SameNames(ExcelDocument document, ReadOnlySpan<ulong> fingerprints)
+    {
+        if (document.Names.Count != fingerprints.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < fingerprints.Length; i++)
+        {
+            if (NameFingerprint(document.Names[i]) != fingerprints[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static ulong NameFingerprint(ExcelDefinedName name)
+    {
+        var hash = new Fnv1a();
+        hash.Add(name.Definition.Span);
+        return hash.Value;
     }
 
     // The documents the runner has open: the macro sheet, the active document and every one it has worked on.
@@ -740,6 +780,21 @@ public sealed class ExcelMacroRunner
 internal sealed partial class CommandSession(ExcelMacroRunner runner)
 {
     public ExcelMacroRunner Runner { get; } = runner;
+
+    private readonly List<CellArea> _selectAreas = [], _selectActiveAreas = [];
+
+    private static bool Contains(ReadOnlySpan<ExcelRange> ranges, ExcelCellAddress cell)
+    {
+        foreach (var range in ranges)
+        {
+            if (range.Contains(cell))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public ExcelCalculator? Active => Runner.ActiveDocument is { } document ? Runner.CalculatorFor(document) : null;
 
@@ -1105,7 +1160,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Missing;
         }
 
-        var areas = new List<CellArea>();
+        // The areas, kept from call to call: a macro selects cell after cell.
+        var areas = _selectAreas;
+        var activeAreas = _selectActiveAreas;
+        areas.Clear();
+        activeAreas.Clear();
         if (!TryReferenceAreas(cells, active, areas))
         {
             return Operand.Of(ExcelError.Reference);
@@ -1113,7 +1172,6 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         // The active cell's text counts from the selection's first cell (`Reference Arguments`: "R[1]C[1]" with
         // "R1C1:R2C2" is B2).
-        var activeAreas = new List<CellArea>();
         if (areas.Count > 0 && activeCellArgument.IsGiven()
             && !TryReferenceAreas(activeCellArgument, active, activeAreas, new ExcelCellAddress(areas[0].FirstRow, areas[0].FirstColumn)))
         {
@@ -1121,9 +1179,20 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         }
 
         // Cells on another document give #REF! (`Other Documents`: SELECT($A$1) of the macro sheet).
-        if (areas.Exists(area => !IsOn(e, area, active)) || activeAreas.Exists(area => !IsOn(e, area, active)))
+        foreach (var area in CollectionsMarshal.AsSpan(areas))
         {
-            return Operand.Of(ExcelError.Reference);
+            if (!IsOn(e, area, active))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+        }
+
+        foreach (var area in CollectionsMarshal.AsSpan(activeAreas))
+        {
+            if (!IsOn(e, area, active))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
         }
 
         if (areas.Count == 0)
@@ -1145,7 +1214,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             cell = new ExcelCellAddress(activeAreas[0].FirstRow, activeAreas[0].FirstColumn);
 
             // An active cell outside the selection gives #VALUE! (`Macro Errors 2`: SELECT(!Z1,!A1)).
-            if (!Array.Exists(selection, range => range.Contains(cell)))
+            if (!Contains(selection, cell))
             {
                 return Operand.Of(ExcelError.Value);
             }
@@ -1837,11 +1906,24 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     // Whether an entry in the ranges would change part of an array formula or table, which Excel refuses with #VALUE!
     // (`Array Editing` A10, A11, T07, T11, P22); the commands not tried there (DATA.SERIES, EXTRACT, TABLE) are not
     // carried out.
-    private static bool ChangesPartOfShared(ExcelDocument document, IEnumerable<ExcelRange> ranges)
+    private static bool ChangesPartOfShared(ExcelDocument document, ReadOnlySpan<ExcelRange> ranges)
     {
         foreach (var range in ranges)
         {
             if (SharedFormulas.Crosses(document, range, SharedFormulas.Check.Change))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ChangesPartOfShared(ExcelDocument document, IReadOnlyList<ExcelRange> ranges)
+    {
+        for (int i = 0; i < ranges.Count; i++)
+        {
+            if (SharedFormulas.Crosses(document, ranges[i], SharedFormulas.Check.Change))
             {
                 return true;
             }

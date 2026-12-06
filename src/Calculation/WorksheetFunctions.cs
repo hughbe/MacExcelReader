@@ -536,7 +536,9 @@ internal static partial class WorksheetFunctions
         }
 
         // The number as its 14 significant digits.
-        var digits = decimal.Parse(x.ToString("E13", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+        Span<char> text = stackalloc char[32];
+        x.TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+        var digits = decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
         if (places >= 0)
         {
             return (double)decimal.Round(digits, Math.Min(places, 28), MidpointRounding.AwayFromZero);
@@ -725,17 +727,9 @@ internal static partial class WorksheetFunctions
             return excel15 && value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
         }
 
-        ExcelNumberFormat format;
-        try
-        {
-            format = NumberFormatCompiler.Compile(formatText, e.Version, textSection: excel15, forText: true);
-        }
-        catch (FormatException)
-        {
-            return Operand.Of(ExcelError.Value);
-        }
-
-        return format.TryFormatForText(number, out string formatted) ? Operand.Of(formatted) : Operand.Of(ExcelError.Value);
+        return e.Calculator.TextFormat(formatText, e.Version) is { } format && format.TryFormatForText(number, out string formatted)
+            ? Operand.Of(formatted)
+            : Operand.Of(ExcelError.Value);
     }
 
     // FIXED and DOLLAR: the number rounded to so many decimals and shown with commas, DOLLAR's with a dollar sign and a
