@@ -675,6 +675,12 @@ public sealed class ChartLineFormat
         _offset = offset;
     }
 
+    /// <summary>
+    /// Gets or sets Excel 1.5's colour of the line (byte 0), which gives way to the automatic colour while the line is
+    /// <see cref="Automatic"/>. Excel 1.00 to 1.04 write 0 in a new format (spec §16.4).
+    /// </summary>
+    public ExcelColor Color { get => (ExcelColor)_data[_offset]; set => _data[_offset] = (byte)value; }
+
     /// <summary>Gets or sets the pattern; <see cref="ChartPattern.None"/> means the line is not drawn.</summary>
     public ChartPattern Pattern { get => (ChartPattern)_data[_offset + 1]; set => _data[_offset + 1] = (byte)value; }
 
@@ -948,6 +954,15 @@ public sealed class ChartPointFormat
 
     /// <summary>Gets or sets the area pattern.</summary>
     public ChartPattern AreaPattern { get => (ChartPattern)_data[_offset + 4]; set => _data[_offset + 4] = (byte)value; }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's foreground colour of the area, the colour of its pattern's set pixels (byte 9, the low
+    /// byte of the flags word), which gives way to the automatic colours while the area is automatic (spec §16.8).
+    /// </summary>
+    public ExcelColor AreaForegroundColor { get => (ExcelColor)_data[_offset + 9]; set => _data[_offset + 9] = (byte)value; }
+
+    /// <summary>Gets or sets Excel 1.5's background colour of the area, the colour of its pattern's clear pixels (byte 5).</summary>
+    public ExcelColor AreaBackgroundColor { get => (ExcelColor)_data[_offset + 5]; set => _data[_offset + 5] = (byte)value; }
 
     /// <summary>
     /// Gets or sets which series the record applies to, or which point (category) in a chart with one series, such

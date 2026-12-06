@@ -651,6 +651,28 @@ public class ExperimentTests
     }
 
     [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartColours_AreBlackWhereNoOneChoseAColour(string path)
+    {
+        // Excel 1.5's line and point-format colours (spec §16.4, §16.8): Excel writes 0 when it makes a format, and no
+        // sample was given a colour in Excel 1.5's Patterns dialogs, so every one is 0.
+        foreach (var chart in ChartDocument.Load(SampleFile(path)).Charts)
+        {
+            foreach (var format in chart.PointFormats.Prepend(chart.DefaultSeriesFormat))
+            {
+                Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (format.Line.Color, format.AreaForegroundColor, format.AreaBackgroundColor));
+            }
+
+            foreach (var axis in (ReadOnlySpan<ChartAxis>)[chart.CategoryAxis, chart.ValueAxis])
+            {
+                Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (axis.Line.Color, axis.MajorGridlines.Color, axis.MinorGridlines.Color));
+            }
+
+            Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (chart.ChartArea.Border.Color, chart.PlotArea.Border.Color, chart.LegendArea.Border.Color));
+        }
+    }
+
+    [Theory]
     [InlineData("1.00", ChartTextBackground.Automatic)]
     [InlineData("1.03", ChartTextBackground.Automatic)]
     [InlineData("1.04", ChartTextBackground.Automatic)]

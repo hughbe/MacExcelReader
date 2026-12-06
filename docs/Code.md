@@ -236,6 +236,7 @@ release is given.
 * Excel 1.5's colour table, eight QuickDraw colour numbers (33, 30, 205, 341, 409, 69, 137, 273) at `0xDF3A` in `PCOD` 2, before the 68000 routine that looks a colour up in it: …from a table of QuickDraw colours in Excel's code
 * `62.00`, `62.02` in 1.5 (the Font dialog), `33.1b` in 1.00, `33.1d` in 1.5 (the text drawer): …Colour of the text, when style bit 6 is clear; Background
 * `10.05` in 1.5: …New gives built-in text object −2 a white-out background
+* `60.21` (axis lines), `60.1c`, `60.1e` (arrows), `60.26`, `60.28` (data-point formats), `60.29` (areas) in 1.5, the Patterns dialogs: …Excel 1.5's colour of the line
 * `0f.10` in 1.00: …Set when Excel makes a descriptor (Geneva 9, plain)
 * `33.22` in 1.00, `33.24` in 1.5: …bit 4 of the style is bold and bit 5 italic; Excel never reads them
 * `5d.06` in 1.00: …the writer adds `0x80` for style bit 4 and `0x40` for bit 5
@@ -277,6 +278,7 @@ release is given.
 
 **16.8 Data-point formats and the series word list**
 
+* `60.26`, `60.28` in 1.5: …Excel 1.5's background colour of the area; foreground colour of the area
 * `37.13` in 1.00: …which the drawing code collects into a list
 * `3c.01` in 1.00: …record by its byte 6
 * `33.10`: …one series, the point (category) number, from 0

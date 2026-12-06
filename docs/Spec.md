@@ -1867,7 +1867,7 @@ charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library ch
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used |
+| 0 | Excel 1.5's colour of the line (colour values below); 1.00 to 1.04 write 0 in a new format |
 | 1 | Pattern; **0 = line not shown** |
 | 2 | Word: weight and flags (below) |
 
@@ -2327,11 +2327,11 @@ record by its byte 6.
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used (the line format's unused byte) |
+| 0 | Excel 1.5's colour of the line or border (§16.4) |
 | 1 | Line or border pattern |
 | 2 | Word: line weight and automatic line (below) |
 | 4 | Area pattern |
-| 5 | Not used |
+| 5 | Excel 1.5's background colour of the area (§16.4) |
 | 6 | Series number; in a chart with one series, the point (category) number, from 0 (the `Point Markers` sample's overrides are points 8 and 10) |
 | 7 | Marker (below) |
 | 8 | Word of flags (below) |
@@ -2357,10 +2357,12 @@ Point format word 8:
 | 11 | A data label for the series, made from built-in text object −2 (§16.5) |
 | 10 | A data label on each data point, made from built-in text object −1 |
 | 9 | The labels show percentages (for a pie the label code totals the series); Pie format 6 sets it with bit 10 |
-| 8–0 | Not used |
+| 8 | Not used |
+| 7–0 | Excel 1.5's foreground colour of the area (§16.4) |
 
-Excel 1.00 clears a point-format record when it makes one and never reads or writes bytes 0 and 5 or
-the unused bits of word 8, so they are 0.
+Excel clears a point-format record when it makes one, and Excel 1.00 to 1.04 never read or write bytes 0 and 5
+or bits 8–0 of word 8, so they are 0. Excel 1.5's Patterns dialog sets the three colours, which give way to its
+automatic colours while the line or area is automatic.
 
 Marker, in the order of the Marker Pattern dialog (`Point Markers` sample, Excel 1.00):
 

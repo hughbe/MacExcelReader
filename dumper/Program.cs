@@ -835,7 +835,7 @@ sealed class ChartCommand : Command<ChartSettings>
     }
 
     private static string Area(ChartAreaFormat area)
-        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours {area.ForegroundColor} on {area.BackgroundColor}";
+        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours {area.ForegroundColor} on {area.BackgroundColor}, border {area.Border.Color}";
 
     // Excel 1.5's colour and background for chart text (spec §16.4).
     private static string TextColour(ChartFontDescriptor font)
@@ -846,7 +846,8 @@ sealed class ChartCommand : Command<ChartSettings>
     private static string PointFormat(ChartPointFormat format)
         => $"series or point {format.SeriesOrPoint}; line {format.Line.Pattern}{(format.AutomaticLine ? " (auto)" : string.Empty)} {format.Line.Weight}; area pattern {format.AreaPattern}{(format.AutomaticArea ? " (auto)" : string.Empty)}; marker {format.Marker}{(format.AutomaticMarker ? " (auto)" : string.Empty)}"
             + (format.SeriesLabel ? "; series label" : string.Empty) + (format.PointLabels ? "; point labels" : string.Empty) + (format.PercentLabels ? " (percentages)" : string.Empty)
-            + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty);
+            + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty)
+            + $"; colours line {format.Line.Color}, area {format.AreaForegroundColor} on {format.AreaBackgroundColor}";
 
     private static string Font(ChartFont font)
         => $"font {font.Family} size {font.Size}{(font.Bold ? " bold" : string.Empty)}{(font.Italic ? " italic" : string.Empty)}";
