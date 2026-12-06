@@ -380,8 +380,11 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
   time gets the built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` and
   `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
-  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. Empty text empties the
-  cell and keeps its formats (`Name Removal`).
+  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. The later releases'
+  forms (above) take the same formats: `31 Jan 1984` d-mmm-yy, and from 1.03 a month and a day `Jan 31` d-mmm; two
+  numbers `1/31` are m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries 1.01`, `1.03`, `1.5` and the `Typed Formats` and
+  `Typed Entries 2` of each). The French 1.01 enters its own names for the logical values, `vrai` and `faux` in any
+  case, and keeps `true` as text. Empty text empties the cell and keeps its formats (`Name Removal`).
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves
   the name with no definition, so formulas using it are #NAME?, and gives TRUE for a name the document lacks. Text
@@ -1341,7 +1344,9 @@ on opening, and `IS Functions`):
   the same way (`SEARCH("é","cafe")` is 4; `Text Accents`). Text compares as text even when it looks like a number
   (`"10"<"9"`).
   Numbers sort before text, and text before TRUE and FALSE (`1<"a"`, `"a"<TRUE`, `TRUE>1`).
-* TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`.
+* TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`. The French 1.01 reads its own
+  names instead, in any case: `AND("vrai")` is TRUE and `IF("faux",1,2)` 2, while `AND("TRUE")` is #VALUE! (`French
+  Formats`).
 * `AND` and `OR` convert a value given directly (a number is TRUE unless 0, `"TRUE"` is TRUE, other text #VALUE!), but
   take only TRUE and FALSE from a reference or an array, passing over numbers, text and empty cells. With no logical
   value to go by they are #VALUE!: `OR(E1:E3)` of numbers, `OR({1,2,3})`, `AND(F1:F3)` of empty cells. So

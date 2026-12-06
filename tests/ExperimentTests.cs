@@ -5098,18 +5098,37 @@ public class ExperimentTests
         }
     }
 
-    [Theory]
-    [InlineData("Typed Formats", "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00")]
-    [InlineData("Typed Entries", "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23")]
-    [InlineData("Typed Entries 2", "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84")]
-    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string list)
+    // The texts Excel entered with FORMULA in the typed-entry experiments, by sheet.
+    private static readonly Dictionary<string, string> s_typedEntries = new()
     {
-        // Excel 1.00 entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands): Typed
-        // Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like. A date
-        // gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with it, a
-        // date with a time m/d/yy h:mm, a currency amount and a percentage their formats (docs/Calculation.md). The
-        // runner enters each the same.
-        string[] texts = list.Split('|');
+        ["Typed Formats"] = "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00",
+        ["Typed Entries"] = "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23",
+        ["Typed Entries 2"] = "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84",
+    };
+
+    [Theory]
+    [InlineData("Typed Formats", "1.00")]
+    [InlineData("Typed Entries", "1.00")]
+    [InlineData("Typed Entries 2", "1.00")]
+    [InlineData("Typed Formats", "1.01")]
+    [InlineData("Typed Entries", "1.01")]
+    [InlineData("Typed Entries 2", "1.01")]
+    [InlineData("Typed Formats", "1.03")]
+    [InlineData("Typed Entries", "1.03")]
+    [InlineData("Typed Entries 2", "1.03")]
+    [InlineData("Typed Formats", "1.5")]
+    [InlineData("Typed Entries", "1.5")]
+    [InlineData("Typed Entries 2", "1.5")]
+    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string release)
+    {
+        // Each release entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands in 1.00):
+        // Typed Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like.
+        // A date gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with
+        // it, a date with a time m/d/yy h:mm, a currency amount and a percentage their formats; 1.03 gives two numbers
+        // m/d/yy and 1.5 d-mmm, and the French 1.01 keeps `true` as text (docs/Calculation.md). The runner enters each
+        // the same.
+        string[] texts = s_typedEntries[name].Split('|');
+        var version = release switch { "1.00" => ExcelVersion.Excel100, "1.01" => ExcelVersion.Excel101, "1.03" => ExcelVersion.Excel103, _ => ExcelVersion.Excel150 };
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
         var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
@@ -5123,11 +5142,11 @@ public class ExperimentTests
 
         macros.Cells[2 * texts.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", name + " Input")));
-        var excel = Load("Excel 1.00/Open Commands/" + name);
-        new ExcelCalculator(sheet).RecalculateOpened();
+        var excel = Load(release == "1.00" ? "Excel 1.00/Open Commands/" + name : $"Excel {release}/{name} {release}");
+        new ExcelCalculator(sheet, version).RecalculateOpened();
 
-        // Excel's clock read December 2026, the year `31 Jan` falls in (Typed Entries 2).
-        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
+        // Excel's clock read December 2026, the year `31 Jan` falls in.
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
         Assert.True(runner.Run("Go"));
         AssertSameCells(excel, sheet);
     }

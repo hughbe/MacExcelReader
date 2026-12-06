@@ -410,7 +410,7 @@ internal sealed partial class CommandSession
 
         var chart = document.MainChart;
         bool show = !chart.HasLegend;
-        if (showArgument.IsGiven() && !FormulaEvaluator.TryBoolean(e.ToValue(showArgument), out show, out _))
+        if (showArgument.IsGiven() && !FormulaEvaluator.TryBoolean(e.ToValue(showArgument), e.Version, out show, out _))
         {
             return Operand.Of(ExcelError.Value);
         }

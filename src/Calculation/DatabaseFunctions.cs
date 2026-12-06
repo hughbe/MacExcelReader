@@ -486,6 +486,6 @@ internal static partial class WorksheetFunctions
             value = criteria.GetCellValue(cell.Row, cell.Column);
         }
 
-        return FormulaEvaluator.TryBoolean(value, out bool result, out _) && result;
+        return FormulaEvaluator.TryBoolean(value, e.Version, out bool result, out _) && result;
     }
 }

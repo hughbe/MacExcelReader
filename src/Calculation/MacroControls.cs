@@ -140,7 +140,7 @@ internal sealed partial class FormulaEvaluator
                 var handling = run.ErrorHandling;
                 if (checkingArgument.IsGiven())
                 {
-                    if (!TryBoolean(ToValue(checkingArgument), out bool checking, out _))
+                    if (!TryBoolean(ToValue(checkingArgument), Version, out bool checking, out _))
                     {
                         return Operand.Of(ExcelError.Value);
                     }
@@ -356,7 +356,7 @@ internal sealed partial class FormulaEvaluator
             return Operand.Missing;
         }
 
-        if (!TryBoolean(ToValue(testArgument), out bool test, out var code))
+        if (!TryBoolean(ToValue(testArgument), Version, out bool test, out var code))
         {
             return Operand.Of(code);
         }
@@ -700,7 +700,7 @@ internal sealed partial class FormulaEvaluator
             return text;
         }
 
-        if ((type & ExcelValueTypes.Logical) != 0 && TryBoolean(value, out bool logical, out _))
+        if ((type & ExcelValueTypes.Logical) != 0 && TryBoolean(value, Version, out bool logical, out _))
         {
             return logical;
         }

@@ -196,7 +196,7 @@ internal sealed partial class FormulaEvaluator
 
                         byte mode = 0;
                         if ((flags & 0x02) != 0 && _count > 0 && !_stack[_count - 1].IsArrayLike
-                            && TryBoolean(ToValue(_stack[_count - 1]), out bool condition, out _))
+                            && TryBoolean(ToValue(_stack[_count - 1]), Version, out bool condition, out _))
                         {
                             mode = condition ? (byte)1 : (byte)2;
                             if (!condition)
@@ -798,8 +798,11 @@ internal sealed partial class FormulaEvaluator
         }
     }
 
-    /// <summary>A value as TRUE or FALSE: a number is TRUE unless 0, and the text TRUE or FALSE reads as itself.</summary>
-    public static bool TryBoolean(ExcelValue value, out bool result, out ExcelError error)
+    /// <summary>
+    /// A value as TRUE or FALSE: a number is TRUE unless 0, and the release's names for them read as themselves, the
+    /// French 1.01's VRAI and FAUX (`French Formats`).
+    /// </summary>
+    public static bool TryBoolean(ExcelValue value, ExcelVersion version, out bool result, out ExcelError error)
     {
         error = default;
         result = false;
@@ -814,7 +817,7 @@ internal sealed partial class FormulaEvaluator
             case ExcelValueKind.Empty:
                 return true;
             case ExcelValueKind.Text:
-                if (BooleanText.TryParse(value.Text, out result))
+                if (BooleanText.TryParse(value.Text, version, out result))
                 {
                     return true;
                 }

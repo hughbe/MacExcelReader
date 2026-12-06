@@ -246,7 +246,7 @@ internal sealed partial class CommandSession
         bool TryLogical(in Operand argument, bool now, out bool value)
         {
             value = now;
-            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), out value, out _);
+            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), e.Version, out value, out _);
         }
     }
 
@@ -353,7 +353,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool previewing, out _) && previewing;
+        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), e.Version, out bool previewing, out _) && previewing;
         if (Runner.ActiveChart is { } chart)
         {
             // A chart prints on one page whatever the range, each copy its page 1 (51.34). Print Preview refuses a
