@@ -350,12 +350,31 @@ public static class ExcelValueFormatter
     {
         count = 0;
         exponent = 0;
+        if (!TryShortDecimal(magnitude, out long whole, out int places))
+        {
+            return false;
+        }
+
+        whole.TryFormat(result, out int length, default, System.Globalization.CultureInfo.InvariantCulture);
+        exponent = length - places;
+        count = result[..length].TrimEnd('0').Length;
+        return true;
+    }
+
+    /// <summary>
+    /// Finds a positive number as a decimal of at most 14 significant digits, whole / 10^places for the fewest places,
+    /// when it is one; that decimal is the number's 14-digit rounding.
+    /// </summary>
+    internal static bool TryShortDecimal(double magnitude, out long whole, out int places)
+    {
+        whole = 0;
+        places = 0;
         if (!(magnitude >= MinShortDecimal && magnitude < MaxShortDecimal))
         {
             return false;
         }
 
-        for (int places = 0; places < s_powersOfTen.Length; places++)
+        for (; places < s_powersOfTen.Length; places++)
         {
             double scaled = magnitude * s_powersOfTen[places];
             if (scaled >= MaxShortDecimal)
@@ -363,12 +382,10 @@ public static class ExcelValueFormatter
                 return false;
             }
 
-            double whole = Math.Round(scaled);
-            if (whole != 0 && whole / s_powersOfTen[places] == magnitude)
+            double rounded = Math.Round(scaled);
+            if (rounded != 0 && rounded / s_powersOfTen[places] == magnitude)
             {
-                ((long)whole).TryFormat(result, out int length, default, System.Globalization.CultureInfo.InvariantCulture);
-                exponent = length - places;
-                count = result[..length].TrimEnd('0').Length;
+                whole = (long)rounded;
                 return true;
             }
         }

@@ -535,10 +535,19 @@ internal static partial class WorksheetFunctions
             return x;
         }
 
-        // The number as its 14 significant digits.
-        Span<char> text = stackalloc char[32];
-        x.TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
-        var digits = decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
+        // The number as its 14 significant digits: most numbers are decimals that short already.
+        decimal digits;
+        if (ExcelValueFormatter.TryShortDecimal(Math.Abs(x), out long whole, out int decimals))
+        {
+            digits = new decimal((int)whole, (int)(whole >> 32), 0, x < 0, (byte)decimals);
+        }
+        else
+        {
+            Span<char> text = stackalloc char[32];
+            x.TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+            digits = decimal.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
         if (places >= 0)
         {
             return (double)decimal.Round(digits, Math.Min(places, 28), MidpointRounding.AwayFromZero);
