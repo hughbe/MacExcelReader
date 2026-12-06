@@ -150,7 +150,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (!active.Document.State.SetStandardFont(font, size, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
+        if (!active.Document.State.SetStandardFont(font, size, active.Document.Fonts, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
         {
             return Operand.Missing;
         }

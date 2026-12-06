@@ -255,9 +255,9 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 - **Display.** `ExcelValueFormatter.FormatCell(cell, document)` gives the text Excel turns a value into.
   `FormatCell(cell, document, column)`, `LayoutCell` and `GetRowMetrics` follow how Excel 1.00 and 1.5 draw it
   (pass `ExcelVersion.Excel103` for 1.03's one difference), in
-  pixels of the sheet's font at any size, for the font families in Excel 1.00's System (every sample uses Geneva
-  10). For other families they count every character as one digit width, so a value at the edge of its column
-  may differ. Colours are not applied, and format text uses the US letters and separators.
+  pixels of the sheet's font at any size, under Excel 1.00's System (every sample uses Geneva 10), where a family
+  the System lacks is measured in Geneva as Excel does, or under any System whose fonts you load
+  (`ExcelDocument.Fonts`). Colours are not applied, and format text uses the US letters and separators.
 - **Not thread-safe.** Reading a value can decode and cache it, and the grid creates cells on first access, so
   share a document between threads only behind a lock, even for reading.
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.

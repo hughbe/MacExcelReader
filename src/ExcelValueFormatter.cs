@@ -576,8 +576,9 @@ public static class ExcelValueFormatter
     /// Formats a cell's value as Excel shows it in its column (docs/Display.md): General fits the column, fills repeat
     /// across it, and a number, TRUE, FALSE or error too wide for it shows as a row of <c>#</c>. Text is returned
     /// whole, since Excel lets it run into the next cells (<see cref="LayoutCell"/>). Excel measures in pixels with
-    /// the sheet's standard font; for a font or size missing from Excel 1.00's System, every character counts as one
-    /// cached digit width (<see cref="ExcelSheetState.DigitWidth"/>), an approximation. Excel 1.00 and 1.5 draw
+    /// the sheet's standard font, from <see cref="ExcelDocument.Fonts"/> or Excel 1.00's System, where a family the
+    /// System lacks is Geneva at the same size; only with fonts that have neither Geneva nor Chicago does every
+    /// character count as one cached digit width (<see cref="ExcelSheetState.DigitWidth"/>). Excel 1.00 and 1.5 draw
     /// alike; pass <see cref="ExcelVersion.Excel103"/> for Excel 1.03, which differs in font sizes the System has no
     /// bitmap for.
     /// </summary>
@@ -737,13 +738,14 @@ public static class ExcelValueFormatter
     /// <summary>
     /// Gets the height of every row of a sheet, and how far below a row's top its text sits, in pixels
     /// (docs/Display.md): the standard font's ascent + descent + 1, with the baseline one ascent down. 13 and 10 in
-    /// Geneva 10. For a font family Excel 1.00's System lacks, the cached values in the sheet state are used.
+    /// Geneva 10. With fonts that have neither the family nor Geneva or Chicago, the cached values in the sheet state
+    /// are used.
     /// </summary>
     public static (int Height, int Baseline) GetRowMetrics(ExcelDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         var state = document.State;
-        return MacFont.Find(state.StandardFont, state.StandardFontSize) is { } font
+        return document.StandardFontMetrics is { } font
             ? (font.RowHeight, font.Ascent)
             : (state.CachedRowHeight, state.CachedAscent);
     }
@@ -763,7 +765,7 @@ public static class ExcelValueFormatter
         ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, bool boldDigits = false)
     {
         var state = document.State;
-        var font = MacFont.Find(state.StandardFont, state.StandardFontSize);
+        var font = document.StandardFontMetrics;
         var measure = font is not null
             ? TextMeasure.Pixels(font, bold, version)
             : TextMeasure.Fixed(bold ? state.BoldDigitWidth : state.DigitWidth);

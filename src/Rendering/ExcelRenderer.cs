@@ -362,7 +362,7 @@ public static class ExcelRenderer
             _formulas = window.DisplayFormulas;
             _phase = phase;
             _digits = digits;
-            var metrics = MacFont.Find(_state.StandardFont, _state.StandardFontSize);
+            var metrics = document.StandardFontMetrics;
             _rowHeight = metrics?.RowHeight ?? Math.Max(1, (int)_state.CachedRowHeight);
             _ascent = metrics?.Ascent ?? font.Ascent;
             _leftColumn = leftColumn;

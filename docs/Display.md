@@ -140,6 +140,14 @@ its Geneva `FOND` gives bold an extra width of 0 (the style table at offset 28 i
 scaled bold Geneva gets no extra pixel. Times and Helvetica's `FOND`s do have extra widths (Times bold 341/4096
 of the size). `excel-test files` lists and copies out a disk's files to look at them.
 
+**A family the System lacks.** A sheet can carry a standard font the System has no fonts of, saved under another
+System. Excel 1.00 works the font's metrics out again when it opens the sheet (`09.1c`), and the Font Manager gives it
+the application font, Geneva, at the same size; `RealFont` is false for the family, so Excel adds its pixel to the
+cached digit widths and to a `#` as for a scaled size. A Times 12 sheet opened under the Data disk's System caches a `0`
+of 9 pixels, Geneva 12's 8 and one, a row of 16 and an ascent of 12, and draws its cells in Geneva 12 (`Render Times
+12`, `Render Times 9`, `Render Courier 10`). Under another System the library measures with that System's fonts
+(`ExcelDocument.Fonts`), each family it has exactly.
+
 **Rows.** Every row has the same height, the font's ascent + descent + 1 (`09.1c`; 13 in Geneva 10, 15 in Geneva
 11), and its bottom pixel is its gridline. `09.1c` sets a floor of (the screen's width + 2) ÷ 64 pixels, 8 on the
 Mac Plus, which Geneva 5 reaches: its ascent 5 and descent 1 would make 7, and Excel 1.00 draws its rows 8 high

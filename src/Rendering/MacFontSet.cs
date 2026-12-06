@@ -13,6 +13,9 @@ public sealed class MacFontSet
 
     // Sizes made by scaling, kept so that each is made once.
     private readonly Dictionary<(int Family, int Size), MacBitmapFont?> _scaled = [];
+
+    // The metrics Excel measures cells with, made once for each family and size asked for.
+    private readonly Dictionary<(int Family, int Size), MacFont?> _metrics = [];
     private readonly Lock _lock = new();
 
     private MacFontSet()
@@ -88,6 +91,54 @@ public sealed class MacFontSet
 
             return scaled;
         }
+    }
+
+    /// <summary>
+    /// The metrics Excel measures text with in a family and size (docs/Display.md): the bitmap's whole-pixel widths, or
+    /// for a size with no bitmap those of the bitmap the Font Manager picks, scaled; for a family the System lacks,
+    /// Geneva's or Chicago's, as <see cref="GetFont"/> substitutes them.
+    /// </summary>
+    internal MacFont? GetMetrics(int family, int size)
+    {
+        if (size <= 0)
+        {
+            return null;
+        }
+
+        if (!HasFamily(family))
+        {
+            var substitute = family != ApplicationFont && HasFamily(ApplicationFont) ? GetMetrics(ApplicationFont, size)
+                : family != SystemFont && HasFamily(SystemFont) ? GetMetrics(SystemFont, size) : null;
+            return substitute?.SubstituteFor(family);
+        }
+
+        lock (_lock)
+        {
+            if (!_metrics.TryGetValue((family, size), out var metrics))
+            {
+                if (FindBitmap(family, size) is { } bitmap)
+                {
+                    var real = bitmap.Size == size ? null : GetRealMetrics(bitmap);
+                    metrics = real is null ? MacFont.FromBitmap(bitmap) : real.ScaledTo(size);
+                }
+
+                _metrics[(family, size)] = metrics;
+            }
+
+            return metrics;
+        }
+    }
+
+    // The metrics of a size the System has a bitmap for, made once; called under the lock.
+    private MacFont GetRealMetrics(MacBitmapFont bitmap)
+    {
+        if (!_metrics.TryGetValue((bitmap.Family, bitmap.Size), out var metrics) || metrics is null)
+        {
+            metrics = MacFont.FromBitmap(bitmap);
+            _metrics[(bitmap.Family, bitmap.Size)] = metrics;
+        }
+
+        return metrics;
     }
 
     // The application font (ApFontID, Geneva) and the System font (Chicago), which the Font Manager falls back on.

@@ -92,6 +92,18 @@ public sealed class ExcelDocument
     /// <summary>Gets the sheet state block.</summary>
     public ExcelSheetState State { get; }
 
+    /// <summary>
+    /// Gets or sets the fonts of the System the document is shown under, which Excel measures its cells with
+    /// (docs/Display.md): how General fits a column, when a value becomes #s, where text runs, and the row height. Any
+    /// family the System has is measured exactly, and one it lacks as Geneva or Chicago, as the Font Manager
+    /// substitutes them. Null measures with the fonts of Excel 1.00's System, whose metrics the library holds, and a
+    /// family that System lacks as a cached digit width per character. Not saved in the file.
+    /// </summary>
+    public Rendering.MacFontSet? Fonts { get; set; }
+
+    // The metrics of the standard font, from Fonts or Excel 1.00's System; null for a family neither has.
+    internal MacFont? StandardFontMetrics => MacFont.Find(State.StandardFont, State.StandardFontSize, Fonts);
+
     /// <summary>Gets or sets whether this is a worksheet or a macro sheet. Charts are <see cref="Charts.ChartDocument"/>s.</summary>
     public ExcelDocumentKind Kind
     {

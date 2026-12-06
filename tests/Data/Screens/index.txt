@@ -73,3 +73,6 @@ Render Random 08	Vals:V08 saved
 Render Random 11	Vals:V11 saved
 Render Random 14	Vals:V14 saved
 Render Random 15	Vals:V15 saved
+Render Times 12	Fonts:T Times 12 saved
+Render Courier 10	Fonts:T Courier 10 saved
+Render Times 9	Fonts:T Times 9 saved

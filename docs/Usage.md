@@ -178,6 +178,14 @@ if (ExcelValueFormatter.LayoutCell(document, row: 0, column: 1) is { } display)
 }
 ```
 
+Cells are measured with the standard font of Excel 1.00's System, whose metrics the library holds; a family that
+System lacks is measured in Geneva at the same size, as Excel 1.00 does. To measure as Excel did under another System,
+give the document that System's fonts:
+
+```csharp
+document.Fonts = MacFontSet.Load("System 3.2.rsrc");   // MacExcelReader.Rendering; Times, Helvetica and so on exactly
+```
+
 ### Drawing a window
 
 `ExcelRenderer` draws one of a sheet's saved windows as Excel 1.00 shows it: headings, gridlines, every visible
@@ -508,6 +516,7 @@ state.SetColumnWidthInCharacters(1, 2, 2.5);              // as COLUMN.WIDTH doe
 state.StandardFont; state.StandardFontSize;
 state.DigitWidth; state.BoldDigitWidth; state.CachedRowHeight; state.MaxCharacterWidth;   // cached from the font
 state.SetStandardFont(4, 9);    // as FONT does: Monaco 9, its metrics cached and every column rescaled
+state.SetStandardFont(20, 12, document.Fonts);   // Times 12, measured with a System's fonts (Geneva without them)
 
 document.Protect("secret");     // as Protect Document does; the password is optional
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password

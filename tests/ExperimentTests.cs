@@ -1568,6 +1568,34 @@ public class ExperimentTests
         }
 
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
+
+        // Measured with the System file's own fonts (ExcelDocument.Fonts) rather than the metrics the library holds for
+        // it, the cells come out the same: a family the System lacks (`Render Times 12`) is Geneva either way.
+        var measured = Load(name);
+        measured.Fonts = fonts;
+        var again = Rendering.ExcelRenderer.Render(measured, fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
+        Assert.Equal(actual.ToPng(), again.ToPng());
+    }
+
+    [Theory]
+    [InlineData("Render Times 12", 20, 12)]
+    [InlineData("Render Courier 10", 22, 10)]
+    [InlineData("Render Times 9", 20, 9)]
+    public void CachedFontMetrics_OfAFamilyTheSystemLacksAreGenevas(string name, int family, int size)
+    {
+        // Built with Times or Courier as the standard font and Geneva 12's metrics cached, then opened and saved by Excel
+        // 1.00, whose System has neither family: Excel works the metrics out again on opening, from Geneva at the same
+        // size, which the Font Manager substitutes, with the pixel it adds to the digit widths when RealFont is false
+        // (Times 12: a 0 of 9 pixels, Geneva 12's 8 and 1). The window draws in Geneva (Rendering_MatchesExcelsScreen).
+        var saved = Load(name).State;
+        Assert.Equal((family, size), ((int)saved.StandardFont, (int)saved.StandardFontSize));
+        var state = ExcelDocument.CreateWorksheet().State;
+        Assert.True(state.SetStandardFont(family, size));
+        Assert.Equal((saved.DigitWidth, saved.BoldDigitWidth, saved.CachedRowHeight, saved.CachedAscent, saved.HalfAscent, saved.MaxCharacterWidth),
+            (state.DigitWidth, state.BoldDigitWidth, state.CachedRowHeight, state.CachedAscent, state.HalfAscent, state.MaxCharacterWidth));
+        var geneva = ExcelDocument.CreateWorksheet().State;
+        Assert.True(geneva.SetStandardFont(3, size));
+        Assert.Equal(geneva.DigitWidth + 1, state.DigitWidth);
     }
 
     // Excel 1.00's Print Preview windows (tests/Data/Screens/preview.txt): each capture with the sample Excel saved, the

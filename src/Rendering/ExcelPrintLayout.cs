@@ -48,7 +48,7 @@ internal sealed class ExcelPrintLayout
         _formulas = _window.DisplayFormulas;
 
         var state = document.State;
-        _font = MacFont.Find(state.StandardFont, state.StandardFontSize);
+        _font = document.StandardFontMetrics;
         (_rowHeight, _ascent) = ExcelValueFormatter.GetRowMetrics(document);
         _descent = _font?.Descent ?? Math.Max(0, _rowHeight - 1 - _ascent);
         _headingWidth = _headings ? _window.RowHeadingWidth : 0;

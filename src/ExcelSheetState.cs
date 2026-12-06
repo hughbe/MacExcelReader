@@ -252,16 +252,18 @@ public sealed class ExcelSheetState
     /// Sets the standard font as Excel's FONT command does (Format Font in Excel 1.00): the font and size, the metrics
     /// Excel caches from them (0x248–0x254), and every column's width rescaled to the new width of <c>0</c>, rounded,
     /// keeping its <see cref="ColumnPadding"/> and at most <see cref="MaxColumnWidth"/> pixels (docs/Display.md). False,
-    /// changing nothing, for a font the library has no metrics for: those of Excel 1.00's System, and sizes scaled from
-    /// them.
+    /// changing nothing, for a font there are no metrics for: without <paramref name="fonts"/>, a family Excel 1.00's
+    /// System lacks.
     /// </summary>
     /// <param name="font">The font family's number (3 = Geneva).</param>
     /// <param name="size">The size in points.</param>
+    /// <param name="fonts">The System's fonts to measure with (<see cref="ExcelDocument.Fonts"/>), or null for Excel
+    /// 1.00's System.</param>
     /// <param name="screenWidth">The screen's width in pixels, which sets a floor on the row height: 512 on the Mac
     /// Plus, where it is 8 pixels.</param>
-    public bool SetStandardFont(int font, int size, int screenWidth = MacFont.MacPlusScreenWidth)
+    public bool SetStandardFont(int font, int size, Rendering.MacFontSet? fonts = null, int screenWidth = MacFont.MacPlusScreenWidth)
     {
-        if (font is < 0 or > ushort.MaxValue || size is <= 0 or > ushort.MaxValue || MacFont.Find(font, size) is not { } metrics)
+        if (font is < 0 or > ushort.MaxValue || size is <= 0 or > ushort.MaxValue || MacFont.Find(font, size, fonts) is not { } metrics)
         {
             return false;
         }

@@ -293,6 +293,12 @@ public sealed class MacBitmapFont
     /// in a scaled size the bitmap's widths add up before the total is scaled and rounded down.
     /// </summary>
     public int MeasureText(ReadOnlySpan<char> text, bool bold = false)
+        => MeasureTextCore(text, bold);
+
+    /// <summary>A character's advance width in whole pixels, as the font's width table has it.</summary>
+    internal int AdvanceWidth(byte c) => _advances[c] >> 16;
+
+    private int MeasureTextCore(ReadOnlySpan<char> text, bool bold)
     {
         if (_source is { } source)
         {
