@@ -270,6 +270,8 @@ release is given.
 * `30.0f` in 1.00: …scroll bar, at 72 pixels to the inch
 * `31.00`: …pixels. Excel scales the chart's fonts from them
 * `30.22`, `51.16` in 1.00: …with byte 32 replaced by Fit to Page
+* `51.3d` in 1.00: …the room the chart prints in from the left and top margins
+* `51.16`, `51.17`, `51.3d` in 1.00: …9 by 7 inches on US Letter (the `Copy Printed` samples); 6 by 6 with no printer chosen
 
 **16.7 Text objects**
 

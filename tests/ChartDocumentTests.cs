@@ -157,7 +157,7 @@ public class ChartDocumentTests
     {
         var document = ChartDocument.Create(ChartType.ColumnOrBar);
         document.CodeSegment = new byte[] { 1, 2, 3 };
-        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", FitToPage = true };
+        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, PrintHeight = 0.75, LeftMargin = 1, PrintWidth = 1.25, Header = "&f", Footer = "Page &p", FitToPage = true };
         document.PageSetup.SetPrintRecord(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i).ToArray());
         document.Charts.Insert(0, Chart.Create(ChartType.Line));
         document.MainChart.SeriesWords.AddRange([10, 20]);
@@ -177,7 +177,7 @@ public class ChartDocumentTests
             Assert.NotNull(reread.OverlayChart);
             Assert.Equal([1, 2, 3], reread.CodeSegment.ToArray());
             Assert.Equal(document.PageSetup.ToArray(), reread.PageSetup!.ToArray());
-            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.BottomMargin, reread.PageSetup.LeftMargin, reread.PageSetup.RightMargin));
+            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.PrintHeight, reread.PageSetup.LeftMargin, reread.PageSetup.PrintWidth));
             Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.FitToPage));
             Assert.Equal(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i), reread.PageSetup.PrintRecord.ToArray());
             Assert.Equal([10, 20], reread.MainChart.SeriesWords);

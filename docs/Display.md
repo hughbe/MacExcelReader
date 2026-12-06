@@ -962,9 +962,11 @@ dots (`30.21` from the print code `51.34`; `5a.0c`, which calls the print code i
 Preview refuses a chart with an alert (`0x1D2`, `0x1C7` in 1.5; `51.07` in 1.00), so a chart's printed drawing is
 seen only on paper or in COPY.CHART(2)'s picture (`Copy Printed Title`).
 
-**The page.** A chart's page setup (spec §16.6) gives the print record, the margins and Fit to Page. A chart without
-one prints with Page Setup's defaults (`51.16`): the ImageWriter, US Letter, margins of 0.75 inch left and right and
-1 inch top and bottom, and Fit to Page.
+**The page.** A chart's page setup (spec §16.6) gives the print record, the left and top margins, the print width and
+height and Fit to Page. The chart prints in the print width and height from the paper's corner less the left and top
+margins, each converted to dots as a sheet's margins are, within the page (`51.3d` in 1.00). A chart without one
+prints with Page Setup's defaults (`51.16`, `51.17`): the ImageWriter, US Letter, margins of 0.75 inch left and 1
+inch top, the paper less 0.75 inch each side and 1 inch above and below to print in, and Fit to Page.
 
 **The rectangle** (`30.22`, `30.0f`). The drawing keeps its twips, the chart's drawing width and height (spec
 §16.6), and is scaled into the space the page gives it: with Fit to Page the printable rectangle less the margins,
@@ -1036,11 +1038,6 @@ Column`).
   not the header band's, the first frame's, the row headings' or the columns' that Print Preview records; `Print
   Header`'s records none after the page's. A chart's page records none, which the library follows. The runner hands
   the host a sheet's pages as Print Preview records them.
-* Why a chart's page setup, once Excel has printed or copied the chart as printed without one, has margins of 1, 9,
-  0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
-  chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the
-  defaults the charts had before Excel copied them.
-
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,

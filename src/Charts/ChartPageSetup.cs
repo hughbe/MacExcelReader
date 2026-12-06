@@ -50,14 +50,20 @@ public sealed class ChartPageSetup
     /// <summary>Gets or sets the top margin in inches.</summary>
     public double TopMargin { get => GetMargin(0); set => SetMargin(0, value); }
 
-    /// <summary>Gets or sets the bottom margin in inches.</summary>
-    public double BottomMargin { get => GetMargin(1); set => SetMargin(1, value); }
+    /// <summary>
+    /// Gets or sets the height in inches the chart prints in, below the top margin: Page Setup's Print Height, in the
+    /// place of a sheet's bottom margin (spec §16.6).
+    /// </summary>
+    public double PrintHeight { get => GetMargin(1); set => SetMargin(1, value); }
 
     /// <summary>Gets or sets the left margin in inches.</summary>
     public double LeftMargin { get => GetMargin(2); set => SetMargin(2, value); }
 
-    /// <summary>Gets or sets the right margin in inches.</summary>
-    public double RightMargin { get => GetMargin(3); set => SetMargin(3, value); }
+    /// <summary>
+    /// Gets or sets the width in inches the chart prints in, right of the left margin: Page Setup's Print Width, in the
+    /// place of a sheet's right margin (spec §16.6).
+    /// </summary>
+    public double PrintWidth { get => GetMargin(3); set => SetMargin(3, value); }
 
     /// <summary>Gets or sets the page header, at most 255 characters.</summary>
     public string Header { get => GetString(HeaderOffset); set => SetString(HeaderOffset, value); }

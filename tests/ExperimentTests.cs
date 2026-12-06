@@ -1288,14 +1288,28 @@ public class ExperimentTests
             document.Windows.Select(w => ((int)w.Top, (int)w.Left, (int)w.Bottom, (int)w.Right)));
     }
 
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartPageSetup_ExcelsOwnPrintsInThePaperLessTheDefaultMargins(string path)
+    {
+        // A page setup Excel made itself, printing a chart or copying it as printed, has Page Setup's defaults: margins
+        // of 1 inch top and 0.75 left, and US Letter less those and the same again to print in, 9 inches high and 7
+        // wide (spec §16.6). Only `Chart Page Setup`, given its own by PAGE.SETUP, differs.
+        if (ChartDocument.Load(SampleFile(path)).PageSetup is { } setup && Path.GetFileName(path) != "Chart Page Setup")
+        {
+            Assert.Equal((1.0, 0.75, 7.0, 9.0), (setup.TopMargin, setup.LeftMargin, setup.PrintWidth, setup.PrintHeight));
+        }
+    }
+
     [Fact]
     public void ChartPageSetup_HoldsMarginsHeaderAndFooter()
     {
-        // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, right, top, bottom): the record stores the
-        // margins top, bottom, left, right as decimal numbers, then the header and footer (spec §16.6).
+        // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, print width, top, print height): the record stores
+        // the top margin, print height, left margin and print width as decimal numbers, then the header and footer (spec
+        // §16.6).
         var chart = ChartDocument.Read(Sample("Chart Page Setup"));
         var setup = chart.PageSetup!;
-        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.BottomMargin, setup.LeftMargin, setup.RightMargin));
+        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.PrintHeight, setup.LeftMargin, setup.PrintWidth));
         Assert.Equal(("Top", "Bottom"), (setup.Header, setup.Footer));
     }
 
@@ -4170,7 +4184,6 @@ public class ExperimentTests
 
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        document.PageSetup = null;
         var layout = document.LayOutAfterCopyAsPrinted(chart, fonts, ChartPrinting.Create(document, fonts));
         Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
@@ -4184,8 +4197,8 @@ public class ExperimentTests
     {
         // Needs Excel's fonts. Drawn for the printer and laid out again after the copy, every chart Excel 1.00 saved
         // after COPY.CHART(2) comes out byte for byte as saved: the scales the second layout's labels decide, its boxes,
-        // and the title where the printed drawing put it. The charts had no page setup when copied (Page Setup's
-        // defaults), and keep the one Excel saved.
+        // and the title where the printed drawing put it. The charts had no page setup when copied, and Excel saved the
+        // one Page Setup's defaults give them, 7 by 9 inches to print in (spec §16.6).
         if (SystemFonts.Value is not { } fonts)
         {
             return;
@@ -4193,10 +4206,7 @@ public class ExperimentTests
 
         var saved = File.ReadAllBytes(SampleFile(path));
         var document = ChartDocument.Read(saved);
-        var setup = document.PageSetup;
-        document.PageSetup = null;
         var printing = ChartPrinting.Create(document, fonts);
-        document.PageSetup = setup;
         document.UpdateLayoutAfterCopyAsPrinted(fonts, printing);
         Assert.Equal(saved, document.ToArray());
     }
@@ -4215,7 +4225,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Copy Printed Title"));
-        document.PageSetup = null;
         var printing = ChartPrinting.Create(document, fonts);
         Assert.Equal(ChartPrinterKind.ImageWriter, printing.Printer);
         Assert.True(printing.FitToPage);
@@ -4263,7 +4272,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile($"Excel 1.00/Chart Print/{name}"));
-        document.PageSetup = null;
         var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", $"{name}.pict"));
         Assert.Equal(expected, ChartRenderer.GetPrintedPicture(document, fonts, ChartPrinting.Create(document, fonts)));
     }
@@ -4291,7 +4299,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Print Chart"));
-        document.PageSetup = null;
         var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Print Chart.pict"));
         Assert.Equal(expected, ChartRenderer.GetPrintedPage(document, fonts, ChartPrinting.Create(document, fonts), "Test:Q3", default));
     }
@@ -4333,8 +4340,6 @@ public class ExperimentTests
 
         var saved = File.ReadAllBytes(SampleFile("Excel 1.00/Chart Print/Print Chart"));
         var document = ChartDocument.Read(saved);
-        var setup = document.PageSetup;
-        document.PageSetup = null;
         var printed = ChartDocument.Read(document.ToArray());
         printed.UpdateLayout(fonts, ChartPrinting.Create(document, fonts));
         document.UpdateLayout(fonts);
@@ -4342,7 +4347,6 @@ public class ExperimentTests
         var placed = printed.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
         Assert.Equal((2695, 2616), (title.Area.Box.Top, title.Area.Box.Left));
         title.Area.Box = title.Area.Box with { Top = placed.Top, Left = placed.Left };
-        document.PageSetup = setup;
         Assert.Equal(saved, document.ToArray());
     }
 

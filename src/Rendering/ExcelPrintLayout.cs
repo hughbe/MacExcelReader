@@ -117,6 +117,15 @@ internal sealed class ExcelPrintLayout
             paper.Bottom - Margin(bottom, vRes), paper.Right - Margin(right, hRes)).Intersect(page);
     }
 
+    // A chart's printable rectangle (51.3d): from the paper's corner less the left and top margins, the print width and
+    // height in inches, within the page.
+    internal static QdRect ChartPrintableRect(ReadOnlySpan<byte> record, double left, double width, double top, double height)
+    {
+        var (page, paper, hRes, vRes) = Geometry(record);
+        int x = paper.Left + Margin(left, hRes), y = paper.Top + Margin(top, vRes);
+        return new QdRect(y, x, y + Margin(height, vRes), x + Margin(width, hRes)).Intersect(page);
+    }
+
     // A margin in inches as dots at the paper's resolution (51.14): Excel's floating-point product truncated to a whole
     // number, and at least 0 (`Print Commands` PS28, PS29: 0.79 inch is 56 dots down, 0.31 is 24 across).
     private static int Margin(double inches, int resolution) => Math.Max(0, (int)(inches * resolution));

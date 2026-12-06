@@ -2214,14 +2214,17 @@ After the last chart:
 | word | 1 if a page setup follows, else 0 |
 | 62 bytes | First 62 bytes of the Page Setup record (§14), with byte 32 replaced by Fit to Page: 1 to print the chart as large as the page allows, 0 to print it at its window's size (Screen Size); docs/Display.md, "Printing a chart". |
 | 58 bytes | Zero |
-| 4 × 8 bytes | Margins as decimal numbers, in the order top, bottom, left, right |
+| 4 × 8 bytes | Decimal numbers, in inches: the top margin, the print height, the left margin and the print width. A chart's Page Setup shows Print Width and Print Height where a sheet's shows the right and bottom margins, the room the chart prints in from the left and top margins. |
 | 256 bytes | Header: a Pascal string in a fixed 256-byte field |
 | 256 bytes | Footer, likewise |
 
 Without a page setup the word is 0 and 664 zero bytes follow, so the page setup is always 666 bytes. No
 chart among Microsoft's samples has one; `PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8)` on a chart in Excel 1.00
-saves the word 1, a `TPrint` record, 58 zero bytes, the margins 0.7, 0.8, 0.5 and 0.6 (top, bottom, left,
-right, as the arguments left, right, top, bottom became), then `Top` and `Bottom` (`Chart Page Setup`).
+saves the word 1, a `TPrint` record, 58 zero bytes, 0.7, 0.8, 0.5 and 0.6 (top, height, left, width, from the
+arguments left, right, top and bottom, which a chart takes as left, width, top and height), then `Top` and
+`Bottom` (`Chart Page Setup`). A page setup Excel makes itself, when it first prints or copies a chart as printed,
+has Page Setup's defaults: margins of 1 inch top and 0.75 left, and the paper less those and the same again below
+and right to print in, 9 by 7 inches on US Letter (the `Copy Printed` samples); 6 by 6 with no printer chosen.
 
 ### 16.7 Text objects
 

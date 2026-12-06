@@ -46,9 +46,12 @@ public sealed class ChartPrinting
 
         // A chart with no page setup is given Page Setup's defaults, Fit to Page among them (51.16).
         FitToPage = setup?.FitToPage ?? true;
+        // A chart's page setup holds a print width and height in the place of the right and bottom margins: the chart
+        // prints in that much room from the left and top margins (51.3d). Page Setup gives a new one the paper less the
+        // default margins (51.17), 7 by 9 inches on US Letter.
         var printable = setup is null
             ? ExcelPrintLayout.PrintableRect(record, 0.75, 0.75, 1, 1)
-            : ExcelPrintLayout.PrintableRect(record, setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin);
+            : ExcelPrintLayout.ChartPrintableRect(record, setup.LeftMargin, setup.PrintWidth, setup.TopMargin, setup.PrintHeight);
 
         // The dots the drawing may fill (30.22): the printable rectangle, or the window's pixels.
         int dotsWide = FitToPage ? printable.Width : document.WindowWidth, dotsHigh = FitToPage ? printable.Height : document.WindowHeight;

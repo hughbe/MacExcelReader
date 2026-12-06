@@ -724,7 +724,7 @@ sealed class ChartCommand : Command<ChartSettings>
 
     internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
-        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, bottom {setup.BottomMargin}, left {setup.LeftMargin}, right {setup.RightMargin})" : "no")}");
+        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, left {setup.LeftMargin}; print width {setup.PrintWidth}, height {setup.PrintHeight})" : "no")}");
         AnsiConsole.MarkupLine($"[bold]Window[/] top {document.WindowTop}, left {document.WindowLeft}, height {document.WindowHeight}, width {document.WindowWidth}; drawing {document.ChartWidth} × {document.ChartHeight} twips");
         foreach (var chart in document.Charts)
         {
