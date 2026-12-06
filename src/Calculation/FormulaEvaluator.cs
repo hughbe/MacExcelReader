@@ -1605,6 +1605,8 @@ internal sealed class FormulaEvaluator
         return _arithmetic.TakeError() is { } failed ? ExcelValue.FromError(failed) : result;
     }
 
+    private const int MaxTextLength = 255;
+
     private ExcelValue Concatenate(ExcelValue left, ExcelValue right)
     {
         if (!TryText(left, out string a, out var error) || !TryText(right, out string b, out error))
@@ -1613,8 +1615,18 @@ internal sealed class FormulaEvaluator
         }
 
         // Text is at most 255 characters: a longer join is cut short (`Joins and Times 1.00`).
-        string joined = string.Concat(a, b);
-        return joined.Length > 255 ? joined[..255] : joined;
+        if (b.Length == 0 && a.Length <= MaxTextLength)
+        {
+            return a;
+        }
+
+        if (a.Length == 0 && b.Length <= MaxTextLength)
+        {
+            return b;
+        }
+
+        var first = a.AsSpan(0, Math.Min(a.Length, MaxTextLength));
+        return string.Concat(first, b.AsSpan(0, Math.Min(b.Length, MaxTextLength - first.Length)));
     }
 
     // Comparisons return the first error; otherwise numbers sort before text and text before TRUE and FALSE

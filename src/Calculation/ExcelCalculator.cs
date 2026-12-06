@@ -755,18 +755,11 @@ public sealed class ExcelCalculator
             return ExcelValue.Empty;
         }
 
-        if (_recalculating && (_only is null || _only.Contains((row << 8) | column)) && cell.Formula is not null)
+        if (_recalculating && cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
+            && (_only is null || _only.Contains((row << 8) | column))
+            && Compute(new ExcelCellAddress(row, column), out var value))
         {
-            var address = new ExcelCellAddress(row, column);
-            if (_results.TryGetValue(Key(address), out var computed))
-            {
-                return computed;
-            }
-
-            if (Compute(address, out var value))
-            {
-                return value;
-            }
+            return value;
         }
 
         return cell.Value;
