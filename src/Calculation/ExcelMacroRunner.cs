@@ -78,13 +78,13 @@ public sealed class ExcelMacroRunner
 
             if (value is { Windows: [{ Selection.Count: > 0 } window, ..] })
             {
-                Selection = [.. window.Selection];
+                SetSelection(CollectionsMarshal.AsSpan(window.Selection));
                 ActiveCell = new ExcelCellAddress(window.ActiveRow, window.ActiveColumn);
             }
             else
             {
                 ActiveCell = default;
-                Selection = [new ExcelRange(0, 0, 0, 0)];
+                SetSelection(new ExcelRange(0, 0, 0, 0));
             }
         }
     }
@@ -92,8 +92,25 @@ public sealed class ExcelMacroRunner
     /// <summary>Gets the active cell of the active document.</summary>
     public ExcelCellAddress ActiveCell { get; internal set; }
 
-    /// <summary>Gets the selected areas of the active document.</summary>
-    public IReadOnlyList<ExcelRange> Selection { get; internal set; } = [new ExcelRange(0, 0, 0, 0)];
+    private readonly List<ExcelRange> _selection = [new ExcelRange(0, 0, 0, 0)];
+
+    /// <summary>
+    /// Gets the selected areas of the active document. The list is the runner's own and changes as commands select;
+    /// copy it to keep a selection.
+    /// </summary>
+    public IReadOnlyList<ExcelRange> Selection => _selection;
+
+    internal void SetSelection(ExcelRange range)
+    {
+        _selection.Clear();
+        _selection.Add(range);
+    }
+
+    internal void SetSelection(ReadOnlySpan<ExcelRange> ranges)
+    {
+        CollectionsMarshal.SetCount(_selection, ranges.Length);
+        ranges.CopyTo(CollectionsMarshal.AsSpan(_selection));
+    }
 
     /// <summary>
     /// Gets the titles of Excel's windows, front to back, the active document's first, as Excel names documents
@@ -603,7 +620,7 @@ public sealed class ExcelMacroRunner
         {
             for (int column = range.FirstColumn; column <= range.LastColumn; column++)
             {
-                cells.Add((row << 8) | column);
+                cells.Add(CellKey.Of(row, column));
             }
         }
     }
@@ -627,7 +644,7 @@ public sealed class ExcelMacroRunner
             _entered[document] = cells = [];
         }
 
-        cells.Add((cell.Row << 8) | cell.Column);
+        cells.Add(CellKey.Of(cell));
     }
 
     // Works out the formulas a command entered on a macro sheet and nothing else, since Excel never recalculates a
@@ -663,7 +680,7 @@ public sealed class ExcelMacroRunner
             {
                 foreach (int key in entered)
                 {
-                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+                    changed.Add(CellKey.Address(key));
                 }
             }
 

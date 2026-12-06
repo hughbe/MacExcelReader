@@ -245,7 +245,7 @@ public sealed class ExcelCalculator
     internal MacroRun? CurrentRun => _runs.Count > 0 ? _runs.Peek() : null;
 
     // SET.VALUE: a macro sheet cell holds a value until it is worked out again.
-    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[(row << 8) | column] = value;
+    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[CellKey.Of(row, column)] = value;
 
     /// <summary>
     /// Runs a function macro on this macro sheet from its first cell, down the column (docs/Calculation.md): each
@@ -285,7 +285,7 @@ public sealed class ExcelCalculator
                         return false;
                     }
 
-                    _macroValues[Key(address)] = result;
+                    _macroValues[CellKey.Of(address)] = result;
                     if (run.Halted)
                     {
                         returned = Operand.Of(ExcelError.NotAvailable);
@@ -357,12 +357,12 @@ public sealed class ExcelCalculator
         var inputs = new Dictionary<int, ExcelValue>();
         if (rowInput is { } row)
         {
-            inputs[Key(row)] = GetCellValue(range.FirstRow - 1, cell.Column);
+            inputs[CellKey.Of(row)] = GetCellValue(range.FirstRow - 1, cell.Column);
         }
 
         if (columnInput is { } column)
         {
-            inputs[Key(column)] = GetCellValue(cell.Row, range.FirstColumn - 1);
+            inputs[CellKey.Of(column)] = GetCellValue(cell.Row, range.FirstColumn - 1);
         }
 
         var saved = _whatIf;
@@ -585,7 +585,7 @@ public sealed class ExcelCalculator
         waiting.AddRange(index.ReadWaiting);
         foreach (int key in _entered)
         {
-            if (_document.Cells.GetCellType(key >> 8, key & 0xFF) is ExcelCellType.Formula or ExcelCellType.NumericFormula
+            if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula
                 && !index.IsReadWaiting(key))
             {
                 waiting.Add(key);
@@ -604,7 +604,7 @@ public sealed class ExcelCalculator
 
         foreach (var address in changed)
         {
-            int key = Key(address);
+            int key = CellKey.Of(address);
             if (_document.Cells.Find(address)?.Formula is { } formula)
             {
                 recalculate.Add(key);
@@ -634,15 +634,15 @@ public sealed class ExcelCalculator
                 {
                     for (int c = shared.FirstColumn; c <= shared.LastColumn; c++)
                     {
-                        if (recalculate.Add((r << 8) | c))
+                        if (recalculate.Add(CellKey.Of(r, c)))
                         {
-                            queue.Enqueue((r << 8) | c);
+                            queue.Enqueue(CellKey.Of(r, c));
                         }
                     }
                 }
             }
 
-            index.Touch(key >> 8, key & 0xFF, recalculate, queue);
+            index.Touch(CellKey.Row(key), CellKey.Column(key), recalculate, queue);
         }
 
         if (kept is not null)
@@ -664,8 +664,8 @@ public sealed class ExcelCalculator
         {
             foreach (int key in recalculate)
             {
-                if (_document.Cells.GetCellType(key >> 8, key & 0xFF) is ExcelCellType.Formula or ExcelCellType.NumericFormula
-                    && Compute(new ExcelCellAddress(key >> 8, key & 0xFF), out _))
+                if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula
+                    && Compute(CellKey.Address(key), out _))
                 {
                     count++;
                 }
@@ -691,7 +691,7 @@ public sealed class ExcelCalculator
             return true;
         }
 
-        return _document.Cells.Find(key >> 8, key & 0xFF)?.Formula is { } formula
+        return _document.Cells.Find(CellKey.Row(key), CellKey.Column(key))?.Formula is { } formula
             && formula.Reserved[..2] is not ([0, 0] or [0xFF, 0xFE])
             && (ExcelDocument.IsVolatile(formula.Expression) || _takenOff.Add(key));
     }
@@ -701,7 +701,7 @@ public sealed class ExcelCalculator
         foreach (var (key, value) in _results)
         {
             // The cell's type follows its formula's result (spec §12.4).
-            _document.Cells[key >> 8, key & 0xFF].Formula?.SetResult(value);
+            _document.Cells[CellKey.Row(key), CellKey.Column(key)].Formula?.SetResult(value);
         }
     }
 
@@ -749,7 +749,7 @@ public sealed class ExcelCalculator
             return GetWhatIfValue(whatIf, row, column);
         }
 
-        if (_macroValues.Count > 0 && _macroValues.TryGetValue((row << 8) | column, out var macroValue))
+        if (_macroValues.Count > 0 && _macroValues.TryGetValue(CellKey.Of(row, column), out var macroValue))
         {
             return macroValue;
         }
@@ -761,7 +761,7 @@ public sealed class ExcelCalculator
         }
 
         if (_recalculating && cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
-            && (_only is null || _only.Contains((row << 8) | column))
+            && (_only is null || _only.Contains(CellKey.Of(row, column)))
             && Compute(new ExcelCellAddress(row, column), out var value))
         {
             return value;
@@ -775,7 +775,7 @@ public sealed class ExcelCalculator
     private ExcelValue GetWhatIfValue(WhatIf whatIf, int row, int column)
     {
         var address = new ExcelCellAddress(row, column);
-        int key = Key(address);
+        int key = CellKey.Of(address);
         if (whatIf.Inputs.TryGetValue(key, out var input) || whatIf.Results.TryGetValue(key, out input))
         {
             return input;
@@ -806,7 +806,7 @@ public sealed class ExcelCalculator
     // A3:H8 with F5, is 2, 0, 0), and what depends on it with it.
     private bool Compute(ExcelCellAddress address, out ExcelValue value)
     {
-        int key = Key(address);
+        int key = CellKey.Of(address);
         if (_results.TryGetValue(key, out value))
         {
             return true;
@@ -862,6 +862,4 @@ public sealed class ExcelCalculator
         _unresolved.Clear();
         _recalculating = true;
     }
-
-    private static int Key(ExcelCellAddress address) => (address.Row << 8) | address.Column;
 }

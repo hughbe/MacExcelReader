@@ -60,7 +60,9 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var selection = new ExcelRange[areas.Count];
+        const int MaxStackAreas = 16;
+        Span<ExcelRange> selection = areas.Count <= MaxStackAreas ? stackalloc ExcelRange[MaxStackAreas] : new ExcelRange[areas.Count];
+        selection = selection[..areas.Count];
         for (int i = 0; i < selection.Length; i++)
         {
             var area = areas[i];
@@ -80,7 +82,7 @@ internal sealed partial class CommandSession
             }
         }
 
-        Runner.Selection = selection;
+        Runner.SetSelection(selection);
         Runner.ActiveCell = cell;
 
         // Excel scrolls the active cell into view (`Window Commands`).

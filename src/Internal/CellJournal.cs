@@ -47,12 +47,12 @@ internal sealed class CellJournal(object owner)
         keys[emptied..].Sort();
         foreach (int key in keys[..filled])
         {
-            changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+            changed.Add(CellKey.Address(key));
         }
 
         foreach (int key in keys[emptied..])
         {
-            changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
+            changed.Add(CellKey.Address(key));
         }
     }
 
@@ -73,5 +73,5 @@ internal sealed class CellJournal(object owner)
     public void Clear() => _before.Clear();
 
     private static ulong Fingerprint(ExcelCellGrid grid, int key)
-        => grid.Find(key >> 8, key & 0xFF)?.ContentFingerprint() ?? ExcelCell.EmptyFingerprint;
+        => grid.Find(CellKey.Row(key), CellKey.Column(key))?.ContentFingerprint() ?? ExcelCell.EmptyFingerprint;
 }

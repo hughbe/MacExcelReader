@@ -121,7 +121,7 @@ internal sealed class DependencyIndex
         int count = 0;
         for (int i = row + _capacity; i > 0; i >>= 1)
         {
-            if (_nodes[i] is not { Items.Count: > 0 } node)
+            if (_nodes[i] is not { Count: > 0 } node)
             {
                 continue;
             }
@@ -150,7 +150,7 @@ internal sealed class DependencyIndex
             for (int k = 0; k < count; k++)
             {
                 var items = _path[k].Items;
-                if (next[k] < items.Count && items[next[k]].Order < order)
+                if (next[k] < items.Length && items[next[k]].Order < order)
                 {
                     best = k;
                     order = items[next[k]].Order;
@@ -162,7 +162,7 @@ internal sealed class DependencyIndex
                 break;
             }
 
-            ref readonly var item = ref CollectionsMarshal.AsSpan(_path[best].Items)[next[best]++];
+            ref readonly var item = ref _path[best].Items[next[best]++];
             bool inColumns = column >= item.FirstColumn && column <= item.LastColumn;
             if (item.FirstColumn != item.FormulaColumn || item.LastColumn != item.FormulaColumn || inColumns)
             {
@@ -181,7 +181,7 @@ internal sealed class DependencyIndex
 
         for (int k = 0; k < count; k++)
         {
-            if (settled[k] == _path[k].Items.Count)
+            if (settled[k] == _path[k].Count)
             {
                 _path[k].Exhausted = _generation;
             }
@@ -196,7 +196,7 @@ internal sealed class DependencyIndex
         {
             if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
             {
-                Read((entry.Row << 8) | entry.Column);
+                Read(CellKey.Of(entry.Row, entry.Column));
             }
         }
 
@@ -229,7 +229,11 @@ internal sealed class DependencyIndex
     {
         var changed = _changed;
         changed.Clear();
-        changed.UnionWith(log);
+        foreach (int key in CollectionsMarshal.AsSpan(log))
+        {
+            changed.Add(key);
+        }
+
         foreach (int key in changed)
         {
             Forget(key);
@@ -251,7 +255,7 @@ internal sealed class DependencyIndex
     // Reads a cell's references, block and waiting state into the tables by cell (not the row lists).
     private void Read(int key)
     {
-        int row = key >> 8, column = key & 0xFF;
+        int row = CellKey.Row(key), column = CellKey.Column(key);
         if (_document.Cells.Find(row, column)?.Formula is not { } formula)
         {
             return;
@@ -274,7 +278,7 @@ internal sealed class DependencyIndex
             {
                 for (int c = range.FirstColumn; c <= range.LastColumn; c++)
                 {
-                    _blockCells[(r << 8) | c] = range;
+                    _blockCells[CellKey.Of(r, c)] = range;
                 }
             }
 
@@ -305,7 +309,7 @@ internal sealed class DependencyIndex
                 {
                     for (int c = range.FirstColumn; c <= range.LastColumn; c++)
                     {
-                        _blockCells.Remove((r << 8) | c);
+                        _blockCells.Remove(CellKey.Of(r, c));
                     }
                 }
             }
@@ -352,8 +356,8 @@ internal sealed class DependencyIndex
         for (int i = 0; i < blocks.Length; i++)
         {
             int key = _anchors[i];
-            var formula = _document.Cells.Find(key >> 8, key & 0xFF)!.Formula!;
-            blocks[i] = new SharedFormulas.Block(new ExcelCellAddress(key >> 8, key & 0xFF), formula.SharedRange!.Value, formula.IsTable);
+            var formula = _document.Cells.Find(CellKey.Row(key), CellKey.Column(key))!.Formula!;
+            blocks[i] = new SharedFormulas.Block(CellKey.Address(key), formula.SharedRange!.Value, formula.IsTable);
         }
 
         return blocks;
@@ -386,10 +390,11 @@ internal sealed class DependencyIndex
     /// </summary>
     private readonly record struct Dependency(long Order, int FormulaKey, int FormulaColumn, int FirstRow, int FirstColumn, int LastRow, int LastColumn);
 
-    // A node of the tree: the references covering all its rows, and the columns they cover.
+    // A node of the tree: the references covering all its rows, in order, and the columns they cover. Most nodes hold
+    // one reference (a formula's cell or row), so the list starts with room for one.
     private sealed class Node
     {
-        public readonly List<Dependency> Items = [];
+        private Dependency[] _items = [];
 
         // The touching in which every formula here was taken.
         public int Exhausted;
@@ -397,12 +402,16 @@ internal sealed class DependencyIndex
         private ColumnSet _columns;
         private bool _columnsStale;
 
+        public int Count { get; private set; }
+
+        public ReadOnlySpan<Dependency> Items => _items.AsSpan(0, Count);
+
         public bool CoversColumn(int column)
         {
             if (_columnsStale)
             {
                 _columns = default;
-                foreach (ref readonly var item in CollectionsMarshal.AsSpan(Items))
+                foreach (ref readonly var item in Items)
                 {
                     _columns.Add(item.FirstColumn, item.LastColumn);
                 }
@@ -417,24 +426,50 @@ internal sealed class DependencyIndex
         {
             Exhausted = 0;
             _columns.Add(item.FirstColumn, item.LastColumn);
-            if (append)
+            if (Count == _items.Length)
             {
-                Items.Add(item);
-                return;
+                Array.Resize(ref _items, Math.Max(1, 2 * Count));
             }
 
-            int at = Items.BinarySearch(item, OrderComparer.Instance);
-            Items.Insert(at < 0 ? ~at : at, item);
+            int at = Count;
+            if (!append)
+            {
+                at = Find(item.Order);
+                at = at < 0 ? ~at : at;
+            }
+            _items.AsSpan(at, Count - at).CopyTo(_items.AsSpan(at + 1));
+            _items[at] = item;
+            Count++;
         }
 
         public void Remove(in Dependency item)
         {
-            int at = Items.BinarySearch(item, OrderComparer.Instance);
+            int at = Find(item.Order);
             if (at >= 0)
             {
-                Items.RemoveAt(at);
+                _items.AsSpan(at + 1, Count - at - 1).CopyTo(_items.AsSpan(at));
+                Count--;
                 _columnsStale = true;
             }
+        }
+
+        // The item with the order given, or the complement of where it would go.
+        private int Find(long order)
+        {
+            int low = 0, high = Count - 1;
+            while (low <= high)
+            {
+                int middle = (low + high) >>> 1;
+                long found = _items[middle].Order;
+                if (found == order)
+                {
+                    return middle;
+                }
+
+                (low, high) = found < order ? (middle + 1, high) : (low, middle - 1);
+            }
+
+            return ~low;
         }
     }
 

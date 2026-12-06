@@ -131,7 +131,7 @@ internal sealed partial class CommandSession
             Runner.ActiveCell = new ExcelCellAddress(row, column);
             if (!inSelection)
             {
-                Runner.Selection = [new ExcelRange(row, column, row, column)];
+                Runner.SetSelection(new ExcelRange(row, column, row, column));
             }
 
             return Operand.Of(true);
@@ -340,7 +340,7 @@ internal sealed partial class CommandSession
             Runner.ActiveDocument = target.Document;
         }
 
-        Runner.Selection = selection;
+        Runner.SetSelection(selection);
         Runner.ActiveCell = new ExcelCellAddress(last.FirstRow, last.FirstColumn);
         Runner.Changed.Add(target.Document);
         return Operand.Of(true);

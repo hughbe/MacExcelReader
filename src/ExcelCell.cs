@@ -58,7 +58,7 @@ public sealed class ExcelCell
     internal void Attach(ExcelCellGrid grid, int row, int column)
     {
         _grid = grid;
-        _key = (row << 8) | column;
+        _key = CellKey.Of(row, column);
     }
 
     // Tells the grid the cell's content is about to change; formula says whether the cell will hold a formula after.

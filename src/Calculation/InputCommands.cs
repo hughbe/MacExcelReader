@@ -118,17 +118,17 @@ internal sealed partial class CommandSession
             return Operand.Of("=" + WorksheetFunctions.ConstantText(value, quoted: true));
         }
 
-        if (type.HasFlag(ExcelValueTypes.Reference) && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
+        if ((type & ExcelValueTypes.Reference) != 0 && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
         {
             return Operand.Of(area.Source == e.Calculator ? area with { Source = active } : area);
         }
 
-        if (type.HasFlag(ExcelValueTypes.Array) && TryArrayConstant(answer, e.Version, e.LocalNow.Year, out var array))
+        if ((type & ExcelValueTypes.Array) != 0 && TryArrayConstant(answer, e.Version, e.LocalNow.Year, out var array))
         {
             return Operand.Of(array);
         }
 
-        if (type.HasFlag(ExcelValueTypes.Text))
+        if ((type & ExcelValueTypes.Text) != 0)
         {
             return Operand.Of(answer);
         }

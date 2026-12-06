@@ -88,13 +88,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             for (int i = 0; i < arguments.Length; i++)
             {
                 var type = function.GetArgumentType(i);
-                if (type.HasFlag(ExcelValueTypes.Error))
+                if ((type & ExcelValueTypes.Error) != 0)
                 {
                     continue;
                 }
 
                 var error = arguments[i].IsError ? arguments[i]
-                    : arguments[i].Kind == OperandKind.Reference && !type.HasFlag(ExcelValueTypes.Reference) && e.ToValue(arguments[i]) is { Kind: ExcelValueKind.Error } value ? Operand.Of(value)
+                    : arguments[i].Kind == OperandKind.Reference && (type & ExcelValueTypes.Reference) == 0 && e.ToValue(arguments[i]) is { Kind: ExcelValueKind.Error } value ? Operand.Of(value)
                     : (Operand?)null;
                 if (error is { } given)
                 {
@@ -362,14 +362,14 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     private static bool Converts(FormulaEvaluator e, in Operand argument, ExcelValueTypes type)
     {
         const ExcelValueTypes Values = ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical;
-        if ((type & Values) == 0 || type.HasFlag(ExcelValueTypes.Text) || argument.Kind == OperandKind.Reference && type.HasFlag(ExcelValueTypes.Reference))
+        if ((type & Values) == 0 || (type & ExcelValueTypes.Text) != 0 || argument.Kind == OperandKind.Reference && (type & ExcelValueTypes.Reference) != 0)
         {
             return true;
         }
 
         var value = e.ToValue(argument);
-        return type.HasFlag(ExcelValueTypes.Number) && e.TryNumber(value, out _, out _)
-            || type.HasFlag(ExcelValueTypes.Logical) && FormulaEvaluator.TryBoolean(value, out _, out _);
+        return (type & ExcelValueTypes.Number) != 0 && e.TryNumber(value, out _, out _)
+            || (type & ExcelValueTypes.Logical) != 0 && FormulaEvaluator.TryBoolean(value, out _, out _);
     }
 
     private static CellArea Area(ExcelCellAddress cell, ExcelCalculator source) => new(cell.Row, cell.Row, cell.Column, cell.Column) { Source = source };

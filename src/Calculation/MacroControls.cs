@@ -47,7 +47,7 @@ internal sealed partial class FormulaEvaluator
         // A reference RETURN gave: taken whole (an array- or reference-class call) under RESULT(8), it is the same
         // cells on the calling sheet; otherwise its value, the cell in the caller's row or column of the macro sheet's.
         _count = start;
-        if (returned.Kind == OperandKind.Reference && CallClass != TokenClass.Value && resultType.HasFlag(ExcelValueTypes.Reference))
+        if (returned.Kind == OperandKind.Reference && CallClass != TokenClass.Value && (resultType & ExcelValueTypes.Reference) != 0)
         {
             var areas = new CellArea[returned.AreaCount];
             for (int i = 0; i < areas.Length; i++)
@@ -61,7 +61,7 @@ internal sealed partial class FormulaEvaluator
 
         // A reference RESULT allows gives its value as it is; anything else is converted to RESULT's type.
         var value = ToValue(returned);
-        Push(Operand.Of(returned.Kind == OperandKind.Reference && resultType.HasFlag(ExcelValueTypes.Reference) ? value : ConvertToType(value, resultType)));
+        Push(Operand.Of(returned.Kind == OperandKind.Reference && (resultType & ExcelValueTypes.Reference) != 0 ? value : ConvertToType(value, resultType)));
     }
 
     private static Operand WithSource(in Operand operand, ExcelCalculator source)
@@ -185,7 +185,7 @@ internal sealed partial class FormulaEvaluator
 
                 var argument = run.Next < run.Arguments.Length ? run.Arguments[run.Next] : new MacroArgument(Operand.Missing, default, Missing: true);
                 run.Next++;
-                if (type.HasFlag(ExcelValueTypes.Reference))
+                if ((type & ExcelValueTypes.Reference) != 0)
                 {
                     // A reference: one on the macro sheet is bound as it is. Excel leaves the name as it was for one
                     // from the calling sheet (#N/A in the Function Macros sample); the calculator does the same.
@@ -690,17 +690,17 @@ internal sealed partial class FormulaEvaluator
             return value.IsEmpty ? 0 : value;
         }
 
-        if (type.HasFlag(ExcelValueTypes.Number) && TryNumber(value, out double number, out _))
+        if ((type & ExcelValueTypes.Number) != 0 && TryNumber(value, out double number, out _))
         {
             return number;
         }
 
-        if (type.HasFlag(ExcelValueTypes.Text) && TryText(value, out string text, out _))
+        if ((type & ExcelValueTypes.Text) != 0 && TryText(value, out string text, out _))
         {
             return text;
         }
 
-        if (type.HasFlag(ExcelValueTypes.Logical) && TryBoolean(value, out bool logical, out _))
+        if ((type & ExcelValueTypes.Logical) != 0 && TryBoolean(value, out bool logical, out _))
         {
             return logical;
         }

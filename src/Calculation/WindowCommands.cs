@@ -662,7 +662,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        Runner.Selection = [new ExcelRange(cell.Row, cell.Column, cell.Row, cell.Column)];
+        Runner.SetSelection(new ExcelRange(cell.Row, cell.Column, cell.Row, cell.Column));
         Runner.ActiveCell = cell;
         Runner.Changed.Add(document);
         return Operand.Of(true);
