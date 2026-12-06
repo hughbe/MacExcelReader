@@ -498,7 +498,9 @@ learns what is open from `ExcelMacroRunner.Windows`):
   `Alert` and `Input` the host sets. ALERT gives TRUE for OK and FALSE for Cancel, which only type 1 offers. INPUT
   gives FALSE for Cancel, and reads an answer this way (Excel 1.5, answered by the harness, `Macro Open Items`):
   * Type 0 gives a formula as R1C1 text relative to the active cell: `=E1*2` with A1 active is `=RC[4]*2`. A
-    constant is given as a formula of it: `5` is `=5` and `abc` is `="abc"` (Excel 1.00 and 1.5, `Formula Gaps`).
+    constant is given as a formula of it: `5` is `=5` and `abc` is `="abc"` (Excel 1.00 and 1.5, `Formula Gaps`), a
+    number in General even when typed as a date, time or percentage: `1/2/84` is `=29221` and `5%` is `=0.05`
+    (`tests/Data/input-dates.txt`).
   * Any other formula is worked out on the active document and its value given the type: `=1+2` is 3, or `"3"` for
     type 2.
   * Type 8 reads a reference, A1 style, on the active document (`$E$1`), and type 64 an array in braces (`{1,2}`).

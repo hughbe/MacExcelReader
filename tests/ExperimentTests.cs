@@ -5413,6 +5413,17 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void InputOfTypeZero_WritesADateInGeneral(ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 gave INPUT of type 0 answered with a date, a time and a percentage (tests/Data/input-dates.txt)
+        // as a formula of the typed number in General: =29221 for 1/2/84, in 1.5 too.
+        var answers = new Queue<string>(["1/2/84", "12:00 PM", "1/2/84 13:30", "5%"]);
+        RunCommandsGivingWhatExcelGave("input-dates.txt", version, setUp: runner => runner.Input = (_, _, _) => answers.Dequeue());
+    }
+
+    [Theory]
     [InlineData(ExcelVersion.Excel100, "Excel 1.00/Formula Find Dates")]
     [InlineData(ExcelVersion.Excel150, "Excel 1.5/Formula Find Dates")]
     public void FormulaFind_OfDateConstants_IsWhatExcelFound(ExcelVersion version, string sample)
