@@ -2456,6 +2456,45 @@ public class ExperimentTests
         AssertSameCells(Load("Excel 1.00/Array Editing/" + name), sheet);
     }
 
+    [Theory]
+    [InlineData("RM", "=FORMULA(5)")]
+    [InlineData("RN", "=FORMULA(5)", "=CALCULATE.NOW()")]
+    [InlineData("RF", "=FORMULA(\"=2+3\")")]
+    [InlineData("RT", "=FORMULA(\"=FORMULA(7)\")")]
+    public void MacroSheetRecalculation_WorksOutOnlyWhatACommandEnters(string name, params string[] commands)
+    {
+        // Excel 1.00 ran Go on its own macro sheet, active (=RUN(!$C$1)): Go selects A1 and enters 5, =2+3 or =FORMULA(7)
+        // there, RN then CALCULATE.NOW. Excel works out the formula entered and nothing else: =A1*2+1 keeps 0, even after
+        // CALCULATE.NOW, the SELECT in E1 never runs, and =FORMULA(7) is FALSE without entering 7. The runner leaves the
+        // macro sheet's cells as Excel saved them.
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$C$1", default, macros);
+        macros.Names.Add(go);
+        string[] steps = ["=SELECT(!$A$1)", .. commands, "=RETURN()"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            macros.Cells[i, 2].SetFormula(ExcelFormula.Parse(steps[i], macros));
+        }
+
+        macros.Cells["E1"].SetFormula(ExcelFormula.Parse("=IF(A1>0,SELECT(!$B$9),0)", macros));
+        macros.Cells["E2"].SetFormula(ExcelFormula.Parse("=A1*2+1", macros));
+        macros.Cells["E3"].SetFormula(ExcelFormula.Parse("=A3*2+1", macros));
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = macros };
+        Assert.True(runner.Run("Go"));
+        Assert.Equal(new ExcelCellAddress(0, 0), runner.ActiveCell);
+        var excel = Load($"Excel 1.00/Macro Sheet Recalculation/{name} saved");
+        foreach (string cell in (string[])["A1", "C2", "E1", "E2", "E3"])
+        {
+            var address = ExcelCellAddress.Parse(cell);
+            if (excel.Cells.Find(address) is { } saved)
+            {
+                Assert.Equal($"{cell} {saved.Value}", $"{cell} {runner.GetMacroValue(address)}");
+            }
+        }
+    }
+
     public static TheoryData<string> SplitPanesCases()
         => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "split-panes.txt")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
 

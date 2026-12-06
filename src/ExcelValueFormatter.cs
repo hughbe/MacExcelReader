@@ -303,6 +303,14 @@ public static class ExcelValueFormatter
             return 0;
         }
 
+        // Most numbers in sheets are decimals of a few digits, and a decimal of at most 14 digits that rounds to a
+        // number is the number's 14-digit rounding: the number is within half a unit in its last place of the decimal,
+        // far less than half a unit in the 14th digit. (A number exactly on a 15-digit tie is no such decimal.)
+        if (TryShortDecimal(magnitude, result, out int count, out exponent))
+        {
+            return count;
+        }
+
         // .NET gives the first 17 significant digits correctly rounded: d.dddd…E±x. They settle the 14 Excel keeps,
         // unless the 15th starts an apparent tie, 5 and then zeros, which the exact conversion has to decide. (A
         // value just below a tie rounds up to one at 17 digits, so it takes the exact path too.)
@@ -334,6 +342,61 @@ public static class ExcelValueFormatter
         kept.TryFormat(result, out _, default, System.Globalization.CultureInfo.InvariantCulture);
         return result[..14].TrimEnd('0').Length;
     }
+
+    // The digits of a number that is a decimal of at most 14 digits, n / 10^k for the fewest places k, and its exponent
+    // (0.ddd × 10^exponent): n / 10^k, both exact, divides to the double nearest that decimal, so it is the number
+    // exactly when the decimal rounds to it.
+    private static bool TryShortDecimal(double magnitude, Span<char> result, out int count, out int exponent)
+    {
+        count = 0;
+        exponent = 0;
+        if (!TryShortDecimal(magnitude, out long whole, out int places))
+        {
+            return false;
+        }
+
+        whole.TryFormat(result, out int length, default, System.Globalization.CultureInfo.InvariantCulture);
+        exponent = length - places;
+        count = result[..length].TrimEnd('0').Length;
+        return true;
+    }
+
+    /// <summary>
+    /// Finds a positive number as a decimal of at most 14 significant digits, whole / 10^places for the fewest places,
+    /// when it is one; that decimal is the number's 14-digit rounding.
+    /// </summary>
+    internal static bool TryShortDecimal(double magnitude, out long whole, out int places)
+    {
+        whole = 0;
+        places = 0;
+        if (!(magnitude >= MinShortDecimal && magnitude < MaxShortDecimal))
+        {
+            return false;
+        }
+
+        for (; places < s_powersOfTen.Length; places++)
+        {
+            double scaled = magnitude * s_powersOfTen[places];
+            if (scaled >= MaxShortDecimal)
+            {
+                return false;
+            }
+
+            double rounded = Math.Round(scaled);
+            if (rounded != 0 && rounded / s_powersOfTen[places] == magnitude)
+            {
+                whole = (long)rounded;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The range the decimals are looked for in: 14 digits whole, and down to where 14 places still say something.
+    private const double MinShortDecimal = 1e-5, MaxShortDecimal = 1e14;
+
+    private static readonly double[] s_powersOfTen = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14];
 
     // The same conversion done exactly, for a value whose 15th digit may be an exact tie.
     private static (string Digits, int Exponent) Num2StrExact(double magnitude)

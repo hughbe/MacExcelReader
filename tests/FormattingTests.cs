@@ -416,4 +416,62 @@ public class FormattingTests
         var other = format with { Body = ExcelNumberFormat.Parse("0").Body, Descriptor = ExcelNumberFormat.Parse("0").Descriptor };
         Assert.Equal("1235", other.Format(1234.5));
     }
+
+    // General keeps 14 significant digits of a number's exact value, rounding half up but keeping an exact tie at the
+    // 15th digit as it is. Numbers that are short decimals take a quicker path, so try many, near decimals and not.
+    [Fact]
+    public void General_KeepsTheExactValuesFourteenDigits()
+    {
+        var random = new Random(14);
+        for (int i = 0; i < 20_000; i++)
+        {
+            double value = (i % 4) switch
+            {
+                0 => random.Next(1, 1_000_000) / Math.Pow(10, random.Next(0, 9)),
+                1 => random.NextDouble() * Math.Pow(10, random.Next(-3, 6)),
+                2 => BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(random.Next(1, 1_000_000) / 1000.0) + random.Next(-2, 3)),
+                _ => random.NextInt64(1, 100_000_000_000_000) / 1e8,
+            };
+
+            if (value is < 1e-3 or >= 1e6)
+            {
+                continue;
+            }
+
+            var text = ExcelValueFormatter.FormatGeneral(value);
+            Assert.True(FourteenDigits(value) == decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture), $"{value:R} shows as {text}");
+        }
+    }
+
+    // The exact value of a double rounded to 14 significant digits, an exact tie at the 15th kept.
+    private static decimal FourteenDigits(double value)
+    {
+        long bits = BitConverter.DoubleToInt64Bits(value);
+        int exponent = (int)((bits >> 52) & 0x7FF) - 1075;
+        System.Numerics.BigInteger numerator = (bits & 0xFFFFFFFFFFFFFL) | (1L << 52), denominator = 1;
+        if (exponent >= 0)
+        {
+            numerator <<= exponent;
+        }
+        else
+        {
+            denominator <<= -exponent;
+        }
+
+        int scale = 0;
+        while (numerator / denominator < System.Numerics.BigInteger.Pow(10, 13))
+        {
+            numerator *= 10;
+            scale++;
+        }
+
+        var kept = System.Numerics.BigInteger.DivRem(numerator * 10, denominator, out var remainder);
+        var (whole, next) = System.Numerics.BigInteger.DivRem(kept, 10);
+        if (next > 5 || (next == 5 && !remainder.IsZero))
+        {
+            whole++;
+        }
+
+        return (decimal)whole / (decimal)System.Numerics.BigInteger.Pow(10, scale);
+    }
 }

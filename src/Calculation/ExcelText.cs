@@ -23,7 +23,7 @@ internal static class ExcelText
         }
 
         // Accented letters compare as their letters, as names do (spec §11).
-        return string.CompareOrdinal(NameKey.Of(left), NameKey.Of(right));
+        return NameKey.Compare(left, right);
     }
 
     public static bool Equal(string left, string right) => Compare(left, right) == 0;

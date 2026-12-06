@@ -690,6 +690,7 @@ public sealed class ExcelDocument
         // With the front window showing formulas, each cell is what it shows there (docs/Text.md).
         bool formulas = Windows.Count > 0 ? Windows[0].DisplayFormulas : Kind == ExcelDocumentKind.MacroSheet;
         Span<byte> one = stackalloc byte[1];
+        Span<char> buffer = stackalloc char[256];
         for (int row = 0; row <= lastRow; row++)
         {
             if (row > 0)
@@ -708,18 +709,39 @@ public sealed class ExcelDocument
 
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    string text = formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this);
-                    if (text.AsSpan().IndexOfAny('"', ',') >= 0)
-                    {
-                        text = "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
-                    }
-
-                    var bytes = output.GetSpan(text.Length);
-                    int written = MacRoman.GetBytes(text, bytes);
-                    output.Advance(written);
+                    ReadOnlySpan<char> text = formulas ? FormulaViewText(row, column, version)
+                        : ExcelValueFormatter.TryFormatCell(cell, this, buffer, out int length) ? buffer[..length]
+                        : ExcelValueFormatter.FormatCell(cell, this);
+                    WriteTextField(output, text);
                 }
             }
         }
+    }
+
+    // A cell's text in Mac OS Roman, in quotes with its quotes doubled where it holds a quote or a comma.
+    private static void WriteTextField(IBufferWriter<byte> output, ReadOnlySpan<char> text)
+    {
+        if (text.IndexOfAny('"', ',') < 0)
+        {
+            output.Advance(MacRoman.GetBytes(text, output.GetSpan(text.Length)));
+            return;
+        }
+
+        var bytes = output.GetSpan(2 * text.Length + 2);
+        int written = 0;
+        bytes[written++] = (byte)'"';
+        foreach (char c in text)
+        {
+            if (c == '"')
+            {
+                bytes[written++] = (byte)'"';
+            }
+
+            written += MacRoman.GetBytes([c], bytes[written..]);
+        }
+
+        bytes[written++] = (byte)'"';
+        output.Advance(written);
     }
 
     private string FormulaViewText(int row, int column, ExcelVersion version)
@@ -1017,9 +1039,33 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
+        // Kept until a cell or a name's definition changes, as saving and exporting ask again and again.
+        int version = Cells.ContentVersion;
+        ulong names = NamesFingerprint();
+        if (_referencedExtent is { } kept && kept.Version == version && kept.Names == names)
+        {
+            return (kept.Rows, kept.Columns);
+        }
+
         var extent = new ExtentVisitor();
         VisitReferences(ref extent);
+        _referencedExtent = (version, names, extent.Rows, extent.Columns);
         return (extent.Rows, extent.Columns);
+    }
+
+    private (int Version, ulong Names, int Rows, int Columns)? _referencedExtent;
+
+    // A fingerprint of the names' definitions, in order, which the references formulas make through them follow.
+    internal ulong NamesFingerprint()
+    {
+        var hash = new Fnv1a();
+        foreach (var name in Names)
+        {
+            hash.Add(name.Definition.Span);
+            hash.Add((byte)0);
+        }
+
+        return hash.Value;
     }
 
     // Counts how far references reach: an area running to the last row (or column) does not count for rows (columns).
@@ -1056,25 +1102,29 @@ public sealed class ExcelDocument
         var following = new HashSet<int>();
         foreach (var entry in Cells.NonEmptyCells)
         {
-            if (entry.Type is not (ExcelCellType.Formula or ExcelCellType.NumericFormula))
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
             {
-                continue;
+                VisitReferences(entry.Row, entry.Column, following, ref visitor);
             }
+        }
+    }
 
-            var at = (entry.Row, entry.Column);
-            if (Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
-                && !UsesName(record.Slice(15, record[14])))
+    // Visits what one cell's formula refers to (VisitReferences); nothing for a cell without a formula.
+    internal void VisitReferences<TVisitor>(int row, int column, HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
+        var at = (row, column);
+        if (Cells.TryGetRawData(row, column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
+            && !UsesName(record.Slice(15, record[14])))
+        {
+            if (!IsVolatile(record.Slice(15, record[14])))
             {
-                if (!IsVolatile(record.Slice(15, record[14])))
-                {
-                    AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
-                }
+                AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
             }
-            else if (entry.GetCell().Formula is { } formula && !IsVolatile(formula.Expression))
-            {
-                AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref visitor);
-                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref visitor);
-            }
+        }
+        else if (Cells.Find(row, column)?.Formula is { } formula && !IsVolatile(formula.Expression))
+        {
+            AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref visitor);
+            AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref visitor);
         }
     }
 
@@ -1086,32 +1136,40 @@ public sealed class ExcelDocument
         var following = new HashSet<int>();
         foreach (var entry in Cells.NonEmptyCells)
         {
-            if (entry.Type is not (ExcelCellType.Formula or ExcelCellType.NumericFormula)
-                || entry.GetCell().Formula is not { IsSharedAnchor: true, SharedRange: { } range } formula)
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
             {
-                continue;
+                VisitSharedReferences(entry.Row, entry.Column, following, ref visitor);
+            }
+        }
+    }
+
+    // Visits what one cell's array formula or table depends on (VisitSharedReferences); nothing for any other cell.
+    internal void VisitSharedReferences<TVisitor>(int row, int column, HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
+        if (Cells.Find(row, column)?.Formula is not { IsSharedAnchor: true, SharedRange: { } range } formula)
+        {
+            return;
+        }
+
+        if (formula.IsArrayFormula)
+        {
+            if (!IsVolatile(formula.SharedExpression))
+            {
+                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, (row, column), following, ref visitor);
             }
 
-            if (formula.IsArrayFormula)
-            {
-                if (!IsVolatile(formula.SharedExpression))
-                {
-                    AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, (entry.Row, entry.Column), following, ref visitor);
-                }
+            return;
+        }
 
-                continue;
-            }
-
-            visitor.Visit(entry.Row, entry.Column, range.FirstRow - 1, range.FirstColumn - 1, range.FirstRow - 1, range.LastColumn, area: true);
-            visitor.Visit(entry.Row, entry.Column, range.FirstRow, range.FirstColumn - 1, range.LastRow, range.FirstColumn - 1, area: true);
-            if (formula.TableInputs is var (rowInput, columnInput))
+        visitor.Visit(row, column, range.FirstRow - 1, range.FirstColumn - 1, range.FirstRow - 1, range.LastColumn, area: true);
+        visitor.Visit(row, column, range.FirstRow, range.FirstColumn - 1, range.LastRow, range.FirstColumn - 1, area: true);
+        if (formula.TableInputs is var (rowInput, columnInput))
+        {
+            foreach (var input in (ReadOnlySpan<ExcelCellAddress?>)[rowInput, columnInput])
             {
-                foreach (var input in (ReadOnlySpan<ExcelCellAddress?>)[rowInput, columnInput])
+                if (input is { } cell)
                 {
-                    if (input is { } cell)
-                    {
-                        visitor.Visit(entry.Row, entry.Column, cell.Row, cell.Column, cell.Row, cell.Column, area: false);
-                    }
+                    visitor.Visit(row, column, cell.Row, cell.Column, cell.Row, cell.Column, area: false);
                 }
             }
         }
@@ -1863,7 +1921,7 @@ public sealed class ExcelDocument
     }
 }
 
-/// <summary>Receives the cells and areas a formula refers to (<see cref="ExcelDocument.VisitReferences"/>).</summary>
+/// <summary>Receives the cells and areas a formula refers to (<see cref="ExcelDocument.VisitReferences{TVisitor}(ref TVisitor)"/>).</summary>
 internal interface IReferenceVisitor
 {
     void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area);

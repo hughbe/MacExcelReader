@@ -38,19 +38,7 @@ internal static class SharedFormulas
     private const byte ArrayToken = 0x01;
 
     /// <summary>The sheet's array formulas and tables.</summary>
-    public static List<Block> Blocks(ExcelDocument document)
-    {
-        var blocks = new List<Block>();
-        foreach (var entry in document.Cells.NonEmptyCells)
-        {
-            if (entry.GetCell().Formula is { IsSharedAnchor: true, SharedRange: { } range } formula)
-            {
-                blocks.Add(new Block(new ExcelCellAddress(entry.Row, entry.Column), range, formula.IsTable));
-            }
-        }
-
-        return blocks;
-    }
+    public static ReadOnlySpan<Block> Blocks(ExcelDocument document) => DependencyIndex.Of(document).Blocks;
 
     /// <summary>
     /// Whether an edit of <paramref name="rect"/> would change part of an array formula or table, which Excel refuses

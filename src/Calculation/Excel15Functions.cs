@@ -181,6 +181,10 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>UPPER and LOWER: every letter's case changed, accented ones too (é and É).</summary>
+    private static Operand Upper(string text) => ChangeCase(text, upper: true);
+
+    private static Operand Lower(string text) => ChangeCase(text, upper: false);
+
     private static Operand ChangeCase(string text, bool upper)
         => Operand.Of(upper ? text.ToUpperInvariant() : text.ToLowerInvariant());
 
@@ -903,7 +907,7 @@ internal static partial class WorksheetFunctions
     /// <summary>COUNTA: the values among the arguments, everything but an empty cell (text, errors, empty text too).</summary>
     private static Operand CountAll(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        var values = t_values ??= [];
+        using var valuesLease = ScratchList<(ExcelValue Value, bool Direct)>.Rent(out var values);
         int count = 0;
         foreach (var argument in arguments)
         {

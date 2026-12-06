@@ -801,4 +801,85 @@ internal sealed partial class CommandSession
         code = 0;
         return argument.IsGiven() && TryWord(e, argument, first, first, last, out code);
     }
+
+    // FORMAT.NUMBER(format text): the selection's cells take the format, found or added. Text the release does not take
+    // as a format gives #VALUE! (`Command Arguments`: FORMAT.NUMBER(99) in 1.00; Excel 1.5 takes 99 as a format).
+    private Operand FormatNumber(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
+    {
+        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(arguments[0]), out string text, out _))
+        {
+            return Operand.Missing;
+        }
+
+        if (!TryParseFormat(text, out _))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (FormatIndex(active.Document, text) is not { } index)
+        {
+            return Operand.Missing;
+        }
+
+        foreach (var cell in SelectedCells(active.Document))
+        {
+            cell.NumberFormat = index;
+        }
+
+        return Operand.Of(true);
+    }
+
+    // Format text as the running release's Format Number compiles it, or false when it refuses the text.
+    private bool TryParseFormat(string text, out ExcelNumberFormat format)
+    {
+        try
+        {
+            format = ExcelNumberFormat.Parse(text, Runner.Version);
+            return true;
+        }
+        catch (FormatException)
+        {
+            format = default!;
+            return false;
+        }
+    }
+
+    // The index of a number format: a built-in one, one the document has, or a new one added to it; null when the
+    // document can hold no more, or not one only Excel 1.5 reads.
+    private int? FormatIndex(ExcelDocument document, string text)
+    {
+        var format = ExcelNumberFormat.Parse(text, Runner.Version, document.Version >= ExcelFormatVersion.Version18);
+        var builtIn = ExcelNumberFormat.BuiltIn;
+        for (int i = 0; i < builtIn.Count; i++)
+        {
+            if (builtIn[i].Equals(format))
+            {
+                return i;
+            }
+        }
+
+        for (int i = 0; i < document.NumberFormats.Count; i++)
+        {
+            if (document.NumberFormats[i].Equals(format))
+            {
+                return builtIn.Count + i;
+            }
+        }
+
+        // Excel 1.5 keeps any format it reads, and a document holding one only 1.5 reads saves as version 18 (spec §2.1).
+        if (Runner.Version >= ExcelVersion.Excel150 && document.Version < ExcelFormatVersion.Version18
+            && ExcelNumberFormat.Parse(text, Runner.Version).RequiresVersion18)
+        {
+            document.Version = ExcelFormatVersion.Version18;
+        }
+
+        try
+        {
+            return document.AddNumberFormat(text, Runner.Version);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
 }

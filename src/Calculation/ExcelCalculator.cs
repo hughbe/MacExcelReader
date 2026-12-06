@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -24,6 +25,9 @@ public sealed class ExcelCalculator
     private readonly List<FormulaEvaluator> _evaluators = [];
     private int _depth;
     private bool _recalculating;
+
+    // Whether the calculator is working out formulas, not running a macro's next step.
+    internal bool IsRecalculating => _recalculating;
 
     // While recalculating what a change touches, the formulas being recalculated; the rest keep their results.
     private HashSet<int>? _only;
@@ -104,10 +108,7 @@ public sealed class ExcelCalculator
     /// <returns>The number of formulas recalculated; the others kept their saved results.</returns>
     public int Recalculate()
     {
-        _results.Clear();
-        _inProgress.Clear();
-        _unresolved.Clear();
-        _recalculating = true;
+        BeginRecalculation();
         int count = 0;
         try
         {
@@ -233,13 +234,18 @@ public sealed class ExcelCalculator
     // which they keep from one call to the next, as Excel's cells do.
     private readonly Stack<MacroRun> _runs = new();
     private readonly Dictionary<int, ExcelValue> _macroValues = [];
+    private SortedVectors? _sortedVectors;
+
+    // The formats TEXT compiled, by release and text, null for one that is #VALUE!.
+    private readonly Dictionary<(string Text, ExcelVersion Version), ExcelNumberFormat?> _textFormats = [];
+    private const int MaxTextFormats = 256;
 
     internal Dictionary<string, Operand> MacroNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     internal MacroRun? CurrentRun => _runs.Count > 0 ? _runs.Peek() : null;
 
     // SET.VALUE: a macro sheet cell holds a value until it is worked out again.
-    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[(row << 8) | column] = value;
+    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[CellKey.Of(row, column)] = value;
 
     /// <summary>
     /// Runs a function macro on this macro sheet from its first cell, down the column (docs/Calculation.md): each
@@ -279,7 +285,7 @@ public sealed class ExcelCalculator
                         return false;
                     }
 
-                    _macroValues[Key(address)] = result;
+                    _macroValues[CellKey.Of(address)] = result;
                     if (run.Halted)
                     {
                         returned = Operand.Of(ExcelError.NotAvailable);
@@ -351,12 +357,12 @@ public sealed class ExcelCalculator
         var inputs = new Dictionary<int, ExcelValue>();
         if (rowInput is { } row)
         {
-            inputs[Key(row)] = GetCellValue(range.FirstRow - 1, cell.Column);
+            inputs[CellKey.Of(row)] = GetCellValue(range.FirstRow - 1, cell.Column);
         }
 
         if (columnInput is { } column)
         {
-            inputs[Key(column)] = GetCellValue(cell.Row, range.FirstColumn - 1);
+            inputs[CellKey.Of(column)] = GetCellValue(cell.Row, range.FirstColumn - 1);
         }
 
         var saved = _whatIf;
@@ -522,38 +528,75 @@ public sealed class ExcelCalculator
     /// <param name="changed">The cells entered or cleared, even with what they held, and the formulas using a name that
     /// changed.</param>
     /// <returns>The number of formulas recalculated.</returns>
-    public int Recalculate(IEnumerable<ExcelCellAddress> changed) => Recalculate(changed, kept: null);
+    public int Recalculate(IEnumerable<ExcelCellAddress> changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        return changed switch
+        {
+            ExcelCellAddress[] array => Recalculate(array, kept: null),
+            List<ExcelCellAddress> list => Recalculate(CollectionsMarshal.AsSpan(list), kept: null),
+            _ => Recalculate([.. changed], kept: null),
+        };
+    }
 
     // The same, the formulas in kept changing what depends on them but keeping their own results (an array formula SORT
     // moved, `Array Editing` R04).
-    internal int Recalculate(IEnumerable<ExcelCellAddress> changed, HashSet<int>? kept)
+    internal int Recalculate(ReadOnlySpan<ExcelCellAddress> changed, HashSet<int>? kept)
     {
-        ArgumentNullException.ThrowIfNull(changed);
-        var dependencies = new DependencyCollector { Items = [] };
-        _document.VisitReferences(ref dependencies);
-        _document.VisitSharedReferences(ref dependencies);
-        var items = dependencies.Items;
+        var index = DependencyIndex.Of(_document);
 
-        // An array formula or table is worked out whole: any of its cells recalculated recalculates them all.
-        var blocks = new Dictionary<int, ExcelRange>();
-        foreach (var block in SharedFormulas.Blocks(_document))
+        // The sets are kept from one recalculation to the next, as a macro recalculates after every command; taken while
+        // in use, should a recalculation start another.
+        var scratch = _recalculation ?? new Recalculation();
+        _recalculation = null;
+        var (recalculate, queue, waiting) = scratch;
+        recalculate.Clear();
+        queue.Clear();
+        waiting.Clear();
+        try
         {
-            for (int row = block.Range.FirstRow; row <= block.Range.LastRow; row++)
+            return Recalculate(changed, kept, index, recalculate, queue, waiting);
+        }
+        finally
+        {
+            // A large set is let go rather than kept.
+            if (recalculate.Count <= MaxKeptRecalculation)
             {
-                for (int column = block.Range.FirstColumn; column <= block.Range.LastColumn; column++)
-                {
-                    blocks[(row << 8) | column] = block.Range;
-                }
+                _recalculation = scratch;
+            }
+        }
+    }
+
+    private const int MaxKeptRecalculation = 4096;
+
+    private Recalculation? _recalculation;
+
+    private sealed record Recalculation(HashSet<int> Recalculate, Queue<int> Queue, List<int> Waiting)
+    {
+        public Recalculation()
+            : this([], new Queue<int>(), [])
+        {
+        }
+    }
+
+    private int Recalculate(ReadOnlySpan<ExcelCellAddress> changed, HashSet<int>? kept, DependencyIndex index, HashSet<int> recalculate, Queue<int> queue, List<int> waiting)
+    {
+        // The formulas waiting, row by row: those read waiting and not yet recalculated, and volatile ones entered since.
+        waiting.AddRange(index.ReadWaiting);
+        foreach (int key in _entered)
+        {
+            if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula
+                && !index.IsReadWaiting(key))
+            {
+                waiting.Add(key);
             }
         }
 
-        var recalculate = new HashSet<int>();
-        var queue = new Queue<int>();
-        foreach (var cell in _document.Cells.NonEmptyCells)
+        waiting.Sort();
+        foreach (int key in waiting)
         {
-            if (cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula && IsWaiting(cell.Row, cell.Column))
+            if (IsWaiting(key))
             {
-                int key = (cell.Row << 8) | cell.Column;
                 recalculate.Add(key);
                 queue.Enqueue(key);
             }
@@ -561,7 +604,7 @@ public sealed class ExcelCalculator
 
         foreach (var address in changed)
         {
-            int key = Key(address);
+            int key = CellKey.Of(address);
             if (_document.Cells.Find(address)?.Formula is { } formula)
             {
                 recalculate.Add(key);
@@ -582,37 +625,24 @@ public sealed class ExcelCalculator
             queue.Enqueue(key);
         }
 
+        index.BeginTouching();
         while (queue.TryDequeue(out int key))
         {
-            int row = key >> 8, column = key & 0xFF;
-            if (recalculate.Contains(key) && blocks.TryGetValue(key, out var shared))
+            if (recalculate.Contains(key) && index.TryGetBlock(key, out var shared))
             {
                 for (int r = shared.FirstRow; r <= shared.LastRow; r++)
                 {
                     for (int c = shared.FirstColumn; c <= shared.LastColumn; c++)
                     {
-                        if (recalculate.Add((r << 8) | c))
+                        if (recalculate.Add(CellKey.Of(r, c)))
                         {
-                            queue.Enqueue((r << 8) | c);
+                            queue.Enqueue(CellKey.Of(r, c));
                         }
                     }
                 }
             }
 
-            if (!IsReferenced(items, row, column))
-            {
-                continue;
-            }
-
-            foreach (var item in items)
-            {
-                if (row >= item.FirstRow && row <= item.LastRow
-                    && (item.FirstColumn != item.FormulaColumn || item.LastColumn != item.FormulaColumn || (column >= item.FirstColumn && column <= item.LastColumn))
-                    && recalculate.Add(item.FormulaKey))
-                {
-                    queue.Enqueue(item.FormulaKey);
-                }
-            }
+            index.Touch(CellKey.Row(key), CellKey.Column(key), recalculate, queue);
         }
 
         if (kept is not null)
@@ -620,17 +650,22 @@ public sealed class ExcelCalculator
             recalculate.ExceptWith(kept);
         }
 
-        _results.Clear();
-        _inProgress.Clear();
-        _unresolved.Clear();
-        _recalculating = true;
+        return RecalculateOnly(recalculate);
+    }
+
+    // Works out the formulas among the cells given, each after those of the others it depends on, and none besides:
+    // a formula they refer to outside them keeps what it holds.
+    internal int RecalculateOnly(HashSet<int> recalculate)
+    {
+        BeginRecalculation();
         _only = recalculate;
         int count = 0;
         try
         {
             foreach (int key in recalculate)
             {
-                if (Compute(new ExcelCellAddress(key >> 8, key & 0xFF), out _))
+                if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula
+                    && Compute(CellKey.Address(key), out _))
                 {
                     count++;
                 }
@@ -649,61 +684,60 @@ public sealed class ExcelCalculator
 
     // Whether a formula is on Excel's list of formulas waiting to be recalculated: read so (its link word neither 00 00
     // nor FF FE, spec §12.3) and not yet recalculated, or volatile and either entered since or read waiting.
-    private bool IsWaiting(int row, int column)
+    private bool IsWaiting(int key)
     {
-        int key = (row << 8) | column;
         if (_entered.Contains(key))
         {
             return true;
         }
 
-        if (_document.Cells.Find(row, column)?.Formula is not { } formula || formula.Reserved[..2] is [0, 0] or [0xFF, 0xFE])
-        {
-            return false;
-        }
-
-        return ExcelDocument.IsVolatile(formula.Expression) || _takenOff.Add(key);
-    }
-
-    private static bool IsReferenced(List<Dependency> items, int row, int column)
-    {
-        foreach (var item in items)
-        {
-            if (row >= item.FirstRow && row <= item.LastRow && column >= item.FirstColumn && column <= item.LastColumn)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // A formula's reference to a cell or area.
-    private readonly record struct Dependency(int FormulaKey, int FormulaColumn, int FirstRow, int FirstColumn, int LastRow, int LastColumn);
-
-    private struct DependencyCollector : IReferenceVisitor
-    {
-        public List<Dependency> Items;
-
-        public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
-            => Items.Add(new Dependency((formulaRow << 8) | formulaColumn, formulaColumn, firstRow, firstColumn, lastRow, lastColumn));
-
-        public readonly void VisitName(int formulaRow, int formulaColumn, int index)
-        {
-        }
+        return _document.Cells.Find(CellKey.Row(key), CellKey.Column(key))?.Formula is { } formula
+            && formula.Reserved[..2] is not ([0, 0] or [0xFF, 0xFE])
+            && (ExcelDocument.IsVolatile(formula.Expression) || _takenOff.Add(key));
     }
 
     private void StoreResults()
     {
         foreach (var (key, value) in _results)
         {
-            var cell = _document.Cells[key >> 8, key & 0xFF];
-            if (cell.Formula is { } formula)
-            {
-                formula.SetResult(value);
-                cell.SetFormula(formula);
-            }
+            // The cell's type follows its formula's result (spec §12.4).
+            _document.Cells[CellKey.Row(key), CellKey.Column(key)].Formula?.SetResult(value);
         }
+    }
+
+    // Finds the last value not greater than one looked up in a vector of the document's cells (FindSorted), when the
+    // cells read as they hold: false when a table or a macro's values stand in for some, or the vector can't be kept.
+    internal bool TryFindSorted(int row, int column, int length, bool down, ExcelValue value, out int found)
+    {
+        found = -1;
+        return _whatIf is null && _macroValues.Count == 0 && length >= SortedVectors.MinLength
+            && (_sortedVectors ??= new SortedVectors(_document.Cells)).TryFind(row, column, length, down, value, out found);
+    }
+
+    // A format as TEXT compiles it (Excel 1.5's with a text section), or null where TEXT gives #VALUE!; kept, as
+    // formulas use few formats over and over.
+    internal ExcelNumberFormat? TextFormat(string text, ExcelVersion version)
+    {
+        if (_textFormats.TryGetValue((text, version), out var format))
+        {
+            return format;
+        }
+
+        try
+        {
+            format = NumberFormatCompiler.Compile(text, version, textSection: version >= ExcelVersion.Excel150, forText: true);
+        }
+        catch (FormatException)
+        {
+            format = null;
+        }
+
+        if (_textFormats.Count == MaxTextFormats)
+        {
+            _textFormats.Clear();
+        }
+
+        return _textFormats[(text, version)] = format;
     }
 
     // The value a cell holds for a formula that refers to it: during a recalculation a formula's new result, worked out
@@ -715,7 +749,7 @@ public sealed class ExcelCalculator
             return GetWhatIfValue(whatIf, row, column);
         }
 
-        if (_macroValues.Count > 0 && _macroValues.TryGetValue((row << 8) | column, out var macroValue))
+        if (_macroValues.Count > 0 && _macroValues.TryGetValue(CellKey.Of(row, column), out var macroValue))
         {
             return macroValue;
         }
@@ -726,18 +760,11 @@ public sealed class ExcelCalculator
             return ExcelValue.Empty;
         }
 
-        if (_recalculating && (_only is null || _only.Contains((row << 8) | column)) && cell.Formula is not null)
+        if (_recalculating && cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
+            && (_only is null || _only.Contains(CellKey.Of(row, column)))
+            && Compute(new ExcelCellAddress(row, column), out var value))
         {
-            var address = new ExcelCellAddress(row, column);
-            if (_results.TryGetValue(Key(address), out var computed))
-            {
-                return computed;
-            }
-
-            if (Compute(address, out var value))
-            {
-                return value;
-            }
+            return value;
         }
 
         return cell.Value;
@@ -748,7 +775,7 @@ public sealed class ExcelCalculator
     private ExcelValue GetWhatIfValue(WhatIf whatIf, int row, int column)
     {
         var address = new ExcelCellAddress(row, column);
-        int key = Key(address);
+        int key = CellKey.Of(address);
         if (whatIf.Inputs.TryGetValue(key, out var input) || whatIf.Results.TryGetValue(key, out input))
         {
             return input;
@@ -779,7 +806,7 @@ public sealed class ExcelCalculator
     // A3:H8 with F5, is 2, 0, 0), and what depends on it with it.
     private bool Compute(ExcelCellAddress address, out ExcelValue value)
     {
-        int key = Key(address);
+        int key = CellKey.Of(address);
         if (_results.TryGetValue(key, out value))
         {
             return true;
@@ -821,5 +848,18 @@ public sealed class ExcelCalculator
         }
     }
 
-    private static int Key(ExcelCellAddress address) => (address.Row << 8) | address.Column;
+    // The results and the cells in progress are shared by one recalculation at a time: nothing a recalculation works
+    // out recalculates its own document, since commands run only from a macro sheet, which is never recalculated.
+    private void BeginRecalculation()
+    {
+        if (_recalculating)
+        {
+            throw new InvalidOperationException("The document is already being recalculated.");
+        }
+
+        _results.Clear();
+        _inProgress.Clear();
+        _unresolved.Clear();
+        _recalculating = true;
+    }
 }

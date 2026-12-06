@@ -348,7 +348,7 @@ internal sealed partial class CommandSession
         {
             if (matches[row - database.FirstRow - 1])
             {
-                Runner.Selection = [new ExcelRange(row, database.FirstColumn, row, database.LastColumn)];
+                Runner.SetSelection(new ExcelRange(row, database.FirstColumn, row, database.LastColumn));
                 Runner.ActiveCell = new ExcelCellAddress(row, column);
                 found = true;
                 break;
@@ -461,7 +461,7 @@ internal sealed partial class CommandSession
             }
         }
 
-        Runner.Selection = [new ExcelRange(names.FirstRow, names.FirstColumn, names.FirstRow + records.Count, names.LastColumn)];
+        Runner.SetSelection(new ExcelRange(names.FirstRow, names.FirstColumn, names.FirstRow + records.Count, names.LastColumn));
         Runner.ActiveCell = new ExcelCellAddress(names.FirstRow, names.FirstColumn);
         Recalculate(active);
         return Operand.Of(true);

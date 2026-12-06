@@ -117,7 +117,9 @@ internal sealed class FormulaTranslator
     private int _length;
     private int _count;
     private int _row, _column;
-    private ushort[] _fixups = [];
+    // The formula's fix-up words, in a buffer kept from formula to formula.
+    private ushort[] _fixups = new ushort[16];
+    private int _fixupCount;
     private int _nextFixup;
     private bool _endedWithArea;
 
@@ -138,7 +140,17 @@ internal sealed class FormulaTranslator
         _row = row;
         _column = column;
         _expanding.Clear();
-        _fixups = formula.FixupWords.ToArray();
+        _fixupCount = 0;
+        foreach (ushort word in formula.FixupWords)
+        {
+            if (_fixupCount == _fixups.Length)
+            {
+                Array.Resize(ref _fixups, _fixups.Length * 2);
+            }
+
+            _fixups[_fixupCount++] = word;
+        }
+
         _nextFixup = 0;
         code = default;
         try
@@ -244,7 +256,7 @@ internal sealed class FormulaTranslator
         => rest.Length >= SubtractYearBaseLength && rest[0] == (byte)Token.Integer
             && BinaryPrimitives.ReadInt16BigEndian(rest[1..]) == LotusYearBase && rest[3] == (byte)Token.Subtract;
 
-    private int NextFixup() => _nextFixup < _fixups.Length ? _fixups[_nextFixup++] : 0;
+    private int NextFixup() => _nextFixup < _fixupCount ? _fixups[_nextFixup++] : 0;
 
     // A name stands for its definition. Used for a value, it cannot be an area of several cells.
     private bool Name(int index, bool valueClass, bool last, bool valueContext)

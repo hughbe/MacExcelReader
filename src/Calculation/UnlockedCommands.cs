@@ -95,7 +95,7 @@ internal sealed partial class CommandSession
         var cell = new ExcelCellAddress(row, column);
         if (single)
         {
-            Runner.Selection = [new ExcelRange(row, column, row, column)];
+            Runner.SetSelection(new ExcelRange(row, column, row, column));
         }
 
         Runner.ActiveCell = cell;

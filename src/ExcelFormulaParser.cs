@@ -101,6 +101,11 @@ internal static class ExcelFormulaParser
     // How many names each external document lists, to take back with RestoreExternalNames what a compilation added.
     internal static int[] ExternalNameCounts(ExcelDocument document)
     {
+        if (document.ExternalDocuments.Count == 0)
+        {
+            return [];
+        }
+
         var counts = new int[document.ExternalDocuments.Count];
         for (int i = 0; i < counts.Length; i++)
         {

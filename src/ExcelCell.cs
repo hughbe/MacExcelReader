@@ -35,6 +35,11 @@ public sealed class ExcelCell
 
     private int DataOffset => (int)_data;
 
+    // The grid the cell belongs to and its place in it, row << 8 | column, which it tells before its content changes
+    // (ExcelCellGrid.Journal); null for a cell outside any grid.
+    private ExcelCellGrid? _grid;
+    private int _key;
+
     private double StoredNumber => BitConverter.Int64BitsToDouble(_data);
 
     // An empty, locked cell. Cells belong to a grid, which creates them (ExcelCellGrid's indexer).
@@ -47,6 +52,50 @@ public sealed class ExcelCell
         Word0 = word0;
         Word1 = word1;
         Word2 = word2;
+    }
+
+    // Puts the cell in its grid, which it tells of changes to its content.
+    internal void Attach(ExcelCellGrid grid, int row, int column)
+    {
+        _grid = grid;
+        _key = CellKey.Of(row, column);
+    }
+
+    // Tells the grid the cell's content is about to change; formula says whether the cell will hold a formula after.
+    private void Changing(bool formula = false)
+    {
+        _grid?.CellChanging(_key, this, formula || Type is ExcelCellType.Formula or ExcelCellType.NumericFormula);
+    }
+
+    /// <summary>The fingerprint of an empty cell's content (<see cref="ContentFingerprint"/>).</summary>
+    internal const ulong EmptyFingerprint = 0;
+
+    /// <summary>
+    /// A fingerprint of what the cell holds, apart from its formats and a formula's result: its type and a constant's
+    /// value, or a formula's expression and fix-ups (which hold an array formula's or table's shared expression or
+    /// inputs, and array constants). <see cref="EmptyFingerprint"/> for an empty cell.
+    /// </summary>
+    internal ulong ContentFingerprint()
+    {
+        var type = Type;
+        if (type == ExcelCellType.Empty)
+        {
+            return EmptyFingerprint;
+        }
+
+        var hash = new Fnv1a();
+        hash.Add((byte)type);
+        if (Formula is { } formula)
+        {
+            hash.Add(formula.Expression);
+            hash.Add(formula.Fixups);
+        }
+        else
+        {
+            hash.Add((ulong)Value.GetHashCode());
+        }
+
+        return hash.Value == EmptyFingerprint ? 1 : hash.Value;
     }
 
     /// <summary>
@@ -214,6 +263,7 @@ public sealed class ExcelCell
     /// </summary>
     public void SetInteger(ushort value)
     {
+        Changing();
         ClearValue();
         Type = ExcelCellType.Integer;
         Word0 = value;
@@ -224,6 +274,7 @@ public sealed class ExcelCell
     /// </summary>
     public void SetBoolean(bool value)
     {
+        Changing();
         ClearValue();
         Type = ExcelCellType.BooleanOrError;
         Word0 = value ? (ushort)1 : (ushort)0;
@@ -239,6 +290,7 @@ public sealed class ExcelCell
             throw new ArgumentOutOfRangeException(nameof(error), error, "Not an Excel error.");
         }
 
+        Changing();
         ClearValue();
         Type = ExcelCellType.BooleanOrError;
         Word0 = (ushort)(0x100 | (byte)error);
@@ -256,6 +308,7 @@ public sealed class ExcelCell
             throw new ArgumentOutOfRangeException(nameof(value), value, "Excel numbers are finite: it gives #NUM! for an overflow.");
         }
 
+        Changing();
         ClearValue();
         Type = ExcelCellType.Number;
         _data = BitConverter.DoubleToInt64Bits(value);
@@ -309,6 +362,7 @@ public sealed class ExcelCell
             throw new ArgumentException("Cell text cannot be longer than 255 characters.", nameof(value));
         }
 
+        Changing();
         ClearValue();
         Type = ExcelCellType.Text;
         _payload = value;
@@ -320,6 +374,7 @@ public sealed class ExcelCell
     public void SetFormula(ExcelFormula formula)
     {
         ArgumentNullException.ThrowIfNull(formula);
+        Changing(formula: true);
         ClearValue();
         _payload = formula;
         Type = formula.HasNumericResult ? ExcelCellType.NumericFormula : ExcelCellType.Formula;
@@ -328,6 +383,7 @@ public sealed class ExcelCell
     // Takes another cell's value and formatting (a formula object is shared: replace it to change it).
     internal void CopyFrom(ExcelCell source)
     {
+        Changing(formula: source.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula);
         Word0 = source.Word0;
         Word1 = source.Word1;
         Word2 = source.Word2;
@@ -356,6 +412,7 @@ public sealed class ExcelCell
     /// </summary>
     public void Clear()
     {
+        Changing();
         ClearValue();
         Word0 = 0;
         Word1 &= 0x01FF;
