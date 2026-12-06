@@ -1486,8 +1486,9 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
   (PCa), and so does SAVE.AS before
   saving (PSa); with no change since calculation went manual, neither recalculates anything (PZa, PVa).
 
-The runner keeps a fingerprint of each document's cells and names before a command, notes the cells FORMULA enters,
-and recalculates what the differences touch (`ExcelCalculator.Recalculate(changed)`).
+The runner notes what each cell held before a command first changed it and a fingerprint of each name's definition,
+notes the cells FORMULA enters, and recalculates what the differences touch (`ExcelCalculator.Recalculate(changed)`).
+A cell set back to what it held is no change.
 
 ## Open questions
 
