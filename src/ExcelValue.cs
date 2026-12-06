@@ -47,6 +47,13 @@ public readonly struct ExcelValue : IEquatable<ExcelValue>, ISpanFormattable
     /// <summary>Gets the empty value.</summary>
     public static ExcelValue Empty => default;
 
+    // A value from the parts it keeps, which the evaluator keeps apart to stay small.
+    internal static ExcelValue FromParts(ExcelValueKind kind, double number, string? text) => new(kind, number, text);
+
+    internal double NumberBits => _number;
+
+    internal string? TextOrNull => _text;
+
     /// <summary>Gets the kind of value.</summary>
     public ExcelValueKind Kind { get; }
 

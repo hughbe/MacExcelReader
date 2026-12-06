@@ -82,46 +82,57 @@ internal enum OperandKind : byte
 }
 
 // What a token leaves on the evaluation stack: a value, a reference to one or more areas, an array, or a missing
-// argument. A reference keeps its first area inline; only a union needs an array for the rest.
+// argument. It is copied on and off the stack all the time, so it is kept small, with one object field: a value's
+// text, a reference's source document or its areas when it has more than one, or an array. A value's number (TRUE as 1,
+// an error as its code) shares its bits with a reference's rows.
 internal readonly struct Operand
 {
-    private readonly CellArea _area;
-    private readonly CellArea[]? _more;
+    private readonly object? _object;
+    private readonly long _rows;
+    private readonly long _columns;
+    private readonly OperandKind _kind;
+    private readonly ExcelValueKind _valueKind;
+    private readonly bool _arrayClass;
 
-    private Operand(OperandKind kind, ExcelValue value, CellArea area, CellArea[]? more, ExcelValue[,]? array, bool arrayClass = false)
+    private Operand(OperandKind kind, object? value, long rows = 0, long columns = 0, ExcelValueKind valueKind = default, bool arrayClass = false)
     {
-        Kind = kind;
-        Value = value;
-        _area = area;
-        _more = more;
-        Array = array;
-        IsArrayClass = arrayClass;
+        _kind = kind;
+        _object = value;
+        _rows = rows;
+        _columns = columns;
+        _valueKind = valueKind;
+        _arrayClass = arrayClass;
     }
 
     /// <summary>
     /// Whether a reference came from an array-class token (spec §15.2): operators then work on all its cells, as on an
     /// array, where a value-class reference gives them one cell.
     /// </summary>
-    public bool IsArrayClass { get; }
+    public bool IsArrayClass => _arrayClass;
 
-    public Operand AsArrayClass() => new(Kind, Value, _area, _more, Array, arrayClass: true);
+    public Operand AsArrayClass() => new(_kind, _object, _rows, _columns, _valueKind, arrayClass: true);
 
     // Whether operators work on this element by element: an array, or an array-class reference.
-    public bool IsArrayLike => Kind == OperandKind.Array || (IsArrayClass && Kind == OperandKind.Reference);
+    public bool IsArrayLike => _kind == OperandKind.Array || (_arrayClass && _kind == OperandKind.Reference);
 
-    public OperandKind Kind { get; }
+    public OperandKind Kind => _kind;
 
-    public ExcelValue Value { get; }
+    public ExcelValue Value => _kind == OperandKind.Value
+        ? ExcelValue.FromParts(_valueKind, BitConverter.Int64BitsToDouble(_rows), _object as string)
+        : default;
 
-    public ExcelValue[,]? Array { get; }
+    public ExcelValue[,]? Array => _kind == OperandKind.Array ? (ExcelValue[,])_object! : null;
 
-    public int AreaCount => Kind != OperandKind.Reference ? 0 : _more?.Length ?? 1;
+    public int AreaCount => _kind != OperandKind.Reference ? 0 : _object is CellArea[] more ? more.Length : 1;
 
-    public CellArea GetArea(int index) => _more is { } more ? more[index] : _area;
+    public CellArea GetArea(int index) => _object is CellArea[] more
+        ? more[index]
+        : new CellArea((int)_rows, (int)(_rows >> 32), (int)_columns, (int)(_columns >> 32)) { Source = _object as ExcelCalculator };
 
-    public static Operand Missing => new(OperandKind.Missing, default, default, null, null);
+    public static Operand Missing => new(OperandKind.Missing, null);
 
-    public static Operand Of(ExcelValue value) => new(OperandKind.Value, value, default, null, null);
+    public static Operand Of(ExcelValue value)
+        => new(OperandKind.Value, value.TextOrNull, BitConverter.DoubleToInt64Bits(value.NumberBits), valueKind: value.Kind);
 
     public static Operand Of(ExcelError error) => Of(ExcelValue.FromError(error));
 
@@ -131,13 +142,14 @@ internal readonly struct Operand
 
     public static Operand Of(string text) => Of(ExcelValue.FromText(text));
 
-    public static Operand Of(CellArea area) => new(OperandKind.Reference, default, area, null, null);
+    public static Operand Of(CellArea area)
+        => new(OperandKind.Reference, area.Source, (uint)area.FirstRow | ((long)area.LastRow << 32), (uint)area.FirstColumn | ((long)area.LastColumn << 32));
 
-    public static Operand Of(CellArea[] areas) => areas.Length == 1 ? Of(areas[0]) : new(OperandKind.Reference, default, default, areas, null);
+    public static Operand Of(CellArea[] areas) => areas.Length == 1 ? Of(areas[0]) : new(OperandKind.Reference, areas);
 
-    public static Operand Of(ExcelValue[,] array) => new(OperandKind.Array, default, default, null, array);
+    public static Operand Of(ExcelValue[,] array) => new(OperandKind.Array, array);
 
-    public bool IsError => Kind == OperandKind.Value && Value.Kind == ExcelValueKind.Error;
+    public bool IsError => _kind == OperandKind.Value && _valueKind == ExcelValueKind.Error;
 }
 
 /// <summary>
