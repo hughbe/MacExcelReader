@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace MacExcelReader.Internal;
 
@@ -75,52 +74,58 @@ internal static class R1C1Formula
     /// </summary>
     public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references)
     {
-        var output = new StringBuilder(text.Length + 8);
-        references = 0;
-        a1 = string.Empty;
-        int i = 0;
-        while (i < text.Length)
+        var output = new TextBuffer(stackalloc char[256]);
+        try
         {
-            char c = text[i];
-            if (c == '"')
+            references = 0;
+            a1 = string.Empty;
+            int i = 0;
+            while (i < text.Length)
             {
-                int end = i + 1;
-                while (end < text.Length && !(text[end] == '"' && (end + 1 >= text.Length || text[end + 1] != '"')))
+                char c = text[i];
+                if (c == '"')
                 {
-                    end += text[end] == '"' ? 2 : 1;
+                    int end = i + 1;
+                    while (end < text.Length && !(text[end] == '"' && (end + 1 >= text.Length || text[end + 1] != '"')))
+                    {
+                        end += text[end] == '"' ? 2 : 1;
+                    }
+
+                    output.Append(text.AsSpan(i, Math.Min(end + 1, text.Length) - i));
+                    i = end + 1;
+                    continue;
                 }
 
-                output.Append(text, i, Math.Min(end + 1, text.Length) - i);
-                i = end + 1;
-                continue;
-            }
-
-            if (c is 'R' or 'r' or 'C' or 'c' && (i == 0 || !IsNameCharacter(text[i - 1]))
-                && TryReference(text, ref i, cell, out string reference))
-            {
-                if (reference.Length == 0)
+                if (c is 'R' or 'r' or 'C' or 'c' && (i == 0 || !IsNameCharacter(text[i - 1]))
+                    && TryReference(text, ref i, cell, ref output, out bool onSheet))
                 {
-                    return false;
+                    if (!onSheet)
+                    {
+                        return false;
+                    }
+
+                    references++;
+                    continue;
                 }
 
-                output.Append(reference);
-                references++;
-                continue;
+                output.Append(c);
+                i++;
             }
 
-            output.Append(c);
-            i++;
+            a1 = output.ToString();
+            return true;
         }
-
-        a1 = output.ToString();
-        return true;
+        finally
+        {
+            output.Dispose();
+        }
     }
 
-    // One reference at i: a cell or rows or columns, then optionally ':' and another of the same kind. An empty result
-    // is a reference out of the sheet.
-    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, out string reference)
+    // One reference at i: a cell or rows or columns, then optionally ':' and another of the same kind, written A1
+    // style unless it is out of the sheet.
+    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet)
     {
-        reference = string.Empty;
+        onSheet = false;
         int at = i;
         if (!TryPart(text, ref at, cell, out var first))
         {
@@ -147,13 +152,14 @@ internal static class R1C1Formula
             return true;
         }
 
-        reference = first.Kind switch
+        onSheet = true;
+        first.Append(ref output);
+        if (area || first.Kind != PartKind.Cell)
         {
-            PartKind.Cell when !area => first.Cell(),
-            PartKind.Cell => first.Cell() + ":" + last.Cell(),
-            PartKind.Row => first.RowText() + ":" + last.RowText(),
-            _ => first.ColumnText() + ":" + last.ColumnText(),
-        };
+            output.Append(':');
+            last.Append(ref output);
+        }
+
         return true;
     }
 
@@ -168,11 +174,34 @@ internal static class R1C1Formula
     {
         public bool Valid => Row is >= 0 and <= MaxRow && Column is >= 0 and <= MaxColumn;
 
-        public string Cell() => ColumnText() + RowText();
+        // The part A1 style: a cell's column and row, a row's number or a column's letters.
+        public void Append(ref TextBuffer output)
+        {
+            if (Kind != PartKind.Row)
+            {
+                if (ColumnAbsolute)
+                {
+                    output.Append('$');
+                }
 
-        public string RowText() => (RowAbsolute ? "$" : string.Empty) + (Row + 1).ToString(CultureInfo.InvariantCulture);
+                if (Column >= 26)
+                {
+                    output.Append((char)('A' + (Column / 26) - 1));
+                }
 
-        public string ColumnText() => (ColumnAbsolute ? "$" : string.Empty) + new ExcelCellAddress(0, Column).ToString()[..^1];
+                output.Append((char)('A' + (Column % 26)));
+            }
+
+            if (Kind != PartKind.Column)
+            {
+                if (RowAbsolute)
+                {
+                    output.Append('$');
+                }
+
+                output.AppendFormatted(Row + 1, default);
+            }
+        }
     }
 
     // R and C, each with a row or column number (absolute), [offset] (relative) or nothing (the cell's own), not

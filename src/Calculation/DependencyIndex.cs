@@ -19,8 +19,9 @@ internal sealed class DependencyIndex
     // Past this many formula changes waiting, building the index again is cheaper than catching up.
     internal const int MaxLoggedChanges = 4096;
 
-    // The fewest rows the tree of references covers; it grows to cover any row a change asks about.
-    private const int MinCapacity = 64;
+    // The fewest rows the tree of references covers, so that a macro filling rows seldom makes it grow; it grows to
+    // cover any row a change asks about.
+    private const int MinCapacity = 1024;
 
     private readonly ExcelDocument _document;
     private readonly ulong _names;
@@ -49,6 +50,7 @@ internal sealed class DependencyIndex
 
     private readonly List<Dependency> _collected = [];
     private readonly HashSet<int> _following = [];
+    private readonly HashSet<int> _changed = [];
 
     private DependencyIndex(ExcelDocument document, ulong names)
     {
@@ -225,7 +227,9 @@ internal sealed class DependencyIndex
     // Catches up with the cells whose formulas changed: each one's old entries out, its current formula's in.
     private void CatchUp(List<int> log)
     {
-        var changed = new HashSet<int>(log);
+        var changed = _changed;
+        changed.Clear();
+        changed.UnionWith(log);
         foreach (int key in changed)
         {
             Forget(key);

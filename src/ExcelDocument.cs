@@ -690,6 +690,7 @@ public sealed class ExcelDocument
         // With the front window showing formulas, each cell is what it shows there (docs/Text.md).
         bool formulas = Windows.Count > 0 ? Windows[0].DisplayFormulas : Kind == ExcelDocumentKind.MacroSheet;
         Span<byte> one = stackalloc byte[1];
+        Span<char> buffer = stackalloc char[256];
         for (int row = 0; row <= lastRow; row++)
         {
             if (row > 0)
@@ -708,18 +709,39 @@ public sealed class ExcelDocument
 
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    string text = formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this);
-                    if (text.AsSpan().IndexOfAny('"', ',') >= 0)
-                    {
-                        text = "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
-                    }
-
-                    var bytes = output.GetSpan(text.Length);
-                    int written = MacRoman.GetBytes(text, bytes);
-                    output.Advance(written);
+                    ReadOnlySpan<char> text = formulas ? FormulaViewText(row, column, version)
+                        : ExcelValueFormatter.TryFormatCell(cell, this, buffer, out int length) ? buffer[..length]
+                        : ExcelValueFormatter.FormatCell(cell, this);
+                    WriteTextField(output, text);
                 }
             }
         }
+    }
+
+    // A cell's text in Mac OS Roman, in quotes with its quotes doubled where it holds a quote or a comma.
+    private static void WriteTextField(IBufferWriter<byte> output, ReadOnlySpan<char> text)
+    {
+        if (text.IndexOfAny('"', ',') < 0)
+        {
+            output.Advance(MacRoman.GetBytes(text, output.GetSpan(text.Length)));
+            return;
+        }
+
+        var bytes = output.GetSpan(2 * text.Length + 2);
+        int written = 0;
+        bytes[written++] = (byte)'"';
+        foreach (char c in text)
+        {
+            if (c == '"')
+            {
+                bytes[written++] = (byte)'"';
+            }
+
+            written += MacRoman.GetBytes([c], bytes[written..]);
+        }
+
+        bytes[written++] = (byte)'"';
+        output.Advance(written);
     }
 
     private string FormulaViewText(int row, int column, ExcelVersion version)

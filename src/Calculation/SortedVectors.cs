@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 
 namespace MacExcelReader;
@@ -80,37 +81,47 @@ internal sealed class SortedVectors(ExcelCellGrid grid)
 
         public static Vector? Read(ExcelCellGrid grid, int row, int column, int length, bool down, ExcelValueKind kind)
         {
-            var places = new List<int>();
-            var greatest = new List<ExcelValue>();
-            for (int i = 0; i < length; i++)
+            int[] places = ArrayPool<int>.Shared.Rent(length);
+            ExcelValue[] greatest = ArrayPool<ExcelValue>.Shared.Rent(length);
+            try
             {
-                var cell = down ? grid.Find(row + i, column) : grid.Find(row, column + i);
-                if (cell is null)
+                int count = 0;
+                for (int i = 0; i < length; i++)
                 {
-                    continue;
+                    var cell = down ? grid.Find(row + i, column) : grid.Find(row, column + i);
+                    if (cell is null)
+                    {
+                        continue;
+                    }
+
+                    if (cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+                    {
+                        return null;
+                    }
+
+                    var value = cell.Value;
+                    if (value.Kind != kind)
+                    {
+                        continue;
+                    }
+
+                    if (kind == ExcelValueKind.Text && !System.Text.Ascii.IsValid(value.Text))
+                    {
+                        return null;
+                    }
+
+                    places[count] = i;
+                    greatest[count] = count > 0 && FormulaEvaluator.CompareValues(greatest[count - 1], value) >= 0 ? greatest[count - 1] : value;
+                    count++;
                 }
 
-                if (cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
-                {
-                    return null;
-                }
-
-                var value = cell.Value;
-                if (value.Kind != kind)
-                {
-                    continue;
-                }
-
-                if (kind == ExcelValueKind.Text && !System.Text.Ascii.IsValid(value.Text))
-                {
-                    return null;
-                }
-
-                places.Add(i);
-                greatest.Add(greatest.Count > 0 && FormulaEvaluator.CompareValues(greatest[^1], value) >= 0 ? greatest[^1] : value);
+                return new Vector(places[..count], greatest[..count]);
             }
-
-            return new Vector([.. places], [.. greatest]);
+            finally
+            {
+                ArrayPool<int>.Shared.Return(places);
+                ArrayPool<ExcelValue>.Shared.Return(greatest, clearArray: true);
+            }
         }
     }
 }
