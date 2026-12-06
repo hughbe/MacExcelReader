@@ -1,0 +1,54 @@
+# SEARCH of empty text, from starts past the text and with ? and * as wildcards, and LOG with every kind of base
+# (dumper sheet --worksheet --split 6), recalculated and saved by Excel 1.00 (Search Empty, Search Wildcards) and 1.5
+# (Search Log; LOG is a 1.5 function) (the Text Search samples; docs/Calculation.md).
+recalc 1
+value D1 5
+value D2 -2.5
+value D3 abc
+value D4 TRUE
+value E1 1
+value E2 2
+value E3 3
+value E4 x
+=SEARCH("","")
+=SEARCH("","abc")
+=SEARCH("","abc",3)
+=SEARCH("","abc",4)
+=SEARCH("","abc",5)
+=SEARCH("a","")
+=SEARCH("","",2)
+=SEARCH(F1,"")
+=SEARCH("?","")
+=SEARCH("*","")
+=SEARCH("*","abc")
+=SEARCH("","a")
+=SEARCH("b*","abc")
+=SEARCH("?c","abc")
+=SEARCH("a?","a")
+=SEARCH("*c","abc")
+=SEARCH("b?d","abxbcd")
+=SEARCH("*","abc",2)
+=SEARCH("c*","abc",3)
+=SEARCH("?","abc",3)
+=SEARCH("x*","abc")
+=SEARCH("a*c","xabc")
+=SEARCH("*b","abc")
+=SEARCH("??","abc",2)
+=SEARCH("B?","abc")
+=SEARCH("*x","abc")
+=SEARCH("a*d","abc")
+=SEARCH("?","a")
+=SEARCH("e?","café")
+=SEARCH("é*","cafe")
+=LOG(-1,1)
+=LOG(0,1)
+=LOG(10,1)
+=LOG(-1,-1)
+=LOG(0,-1)
+=LOG(10,-2)
+=LOG(0,10)
+=LOG(1,0)
+=LOG(-1,0.5)
+=LOG(10,0)
+=LOG(0)
+=LOG(-1)

@@ -1,3 +1,5 @@
+using MacExcelReader.Internal;
+
 namespace MacExcelReader;
 
 /// <summary>
@@ -43,7 +45,7 @@ public enum ExcelValueTypes : byte
 /// <param name="ReturnType">What the function can return.</param>
 /// <param name="FirstArgumentType">What the first argument accepts.</param>
 /// <param name="OtherArgumentType">What the second and later arguments accept.</param>
-/// <remarks>The table entry's flags byte also gives <see cref="IsMacroOnly"/>, <see cref="HasDialogForm"/> and <see cref="IsVolatile"/>.</remarks>
+/// <remarks>The table entry's flags byte also gives <see cref="IsMacroOnly"/>, <see cref="IsChartOnly"/>, <see cref="HasDialogForm"/> and <see cref="IsVolatile"/>.</remarks>
 public sealed record ExcelFunction(
     string Name,
     int MinArguments,
@@ -61,13 +63,19 @@ public sealed record ExcelFunction(
     }
 
     /// <summary>
-    /// Gets the low nibble of the function-table entry's second byte: 0x01 macro-only, 0x02 not for cell formulas
-    /// (inferred; set on SERIES and the three placeholder functions), 0x04 dialog-box form, 0x08 volatile.
+    /// Gets the low nibble of the function-table entry's second byte: 0x01 macro-only, 0x02 chart-only (SERIES and the
+    /// three placeholder functions), 0x04 dialog-box form, 0x08 volatile (spec §15.3).
     /// </summary>
     public int TableFlags => _flags;
 
     /// <summary>Gets whether the function is only available on macro sheets.</summary>
     public bool IsMacroOnly => (_flags & 0x01) != 0;
+
+    /// <summary>
+    /// Gets whether the function belongs to charts' series formulas: Excel's compiler takes it only in a chart, where
+    /// it refuses every other function, and Paste Function leaves it out (SERIES and the unnamed placeholders).
+    /// </summary>
+    public bool IsChartOnly => (_flags & 0x02) != 0;
 
     /// <summary>Gets whether the command has a dialog-box form, written with a '?' (for example <c>RUN?()</c>).</summary>
     public bool HasDialogForm => (_flags & 0x04) != 0;
@@ -455,7 +463,7 @@ public static class ExcelFunctions
         }
 
         // Excel 1.04 already gave OPEN its third argument (its function table, spec §2.1).
-        return version >= ExcelVersion.Excel104 && number == 106 ? s_excel15Rules[106] : function;
+        return version >= ExcelVersion.Excel104 && number == (int)FunctionNumber.Open ? s_excel15Rules[(int)FunctionNumber.Open] : function;
     }
 
     /// <summary>

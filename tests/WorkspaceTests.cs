@@ -26,9 +26,7 @@ public class WorkspaceTests
         Assert.Equal(new ExcelRange(0, 0, 0, 0), Assert.Single(window.Window.Selection));
         Assert.Empty(workspace.PreferredChartFormat);
         Assert.False(workspace.Zoomed);
-        Assert.Equal(0, workspace.PrinterType);
-        Assert.Equal(5, workspace.PrinterBaud);   // 9600
-        Assert.Equal(0, workspace.PrinterPort);
+        Assert.Equal(ExcelPrinterSetup.Default, workspace.Printer);
 
         Assert.Equal(bytes, workspace.ToArray());
     }
@@ -42,9 +40,7 @@ public class WorkspaceTests
         var workspace = ExcelWorkspace.Read(bytes);
 
         Assert.True(workspace.Zoomed);
-        Assert.Equal(1, workspace.PrinterType);   // TTY
-        Assert.Equal(2, workspace.PrinterBaud);   // 1200
-        Assert.Equal(1, workspace.PrinterPort);   // modem
+        Assert.Equal(new ExcelPrinterSetup(ExcelPrinterType.Tty, ExcelBaudRate.Baud1200, ExcelPrinterPort.Modem), workspace.Printer);
         Assert.Equal(1640, workspace.PreferredChartFormat.Length);
         Assert.Equal([ExcelDocumentKind.Chart, ExcelDocumentKind.MacroSheet, ExcelDocumentKind.MacroSheet], workspace.Windows.Select(w => w.Kind));
         Assert.Equal("Ws:Clock saved", workspace.Windows[0].DocumentName);

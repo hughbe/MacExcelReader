@@ -16,8 +16,8 @@ describes the code itself and where each part of the spec was read from.
 compact byte code for an imaginary stack machine, which let a large program fit a 512K Macintosh. A 68000
 interpreter in the application runs it. An instruction pushes a constant, loads a variable, does arithmetic or
 calls a procedure; a procedure can also drop into 68000 code for speed or to call the Macintosh Toolbox. The
-machine's pointers are 8086-style segment:offset pairs (§1.3), so it was most likely shared with Microsoft's
-software for the IBM PC **(inferred)**.
+machine's pointers are 8086-style segment:offset pairs (§1.3): an address is a segment word times 16 plus an
+offset.
 
 **Memory and the file.** Excel keeps a document in memory as a handful of blocks: the cell table, the cell data,
 the names, the windows and so on. Save mostly writes each block out as it is in memory, one section after another
@@ -188,8 +188,8 @@ A format using only what earlier releases read saves as 17 (`Format Two Sections
 version-18 file among Microsoft's samples, has none of these: the released 1.5 opens it and saves it as version
 17 without the warning (`SIMUL EQUATIONS Saved`). The rule depends only on what the file keeps: Save checks
 the state of each window on the document, the same bytes it writes for that window, and every entry of the
-format list, all of which it writes. So the file was saved by a build with the same embedded code (§2.3) but a
-different version rule **(inferred)**.
+format list, all of which it writes. Its embedded code is the released 1.5's (§2.3), so it was saved by a build
+with that code but another version rule.
 
 A version-17 document can also need a later release without changing its version, because it uses a function
 the reader lacks. The function count at the start of the data area (§5) records that, and Excel 1.5 warns
@@ -380,7 +380,7 @@ table).
 | 0x012 | word | 0 | Iteration enabled (0 / 1) |
 | 0x014 | word | | **Last row** of the grid; see §6.1 |
 | 0x016 | word | 255 | Index of the last column whose width is not zero. Starts at 255; the column-width routine lowers it when the last such column is set to width 0 and raises it when a higher column is given a width. (A column width of 0 is how a column is hidden.) |
-| 0x018 | word | 0 / 1 | Recalculation state: 0 clean, 1 needs recalculation, 2 a pending state the code never lowers to 1. Open loads it as it is and the recalculation driver acts on it, so Excel recalculates a file saved with 1 or 2 as soon as it opens it (`Recalculated` sample). With 0 it keeps the stored results, even after CALCULATE.NOW, until something they depend on changes. The external-link reader checks it before trusting a closed file's stored values; when it marks the sheet for recalculation, 1.01 and later leave a 2 as it is where 1.00 sets 1. |
+| 0x018 | word | 0 / 1 | Recalculation state: 0 clean, 1 needs recalculation, 2 a pending state the code never lowers to 1. Open loads it as it is and the recalculation driver acts on it, so Excel recalculates a file saved with 1 or 2 as soon as it opens it (`Recalculated` sample), and the document counts as changed from then on (GET.DOCUMENT(4) is TRUE, `Macro Get`). With 0 it keeps the stored results, even after CALCULATE.NOW, until something they depend on changes. The external-link reader checks it before trusting a closed file's stored values; when it marks the sheet for recalculation, 1.01 and later leave a 2 as it is where 1.00 sets 1. |
 | 0x01A | word | 0 | Pending-work flag. Excel 1.00 never sets it: a new sheet starts with 0, so only a file can. When it is set, Open's caller runs a range routine over the whole sheet (rows 0–16383, columns 0–255) with operation code `0xD01F` and clears the word. Operation 31 does nothing to a cell; the flag bits make the routine rescan each row, checking for each cell whether its neighbours are empty and whether they are Fill-aligned: what Excel needs to draw text that spills into the next cells. Excel 1.00 works that out as it draws anyway, so the word has no visible effect: sheets with overflowing text and with runs of Fill-aligned cells look the same saved with 0 or 1, and Excel saves them back with 0. |
 | 0x01C | word | 0 | Set to 1 by the formula compiler when a formula uses a function at or above the base function count. It selects which count Save writes at the start of the data area (§5). Cleared for a new sheet. |
 | 0x01E | word | 0 / 1 | **Document protected.** Selects the "Protect Document…" / "Unprotect Document…" menu text and is checked by ~50 editing routines. 1 only in `DB.FORM`. |
@@ -398,26 +398,26 @@ table).
 | 0x03C | word | | Used when a table is unlinked only. Open keeps the file's value. |
 | 0x03E | word | 0 / 1 / 2 | 1-based position of the active-sheet external entry (the one named `\0`, §8), or 0 if there is none. Link refresh skips that entry. Excel 1.00 and 1.03 recompute it when they save. |
 | 0x040 | word | 1 | Window counter for the document: set to 1 for a new sheet and updated as windows are opened and closed |
-| 0x042 | 256 words | 75 | **Column widths** in pixels, columns 0…255. Default 75. COLUMN.WIDTH(*w*) stores *w* × the width of `0` in the standard font (`0x254`, 7) + 5, rounded: 1 → 12, 2.5 → 23, 10 → 75, 20 → 145; 0 hides the column (`Column Widths` sample). |
+| 0x042 | 256 words | 75 | **Column widths** in pixels, columns 0…255. Default 75, at most 765. COLUMN.WIDTH(*w*) stores *w* × the width of `0` in the standard font (`0x254`, 7), rounded half up, + 5: 1 → 12, 2.5 → 23, 1.4 → 15, 10 → 75, 20 → 145; a width that rounds to 0 stores 0, which hides the column, and one over 765 is refused (`Column Widths`, `Format Commands`). Changing the standard font rescales every width but 0 to the new width of `0`: (*w* − 5) × new ÷ old, rounded half up (in whole numbers: ((*w* − 5) × new + old ÷ 2) ÷ old, each division truncating), + 5, at most 765. Geneva 10 to Monaco 9 (7 to 6) makes 75 65 and 15 14 (`Font Monaco 9`, `Font Geneva 12`). |
 | 0x242 | word | 0 | **Protection password hash**; 0 = none. Unprotect hashes the typed password and refuses on mismatch. See §6.2. |
 | 0x244 | word | 3 | Standard font number (passed to `TextFont`; 3 = Geneva) |
 | 0x246 | word | 10 | Standard font size (passed to `TextSize`) |
-| 0x248 | word | 5 | Cached: half the font ascent |
+| 0x248 | word | 5 | Cached: half the font ascent, rounded down |
 | 0x24A | word | 12 | Cached: ascent + descent |
-| 0x24C | word | 13 | Cached: default row height in pixels |
+| 0x24C | word | 13 | Cached: row height in pixels, ascent + descent + 1, but at least (the screen's width + 2) ÷ 64: 8 on the Mac Plus, which Geneva 5 reaches (ascent 5, descent 1: `Font Geneva 5`) |
 | 0x24E | word | 10 | Cached: font ascent |
-| 0x250 | word | | Cached: packed font metric |
-| 0x252 | word | 8 | Cached: width of `0` in bold |
-| 0x254 | word | 7 | Cached: width of `0` in plain |
+| 0x250 | word | 3320 | Cached: the widest character's width × 255 + the half ascent (`0x248`). The width is QuickDraw's `widMax` for the font in bold italic: its widest character plus bold's pixel, the sum scaled to the nearest pixel (halves up) for a size the System has no bitmap for. Geneva 10 is 13 × 255 + 5; Monaco 18, drawn from Monaco 9 (widest 6) doubled, is 14. Every sample follows this but `Expenses`, saved by a build before 1.00, whose 12 leaves out bold's pixel (`Fonts`). |
+| 0x252 | word | 8 | Cached: width of `0` in bold, a pixel more for a size the System has no bitmap for |
+| 0x254 | word | 7 | Cached: width of `0` in plain, a pixel more for a size the System has no bitmap for |
 | 0x256 | long | | Pointer into the document's own record (its offset 38), set by Open and read throughout the application. Open sets it. |
 | 0x25A | long | 0 | Head of the row page-break list in memory (rebuilt from §14) |
 | 0x25E | long | 0 | Head of the column page-break list in memory (rebuilt from §14) |
-| 0x262 | word | 0 | Cached: 1 if a print area is defined |
-| 0x264 | word | 0 | Cached: pixel width of the print-title columns |
+| 0x262 | word | 0 | Cached: 1 if `Print_Area` refers to cells |
+| 0x264 | word | 0 | Cached: width of the print-title columns, the sum of the widths of `Print_Titles`'s whole columns: in pixels, or with a TTY printer chosen when it was worked out, in characters, ⌊(*w* + ⌊*d*/2⌋ − 5) / *d*⌋ + 1 for a column *w* pixels wide, *d* the digit width at 0x254 (`Tty Print Titles`) |
 | 0x266 | long | | Pointer used by the print-title and print code. Open resets it. |
-| 0x26A | word | 0 | Cached: number of print-title rows |
-| 0x26C | word | 0 | Cached print-titles value |
-| 0x26E | 6 bytes | 0 | Cached print-titles range (first row word, last row word, first column byte, last column byte) |
+| 0x26A | word | 0 | Cached: number of print-title rows, those of `Print_Titles`'s whole rows |
+| 0x26C | word | 0 | Cached: 1 if the print area is one range |
+| 0x26E | 6 bytes | 0 | Cached: that range (first row word, last row word, first column byte, last column byte); a print area of several ranges leaves the last one-range area's here |
 | 0x274 | word | | **Last column** of the grid; see §6.1 |
 
 Calculation mode (`0x002`):
@@ -429,8 +429,11 @@ Calculation mode (`0x002`):
 | 1 | Automatic |
 
 Offsets 0x262–0x273 are all derived from the `Print_Area` and `Print_Titles` names by one routine, which is
-re-run whenever a name or a column width changes; a writer can leave them zero. Open does not re-run it: it keeps
-the file's values until then (only New clears them).
+re-run whenever a name, a column width or the print area or titles change, and after an edit that moves references
+([Calculation](Calculation.md), "Command macros"); a writer can leave them zero. It reads the names in the third and
+fourth slots of the name table, where a new sheet's built-in names put them, whatever they are called. Print titles
+that are not whole rows, whole columns or one of each count as none. Open does not re-run it: it keeps the file's
+values until then (only New clears them).
 
 **Calculation settings.** Offsets 0x000–0x013 (maximum iterations, calculation mode, precision, reference
 style, maximum change and iteration) are settings of Excel as a whole, not of a sheet. Save writes the ones in
@@ -485,7 +488,16 @@ formula is `=D20` in A1 with a 21 × 5 table (last-index form) whatever size the
   `B2:B16384`) does not count for rows and one running to column IV (`1:3`, `B2:IV2`) not for columns;
 * the definition of every name a formula uses, followed through the names it uses in turn, with relative rows
   and columns taken from the cell that uses the name (§11). A name no formula uses does not count;
-* not a reference to another document (§10).
+* not a reference to another document (§10). Typing such a formula grows the other document instead, if it is a
+  worksheet open in Excel, by this same rule: `=SUM('Other'!A1:G12)` and `='Other'!J20` typed on one sheet leave
+  `Other` with a 21 × 11 table, a union's areas count (`=SUM(('Other'!A1:A2,'Other'!A14,'Other'!I2))` makes it
+  15 × 10), and a volatile formula's references do not (`=AREAS(('Other'!A1:A2,'Other'!A30))` adds nothing), in
+  Excel 1.00 and 1.5 alike (`Other Sheet Ranges`, `Other Sheet Union`, `Other Sheet Areas`, each saved with the
+  sheet typed on, `… Typed`, whose own table stays as it was);
+* nothing in a volatile formula (one starting `19 01`, §15.2: INDEX, RAND, NOW, AREAS, ROWS, COLUMNS and Excel
+  1.5's CELL), which Excel recalculates every time rather than through its dependencies: `=D20+NOW()`,
+  `=AREAS(D20)`, `=INDEX(D20:D21,1)` and `=CELL("width",D20)` leave the table as it is, while `=ROW(D20)`,
+  `=ISREF(D20)` and `=D20` in a hidden column grow it (the `Grow` samples, Excel 1.00 and 1.5).
 
 Excel 1.00 saved `Referenced Cells`, whose formulas in A1:A7 are `=D20`, `=SUM(50:51)`, `=SUM(F:G)`,
 `=SUM(B2:B16384)`, `=SUM(B2:IV2)`, `=Far` (a name for `$Z$90`) and `=Other!K99`, with a 91 × 27 table, from a
@@ -493,8 +505,24 @@ file with an 8 × 2 one. A macro sheet's table is not grown (`Referenced Cells M
 8 × 2), and neither is a table in the count form when a formula is typed: in a new sheet, `=Down` in C5 for
 `F25` gives a 25 × 6 count-form table with no margin (`Name Relative Down`). If the grown table would not fit in
 memory, Excel refuses the sheet or the formula: OPEN gives `#VALUE!` for a file with a formula referring to both
-the last row and the last column, and so does FORMULA for a formula referring to `IU16382`
+the last row and the last column (`Open Refused`: the formula list's first part, with `=IV16384`, and any part of it
+holding `=IV16384` or `=$IV$16384`), and so does FORMULA for a formula referring to `IU16382`
 (`Name Relative Off`).
+
+Formatting grows the table too. The format commands (number format, alignment, font style, borders and cell
+protection) first take each range of the selection into the rows and columns in use, then format the cells of each
+range within them and the margin after them. A range of whole columns adds no rows and one of whole rows no columns,
+so formatting whole rows or columns formats the margin's cells of them as well, which is how Excel's files come to
+carry formatting in their margin. Excel 1.00 saved a sheet that used A1:B4 as 5 rows × 4 columns after unlocking a
+blank C4, and as 11 × 6 after unlocking a blank E10 (`Unlocked Cells`).
+
+In Excel 1.00 to 1.04, so does a union or intersection that a macro works out on a worksheet: the table grows to
+take in the areas it gives, by the same rule. `=AREAS((!A1:A2,!E1:E2))` in a macro leaves the active sheet's table
+6 columns wide, and `=AREAS(!A1:C1 !B1:E1)`, whose areas are B1:C1, 4; `=SELECT((!A1,!10:10),!A1)` adds rows to
+row 10 and no columns, and `=SELECT((!A1,!D:D),!A1)` columns to D and no rows. A single range does not count:
+`=SELECT(!C1:C2)` and `=SUM(!A1:H1)` leave the table as it is, as does selecting a range anywhere. A macro's union of
+its own macro sheet's cells does not grow the macro sheet: `=AREAS(($Z$300,$AA$310))` left one 4 × 5 in Excel 1.00
+(`Macro Sheet Union`). Excel 1.5 grows the table for none of these (`Union Growth`, in each release).
 
 ### 6.2 Password hash
 
@@ -579,7 +607,11 @@ descriptors and all but four of its bodies: 5 and 6 are `#,##0 $;-#,##0 $` and `
 currency token after a space and a minus sign for negatives, and 10 and 18 are `d/m/yy` and `d/m/yy h:mm`. The
 currency token shows the System's symbol: `$` under an English System. From 1.01 the format compiler also takes the section separator and the format letters from a table
 of characters, so a translated Excel reads and shows its own
-letters for the same tokens.
+letters for the same tokens: the French 1.01's `STR` 484 is `;#0.%,:/ -+()/\*amjhmsE/"` where its `STR` 485 has
+the English `…ymdhmsE…`, so `a` is its year and `j` its day, and its General is `Standard` (`STR#` 261). Excel 1.00's
+compiler takes as a literal only a separator (space, `(`, `)`, `+`, `,`, `-`, `/`, `:`) and refuses any other
+character outside quotes; Excel 1.01 and later take any character that is not part of a format as a literal (`0 kg`;
+`Text Formats Plain`).
 
 | # | Format | # | Format |
 |--:|--------|--:|--------|
@@ -816,6 +848,10 @@ list, and that number is the index a name token inside an external reference hol
 this document itself (zero-length name, §8) always gets an empty list: a single `0x00`. With no
 external-document table the section is empty.
 
+Excel keeps each list in name order, as section 4, and finds a name in it by that order: given a list out of order,
+Excel 1.5 found some of the names and gave #NAME? for calls to the rest, and the same list sorted worked
+(`Function Macros`). Write each list sorted.
+
 `DB.FORM` has one external document, the active sheet, so section 3 is one list: `08 "DATABASE" 04 "FORM" 00`.
 Its formulas refer to these as `!DATABASE` (index 1) and `!FORM` (index 2).
 
@@ -827,6 +863,14 @@ The defined names, then the data of the array constants their definitions contai
 
 **Names.** A sequence of entries in alphabetical order, ending with a `0x00` byte. A name's 1-based position is
 the index `0x23` tokens use, so Save numbers the names in this order.
+
+A name cannot read as a reference in A1 or R1C1 style (`R2`, `r`, `C3`, `R1C1`): Excel 1.5 refuses one as a name to
+set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one.
+
+A name a macro gives a value (FOR's counter, SET.NAME) holds it as a number constant (§15.2): `1E` for a whole
+number from 0 to 65535 worked out from whole numbers, `1F` otherwise, even when whole: a counter stepped by 0.5
+that ends at 3 is `1F 40 08 00 00 00 00 00 00`, and one that ends at −2 is `1F C0 00 …`, where the text `=3` and
+`=-2` compiles to `1E 00 03` and a negation (`Macro Loops`).
 
 Excel compares names letter by letter, ignoring case and accents: the French 1.01 puts `Critères` before
 `Criteria`. Three letters stand for two or for a plain one, and the rest of Mac OS Roman cannot be in a name
@@ -845,6 +889,12 @@ Excel compares names letter by letter, ignoring case and accents: the French 1.0
 | `Ü` `ú` `ù` `û` `ü` | U |
 | `ÿ` | Y |
 | Every other character from `0x80` up: `ß`, symbols, and the capitals `0xE5`–`0xF4` (`Â`, `Ê`, `Á` …) that later Systems added | Not allowed: `DEFINE.NAME` gives an error |
+
+A name with no definition is saved while a formula or another name's definition uses it; the five built-in names
+(below) always are. One that has been used goes with its last use, the other names renumbered: a name typed in a
+formula and the formula cleared, a name only a deleted definition used, and a name DELETE.NAME left undefined that
+nothing uses are not saved (`Name Removal`, `Name Removal 2`, `Name Removal 3`). An undefined name Excel read from the
+file and nothing has used since is saved as it was (`Orphan` in `Name Removal 2`).
 
 Names that compare equal are one name: defining `aéx` when `aex` exists redefines it and renames it `aéx`, in
 its place (`Name Equivalents`, where `aæx`, as AAEX, comes before `AÄX`, as AAX).
@@ -928,13 +978,20 @@ The cell table (§9) holds integers, TRUE, FALSE and errors itself. Every other 
 text and formulas, one record per cell, in the order of the cell table. A cell's entry gives the offset of
 its record (§9). Records carry no type of their own; the cell type says how to read each one.
 
+The section is Excel's cell heap as it stands, so a sheet changed since it was opened can break that order. A
+record Excel moved, to hold a larger result, lies after the others, and the old copy stays where it was, pointed
+at by no cell; a cell emptied keeps its record there too. Excel 1.5's `Macro Get` macro sheet, saved by the
+macro running in it, holds 117 such bytes after C122: the records of C123 to C125, which it saved as empty cells
+although they had run. A reader goes by each cell's offset; a writer may leave the bytes out.
+
 ### 12.1 Number (type 2)
 
 8 bytes, IEEE double.
 
 Excel never stores an infinity or a NaN: a formula that overflows gives `#NUM!` (`=1E300*1E300`, `Huge
-Constants`). It keeps one it finds in a file and calculates with it as an IEEE double (`=A1+1` of +infinity is
-+infinity; a NaN equals itself), and its decimal conversion reads the exponent field `0x7FF` as a number: General
+Constants`). It keeps one it finds in a file and calculates with it, reading the exponent field `0x7FF` as a number
+([Calculation](Calculation.md): `=A1+1` of +infinity is +infinity, `=A1*1` #NUM!; a NaN equals itself), and its
+decimal conversion reads the exponent field the same way: General
 shows ±infinity as `±1.7976931348623E+308` and a NaN of either sign as `-2.6965397022935E+308`; any other format
 shows a row of `#` (`NaN Cells`, `NaN Wide`).
 
@@ -1038,10 +1095,10 @@ reads as it is and the TABLE command builds:
 | 2 | word | Last row |
 | 4 | byte | First column |
 | 5 | byte | Last column |
-| 6 | 3 bytes | Memory pointer linking the record into one of Excel's table lists, or 0. A table waiting to be calculated goes on a list that the table calculation takes and empties, and removing a table unlinks its record. Open reads the saved value: when it is not 0, Open links the table into a list again. A table saved with a non-zero value in Excel 1.00 was not calculated on Open and was saved back with 0. Write 0, as every saved table has. |
+| 6 | 3 bytes | Memory pointer linking the record into one of Excel's table lists, or 0. A table waiting to be calculated goes on a list that the table calculation takes and empties, and removing a table unlinks its record. Open reads the saved value: when it is not 0, Open links the table into a list again. A table saved with a non-zero value in Excel 1.00 was not calculated on Open and was saved back with 0. Tables saved straight after the TABLE command made them keep the pointers they had (`Tables`: `FF FF 04`, `00 00 0A`, `FE B1 0E`); write 0, as a table saved after Open has. |
 | 9 | byte | Column of the first input cell |
 | 10 | word | Row of the first input cell, with two flags (input word, below) |
-| 12 | word | With bits 5–0 of byte 14, a pointer linking the record into Excel's list of all tables; Open links every table it reads. Left over from memory (`FF FF` in every table seen). |
+| 12 | word | With bits 5–0 of byte 14, a pointer linking the record into Excel's list of all tables; Open links every table it reads. Left over from memory: `FF FF` at the end of the list, which is every table saved after Open, while `Tables`, saved straight after TABLE made four, links each to the one made before (`00 04`, `FE B1`, `FE 71`). |
 | 14 | byte | Input flags and the top of the pointer at offset 12 (below) |
 | 15 | byte | Column of the second input cell |
 | 16 | word | Row of the second input cell, with the same flags as offset 10 |
@@ -1105,7 +1162,7 @@ one that stores the cursor, and the DISPLAY command:
 | Offset | Size | New window | Meaning |
 |-------:|-----:|-----------|---------|
 | 0 | byte | 0 | **Active cell column** |
-| 1 | byte | | Width of the row-heading strip in pixels, capped at 255. Used as the left offset when headings are shown. Excel sets it from the standard font and the widest row number showing: 29 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, 45 in Geneva 10 with row 16384 showing ([Display](Display.md)). |
+| 1 | byte | | Width of the row-heading strip in pixels, capped at 255. Used as the left offset when headings are shown. Excel sets it from the standard font and the digits of the last row number showing, at least three: 29 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9; 37 and 45 in Geneva 10 with four and five digits ([Display](Display.md)). |
 | 2 | byte | 0 | **Active pane** (0–3); it indexes the per-pane bytes at offset 19 |
 | 3 | word | 0 | Top row, upper panes |
 | 5 | word | 0 | Top row, lower panes |
@@ -1117,7 +1174,7 @@ one that stores the cursor, and the DISPLAY command:
 | 14 | byte | cols − 1 | Right column, right panes |
 | 15 | word | cols − 1 | Last column the left panes show whole, its right gridline aside: offset 13, or one less when that column is cut off. Compared against the last-non-hidden-column bound (§6, 0x016) when drawing |
 | 17 | word | cols − 1 | Last column the right panes show whole |
-| 19 | 4 bytes | 0 | One byte per pane, upper left, upper right, lower left and lower right: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in a new window in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9. Scrolling changes it, from 0 in each pane of a newly split window: scrolling the right panes 84 columns of 75 pixels added 4 (6,300 mod 8) to both right panes, and scrolling the lower panes 6,396 rows of 13 pixels (from row 9 to row 6405, by dragging the thumb) added 7 to both lower panes, so the lower right pane has 4 + 7 − 8 = 3. Each scroll subtracts the distance in pixels, modulo 8, but a distance beyond 32,767 pixels counts as 32,767 (`0x7FFF`), so any scroll that long adds 7 ([Display](Display.md)). |
+| 19 | 4 bytes | 0 | One byte per pane, upper left, upper right, lower left and lower right: the pattern phase (0–7). Excel rotates its 8-byte QuickDraw pattern by this many bytes before drawing in the pane, so that patterned drawing stays aligned as the pane scrolls: the gridlines' dots follow it ([Display](Display.md)). Excel 1.00 saves 0 in a new window in Geneva 10, 5 in Geneva 11 and 12, and 3 in New York 10 and Monaco 9, but 0 in a window NEW.WINDOW opens in any of them (`Window Commands` P04, P06). Scrolling changes it, from 0 in each pane of a newly split window: scrolling the right panes 84 columns of 75 pixels added 4 (6,300 mod 8) to both right panes, and scrolling the lower panes 6,396 rows of 13 pixels (from row 9 to row 6405, by dragging the thumb) added 7 to both lower panes, so the lower right pane has 4 + 7 − 8 = 3. Scrolling down subtracts the distance in pixels and scrolling right adds it, modulo 8, but a scroll beyond 32,767 pixels adds 7 whichever way ([Display](Display.md)). |
 | 23 | 3 bytes | | Pointer to the selection list, left over from memory |
 | 26 | byte | 1 on a macro sheet | **Display formulas** |
 | 27 | byte | 1 | **Display gridlines** |
@@ -1126,10 +1183,16 @@ one that stores the cursor, and the DISPLAY command:
 | 32 | byte | | Padding, never initialised or read: left over from memory |
 | 33 | word | 0 | **Index of the active area** within the selection list that follows (the area containing the active cell) |
 | 35 | word | 0 | **Active cell row** |
-| 37 | word | 0 | Vertical pixel position of the horizontal split (between upper and lower panes); 0 = not split |
-| 39 | word | 0 | Horizontal pixel position of the vertical split (between left and right panes); 0 = not split |
+| 37 | word | 0 | Vertical pixel position of the horizontal split (between upper and lower panes); 0 = not split, negative = hidden (below) |
+| 39 | word | 0 | Horizontal pixel position of the vertical split (between left and right panes); 0 = not split, negative = hidden (below) |
 
-"rows" and "cols" are the counts that fit the window when it is created. A window has up to four panes: the
+"rows" and "cols" are the counts the standard window for the sheet holds, the cols counting the column cut off at
+its right ([Calculation](Calculation.md), NEW.WINDOW): 20 and 7 in Geneva 10 on a Mac Plus. A new window's lower
+and right panes keep them, while its upper left pane's are worked out for where the window goes and what it shows,
+so a window placed 12 pixels lower than the standard one shows a row fewer. A row counts as shown when more than its
+top gridline shows. A window behind another has no scroll bars, so the rows and columns saved for it are those it
+shows without them: 21 rows behind and 19 in front for the same window (`Window Commands` N04, `Three Windows`).
+A window has up to four panes: the
 first value of each pair describes the upper (or left) panes, the second the lower (or right) panes. This
 comes from the print code, which builds a temporary window and stores the title rows in offsets 3 and 7, the
 body rows in 5 and 9, and the boundary in 37, and does the same for columns with 11/13, 12/14 and 39.
@@ -1139,7 +1202,9 @@ Dragging a split box splits the window: Excel saves the split two pixels before 
 cuts through, the last the first panes show, so that row or column shows in part on both sides (`Render Split`
 samples: rows 8 and 6 in Geneva 10 and 12, columns C and B). In a window that is not split the second values
 are those it was made with or left over from an earlier split (for example bottom rows 17 and 20 in
-`Expenses`). When formulas are displayed, columns are drawn at double width, which is why the macro sheets
+`Expenses`). A split that leaves the lower or right panes too little room in the window (no more than the split
+bar and scroll bar, 19 pixels) is saved negated: it makes no pane, the second values stay as they were, and it shows
+again when the window grows to fit it (`Split Panes`; [Calculation](Calculation.md), SPLIT). When formulas are displayed, columns are drawn at double width, which is why the macro sheets
 show a right column of 2.
 
 Check against `Worksheet1`: offset 0 is 3 and offset 35 is 4, and its single selection is row 4, column 3.
@@ -1154,7 +1219,7 @@ right 239 and bottom 209.
 | Offset | Size | New window | Meaning |
 |-------:|-----:|-----------|---------|
 | 41 | 80 bytes | 0 | **Rows waiting to be redrawn**, one byte per row on screen. Excel 1.5 marks a row in every window of the document that shows it (native code); the redraw draws the marked rows and clears the marks, and scrolling shifts the bytes with the rows. They are 0 in every sample. |
-| 121 | byte | 0 | **Panes frozen.** FREEZE.PANES toggles it; SPLIT does nothing while it is set. |
+| 121 | byte | 0 | **Panes frozen.** FREEZE.PANES sets and clears it; SPLIT is refused while it is set. While it is set each split lies a pixel above or left of the frozen row's or column's edge and the lower or right panes start a pixel past it, not 4. |
 | 122 | byte | | Not used: never written, so left over from memory |
 | 123 | word | | **Row of the frozen split**: the first row of the lower panes, counting from 0. FREEZE.PANES stores it, and while the panes are frozen scrolling stops there. Left over from memory until the window's panes are first frozen. |
 | 125 | word | | **Column of the frozen split**: the first column of the right panes, counting from 0, stored and used the same way |
@@ -1310,11 +1375,11 @@ not exist.
 | 23 | 7 | Name. In a cell formula all seven bytes are left over from memory (the first three look like a pointer) and the index is in the fix-ups (§12.5). In a name definition the first two bytes are the 1-based name index (§11) and the other five are left over. |
 | 24 | 3 | Cell reference: row word, column byte |
 | 25 | 6 | Area reference: first row word, last row word, first column byte, last column byte |
-| 26 | 4 | Memory area: three bytes left over from memory, then the length in bytes of the subexpression that follows. Wraps a union or intersection of plain cell references; the areas it stands for are in the fix-ups (§12.5, §15.4). At recalculation Excel rewrites a memory token by its result: `26` when the areas were worked out, `27` when the expression gave an error, `28` when there was no memory to hold the list. |
+| 26 | 4 | Memory area: three bytes left over from memory, then the length in bytes of the subexpression that follows. Wraps a union or intersection of plain cell references; the areas it stands for are in the fix-ups (§12.5, §15.4). Recalculation takes the areas from the fix-ups and skips the subexpression: a `26` whose list is empty is a reference to no cells, #VALUE! where a value is needed (`Recalculated`, saved by a build that wrote `26` for `=A1 B1`; the compiler writes `27` with #NULL! for it, `Calc Intersections`). At recalculation Excel rewrites a memory token by its result: `26` when the areas were worked out, `27` when the expression gave an error, `28` when there was no memory to hold the list. |
 | 27, 28 | 4 | Memory error and memory with no memory: forms of `26` that the compiler and recalculation write (§15.4). Operand bytes: 0, the error code (§12.4), a byte left over from memory, then the length as in `26`. The compiler writes `27` in place of a memory area that does not stand for exactly one area when a single value is needed: #NULL! (`00`) for no area, #VALUE! (`0F`) for more than one. Recalculation writes `28` when it cannot get memory for the area list. |
 | 29 | 1 | Memory function: the length in bytes of the subexpression that follows. Wraps a range or union that involves a function result or a name (§15.4). |
 | 2A | 3 | Deleted cell reference. The bytes look like the former row word and column (`2A 00 84 02`); nothing reads them. |
-| 2B | 6 | Deleted area reference |
+| 2B | 6 | Deleted area reference. Deleting the cells keeps the former area's bytes (`2B C0 02 C0 04 02 02`, `Array Editing`); nothing reads them. |
 | 2C | 3 | Cell reference inside a name definition. Relative parts are offsets from the cell the name is used in (§11). |
 | 2D | 6 | Area reference inside a name definition, with offsets as in `2C` |
 | 2E | 1 | Memory function inside a name definition (the definition form of `29`; `INVOICE TEMPLATE`) |
@@ -1339,7 +1404,10 @@ not exist.
 | `08` | Skip | Follows each IF branch and each CHOOSE choice. Data = bytes to skip, minus 1, to reach the end of the IF or CHOOSE token. |
 | `10` | SUM | Replaces the function token of `SUM` with one argument. Data byte is left over from memory. |
 
-All five occur in the samples. A reader that only wants the formula text can ignore every attribute except
+All five occur in the samples. The compiler writes `08` after each IF branch in an array formula too, but Excel
+1.00's recalculation of an array formula whose IF condition is a range or array rewrites those skips to flags `00`
+in place, an attribute that skips nothing, so every branch is worked out; they stay so in the saved file, and the
+IF jump keeps `02` (`Array Formulas`, `Array Formulas 2`). With a single-cell condition they stay `08`. A reader that only wants the formula text can ignore every attribute except
 `10`, which stands for `SUM(…)`.
 
 Tokens `30`–`37` are working forms. While references are being adjusted, a routine adds 13 to tokens `23`–`29`
@@ -1402,8 +1470,8 @@ Function flags:
 
 | Flag | Meaning |
 |-----:|---------|
-| `0x01` | Macro sheets only |
-| `0x02` | Cannot be used in a cell formula: set on SERIES, which belongs in charts, and on the unnamed placeholders 176, 203 and 204. Excel 1.00's FORMULA would not enter `=SERIES("a",R1C1,R1C2,1)` in a macro-sheet cell (`Empty Arguments` sample). |
+| `0x01` | Macro sheets only: the compiler takes the function only in a macro sheet's formulas, so FORMULA of `=DOCUMENTS()` on a worksheet gives #VALUE! (`Uncompilable Text` samples) |
+| `0x02` | Charts only: set on SERIES and on the unnamed placeholders 176, 203 and 204. The compiler takes a function only when this flag matches whether the active document is a chart, so these compile only in a chart's series formulas and no other function compiles there; Excel 1.00's FORMULA would not enter `=SERIES("a",R1C1,R1C2,1)` in a macro-sheet cell (`Empty Arguments` sample). Paste Function leaves them out. |
 | `0x04` | Has a dialog-box form: the compiler accepts `NAME?(…)` only for functions with this flag |
 | `0x08` | Volatile: set on INDEX, RAND, NOW, AREAS, ROWS and COLUMNS; formulas that call these start with `19 01` |
 
@@ -1474,8 +1542,14 @@ The arguments of `IF` and `CHOOSE` follow these rules like any other: `=IF(A1,NO
 can return one, while an IF in the condition gets value class (`If Classes`, Excel 1.00, typed and through
 FORMULA alike; `formulas-1.5`, Excel 1.5). The macro sheets of the 1.00 disk (`COMMANDS`, `DB.FORM`, `REPLACE`,
 `MATRIX`, `CLOCK.MS`) instead have reference class for every function call directly inside IF or CHOOSE,
-`=IF(ISERROR(A2),GOTO(A15))` as `… 21 03 … 21 35 …`. Excel never recompiles a formula when it opens a file, so
-those tokens come from the compiler of an earlier build **(inferred)**; a reader decompiles both the same way.
+`=IF(ISERROR(A2),GOTO(A15))` as `… 21 03 … 21 35 …`. Excel never recompiles a formula when it opens a file, and
+1.00's compiler gives value class there, so those tokens were compiled by another build than the one that saved
+them; a reader decompiles both the same way.
+
+An argument that accepts arrays and nothing else (type `0x40`: MDETERM, MINVERSE and MMULT, Excel 1.5) takes a
+reference in array class wherever it is: Excel 1.5 compiles `=MDETERM(F1:G2)` as `65 … 41 E5` and
+`=INDEX(MINVERSE(F1:G2),1,1)` with the area in array class too, where TRANSPOSE's argument (`0x47`) keeps value
+class (`Matrices Typed 1.5`, typed into Excel).
 
 **Array formulas and name definitions.** In a name definition, operands of operators and arguments that accept
 arrays (type bit `0x40`) take array class where the rules above give value class. In the shared expression of
@@ -1542,7 +1616,9 @@ index         jump       table      choice 1   skip       choice 2   skip       
 
 **Numbers.** Whole numbers 0–65535 are `1E` words; other numbers are `1F` doubles (`=65535` is `1E FF FF`,
 `=65536` a double, `Literals`). A minus sign directly on a number constant is folded into it: `-1` is `1F BF
-F0 00 00 00 00 00 00`, not `1E 00 01 13`. A minus sign on anything else is `13`. Excel 1.00 shows a number
+F0 00 00 00 00 00 00`, not `1E 00 01 13`. A minus sign on anything else is `13`. Excel reads a constant's text to 14 significant digits and drops the
+rest without rounding: `=0.12345678901234567` stores 0.12345678901234 and `=123456789012345678`
+123456789012340000, each the nearest double to those digits (`Typed Numbers`, 75 constants). Excel 1.00 shows a number
 constant as the General format does (§7): at most 14 significant digits, rounded, with a tie at the 14th digit
 rounding down. GET.FORMULA gives `=0.12345678901235` for `=0.12345678901234567`, `=99999999999999` for
 `=99999999999999.5` and `=1.2345678901235E-20` for `=1.2345678901234567E-20`, and SYLK writes the same text. Text with more digits therefore comes back shorter, and entering the shorter text again can give a
@@ -1774,7 +1850,15 @@ charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library ch
 |-------:|---------|
 | 0 | Not used |
 | 1 | Pattern; **0 = line not shown** |
-| 2 | Word: bits 15–12: weight (below) |
+| 2 | Word: weight and flags (below) |
+
+Line format word at offset 2, and the area format's word at offset 2:
+
+| Bits | Meaning |
+|-----:|---------|
+| 15–12 | Weight (below) |
+| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)**. Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear bit 10 of the gridlines they show (§16.10) |
+| 9–0 | Not used |
 
 Line weight:
 
@@ -1788,8 +1872,10 @@ Line weight:
 
 | Offset | Meaning |
 |-------:|---------|
+| 0 | Not used |
 | 1 | Border pattern (0 = none) |
-| 2 | Word: bits 15–12: border weight |
+| 2 | Word: border weight and flags, as the line format's (above) |
+| 4 | Not used |
 | 5 | Background pattern (0 = none) |
 | 6 | Word of flags (below) |
 | 8 | Four words: the box as top, left, height and width, in twips, worked out when the chart is drawn. The chart area's is (0, 0, height, width) of the drawing rectangle (§16.5); the plot area's is relative to it. `PROFIT CHART`'s chart area is (0, 0, 4784, 9075) and its plot area (996, 1336, 2824, 7213). |
@@ -1800,7 +1886,9 @@ Area format word at offset 6:
 |-----:|---------|
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
+| 13–12 | Both set in every area format of a chart New makes; their meaning is **(unknown)** |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
+| 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
 Pattern bytes index Excel's 15 patterns, in the order the Patterns dialogs show them, with 0 meaning
 invisible. "Automatic" is a separate flag where the object supports it. The patterns are 8-byte QuickDraw
@@ -1875,6 +1963,47 @@ automatic text (flags `0x6040`), the point template also showing its value (`0x6
 `05 40 04` at 37–39, and object −1 the same with `60 50` at 8 (`Draw Excel Column`). With both blank, as early
 library charts had them, Excel labels a series or point with the series' name in the System font.
 
+**A new chart.** New makes the same record whatever the range (34 charts, the `New Charts` and `File Commands`
+samples): a column chart with these bytes, in words. The fields worked out when the chart is drawn (the category
+count, the gap above the plot area, the margins, the chart and plot areas' boxes, the axes' tick lengths and positions, and the
+automatic scale's minimum, maximum, units and crossing) stay 0 until Excel draws it; the pointers at 130 and 358 are
+left over from memory, and 360 holds the number of series.
+
+| Offset | Words | Fields |
+|-------:|---|---|
+| 0 | `0400 0001 0000 0000 0000 0032 0000 0000 0000` | Header: automatic series distribution, column chart, cluster spacing 50 |
+| 18 | `0000 0000 0000` | Built for the file |
+| 24 | `0000 0C00 0000 F000 0000 0000 0000 0000` | Chart area: no border, no background |
+| 40 | `3018 0001 00C0 0000 0000 0000 0001 0C04 0000 0C24 0000 0C00` | Category axis |
+| 64 | the same | Value axis |
+| 88 | 20 words of 0, `F800 0000` | Value-axis scale, all automatic |
+| 132 | `0180 0100 0000 0000 0C00 0000 F000 0000 0000 0000 0000 6406 0001 00C0 0001 0C00 0005 F009 0000 0000 0000 0000` | Category-axis options, plot area and legend |
+| 176 | 39 words of 0 | |
+| 254 | `0000 0C00 0000 0C00` | Drop lines and hi-lo lines, not shown |
+| 262 | `0000 0000` | No text objects |
+| 266 | `0005 4004 0000 0000 6040 0001 00C0 0000 0C00 0309 0000 0C00 0000 F000 0000 0000 0000 0000 0005 4004 0000 0000 0000` | Built-in text object −2 |
+| 312 | as at 266 with `6050` for `6040` | Built-in text object −1 |
+| 358 | `0000 0000 0000 0000` | No data-point formats |
+| 366 | `0001 0C00 0000 0000 B000 0000` | Default series format |
+
+Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
+samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
+and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, whose meaning is
+**(unknown)**:
+
+| Offset | 1.00–1.04 | 1.5 | Field |
+|-------:|---|---|---|
+| 23 | `00` | `3F` | Overlay option word, low byte |
+| 28 | `00` | `10` | Chart area format, byte 4 |
+| 30 | `F0` | `E0` | Chart area flags: bit 12 clear |
+| 142 | `00` | `10` | Plot area format, byte 4 |
+| 164 | `00` | `10` | Legend area format, byte 4 |
+| 276 | `00` | `02` | Text object −2, byte 10 |
+| 290 | `00` | `10` | Text object −2's area format, byte 4 |
+| 336 | `00` | `10` | Text object −1's area format, byte 4 |
+
+Excel 1.5 also stores the category count as a word at 4–5 (below).
+
 **Chart header** (18 bytes):
 
 | Offset | Meaning |
@@ -1883,7 +2012,7 @@ library charts had them, Excel labels a series or point with the series' name in
 | 2 | Word: **chart type** (below) |
 | 4 | Byte: the number of categories, the largest point count of the chart's series, worked out when the chart is drawn (12 for `PROFIT CHART` once Excel has drawn it, 0 in overlays). The drawing code divides it by the categories between tick labels to place them. |
 | 5 | Byte: not used. Excel 1.00 to 1.06 never write it (1.06 still stores the category count as a byte at offset 4), so it keeps whatever the file had (0 in a new chart). Excel 1.5 widens the category count to a word over bytes 4–5 (it stores and reads a word), so a chart Excel 1.5 saved last has 0 in byte 4 and the count here: `PROFIT CHART` has 0 and 12. Every main chart in the 1.00 and 1.03 samples that began as `PROFIT CHART` still has that 12; charts made by the library and saved by Excel 1.00 have 0. |
-| 6 | Word: how much narrower the plot became when Excel laid out the axis and tick labels, the width before layout less the width after: 266 for `PROFIT CHART`'s column, line, area and scatter forms, 116 for its bar forms, 300 or 405 for its pie forms. |
+| 6 | Word: how far the plot area's upper edge lies below the room the chart area's border and title leave, in twips, as the chart was last laid out: the room the legend and the tick labels take above the plot area, or 0 when the plot area reaches up to the title. Excel stands the title on it when it draws the chart (docs/Display.md, "Laying out a chart"). 266 for `PROFIT CHART`'s column, line, area and scatter forms, 116 for its bar forms, 300 or 405 for its pie forms. |
 | 8 | Word: % overlap (column/bar). Negative means the "Overlapped" option is on; the magnitude is the percentage. |
 | 10 | Word: % cluster spacing (column/bar) |
 | 12 | Word: angle of the first pie slice, degrees from vertical (0–359) |
@@ -1898,7 +2027,7 @@ Header word 0:
 | 13 | Stacked |
 | 12 | Bars (horizontal) rather than columns |
 | 11 | Vary colours by category |
-| 10 | Overlay only: automatic series distribution |
+| 10 | Automatic series distribution: an overlay's, and set in every chart New makes, where on a main chart it has no known effect |
 | 9–2 | Overlay only: the first series in the overlay chart |
 
 Chart type:
@@ -1921,7 +2050,7 @@ Scatter → 5.
 | 0 | Word: tick marks and tick labels (below) |
 | 2 | Font descriptor for the tick labels |
 | 6 | Word: tick-mark length in twips, worked out when the chart is drawn as the smaller side of the area being laid out divided by 70 |
-| 8 | Word: where the tick labels are drawn, in twips, worked out from the tick-label position when the chart is drawn; 0 when the axis has no tick labels |
+| 8 | Word: where the tick labels are drawn, in twips, worked out from the tick-label position when the chart is drawn; 0 when the axis has no tick labels. A pie chart, which has no axes, keeps here the room its labels took: the category axis's holds what came off each side of the pie, the value axis's what came off above it (docs/Display.md, "Laying out a chart"). |
 | 10 | Word: where the axis line is drawn, in twips, worked out from the crossing settings. In `PROFIT CHART`, whose value axis crosses before the first category, the value axis's is the plot area's left edge. |
 | 12 | **Axis line** format; 0 pattern = axis hidden. Bits 9–2 of its word at +2 hold the saved Macintosh font number. |
 | 16 | **Major gridlines** format. Bits 9–2 of its word at +2 hold the saved font size. |
@@ -2038,7 +2167,7 @@ After the last chart:
 | 8 bytes | Window position and size: the top and left of the window's contents in global (screen) coordinates, then its height and width in pixels. A first window opens at 58, 4; Excel's cascade moves each new one 12 down and 8 right (73, 17; 85, 25 …). |
 | 2 words | The chart's drawing width and height in twips (1/1440 inch): the window's content size less 16 pixels of scroll bar, at 72 pixels to the inch. `CLOCK.CH`'s window is 295 by 243 pixels and these are 5580 and 4540, 279 by 227 pixels. Excel scales the chart's fonts from them. |
 | word | 1 if a page setup follows, else 0 |
-| 62 bytes | First 62 bytes of the Page Setup record (§14). Byte 32 carries the "print row and column headings" flag. |
+| 62 bytes | First 62 bytes of the Page Setup record (§14), with byte 32 replaced by Fit to Page: 1 to print the chart as large as the page allows, 0 to print it at its window's size (Screen Size); docs/Display.md, "Printing a chart". |
 | 58 bytes | Zero |
 | 4 × 8 bytes | Margins as decimal numbers, in the order top, bottom, left, right |
 | 256 bytes | Header: a Pascal string in a fixed 256-byte field |
@@ -2219,8 +2348,8 @@ Each series is:
 | n × 8 bytes, or n strings | First array, `n` = point count: decimal numbers, or `n` Pascal strings for a text series (type 3). A numeric array shorter than `n` is padded with 1, 2, 3 … |
 | n × 8 bytes | Second array, decimal numbers; the strings follow it |
 | Pascal string | Series name |
-| 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). |
-| | Source document: `0x00` if none; otherwise the three bytes `02 1B 06` |
+| 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). A series New makes from a sheet has the series name as the first part and `X` and `Y` as the second (`Sales.X`, `Sales.Y`; `.X` and `.Y` with no name). |
+| Pascal string | Source marker: empty (`00`) in every series of the charts Excel made itself in the samples (`PROFIT CHART`, `BREAK CHART`, the charts New made), with or without a source document. The library's charts have `1B 06` (the bytes `02 1B 06`), which Excel keeps when it saves them; what it means is **(unknown)**. |
 | Pascal string | Name of the source document. Excel 1.x plots only data on a document: a series without one opens and draws in Excel 1.00, but its SERIES formula shows bytes left over from memory as the document name. |
 | Pascal string | Second reference, the values, **as formula text** in R1C1 form without `=` or the document (`R26C7:R37C7` in `PROFIT CHART`, whose document is `BREAKEVEN`). An empty reference gets a short string left over from memory when Excel saves (5 bytes in every chart Excel 1.00 re-saved in the experiments). |
 | Pascal string | First reference, the categories, likewise. Excel shows an empty one held as literal text (header word 14) as just the document name: `=SERIES("S1",Data!,Data!R2C1:R2C3,1)`. |
@@ -2240,7 +2369,7 @@ Microsoft Chart.
 | 8 | 2 words | 60, 60 |
 | 14 † | word | How the first reference is held, and the first array's number format (below) |
 | 16 † | word | The same for the second reference and array |
-| 22 | 2 words | Copied from the series structure |
+| 22 | 2 words | Copied from the series structure: pointers, left over from memory |
 | 26 | 4 × 8 bytes | Four decimal numbers, all 1.0 |
 | 60 † | 2 words | Point count, twice |
 | 64 | 4 bytes | 0, 1, 1, 0 (byte 66 † is used for date series) |
@@ -2268,8 +2397,8 @@ Series words 14 and 16:
 
 | Bits | Meaning |
 |-----:|---------|
-| 15–14 | How the reference is held: 2 literal text, 3 formula |
-| 13–8 | Excel number-format index of the array |
+| 15–14 | How the reference is held: 0 none (word 14 of a series New makes with no categories, the whole word 0), 2 literal text, 3 formula |
+| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ. |
 
 Series type:
 
@@ -2279,8 +2408,22 @@ Series type:
 | 1, 2 | Numbers |
 | 3 | Text categories |
 
-Format class: 2 for General, 1 for formats 1–4, 4 for the currency formats 5–6, 5 for the percent formats 7–8;
-other formats go through a separate mapping. For files from Excel (version bit 3 set) Open takes the format
+New writes type 3 when any category cell holds text and type 1 otherwise, dates included; a series with no
+categories is type 1.
+
+Save gives words 2 and 4 the class and sub-code of the array's number format in word 14 or 16:
+
+| Number format | Class | Sub-code |
+|---|---:|---:|
+| 1 (`0`), 3 (`#,##0`) | 1 | 0 |
+| 2 (`0.00`), 4 (`#,##0.00`) | 1 | 2 |
+| 5 (`$#,##0`) | 4 | 0 |
+| 6 (`$#,##0.00`) | 4 | 2 |
+| 7 (`0%`) | 5 | 0 |
+| 8 (`0.00%`) | 5 | 2 |
+| Any other, General, dates, custom formats and 63 among them | 2 | 0 |
+
+For files from Excel (version bit 3 set) Open takes the format
 indices from words 14 and 16 directly. For older Microsoft Chart files it derives them: the values' format from
 word 4's class and sub-code, and the categories' from word 2's for a number series, General for text categories,
 and for dates from byte 66 (below).
@@ -2312,23 +2455,53 @@ and each series' is the format of its point labels ([Display](Display.md#drawing
 
 ### 16.10 Gallery formats
 
-What each Gallery format sets in Excel 1.03, from the line chart `PROFIT CHART` put through every format by
-the macro commands GALLERY.AREA, GALLERY.BAR, GALLERY.COLUMN, GALLERY.LINE, GALLERY.PIE, GALLERY.SCATTER and
-COMBINATION and saved (samples `Area Drop Lines`, `Area Labels`, `Bar Stacked`, `Combination`, `Line Log
-Scale`, `Pie Exploded`, `Pie Exploded All`, `Pie Percentages` and `Scatter`). Each also resets the axes' tick
-labels to "next to axis" and the scale to automatic.
+What each Gallery format, and COMBINATION, sets in the main chart in Excel 1.00, from a column chart of three
+series put through every format by the macro commands GALLERY.AREA, GALLERY.BAR, GALLERY.COLUMN, GALLERY.LINE,
+GALLERY.PIE, GALLERY.SCATTER and COMBINATION, alone and one after another, and saved (`Chart Commands`, 122
+charts). The 1.03 samples `Area Drop Lines`, `Area Labels`, `Bar Stacked`, `Combination`, `Line Log Scale`, `Pie
+Exploded`, `Pie Exploded All`, `Pie Percentages` and `Scatter` agree. What the macro commands give is in
+[Calculation](Calculation.md), "Chart commands".
 
-| Format | 1 | 2 | 3 | 4 | 5 | 6 |
-|--------|---|---|---|---|---|---|
-| Area | stacked | stacked 100% | stacked, drop lines | stacked, major gridlines on both axes | stacked, data labels | — |
-| Bar, Column | plain | colours vary by category | stacked, overlap 100% | overlap 30% | stacked 100%, overlap 100% | value-axis major gridlines |
-| Line | lines and markers | lines only (marker 0) | markers only (line pattern 0, automatic line off) | value-axis major gridlines | major gridlines on both axes | logarithmic value axis with gridlines |
-| Pie | colours vary by category | patterns: colours do not vary, line pattern 5, area pattern 1 | first slice pulled out 25% | every slice pulled out 20% | data labels | percentage labels |
-| Scatter | markers | automatic line off | major gridlines on both axes | logarithmic value axis with gridlines | — | — |
-| Combination | column chart with a line overlay | the same, with the overlay's value axis crossing at the maximum category | line chart with a line overlay, its value axis crossing likewise | area chart with a column overlay | — | — |
+**What every format resets.** Before it sets its own options, a format resets the main chart: the type and the
+header's bits 14–11 (bar, stacked, 100%, colours vary by category), the overlap (word 8), both axes' major and
+minor gridlines (pattern 0) and tick-label position (next to axis), the drop and hi-lo lines (pattern 0), the
+value-axis scale (all automatic, not logarithmic), the X-axis scale (removed, or a new all-automatic one for a
+scatter chart), the category-axis crossing bit (offset 133, `0x80`, set), the default series format (a new
+chart's, §16.5) and the data-point formats (none). The legend, the fonts, the areas, the axes' lines and the text
+objects stay, and so does an overlay chart, but for COMBINATION. The series word lists follow the new type
+(below).
 
-Bar formats set header bit 12; stacked formats bit 13 and 100% formats bit 14; "colours vary" is bit 11
-(§16.5).
+| Format | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|--------|---|---|---|---|---|---|---|
+| Area | stacked | stacked 100% | stacked, solid drop lines | stacked, solid major gridlines on both axes | stacked, series data labels | — | — |
+| Bar, Column | plain | colours vary by category | stacked, overlap 100% | overlap 30% | stacked 100%, overlap 100% | solid value-axis major gridlines | data-point labels |
+| Line | lines and markers | lines only (automatic marker off) | markers only (line pattern 0, automatic line off) | 50% grey value-axis major gridlines | 50% grey major gridlines on both axes | logarithmic value axis, 50% grey value-axis major and minor gridlines | markers and solid hi-lo lines (line pattern 0, automatic line off) |
+| Pie | colours vary by category | colours do not vary; white lines (automatic line off), solid areas (automatic area off), series data labels | first slice pulled out 25% (a data-point format for point 0) | every slice pulled out 20% (the default series format) | series data labels | data-point labels showing percentages | — |
+| Scatter | markers | automatic line off | solid major gridlines on both axes | logarithmic value axis, solid value-axis major and minor gridlines | logarithmic value and X axes, solid major and minor gridlines on both axes | — | — |
+| Combination | column chart, line overlay | column chart, line overlay whose value axis shows, crossing at the last category | line chart, overlay as in 2 | stacked area chart, column overlay | — | — | — |
+
+The Gallery dialogs show six formats (Area five, Scatter four); Bar, Column and Line format 7 and Scatter format 5
+are reached only by the macro commands. Bar formats set header bit 12, stacked formats bit 13 and 100% formats bit
+14; "colours vary" is bit 11 (§16.5). Series and data-point labels are bits 11 and 10 of the point-format record's
+flags, percentages bit 9 (§16.8); "solid" is pattern 1 and "50% grey" pattern 3 (§16.4).
+
+Every area format, and line formats 1–6, clear the crossing bit at 133; line format 7 sets it.
+
+Excel 1.03, 1.04 and 1.5 make the same changes (`Chart Commands` in each release), from their own new chart (§16.5),
+but for two in 1.5: Line format 6 also shows the category axis's major gridlines in 50% grey, and Line formats 4–6
+and Scatter formats 4 and 5 clear bit 10 of the word of each gridline they show (§16.4), which a later format's reset
+leaves clear. Bit 12 of the plot area's flags (offset 144) is also clear in 1.5's saves of a pie chart with no
+overlay, and set in a main chart with an overlay; what clears and sets it is **(unknown)** (§18).
+
+**COMBINATION** resets the main chart as above, gives it the format's type, and replaces any overlay with a new
+one: a new chart's record (§16.5) of the format's overlay type with both axes' lines at pattern 0 and the four
+overlay option flags set. Format 2 and 3's overlay shows its value axis (line pattern 1) and crosses at the last
+category (offset 133, bit `0x40`).
+
+**Which series each chart plots.** A new overlay plots the later half of the series: its first series (the series
+word list's first word) is (n + 1) ÷ 2 + 1 of n, rounding down, and the main chart plots those before it. A pie
+plots only its first series; with a pie main chart, the overlay plots every series after the first. Changing the
+main chart's type (a Gallery format or MAIN.CHART.TYPE) rebuilds both lists from the overlay's first series.
 
 ---
 
@@ -2412,6 +2585,9 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 None of these affects reading the samples or writing valid files.
 
+* What clears and sets bit 12 of the plot area's flags in Excel 1.5 (§16.10): it is clear in every chart saved as a
+  lone pie or as a pie overlay, or that had been a lone pie, and set in every main chart with an overlay; Gallery
+  formats do not reset it.
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
 
 ---

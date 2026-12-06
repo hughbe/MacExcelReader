@@ -591,11 +591,15 @@ sealed class DumpCommand : Command<FileSettings>
         settingsTable.AddRow("Defined names with a definition", state.DefinedNameCount.ToString(CultureInfo.InvariantCulture));
         settingsTable.AddRow("Protected", $"{Program.YesNo(state.IsProtected)}, password hash 0x{state.PasswordHash:X4}");
         settingsTable.AddRow("Standard font", $"font {state.StandardFont}, {state.StandardFontSize} pt");
+        settingsTable.AddRow("Cached font metrics", $"ascent {state.CachedAscent}, line {state.CachedLineHeight}, row {state.CachedRowHeight}, "
+            + $"0 {state.DigitWidth} (bold {state.BoldDigitWidth}), widest {state.MaxCharacterWidth}");
         settingsTable.AddRow("Last non-hidden column", state.LastVisibleColumn.ToString(CultureInfo.InvariantCulture));
         var widths = Enumerable.Range(0, ExcelCellGrid.MaxColumns)
             .Where(c => state.GetColumnWidth(c) != 75)
             .Select(c => $"{ExcelCellAddress.ColumnName(c)}={state.GetColumnWidth(c)}");
         settingsTable.AddRow("Column widths", "75 except " + (string.Join(", ", widths) is { Length: > 0 } w ? w : "(none)"));
+        settingsTable.AddRow("Cached print area", !state.HasPrintArea ? "none" : state.PrintAreaIsOneRange ? $"one range, {state.PrintAreaRange}" : "several ranges");
+        settingsTable.AddRow("Cached print titles", $"{state.PrintTitleRowCount} rows, columns {state.PrintTitleColumnsWidth} pixels wide");
         AnsiConsole.Write(settingsTable);
 
         if (document.HasExternalDocumentTable && document.ExternalDocuments.Count == 0)
@@ -651,6 +655,9 @@ sealed class DumpCommand : Command<FileSettings>
             table.AddRow("Printer message", Program.Escape(print.PrinterMessage ?? "(none)"));
             table.AddRow("Margins (inches)", string.Create(CultureInfo.InvariantCulture, $"left {print.LeftMargin}, right {print.RightMargin}, top {print.TopMargin}, bottom {print.BottomMargin}"));
             table.AddRow("Print headings / gridlines", $"{Program.YesNo(print.PrintHeadings)} / {Program.YesNo(print.PrintGridlines)}");
+            var (top, left, bottom, right) = print.PrintableArea;
+            table.AddRow("Printable area", $"top {top}, left {left}, bottom {bottom}, right {right}");
+            table.AddRow("TTY settings", $"left margin {print.TtyLeftMargin}, width {print.TtyPrintWidth}, top margin {print.TtyTopMargin}, length {print.TtyPrintLength}");
             AnsiConsole.Write(table);
         }
         else
@@ -717,7 +724,8 @@ sealed class ChartCommand : Command<ChartSettings>
 
     internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
-        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {Program.YesNo(document.PageSetup is not null)}");
+        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, bottom {setup.BottomMargin}, left {setup.LeftMargin}, right {setup.RightMargin})" : "no")}");
+        AnsiConsole.MarkupLine($"[bold]Window[/] top {document.WindowTop}, left {document.WindowLeft}, height {document.WindowHeight}, width {document.WindowWidth}; drawing {document.ChartWidth} × {document.ChartHeight} twips");
         foreach (var chart in document.Charts)
         {
             var table = new Table().Title($"[bold]{(chart == document.MainChart ? "Main" : "Overlay")} chart[/]").AddColumn("Field").AddColumn("Value");
@@ -751,7 +759,7 @@ sealed class ChartCommand : Command<ChartSettings>
             }
 
             var (top, left) = chart.DrawingMargins;
-            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, narrowed by {chart.PlotNarrowing}; tick length {chart.ValueAxis.TickLength}");
+            table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, {chart.GapAbovePlot} below the title; tick length {chart.ValueAxis.TickLength}");
             if (fonts is not null && chart.Type != ChartType.Pie)
             {
                 // The label boxes Excel lays out and how many labels it reckons fit (37.09, 37.0a; docs/Display.md).
@@ -1092,9 +1100,9 @@ sealed class WorkspaceCommand : Command<FileSettings>
             : $"{workspace.PreferredChartFormat.Length:N0} bytes; "
               + string.Join(", ", workspace.PreferredChartOffsets.Zip(workspace.PreferredChartTypes, (o, t) => (o, t))
                   .Select((c, i) => $"{(i == 0 ? "main" : "overlay")} {c.t} chart at offset {c.o}")));
-        string[] bauds = ["300", "600", "1200", "2400", "4800", "9600"];
-        summary.AddRow("Printer setup", workspace.PrinterType == 0 ? "Macintosh"
-            : $"TTY, {(workspace.PrinterPort == 0 ? "printer" : "modem")} port, {(workspace.PrinterBaud < bauds.Length ? bauds[workspace.PrinterBaud] : workspace.PrinterBaud.ToString(CultureInfo.InvariantCulture))} baud");
+        var printer = workspace.Printer;
+        summary.AddRow("Printer setup", printer.Type == ExcelPrinterType.Macintosh ? "Macintosh"
+            : $"TTY, {printer.Port.ToString().ToLowerInvariant()} port, {(Enum.IsDefined(printer.BaudRate) ? printer.BaudRate.ToString()[4..] : ((int)printer.BaudRate).ToString(CultureInfo.InvariantCulture))} baud");
         AnsiConsole.Write(summary);
 
         var windows = new Table().Title("[bold]Windows, front to back[/]").AddColumn("Kind").AddColumn("Document").AddColumn("Folder").AddColumn("Directory").AddColumn("Rectangle").AddColumn("Active cell");

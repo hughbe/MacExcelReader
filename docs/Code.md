@@ -39,6 +39,7 @@ The tables the spec reads from Excel's global data, as offsets into `PCOD` 0:
 |-------|------|------|------|-----|------|
 | Operator characters (pairs tokens with `+ - = > ^ / * & : < , < < >`) | `0xCFD` | `0xCD5` | `0xCE9` | | §15.1 |
 | Function table (10-byte entries) | `0x1B8C` | | `0x1512` | `0x1C92` | §15.3 |
+| Function numbers, internal against file (279 pairs of words, sorted by internal number) | | | | `0x12C8` | §2.2 |
 | Function names (Pascal strings; COUNT at `0x00B`, TRUE at 0) | `0x14FA` | `STR#` 257 | `STR#` 257, read into `g0812` | | §15.3 |
 | Fill and line patterns (8 bytes each) | `0x254C` | | | | §16.4 |
 
@@ -101,9 +102,17 @@ release is given.
 * `3f.04`: …FFFF Head of the list of all tables
 * `1d.06`: …0x03C word Used when a table is unlinked
 * `17.16`, `23.01`: …Pointer used by the print-title and print code
+* `51.39`: …Cached: 1 if `Print_Area` refers to cells
+* `51.37`: …the sum of the widths of `Print_Titles`'s whole columns
+* `51.39`: …Cached: 1 if the print area is one range
+* `51.38`, `51.39`: …are all derived from the `Print_Area` and `Print_Titles` names
 * `10.0b`: …the file's values until then (only New clears them
 * `46.06`: …into a scratch buffer and drops them
 * `09.1c`: …It also recomputes the font metrics at 0x248–0x254
+* `09.1c` in 1.00: …but at least (the screen's width + 2) ÷ 64
+* `09.1c` in 1.00: …The width is QuickDraw's `widMax` for the font in bold italic
+* `07.1a` in 1.00: …Changing the standard font rescales every width
+* `07.1e` in 1.00: …COLUMN.WIDTH(*w*) stores *w* × the width of `0`
 
 **6.1 Grid dimensions**
 
@@ -165,10 +174,17 @@ release is given.
 **13. Section 6 — windows**
 
 * `18.01`: …and scrolling shifts the bytes with the rows
-* `18.01` in 1.00: …Each scroll subtracts the distance in pixels, modulo 8, but a distance beyond 32,767 pixels counts as 32,767
+* `18.01` in 1.00: …Scrolling down subtracts the distance in pixels and scrolling right adds it, modulo 8, but a scroll beyond 32,767 pixels adds 7
+* `18.00` in 1.00: …the digits of the last row number showing, at least three
 * `22.02`: …every window of the document that shows it
+* `17.0a` in 1.00, `0f.10` in 1.5: …is saved negated: it makes no pane
+* `09.02` in 1.5: …the lower or right panes start a pixel past it, not 4
+* `0f.47` in 1.5: …SPLIT is refused while it is set
 * `0f.40`: …lower panes, counting from 0. FREEZE.PANES stores it
 * `18.01`: …while the panes are frozen scrolling stops there
+* `17.16` in 1.00: …"rows" and "cols" are the counts the standard window for the sheet holds
+* `17.0c` in 1.00: …while its upper left pane's are worked out for where the window goes
+* `17.16` in 1.00: …but 0 in a window NEW.WINDOW opens in any of them
 
 **14. Section 7 — page breaks and print settings**
 
@@ -188,6 +204,10 @@ release is given.
 
 * `22.07`, `4a.05` in 1.03: …numbering (PROTECT.DOCUMENT is 24.07 and TABLE 4b.05 in 1.00
 * `11.00` in 1.00: …accepts NAME?(…) only for functions with this flag
+* `11.00` (`03f6`) in 1.00: …this flag matches whether the active document is a chart (`g250a`, set by `1c.01` and
+  `21.09` from the document type)
+* `2b.05` in 1.00: …Paste Function leaves them out (its list skips entries with flag `0x02`, and macro-only ones
+  outside a macro sheet)
 
 **15.4 How Excel compiles formula text**
 
@@ -222,18 +242,22 @@ release is given.
 * `37.2b`: …the categories between tick labels to place them
 * `37.13` in 1.00: …series, worked out when the chart is drawn
 * `0f.05` in 1.00: …whatever the file had (0 in a new chart
-* `37.03` in 1.00: …the width before layout less the width after
+* `37.03` in 1.00: …the room the chart area's border and title leave, in twips
+* `33.05`, `33.07` in 1.00: …Excel stands the title on it when it draws the chart
 * `37.03` in 1.00: …drawing size (§16.6) when it draws the chart
 * `36.02`: …only then does a click find the legend
 * `30.1b` in 1.00: …LEGEND and Chart > Add Legend set it
 * `37.03` in 1.00: …the area being laid out divided by 70
 * `37.3e` in 1.00: …0 when the axis has no tick labels
+* `56.09` in 1.00: …what came off above it
 * `37.02`, `37.22`: …in twips, worked out from the crossing settings
+* `0f.05` in 1.00: …New makes the same record whatever the range
 
 **16.6 Chart-set header and trailer**
 
 * `30.0f` in 1.00: …scroll bar, at 72 pixels to the inch
 * `31.00`: …pixels. Excel scales the chart's fonts from them
+* `30.22`, `51.16` in 1.00: …with byte 32 replaced by Fit to Page
 
 **16.7 Text objects**
 
@@ -254,6 +278,9 @@ release is given.
 
 **16.9 Series records**
 
+* `34.00` in 1.00: …`X` and `Y` as the second (`Sales.X`, `Sales.Y`
+* `34.00` in 1.00: …New gives the format its cells share, a blank cell counting as General, or 63
+* `5d.0e` in 1.00: …Save gives words 2 and 4 the class and sub-code of the array's number format
 * `5e.15` in 1.00: …takes the format indices from words 14 and 16 when the version has bit 3, otherwise derives them
 * `5e.16` in 1.00: …format class and sub-code to an Excel format
 * `37.35` in 1.00: …the first series' values format, which the value axis's labels take

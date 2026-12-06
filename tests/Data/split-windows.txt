@@ -1,0 +1,42 @@
+# GET.WINDOW 13 to 19 of split windows, run by Excel 1.5 (the Split Windows folder). Driver opened PM, then PW1, PW2 and
+# PW3, each with =SPLIT(3,6), =SPLIT(0,6) or =SPLIT(3,0) then =RUN("'PM saved'!GoN"); GoN fills its array formulas,
+# one value for each pane, and saves PM. The macro sheet:
+external !
+name Go1 =$B$4 command a
+name Go2 =$B$15 command b
+name Go3 =$B$26 command c
+## Macros
+{=GET.WINDOW(13)} 1x4
+{=GET.WINDOW(14)} 1x4
+{=GET.WINDOW(15)} 1x4
+{=GET.WINDOW(16)} 1x4
+=GET.WINDOW(17)
+=GET.WINDOW(18)
+=GET.WINDOW(19)
+=ACTIVATE("PM saved")
+=SAVE()
+=ACTIVATE("PW1")
+=RETURN()
+{=GET.WINDOW(13)} 1x4
+{=GET.WINDOW(14)} 1x4
+{=GET.WINDOW(15)} 1x4
+{=GET.WINDOW(16)} 1x4
+=GET.WINDOW(17)
+=GET.WINDOW(18)
+=GET.WINDOW(19)
+=ACTIVATE("PM saved")
+=SAVE()
+=ACTIVATE("PW2")
+=RETURN()
+{=GET.WINDOW(13)} 1x4
+{=GET.WINDOW(14)} 1x4
+{=GET.WINDOW(15)} 1x4
+{=GET.WINDOW(16)} 1x4
+=GET.WINDOW(17)
+=GET.WINDOW(18)
+=GET.WINDOW(19)
+=ACTIVATE("PM saved")
+=SAVE()
+=ACTIVATE("PW3")
+=RETURN()
+# PW1 to PW3 hold 4 in E1.

@@ -1,0 +1,23 @@
+# Names defined, used and deleted on Constant Cells, as Excel 1.00's and 1.5's Driver ran them (`Name Removal`), in order: the command, what 1.00 gave and what 1.5 gave.
+=SELECT(!$H$30)	TRUE	TRUE
+=DEFINE.NAME("Database",!$A$1:$B$3)	TRUE	TRUE
+=DELETE.NAME("Database")	TRUE	TRUE
+=DELETE.NAME("Print_Titles")	TRUE	TRUE
+=DELETE.NAME("Recorder")	TRUE	TRUE
+=DEFINE.NAME("Used",2)	TRUE	TRUE
+=FORMULA("=Used*3")	TRUE	TRUE
+=DELETE.NAME("Used")	TRUE	TRUE
+=FORMULA("")	TRUE	TRUE
+=DEFINE.NAME("Kept",4)	TRUE	TRUE
+=SELECT(!$H$31)	TRUE	TRUE
+=FORMULA("=Kept+1")	TRUE	TRUE
+=DELETE.NAME("Kept")	TRUE	TRUE
+=DEFINE.NAME("Inner",5)	TRUE	TRUE
+=DEFINE.NAME("Outer","=Inner*2")	TRUE	TRUE
+=DELETE.NAME("Inner")	TRUE	TRUE
+=DEFINE.NAME("Zed",6)	TRUE	TRUE
+=DELETE.NAME("Zed")	TRUE	TRUE
+=SELECT(!$H$32)	TRUE	TRUE
+=FORMULA("=Zed")	TRUE	TRUE
+=SELECT(!$H$30)	TRUE	TRUE
+=SAVE.AS("Test:DN1")	TRUE	TRUE

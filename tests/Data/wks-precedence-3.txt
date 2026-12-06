@@ -1,0 +1,19 @@
+# WKS precedence 3: the precedence of a folded operand, against each operator left at the function's start.
+=A1*A2*-A3
+=FV(A1,A2,-A3)
+=A1*A2*A3
+=FV(A1,A2,-A3)
+=A1+A2+A3
+=FV(A1,A2,-A3)
+=A1*A2=A3
+=FV(A1,A2,-A3)
+=A1*NOT(A2*A3)
+=FV(A1,A2,-A3)
+=AND(A1*A2,A3)
+=FV(A1,A2,-A3)
+=A1*A2^A3^A4
+=FV(A1,A2,-A3)
+=AND(A1,A2,A3,B1=-B2)
+=AND(A1,A2,A3,A4,B1=-B2)
+=OR(A1=1,A2,A3,B1=-B2)
+=AND(A1,A2,A3,B1=-B2)^2

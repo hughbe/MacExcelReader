@@ -196,9 +196,15 @@ public sealed class ExcelFormula
     /// The Excel release whose functions and encoding to use. Excel 1.00–1.03 (the default) produce formulas every
     /// Excel 1.x can read; Excel 1.5 adds functions and encodes a few things differently (spec §15.4).
     /// </param>
+    /// <param name="addExternalDocuments">
+    /// Whether another document, or a name in one, that the document's <see cref="ExcelDocument.ExternalDocuments"/>
+    /// lacks is added to it, as Excel adds it when a formula naming it is entered, rather than refused. Nothing is added
+    /// when the text is not a valid formula.
+    /// </param>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
-        => ExcelFormulaParser.Parse(text, document, version);
+    public static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
+        bool addExternalDocuments = false)
+        => ExcelFormulaParser.Parse(text, document, version, addExternalDocuments);
 
     /// <summary>
     /// Compiles the text of an array formula, without its braces, into the expression its cells share (spec §12.6),
@@ -355,6 +361,85 @@ public sealed class ExcelFormula
     public ReadOnlySpan<byte> SharedFixups
         => SharedExpression.IsEmpty ? default : Fixups.Slice(13 + Fixups[12]);
 
+    /// <summary>
+    /// Gets the formula as its cell shows it when the window shows formulas (docs/Display.md, "Formulas shown"), and as
+    /// the text export then writes it: in the document's reference style, R1C1 references relative to
+    /// <paramref name="cell"/> (<c>=RC[-1]+1</c>). Every cell of an array formula shows the array's formula, relative
+    /// to its first cell, and every cell of a table <c>=TABLE(row,column)</c>, its inputs as <c>X1</c> or <c>R1C24</c>;
+    /// neither has braces.
+    /// </summary>
+    /// <param name="document">The document the formula is on, for its names and reference style.</param>
+    /// <param name="cell">The formula's cell.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return ToDisplayText(document, cell, document.State.ReferenceStyle);
+    }
+
+    /// <summary>
+    /// Gets the formula as <see cref="ToDisplayText(ExcelDocument, ExcelCellAddress)"/> does, in the reference style
+    /// given: GET.FORMULA gives R1C1 text and Excel 1.5's GET.CELL(6) the document's style, array formulas and tables
+    /// included (<c>=R1C2:R3C2*2</c> in every cell of an array, <c>=TABLE(,R1C7)</c>; <c>Formula Gaps</c>).
+    /// </summary>
+    /// <param name="document">The document the formula is on, for its names.</param>
+    /// <param name="cell">The formula's cell.</param>
+    /// <param name="style">The reference style to write.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell, ExcelReferenceStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        bool r1c1 = style == ExcelReferenceStyle.R1C1;
+        var expression = Expression;
+        var fixups = Fixups;
+        if (IsArrayFormula || IsTable)
+        {
+            if (SharedAnchor is not { } anchor
+                || (IsSharedAnchor ? this : document.Cells.Find(anchor.Row, anchor.Column)?.Formula) is not { IsSharedAnchor: true } shared)
+            {
+                return IsTable ? TablePlaceholder : ArrayFormulaPlaceholder;
+            }
+
+            if (IsTable)
+            {
+                return shared.TableInputs is { } inputs
+                    ? $"=TABLE({Input(inputs.RowInput, shared.RowInputDeleted)},{Input(inputs.ColumnInput, shared.ColumnInputDeleted)})"
+                    : TablePlaceholder;
+            }
+
+            if (shared.Fixups.Length < 13 || shared.Fixups.Length < 13 + shared.Fixups[12])
+            {
+                return ArrayFormulaPlaceholder;
+            }
+
+            // The shared record: a header whose last byte is the expression's length, the expression, its fix-ups.
+            expression = shared.Fixups.Slice(13, shared.Fixups[12]);
+            fixups = shared.Fixups[(13 + expression.Length)..];
+            cell = anchor;
+        }
+
+        if (!r1c1)
+        {
+            return FormulaDecompiler.Decompile(expression, fixups, document, "=", string.Empty);
+        }
+
+        var text = new TextBuffer(stackalloc char[256]);
+        try
+        {
+            text.Append('=');
+            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, document, cell, plusSign: false);
+            return text.ToString();
+        }
+        finally
+        {
+            text.Dispose();
+        }
+
+        string Input(ExcelCellAddress? input, bool deleted)
+            => deleted ? ExcelError.Reference.ToText()
+                : input is not { } address ? string.Empty
+                : r1c1 ? $"R{address.Row + 1}C{address.Column + 1}"
+                : address.ToString()!;
+    }
+
     private static string Absolute(ExcelCellAddress? address)
     {
         if (address is null)
@@ -483,6 +568,9 @@ public sealed class ExcelFormula
     // Renumbers the name tokens after the document's names are reordered (map[old] = new, 1-based).
     internal void RemapNames(ReadOnlySpan<ushort> map)
         => FormulaTokens.RemapNames(Expression, Writable[_fixupsOffset..], map, definition: false);
+
+    // Marks used[index] for each name (1-based) a name token refers to.
+    internal void MarkNames(Span<bool> used) => FormulaTokens.RemapNames(Expression, Fixups.ToArray(), default, definition: false, used);
 
     internal void Write(BigEndianWriter writer, int row, int column)
     {

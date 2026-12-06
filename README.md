@@ -46,7 +46,13 @@ The library targets .NET 9 and has no dependencies.
   itself would store, and defined names are kept in the order Excel searches them.
 - **Charts.** Type and options, axes and scales, legend, titles, data labels, free text and arrows, point
   formats, overlay charts and the series data, in Microsoft Chart's 8-byte decimal numbers. Automatic axis
-  scales are worked out as Excel 1.00 draws them, to the bit.
+  scales are worked out as Excel 1.00 draws them, to the bit. `ChartDocument.CreateFromRange` charts a range of a
+  sheet as Excel 1.00's New does: its series, names, categories, values and formats. `ChartPrinting` gives how
+  Excel 1.00 prints a chart: the rectangle of the page it fills, the sizes its fonts print at, and the layout it
+  prints with and the one COPY.CHART(2) leaves behind. `ChartRenderer.GetPrintedPicture` records the chart as the
+  QuickDraw picture COPY.CHART(2) copies, byte for byte as Excel's, pies, areas and markers included, and
+  `GetPrintedPage` the page it prints; `UpdateLayout` writes back what drawing a chart leaves, which gives back all
+  406 charts Excel 1.00 saved, pies and overlays among them, byte for byte.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
@@ -64,6 +70,9 @@ The library targets .NET 9 and has no dependencies.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
+- **Text and WKS export.** `ExportText` and `ExportWks` write a sheet as Excel 1.00's or 1.5's Save As writes text
+  and Lotus 1-2-3 WKS, byte for byte, formulas translated into Lotus's (checked against Excel's exports of every
+  1.00 and 1.5 function, operator and format).
 - **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 
@@ -143,6 +152,8 @@ The [usage guide](https://github.com/hughbe/MacExcelReader/blob/main/docs/Usage.
 | [Format specification](https://github.com/hughbe/MacExcelReader/blob/main/docs/Spec.md) | The file format, byte by byte, with the code of each Excel release it comes from |
 | [How Excel 1.x displays a sheet](https://github.com/hughbe/MacExcelReader/blob/main/docs/Display.md) | How Excel formats values, fits them into cells and draws the window, pixel by pixel |
 | [How Excel 1.x exports SYLK](https://github.com/hughbe/MacExcelReader/blob/main/docs/Sylk.md) | What Excel's Save As writes for the SYLK type, byte for byte |
+| [How Excel 1.x exports text](https://github.com/hughbe/MacExcelReader/blob/main/docs/Text.md) | What Excel's Save As writes for the Text type, byte for byte |
+| [How Excel 1.x exports WKS](https://github.com/hughbe/MacExcelReader/blob/main/docs/Wks.md) | What Excel's Save As writes for the WKS (Lotus 1-2-3) type: records, formats and formula translation |
 | [Testing in a real Excel](https://github.com/hughbe/MacExcelReader/blob/main/docs/Testing.md) | The harness that runs files in Excel, headless under MAME or by hand in Mini vMac, and every experiment's results |
 | [Excel bugs and quirks](https://github.com/hughbe/MacExcelReader/blob/main/docs/ExcelBugs.md) | Excel's own bugs and oddities found along the way |
 | [Excel 1.x and BIFF2](https://github.com/hughbe/MacExcelReader/blob/main/docs/Biff2.md) | How the format differs from BIFF2, Excel 2.x's format |
@@ -227,8 +238,14 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 
 ## Limitations
 
-- **No calculation.** A new formula's cached value is whatever you set with `SetResult`, and Excel keeps it
-  until something the formula depends on changes. Set
+- **Calculation is partial.** `ExcelCalculator` works out formulas as Excel 1.x does: of the formulas Excel
+  calculated in the samples, 15,864 of 15,894 come out bit for bit, 7,056 random ones among them, and the other 30
+  are Excel's own bugs (lookups that read memory, a byte TEXT leaves on the stack, PPMT, SORT) but one. It works out every function of Excel 1.00 and 1.5, array formula, table, link to
+  another document and function macro (RAND from Excel's own generator, NOW from a clock you can set, linked
+  documents from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
+  DEFINE.NAME, the editing and formatting commands, FONT, COLUMN.WIDTH, PASTE.SPECIAL, DATA.SERIES, CREATE.NAMES, SORT, TABLE, FORMULA.GOTO,
+  FORMULA.FIND, the database, file, window and print commands (PRINT handing the host the pages Excel prints, a chart's included), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
+  1.5's loops, GET.CELL, GET.DOCUMENT, REFTEXT, TEXTREF, INDIRECT and DIALOG.BOX, answered by the host as INPUT and ALERT are), and the differences are listed in `tests/Data/calc-differences.txt`. Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.
 - **Formulas from pre-release builds.** Of the 1,282 formulas in Microsoft's samples, 1,243 recompile to the

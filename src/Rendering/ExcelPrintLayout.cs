@@ -12,9 +12,6 @@ namespace MacExcelReader.Rendering;
 /// </summary>
 internal sealed class ExcelPrintLayout
 {
-    // Page Setup's defaults for a document with no print record.
-    private const string DefaultHeader = "&f", DefaultFooter = "Page &p";
-
     private readonly ExcelDocument _document;
     private readonly ExcelWindow _window;
     private readonly byte[] _printRecord;
@@ -29,6 +26,7 @@ internal sealed class ExcelPrintLayout
     private readonly (int First, int Last)? _titleRows, _titleColumns;
 
     private readonly ExcelVersion _version;
+    private readonly PrintHeaderFooter _headerFooter;
 
     public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100)
     {
@@ -40,13 +38,13 @@ internal sealed class ExcelPrintLayout
         }
 
         _window = document.Windows[window];
-        var setup = document.PrintSetup;
-        _printRecord = setup is null ? ExcelPrintPreview.DefaultPrintRecord.ToArray() : setup.PrintRecord.ToArray();
-        double left = setup?.LeftMargin ?? 0.75, right = setup?.RightMargin ?? 0.75, top = setup?.TopMargin ?? 1, bottom = setup?.BottomMargin ?? 1;
-        _header = setup is null ? DefaultHeader : setup.Header;
-        _footer = setup is null ? DefaultFooter : setup.Footer;
-        _headings = setup?.PrintHeadings ?? true;
-        _gridlines = setup?.PrintGridlines ?? true;
+        var setup = document.PrintSetup ?? ExcelPrintSetup.CreateDefault();
+        _printRecord = setup.PrintRecord.ToArray();
+        double left = setup.LeftMargin, right = setup.RightMargin, top = setup.TopMargin, bottom = setup.BottomMargin;
+        _header = setup.Header;
+        _footer = setup.Footer;
+        _headings = setup.PrintHeadings;
+        _gridlines = setup.PrintGridlines;
         _formulas = _window.DisplayFormulas;
 
         var state = document.State;
@@ -55,90 +53,24 @@ internal sealed class ExcelPrintLayout
         _descent = _font?.Descent ?? Math.Max(0, _rowHeight - 1 - _ascent);
         _headingWidth = _headings ? _window.RowHeadingWidth : 0;
 
-        Page = new QdRect(Word(8), Word(10), Word(12), Word(14));
-        Paper = new QdRect(Word(16), Word(18), Word(20), Word(22));
-
-        // The paper's resolution, from its size in 1/120 inch (prStl's iPageV and iPageH, swapped unless wDev's bit 1
-        // is set): the margins are converted at it (51.3d).
-        int pageV = Word(26), pageH = Word(28);
-        if ((Word(24) & 2) == 0)
-        {
-            (pageV, pageH) = (pageH, pageV);
-        }
-
-        int hRes = pageH == 0 ? Word(6) : Paper.Width * 120 / pageH;
-        int vRes = pageV == 0 ? Word(4) : Paper.Height * 120 / pageV;
-
-        // The printable rectangle: the paper less the margins, within the page (51.3d, 51.14).
-        Printable = new QdRect(Paper.Top + Margin(top, vRes), Paper.Left + Margin(left, hRes),
-            Paper.Bottom - Margin(bottom, vRes), Paper.Right - Margin(right, hRes)).Intersect(Page);
+        (Page, Paper, int hRes, int vRes) = Geometry(_printRecord);
+        Printable = PrintableRect(_printRecord, left, right, top, bottom);
 
         // The header and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page.
         HeaderArea = Paper.Inset(hRes * 3 / 4, vRes / 2).Intersect(Page);
+        _headerFooter = new PrintHeaderFooter(HeaderArea, _ascent, _descent, state.StandardFontSize, TextWidth);
 
-        foreach (var name in document.Names)
+        _areas.AddRange(PrintNames.PrintAreaRanges(document) ?? []);
+        foreach (var range in PrintNames.PrintTitleRanges(document) ?? [])
         {
-            if (name.Definition.IsEmpty)
+            if (PrintNames.IsWholeRows(range))
             {
-                continue;
+                _titleRows = (range.FirstRow, range.LastRow);
             }
-
-            if (string.Equals(name.Name, "Print_Area", StringComparison.OrdinalIgnoreCase))
+            else if (PrintNames.IsWholeColumns(range))
             {
-                _areas.AddRange(Ranges(name.GetDefinitionText(document)));
+                _titleColumns = (range.FirstColumn, range.LastColumn);
             }
-            else if (string.Equals(name.Name, "Print_Titles", StringComparison.OrdinalIgnoreCase))
-            {
-                foreach (var range in Ranges(name.GetDefinitionText(document)))
-                {
-                    if (range.FirstColumn == 0 && range.LastColumn == ExcelCellGrid.MaxColumns - 1)
-                    {
-                        _titleRows = (range.FirstRow, range.LastRow);
-                    }
-                    else if (range.FirstRow == 0 && range.LastRow == ExcelCellGrid.MaxRows - 1)
-                    {
-                        _titleColumns = (range.FirstColumn, range.LastColumn);
-                    }
-                }
-            }
-        }
-    }
-
-    // The ranges a reference's text names, such as "=$C$10:$F$20" or "=$1:$2,$A:$A": whole rows run across every
-    // column and whole columns down every row.
-    private static IEnumerable<ExcelRange> Ranges(string definition)
-    {
-        foreach (var part in definition.TrimStart('=').Split(','))
-        {
-            var ends = part.Split(':');
-            if (Point(ends[0]) is not { } first || Point(ends[^1]) is not { } last)
-            {
-                continue;
-            }
-
-            int firstRow = first.Row ?? 0, lastRow = last.Row ?? ExcelCellGrid.MaxRows - 1;
-            int firstColumn = first.Column ?? 0, lastColumn = last.Column ?? ExcelCellGrid.MaxColumns - 1;
-            yield return new ExcelRange(Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn));
-        }
-
-        // "$C$10", "$1" or "$A": a cell, a row or a column, from 0.
-        static (int? Row, int? Column)? Point(string text)
-        {
-            text = text.Replace("$", "", StringComparison.Ordinal).Trim();
-            int i = 0, column = 0;
-            while (i < text.Length && char.IsAsciiLetter(text[i]))
-            {
-                column = column * 26 + char.ToUpperInvariant(text[i]) - 'A' + 1;
-                i++;
-            }
-
-            bool hasRow = int.TryParse(text.AsSpan(i), NumberStyles.None, CultureInfo.InvariantCulture, out int row);
-            if ((i == 0 && !hasRow) || (i < text.Length && !hasRow))
-            {
-                return null;
-            }
-
-            return (hasRow ? row - 1 : null, i > 0 ? column - 1 : null);
         }
     }
 
@@ -154,11 +86,40 @@ internal sealed class ExcelPrintLayout
     /// <summary>Where the header and footer go.</summary>
     public QdRect HeaderArea { get; }
 
-    private short Word(int offset) => BinaryPrimitives.ReadInt16BigEndian(_printRecord.AsSpan(offset));
+    /// <summary>
+    /// The page and the paper a print record gives, in the printer's dots, and the paper's resolution across and down,
+    /// from its size in 1/120 inch (prStl's iPageV and iPageH, swapped unless wDev's bit 1 is set), at which the margins
+    /// are converted (51.3d).
+    /// </summary>
+    internal static (QdRect Page, QdRect Paper, int HorizontalResolution, int VerticalResolution) Geometry(ReadOnlySpan<byte> record)
+    {
+        var page = new QdRect(Word(record, 8), Word(record, 10), Word(record, 12), Word(record, 14));
+        var paper = new QdRect(Word(record, 16), Word(record, 18), Word(record, 20), Word(record, 22));
+        int pageV = Word(record, 26), pageH = Word(record, 28);
+        if ((Word(record, 24) & 2) == 0)
+        {
+            (pageV, pageH) = (pageH, pageV);
+        }
 
-    // A margin in inches as dots at the paper's resolution (51.14): Excel's floating-point product converted to a
-    // whole number, and at least 0.
-    private static int Margin(double inches, int resolution) => Math.Max(0, (int)Math.Round(inches * resolution, MidpointRounding.ToEven));
+        return (page, paper, pageH == 0 ? Word(record, 6) : paper.Width * 120 / pageH, pageV == 0 ? Word(record, 4) : paper.Height * 120 / pageV);
+
+        static short Word(ReadOnlySpan<byte> record, int offset) => BinaryPrimitives.ReadInt16BigEndian(record[offset..]);
+    }
+
+    /// <summary>
+    /// The printable rectangle margins in inches leave on a print record's paper, within its page (51.3d, 51.14): what
+    /// Page Setup stores at offset 102 and what printing draws in. Empty when the margins leave no room.
+    /// </summary>
+    internal static QdRect PrintableRect(ReadOnlySpan<byte> record, double left, double right, double top, double bottom)
+    {
+        var (page, paper, hRes, vRes) = Geometry(record);
+        return new QdRect(paper.Top + Margin(top, vRes), paper.Left + Margin(left, hRes),
+            paper.Bottom - Margin(bottom, vRes), paper.Right - Margin(right, hRes)).Intersect(page);
+    }
+
+    // A margin in inches as dots at the paper's resolution (51.14): Excel's floating-point product truncated to a whole
+    // number, and at least 0 (`Print Commands` PS28, PS29: 0.79 inch is 56 dots down, 0.31 is 24 across).
+    private static int Margin(double inches, int resolution) => Math.Max(0, (int)(inches * resolution));
 
     // A column's width as it prints: twice its width when the window shows formulas.
     private int ColumnWidth(int column) => column < ExcelCellGrid.MaxColumns ? _document.State.GetColumnWidth(column) << (_formulas ? 1 : 0) : 0;
@@ -361,130 +322,13 @@ internal sealed class ExcelPrintLayout
         return port.ToPicture(Page);
     }
 
-    // The header or footer (51.2b–51.2e): a band as tall as the standard font's ascent + descent + 1 at the top or
-    // foot of the header area, its text in up to three sections.
+    // The header or footer (51.2b–51.2e) in the standard font.
     private void HeaderOrFooter(PictureRecorder port, string? text, bool header, int pageNumber, string title, DateTime time)
-    {
-        if (text is null)
-        {
-            return;
-        }
+        => _headerFooter.Draw(port, text, header, pageNumber, title, time);
 
-        int bandHeight = _ascent + _descent + 1;
-        var band = header
-            ? HeaderArea with { Bottom = HeaderArea.Top + bandHeight }
-            : HeaderArea with { Top = HeaderArea.Bottom - bandHeight };
-
-        // The codes: &L, &C and &R end the section so far and start one aligned left, centred or right, plain again;
-        // &B and &I make the whole section bold or italic; &P is the page number, &F the window's title, &D and &T
-        // the date and time; && is an &. Other letters after & are dropped. Sections start centred.
-        port.TextFace(0);
-        var section = new StringBuilder();
-        char alignment = 'C';
-        int face = 0;
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (section.Length >= 255)
-            {
-                break;
-            }
-
-            char c = text[i];
-            if (c != '&' || i == text.Length - 1)
-            {
-                section.Append(c);
-                continue;
-            }
-
-            char code = char.ToUpperInvariant(text[++i]);
-            switch (code)
-            {
-                case '&':
-                    section.Append('&');
-                    break;
-                case 'B':
-                    face |= 1;
-                    break;
-                case 'I':
-                    face |= 2;
-                    break;
-                case 'L' or 'C' or 'R':
-                    Section(port, band, section.ToString(), alignment, face);
-                    section.Clear();
-                    alignment = code;
-                    face = 0;
-                    break;
-                case 'P':
-                    if (section.Length < 250)
-                    {
-                        section.Append(pageNumber.ToString(CultureInfo.InvariantCulture));
-                    }
-
-                    break;
-                case 'F':
-                    Append(section, title);
-                    break;
-                case 'D':
-                    Append(section, time.ToString("M/d/yy", CultureInfo.InvariantCulture));
-                    break;
-                case 'T':
-                    Append(section, time.ToString("h:mm tt", CultureInfo.InvariantCulture));
-                    break;
-            }
-        }
-
-        Section(port, band, section.ToString(), alignment, face);
-    }
-
-    private static void Append(StringBuilder section, string text) => section.Append(text.AsSpan(0, Math.Min(text.Length, 255 - section.Length)));
-
-    // One section: clipped to the band, 2 pixels in from its left or right edge or centred, on a baseline one ascent
-    // below its top (51.2d, 51.2e).
-    private void Section(PictureRecorder port, QdRect band, string text, char alignment, int face)
-    {
-        port.ClipRect(band);
-        port.TextFace(face);
-        int width = TextWidth(text, face);
-        int x = alignment switch
-        {
-            'L' => 2,
-            'R' => band.Width - width - 2,
-            _ => (band.Width - width) / 2,
-        };
-
-        port.MoveTo(band.Left + x, band.Top + _ascent);
-        DrawString(port, text, face);
-    }
-
-    // DrawText through the patch the System on Excel 1.00's Data disk puts in front of StdText: text of more than 16
-    // characters goes in pieces of 48 (16 from size 14 up), each from where the last ended, and a piece wholly left or
-    // right of the clip is left out.
+    // DrawText through the System's patch (PrintHeaderFooter.DrawString) in the standard font.
     private void DrawString(PictureRecorder port, string text, int face)
-    {
-        if (text.Length <= 16)
-        {
-            port.DrawText(text, TextWidth(text, face));
-            return;
-        }
-
-        int piece = _document.State.StandardFontSize >= 14 ? 16 : 48;
-        int h = port.PenH, v = port.PenV;
-        var clip = port.Clip;
-        for (int start = 0; start < text.Length; start += piece)
-        {
-            var part = text.AsSpan(start, Math.Min(piece, text.Length - start));
-            int end = h + TextWidth(part, face);
-            if (Math.Min(end, clip.Right) >= Math.Max(h, clip.Left))
-            {
-                port.MoveTo(h, v);
-                port.DrawText(part, end - h);
-            }
-
-            h = end;
-        }
-
-        port.MoveTo(h, v);
-    }
+        => _headerFooter.DrawString(port, text, face);
 
     // TextWidth in the standard font: bold adds a pixel a character; italic adds nothing.
     private int TextWidth(ReadOnlySpan<char> text, int face)
@@ -956,9 +800,7 @@ internal sealed class ExcelPrintLayout
             return null;
         }
 
-        string text = cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
-            ? cell.GetCell().Formula!.ToText(_document)
-            : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatGeneral(cell.Value.Number) : cell.Value.ToString();
+        string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _version);
         int width = ColumnWidth(cell.Column);
         return new ExcelCellDisplay(text, ExcelAlignment.Left, left + 2, TextWidth(text, bold ? 1 : 0), left, left + width - 1);
     }

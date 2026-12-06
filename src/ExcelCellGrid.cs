@@ -28,7 +28,16 @@ public sealed class ExcelCellGrid
     /// <summary>The maximum number of columns.</summary>
     public const int MaxColumns = 256;
 
-    private const int EntrySize = 6;
+    /// <summary>
+    /// The size of a cell table entry in bytes: the table is a full rectangle of them, on disk and in memory (spec §9).
+    /// </summary>
+    public const int EntrySize = 6;
+
+    /// <summary>
+    /// The largest cell table Excel can hold, in bytes: a Mac Plus's 4 MB. A worksheet whose formulas refer to cells
+    /// that would grow the table past it Excel will not open (spec §6.1).
+    /// </summary>
+    public const int MaxTableBytes = 4 << 20;
 
     // The created cells, row by row; null until the first is created, and a row's array null until a cell in it
     // is, so reading a document does not allocate per row.
@@ -41,6 +50,7 @@ public sealed class ExcelCellGrid
     private int _dataStart;
     private int _sourceRows;
     private int _sourceColumns;
+    private int _dataEnd;
 
     /// <summary>Gets the number of rows.</summary>
     public int RowCount => _rowCount;
@@ -411,6 +421,53 @@ public sealed class ExcelCellGrid
         _sourceRows = rows;
         _sourceColumns = columns;
         ColumnCount = columns;
+    }
+
+    /// <summary>Gets whether the grid is as it was read: no cell created and the size unchanged.</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, nameof(_source))]
+    internal bool IsUntouched
+    {
+        get
+        {
+            if (_source is null || _rowCount != _sourceRows || ColumnCount != _sourceColumns)
+            {
+                return false;
+            }
+
+            if (_rows is not null)
+            {
+                foreach (var row in _rows)
+                {
+                    if (row is not null)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Records where the file's cell data ends (the windows' start), so it can be copied whole.</summary>
+    internal void SetSourceDataEnd(int end) => _dataEnd = end;
+
+    /// <summary>
+    /// Gets the file's whole cell table and cell data when no cell has been created since reading and the grid is the
+    /// size it was read at, so the writer can copy them as they are: Excel's cell data can hold records no cell points
+    /// at (spec §12), which writing cell by cell would drop.
+    /// </summary>
+    internal bool TryGetSourceSections(int rows, int columns, out ReadOnlySpan<byte> table, out ReadOnlySpan<byte> data)
+    {
+        table = data = default;
+        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns)
+        {
+            return false;
+        }
+
+        table = _source.AsSpan(_tableStart, rows * columns * EntrySize);
+        data = _source.AsSpan(_dataStart, _dataEnd - _dataStart);
+        return true;
     }
 
     /// <summary>

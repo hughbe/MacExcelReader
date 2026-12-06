@@ -1,0 +1,34 @@
+# Excel 1.00 and 1.5, run as macro-errors-1.txt; the 1.5 sheet adds tests T6 to T13 (Macro Errors 3 Input 1.5).
+# The alerts Excel brought up, each after the test whose ALERT came last: F "Macro error at cell", R "Illegal
+# reference argument at".
+excel 1.00: T4 F
+excel 1.5: T4 F, T11 F, T13 F
+# The 1.00 macro sheet (dumper sheet):
+external !
+name Go =$C$1 command g
+cell C1 =ALERT("T1 INPUT('x',99)",2)
+cell C2 =INPUT("x",99)
+cell C3 =ALERT("T2 INDEX(!H1:H2,5)",2)
+cell C4 =INDEX(!H1:H2,5)
+cell C5 =ALERT("T3 GET.NAME(1)",2)
+cell C6 =GET.NAME(1)
+cell C7 =ALERT("T4 SET.VALUE(!N5,1/0)",2)
+cell C8 =SET.VALUE(!N5,1/0)
+cell C9 =ALERT("T5 ACTIVE.CELL()",2)
+cell C10 =ACTIVE.CELL()
+cell C11 =ALERT("T end",2)
+cell C12 =RETURN()
+# The 1.5 macro sheet (dumper sheet --excel 1.5) has these tests:
+# T1	C2	=INPUT("x",99)
+# T2	C4	=INDEX(!H1:H2,5)
+# T3	C6	=GET.NAME(1)
+# T4	C8	=SET.VALUE(!N5,1/0)
+# T5	C10	=ACTIVE.CELL()
+# T6	C12	=GET.CELL(99)
+# T7	C14	=GET.DOCUMENT(99)
+# T8	C16	=GET.WINDOW(99)
+# T9	C18	=FILES(1/0)
+# T10	C20	=DIRECTORY(1/0)
+# T11	C22	=DELETE.BAR(99)
+# T12	C24	=GET.CELL(1/0)
+# T13	C26	=SELECT.CHART()

@@ -1,0 +1,8 @@
+# Constant Cells with the undefined names Orphan and Orphan2, which nothing uses, and Haunt, which H34's formula uses (Name Removal 3 Input): Orphan2 used and its formula cleared, Haunt's formula cleared, as Excel 1.00's and 1.5's Driver ran them: the command, what 1.00 gave and what 1.5 gave.
+=SELECT(!$H$35)	TRUE	TRUE
+=FORMULA("=Orphan2")	TRUE	TRUE
+=FORMULA("")	TRUE	TRUE
+=SELECT(!$H$34)	TRUE	TRUE
+=FORMULA("")	TRUE	TRUE
+=SELECT(!$H$30)	TRUE	TRUE
+=SAVE.AS("Test:DM1")	TRUE	TRUE

@@ -1,0 +1,48 @@
+# COUNT, SUM, AVERAGE, MIN and MAX of text and logical values given directly, in an array and in cells
+# (dumper sheet --worksheet), recalculated and saved by Excel 1.00, 1.03 and 1.5 (the Count Text samples;
+# docs/Calculation.md).
+recalc 1
+value D1 5
+value D2 TRUE
+value D3 abc
+cell D4 ="7"
+=COUNT(" 5 ")
+=COUNT("5")
+=COUNT("a")
+=COUNT("")
+=COUNT("$5")
+=COUNT("1/2/84")
+=COUNT("TRUE")
+=COUNT(TRUE)
+=COUNT(FALSE)
+=COUNT(#N/A)
+=COUNT(" 5 ",1)
+=COUNT("a",1)
+=COUNT({"5",1,TRUE})
+=COUNT(D1:D4)
+=COUNT(D4)
+=COUNT(D2)
+=COUNT(D1,D2,D3,D4)
+=COUNT(1,"a",TRUE,1/0)
+=COUNT(1,"5",TRUE,1/0)
+=SUM("5")
+=SUM("5",1)
+=SUM("a",1)
+=SUM(TRUE,1)
+=SUM({"5",1,TRUE})
+=SUM(D4)
+=SUM(D4,1)
+=AVERAGE("5",1)
+=AVERAGE(TRUE,3)
+=AVERAGE("a",1)
+=MIN("5",9)
+=MAX("5",1)
+=MAX(TRUE,0)
+=MIN(" 5 ")
+=COUNT(1,2,"3")
+=COUNT("3",1,2)
+=COUNT(1,"x","3")
+=COUNT("1E3")
+=COUNT("(5)")
+=COUNT("12%")
+=COUNT("12:30")

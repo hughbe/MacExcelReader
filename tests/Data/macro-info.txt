@@ -1,0 +1,158 @@
+# DOCUMENTS, WINDOWS, LINKS and SET.NAME run by Excel 1.00 (the Macro Info folder: IM saved, and Excel's result IW saved,
+# with Zed saved and Alpha saved, which IW links to). Driver opened IM, Zed, Alpha and IW in turn, saving each as
+# "… saved" and keeping it open, with Worksheet1 open behind them, then ran =RUN("'Test:IM saved'!Info") on IW
+# (tests/Data/Macro Info Input is IW as built). Info works each one out in column C and FORMULA writes the results
+# into IW's G column (an error as #N/A or #ERR) and GET.NAME's into H. The macro sheet:
+external !
+name Info =$C$1 command i
+name SN =$D$1 macro
+name v =#N/A
+name sn1 =#N/A
+name sn2 =#N/A
+name sn3 =#N/A
+name sn4 =#N/A
+name sn5 =#N/A
+name sn6 =#N/A
+name sn7 =#N/A
+cell C1 =ERROR(FALSE)
+cell C2 =COLUMNS(DOCUMENTS())
+cell C3 =INDEX(DOCUMENTS(),1)
+cell C4 =INDEX(DOCUMENTS(),2)
+cell C5 =INDEX(DOCUMENTS(),3)
+cell C6 =INDEX(DOCUMENTS(),4)
+cell C7 =INDEX(DOCUMENTS(),5)
+cell C8 =COLUMNS(WINDOWS())
+cell C9 =INDEX(WINDOWS(),1)
+cell C10 =INDEX(WINDOWS(),2)
+cell C11 =INDEX(WINDOWS(),3)
+cell C12 =INDEX(WINDOWS(),4)
+cell C13 =INDEX(WINDOWS(),5)
+cell C14 =COLUMNS(LINKS())
+cell C15 =INDEX(LINKS(),1)
+cell C16 =INDEX(LINKS(),2)
+cell C17 =INDEX(LINKS(),3)
+cell C18 =LINKS("Test:IM saved")
+cell C19 =LINKS("Nope")
+cell C20 =COLUMNS(LINKS("Test:Zed saved"))
+cell C21 =SET.NAME("sn1",5)
+cell C22 =SET.NAME("sn2",Y1:Y2)
+cell C23 =SET.NAME("sn3","text")
+cell C24 =SET.NAME("sn4",7)
+cell C25 =SET.NAME("sn4")
+cell C26 =SET.NAME("sn5",!$E$1)
+cell C27 =SET.NAME("sn6",Y1+Y2)
+cell C28 =sn1*2
+cell C29 =SUM(sn2)
+cell C30 =sn3
+cell C31 =sn4
+cell C32 =sn6
+cell C33 =ROWS(DOCUMENTS())
+cell D1 =ARGUMENT("v")
+cell D2 =SET.NAME("sn7",v*2)
+cell D3 =RETURN(sn7+1)
+value Y1 3
+value Y2 4
+cell C34 =GOTO(F1)
+cell F1 =SELECT(!$G$1)
+cell F2 =FORMULA("start")
+cell F3 =SELECT(!$G$2)
+cell F4 =FORMULA(IF(ISNA(C2),"#N/A",IF(ISERROR(C2),"#ERR",C2)))
+cell F5 =SELECT(!$G$3)
+cell F6 =FORMULA(IF(ISNA(C3),"#N/A",IF(ISERROR(C3),"#ERR",C3)))
+cell F7 =SELECT(!$G$4)
+cell F8 =FORMULA(IF(ISNA(C4),"#N/A",IF(ISERROR(C4),"#ERR",C4)))
+cell F9 =SELECT(!$G$5)
+cell F10 =FORMULA(IF(ISNA(C5),"#N/A",IF(ISERROR(C5),"#ERR",C5)))
+cell F11 =SELECT(!$G$6)
+cell F12 =FORMULA(IF(ISNA(C6),"#N/A",IF(ISERROR(C6),"#ERR",C6)))
+cell F13 =SELECT(!$G$7)
+cell F14 =FORMULA(IF(ISNA(C7),"#N/A",IF(ISERROR(C7),"#ERR",C7)))
+cell F15 =SELECT(!$G$8)
+cell F16 =FORMULA(IF(ISNA(C8),"#N/A",IF(ISERROR(C8),"#ERR",C8)))
+cell F17 =SELECT(!$G$9)
+cell F18 =FORMULA(IF(ISNA(C9),"#N/A",IF(ISERROR(C9),"#ERR",C9)))
+cell F19 =SELECT(!$G$10)
+cell F20 =FORMULA(IF(ISNA(C10),"#N/A",IF(ISERROR(C10),"#ERR",C10)))
+cell F21 =SELECT(!$G$11)
+cell F22 =FORMULA(IF(ISNA(C11),"#N/A",IF(ISERROR(C11),"#ERR",C11)))
+cell F23 =SELECT(!$G$12)
+cell F24 =FORMULA(IF(ISNA(C12),"#N/A",IF(ISERROR(C12),"#ERR",C12)))
+cell F25 =SELECT(!$G$13)
+cell F26 =FORMULA(IF(ISNA(C13),"#N/A",IF(ISERROR(C13),"#ERR",C13)))
+cell F27 =SELECT(!$G$14)
+cell F28 =FORMULA(IF(ISNA(C14),"#N/A",IF(ISERROR(C14),"#ERR",C14)))
+cell F29 =SELECT(!$G$15)
+cell F30 =FORMULA(IF(ISNA(C15),"#N/A",IF(ISERROR(C15),"#ERR",C15)))
+cell F31 =SELECT(!$G$16)
+cell F32 =FORMULA(IF(ISNA(C16),"#N/A",IF(ISERROR(C16),"#ERR",C16)))
+cell F33 =SELECT(!$G$17)
+cell F34 =FORMULA(IF(ISNA(C17),"#N/A",IF(ISERROR(C17),"#ERR",C17)))
+cell F35 =SELECT(!$G$18)
+cell F36 =FORMULA(IF(ISNA(C18),"#N/A",IF(ISERROR(C18),"#ERR",C18)))
+cell F37 =SELECT(!$G$19)
+cell F38 =FORMULA(IF(ISNA(C19),"#N/A",IF(ISERROR(C19),"#ERR",C19)))
+cell F39 =SELECT(!$G$20)
+cell F40 =FORMULA(IF(ISNA(C20),"#N/A",IF(ISERROR(C20),"#ERR",C20)))
+cell F41 =SELECT(!$G$21)
+cell F42 =FORMULA(IF(ISNA(C21),"#N/A",IF(ISERROR(C21),"#ERR",C21)))
+cell F43 =SELECT(!$G$22)
+cell F44 =FORMULA(IF(ISNA(C22),"#N/A",IF(ISERROR(C22),"#ERR",C22)))
+cell F45 =SELECT(!$G$23)
+cell F46 =FORMULA(IF(ISNA(C23),"#N/A",IF(ISERROR(C23),"#ERR",C23)))
+cell F47 =SELECT(!$G$24)
+cell F48 =FORMULA(IF(ISNA(C24),"#N/A",IF(ISERROR(C24),"#ERR",C24)))
+cell F49 =SELECT(!$G$25)
+cell F50 =FORMULA(IF(ISNA(C25),"#N/A",IF(ISERROR(C25),"#ERR",C25)))
+cell F51 =SELECT(!$G$26)
+cell F52 =FORMULA(IF(ISNA(C26),"#N/A",IF(ISERROR(C26),"#ERR",C26)))
+cell F53 =SELECT(!$G$27)
+cell F54 =FORMULA(IF(ISNA(C27),"#N/A",IF(ISERROR(C27),"#ERR",C27)))
+cell F55 =SELECT(!$G$28)
+cell F56 =FORMULA(IF(ISNA(C28),"#N/A",IF(ISERROR(C28),"#ERR",C28)))
+cell F57 =SELECT(!$G$29)
+cell F58 =FORMULA(IF(ISNA(C29),"#N/A",IF(ISERROR(C29),"#ERR",C29)))
+cell F59 =SELECT(!$G$30)
+cell F60 =FORMULA(IF(ISNA(C30),"#N/A",IF(ISERROR(C30),"#ERR",C30)))
+cell F61 =SELECT(!$G$31)
+cell F62 =FORMULA(IF(ISNA(C31),"#N/A",IF(ISERROR(C31),"#ERR",C31)))
+cell F63 =SELECT(!$G$32)
+cell F64 =FORMULA(IF(ISNA(C32),"#N/A",IF(ISERROR(C32),"#ERR",C32)))
+cell F65 =SELECT(!$G$33)
+cell F66 =FORMULA(IF(ISNA(C33),"#N/A",IF(ISERROR(C33),"#ERR",C33)))
+cell F67 =SELECT(!$H$1)
+cell F68 =FORMULA("N"&GET.NAME("sn1"))
+cell F69 =SELECT(!$H$2)
+cell F70 =FORMULA("N"&GET.NAME("sn2"))
+cell F71 =SELECT(!$H$3)
+cell F72 =FORMULA("N"&GET.NAME("sn3"))
+cell F73 =SELECT(!$H$4)
+cell F74 =FORMULA("N"&GET.NAME("sn4"))
+cell F75 =SELECT(!$H$5)
+cell F76 =FORMULA("N"&GET.NAME("sn5"))
+cell F77 =SELECT(!$H$6)
+cell F78 =FORMULA("N"&GET.NAME("sn6"))
+cell F79 =SELECT(!$H$7)
+cell F80 =FORMULA("N"&GET.NAME("sn7"))
+cell F81 =SELECT(!$I$1)
+cell F82 =FORMULA(IF(ISERROR(INDEX(DOCUMENTS(),6)),"#ERR",INDEX(DOCUMENTS(),6)))
+cell F83 =SELECT(!$I$2)
+cell F84 =FORMULA(IF(ISERROR(INDEX(WINDOWS(),6)),"#ERR",INDEX(WINDOWS(),6)))
+cell F85 =SELECT(!$I$3)
+cell F86 =FORMULA(IF(ISERROR(INDEX(DOCUMENTS(),7)),"#ERR",INDEX(DOCUMENTS(),7)))
+cell F87 =RETURN()
+value Y1 3
+value Y2 4
+## Macros
+=1
+
+# Zed (C1 11) and Alpha (C2 22) hold one value each. IW:
+# recalc 1
+# external "Test:Zed saved"
+# external "Test:Alpha saved"
+# external "Test:IM saved" SN
+# value E1 9
+# cell E2 ='Test:Zed saved'!$C$1
+# cell E3 ='Test:Alpha saved'!$C$2
+# cell E4 ='Test:IM saved'!SN(5)
+# ## W
+# =1

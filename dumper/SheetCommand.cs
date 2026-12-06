@@ -115,7 +115,7 @@ sealed class SheetCommand : Command<SheetSettings>
                 {
                     if (rows > 0)
                     {
-                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, 1), line.Formula!, version);
+                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, line.ArrayColumns), line.Formula!, version);
                     }
                     else
                     {
@@ -171,7 +171,7 @@ sealed class SheetCommand : Command<SheetSettings>
                 string expected = reread.Cells[r, 0].TextValue;
                 string actual = formula.ToText(reread);
                 if (!string.Equals(expected.Replace("E+", "E"), actual.Replace("E+", "E"), StringComparison.OrdinalIgnoreCase)
-                    && !(expected.StartsWith('{') && reread.Cells[r - 1, 0].TextValue == expected))
+                    && !(expected.StartsWith('{') && r > 0 && reread.Cells[r - 1, 0].Type == ExcelCellType.Text && reread.Cells[r - 1, 0].TextValue == expected))
                 {
                     mismatches++;
                     AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(Path.GetFileName(path))} row {r + 1}[/]: {Markup.Escape(expected)} decompiles as {Markup.Escape(actual)}");
@@ -201,10 +201,13 @@ sealed class FormulaList
     public List<(string Name, List<string> Names)> Externals { get; } = [];
     public List<(string Name, string Definition, ExcelMacroKind Kind, char? Key)> Names { get; } = [];
     public List<(string Address, string Formula)> Cells { get; } = [];
+
+    /// <summary>Constant cells: a number, TRUE or FALSE, or text (the rest of the line, quotes kept).</summary>
+    public List<(string Address, string Text)> Values { get; } = [];
     public ushort? RecalculationState { get; private set; }
     public List<Line> Lines { get; } = [];
 
-    public sealed record Line(string? Heading, string? Formula, int ArrayRows);
+    public sealed record Line(string? Heading, string? Formula, int ArrayRows, int ArrayColumns = 1);
 
     public static FormulaList Load(string path)
     {
@@ -235,7 +238,9 @@ sealed class FormulaList
             {
                 int close = line.LastIndexOf('}');
                 string rest = line[(close + 1)..].Trim();
-                list.Lines.Add(new Line(null, line[1..close], rest.Length == 0 ? 1 : int.Parse(rest)));
+                // "{=F} 3" covers 3 rows of column B; "{=F} 3x2" 3 rows of columns B and C.
+                var size = rest.Split('x');
+                list.Lines.Add(new Line(null, line[1..close], rest.Length == 0 ? 1 : int.Parse(size[0]), size.Length > 1 ? int.Parse(size[1]) : 1));
                 continue;
             }
 
@@ -265,6 +270,9 @@ sealed class FormulaList
                     break;
                 case "recalc" when words.Count == 2:
                     list.RecalculationState = ushort.Parse(words[1]);
+                    break;
+                case "value" when words.Count >= 3:
+                    list.Values.Add((words[1], line[(line.IndexOf(words[1], 5, StringComparison.Ordinal) + words[1].Length)..].Trim()));
                     break;
                 case "cell" when words.Count >= 3:
                     list.Cells.Add((words[1], line[(line.IndexOf(words[1], 4, StringComparison.Ordinal) + words[1].Length)..].Trim()));
@@ -317,6 +325,23 @@ sealed class FormulaList
             var formula = ExcelFormula.Parse(text, document, version);
             formula.SetResult(0);
             document.Cells[address].SetFormula(formula);
+        }
+
+        foreach (var (address, text) in Values)
+        {
+            var cell = document.Cells[address];
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number))
+            {
+                cell.SetNumber(number);
+            }
+            else if (text is "TRUE" or "FALSE")
+            {
+                cell.SetBoolean(text == "TRUE");
+            }
+            else
+            {
+                cell.SetText(text);
+            }
         }
 
         if (RecalculationState is { } state)

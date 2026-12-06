@@ -24,8 +24,8 @@ makes Excel 1.03:
 
 The library always leaves the margin blank when it writes the last-index form.
 
-Excel 3.0 also hung while converting a 578-formula sheet written before this fix, which broke the margin. That
-the margin caused it is **(inferred)**: the sheet was not retested after the fix.
+Excel 3.0 also hung while converting a 578-formula sheet the library wrote before this fix, with values in the
+margin. Excel 3.0 needs System 6, which none of the harness's disks has, so the sheet has not been run in it since.
 
 ## Opening a large macro sheet runs out of memory (Excel 1.03)
 
@@ -72,6 +72,22 @@ the relative-column flag instead of from the offset, so a name defined with a re
 up is written `R[+16381]C[-2]` rather than `R[-3]C[-2]`, while one with an absolute column is right (`R[-1]C2`;
 `Relative Names` sample).
 
+## WKS export folds negated constants wrongly (Excel 1.00)
+
+When the WKS export negates an argument or takes 1 from it ([WKS](Wks.md)), it changes a whole-number constant in
+place (`72.1a` in 1.00). It swaps the constant's bytes to Lotus's order with a sign-extending shift, so the high
+byte of a result that is negative or above 127 comes out `FF`: `FV($C4,A1,2)` should have −2 (`FEFF`) and has −1
+(`FFFF`) (`WKS Mapping 03`). A result outside a word, which only −32768 gives, should become a double; Excel writes
+the eight bytes of +∞ from the constant's first byte, with no code before them, so Lotus reads `00` and a double made
+of the other seven and the byte after: `PV(A1,B1+B2,-32768)` (`WKS Precedence`).
+
+The same code takes a negated or reduced `NA()` for a number. It reads the eight bytes after the @NA's `1F` as one,
+negates it or takes 1 from it, and writes the bytes of +∞ over the `1F` and the seven bytes after it; where the
+result is a whole number in a word it writes `05` and the number instead and moves the bytes after the @NA six back,
+before the formula's start. Either way the formula is corrupt: `PV(A1,A2,NA())`, `CHOOSE(NA(),1,2)` and
+`VLOOKUP(A1,$A$1:$B$3,NA())` (`WKS Precedence 2`). The library writes the right value, and `1F 08` or
+`1F 05 0100 0A` for `NA()`.
+
 ## SIGN(-0) is −1 (Excel 1.00)
 
 Excel folds a minus sign into a number constant, so `=SIGN(-0)` stores negative zero (`1F 80 00 00 00 00 00 00 00`),
@@ -101,17 +117,23 @@ An empty worksheet missing only its last 3 bytes (section 7's page-break counts 
 with "Sorry, a system error occurred. coprocessor not installed". Excel 1.00 and 1.5 refuse the same file with
 an error, as all three do for files cut shorter (spec §17.2; docs/Testing.md).
 
-## Some DATE arguments give nonsense (Excel 1.00)
+## Some DATE arguments give nonsense (Excel 1.00 to 1.5)
 
 `DATE(1904,1,0)` gives 15824.73037037 and `DATE(2040,12,31)` 328.73037037037, neither a date at all; the day
-before 1 January 1904 should be #NUM! and the last day of 2040 is 49978. `DATE(1984,0,1)` gives 29701 (26 April
-1985) rather than 1 December 1983, and `DATE(1984,1,-1)` gives 1 January 1984 (`Calc 2` sample).
+before 1 January 1904 should be #NUM! and the last day of 2040 is 50039. The Macintosh ROM's Date2Secs counts the
+days in a 16-bit word, so day 0 is 65,535 days on, and the seconds in 32 bits, which 2040's last days pass; Excel
+counts a day past 28 on from the 1st, so 31 December 2040 is 1 December plus 30 days (docs/Calculation.md). `DATE(1984,0,1)` gives 29701 (26 April
+1985) rather than 1 December 1983, and `DATE(1984,1,-1)` gives 1 January 1984 (`Calc 2` sample). Excel 1.03 refuses a date in 2040 after
+6 February, the last day the ROM counts, by the month and day given, so `DATE(2040,12,31)` is #NUM! there; the rest
+stay, `DATE(1904,1,0)` and `DATE(2040,1,40)` (49713, past 6 February) included, through 1.5 (`Date Limits`).
 
 ## ACTIVATE needs the window title (Excel 1.00)
 
 Excel 1.00 titles a window with its volume when the document is not on the startup disk (`Ws:F 01 saved`), so
 `ACTIVATE("F 01 saved")` fails. The same title is written as the document name in workspace files (Appendix
-B).
+B). It is the document's name for links too: a call to a function macro on `'FM saved'` gives #REF! while the macro
+sheet is open as `Test:FM saved`, and works as `'Test:FM saved'!Sq(3)`, though a plain reference such as
+`'FM saved'!$D$1` still reads the file from the disk (`Function Macros`). Excel 1.03 and 1.5 leave the volume out.
 
 ## GET.FORMULA's whole-row text does not compile back the same (Excel 1.00, 1.03)
 
@@ -145,6 +167,12 @@ count where its byte was before the insertion: on the character of the `E` liter
 shows a control character where the `E` should be, and the exponent takes a count left over from memory, which
 need not be the same when TEXT compiles the format again: 1E10 shows as `1,000` and the exponent's digits.
 
+TEXT (`43.00`) compiles its format into a buffer in its own stack frame, so the count is whatever byte an earlier
+TEXT call left at that place, as long as nothing else used that stack between them. Taking it so explains all five
+such results in the `TEXT Formats` samples: `0,00.00E+00+` shows 0 as `0,000.00+00+` with a count of 1 left by the
+row before, and `0,0"N"0E-000` shows 36161.5 as `3,61N6000` with a 4, so the exponent's 1 never shows. The library
+takes the count as 0, so these formats show the exponent as if it had no placeholders.
+
 ## A format with two exponents crashes TEXT (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, with 280 random formats one to a sheet. FORMAT.NUMBER refuses a format with two
@@ -152,6 +180,41 @@ exponents in a section, as the library does, and so does TEXT when they are in t
 `#VALUE!` (`TEXT Two Exponents`, `0E+00 0:0E+00 0`, and 13 others). With them in a later section, TEXT stops Excel
 with a system error (ID = 02), whichever section the value uses: `TEXT(100,";####0.0E+0"" kg""0.00E+00;…")`
 crashes, though 100 takes the empty first section. All seven such formats crashed, and no other format did.
+
+## MATCH of type 0 gives the wrong place after other types (Excel 1.00)
+
+`MATCH(value, vector, 0)` passes over values of other types and empty cells, as every lookup does, but gives one
+more than the place of the last value of the looked-up type before the one it found, the place a type 1 search would
+have kept, rather than the found value's own: `MATCH("x",{1,2,"x"},0)` is 1, `MATCH(3,{1,"a",3},0)` 2 and, with 5,
+−2.5, `abc`, TRUE, 12, 0, `1/2/84` and FALSE in D1:D8, `MATCH(FALSE,D1:D8,0)` 5. With nothing of another type
+before it the place is right. Excel 1.01 and later give 3, 3 and 8 (`Calc Types` and `Text Formats Plain` samples;
+docs/Calculation.md).
+
+## MATCH of empty text depends on memory (Excel 1.00 to 1.5)
+
+`MATCH(text, vector, 0)` matches text with the criteria's wildcard matcher (`4c.1f` in 1.00, `53.1f` in 1.5), which
+splits the pattern into pieces at each `*` and notes whether the piece it is on began with one. Once the pattern is
+used up, text left unmatched fails unless that note is set. An empty pattern has no piece, so the note is never set
+and the matcher reads the word left over in its frame by whatever last ran at that depth. Empty text therefore always
+matches empty text, but matches other text only when that word is not 0. Mostly it is not: `MATCH("",{"a","b"},0)` is 1
+in every release. In Excel 1.5 a MATCH of other text whose last piece does not begin with `*` leaves it 0, so
+`MATCH("",{"x";""},0)` after `MATCH("ab",{"a","ab"},0)` is 2. It stays 2 after LOOKUP, MATCH of type 1 or −1, SEARCH,
+EXACT or `=`, and is 1 again after HLOOKUP, VLOOKUP or DCOUNT, which leave the word set. In Excel 1.00 the same
+formulas gave 1 throughout. The library takes empty text as equal to any text (`Match Empty` samples of 1.00 and 1.5;
+docs/Calculation.md, "Lookups").
+
+## LOOKUP reads a result array it should not (Excel 1.00 to 1.5)
+
+`LOOKUP(value, lookup, result)` with an array as the result gives the place found only when the result lies the same
+way as an array lookup vector and is long enough. After a lookup vector that is a reference, down a result of one
+row, or past the result's end, it reads from what is left over in memory: `LOOKUP(2,{1;2;3},{10,20,30})` was #VALUE!
+on a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20;30})` #VALUE! and 30,
+`LOOKUP(1,{1},{5,6})` empty text and 1, `LOOKUP(1,{1;2},{5})` #VALUE! and 1, `LOOKUP(3,{1,2,3},{10,20})` 1 and
+`LOOKUP(2,{1,2,3},{10;20;30})` 5.5E−302; `LOOKUP(D1,E1:E3,{10,20,30})` gave text made of bytes from memory. Across a
+result of one column the first place gives the second element (`LOOKUP(1,{1,2},{5;6;7})` is 6) and later ones read
+past its end. Sheets of a hundred lookups with some of these among them stopped Excel 1.00 and 1.03 with a system
+error (ID = 02) as they recalculated, though each formula alone did not, and sheets of six saved with every cell lost
+(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5).
 
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 
@@ -174,13 +237,15 @@ word `0x018` is 1 or 2 (§6), or when the formula's own record has a non-zero li
 which puts it on the list of formulas waiting to be recalculated (§12.3; `Dirty` experiment in Excel 1.00). A
 writer that cannot work out the results should set the state word, or `FF FF` at offset 8 of each formula.
 
-## TABLE with one argument takes a second input it was not given (Excel 1.00, 1.03)
+## TABLE with one argument takes a second input it was not given (Excel 1.00 to 1.5)
 
-Seen in Excel 1.03, and read from Excel 1.00's code (`4b.05`). The macro command TABLE copies its arguments
-into a buffer on the stack without clearing it, and treats each slot whose row is not the "missing" marker
-`0x4000` as an input. With one argument, `=TABLE(!Y7)`, the second slot keeps whatever was there before, so
-the table gets a column input it was not given: P1 every time in these tests. Write `=TABLE(!Y7,)` for a table
-with only a row input.
+Seen in Excel 1.00 and 1.03, and read from Excel 1.00's code (`4b.05`); Excel 1.5's (`52.05`) is the same. The
+macro command TABLE copies its arguments into a buffer on the stack without clearing it, and treats each slot whose
+row is not the "missing" marker `0x4000` as an input. With one argument, `=TABLE(!Y7)`, the second slot keeps
+whatever an earlier procedure left there, so the table gets a column input it was not given, or none at all: P1
+every time in Excel 1.03's tests; in Excel 1.00 no table as the first TABLE of a run, and W479 after
+`TABLE(!$Y$7,!$X$5)` (`Table One Argument First`, `Table One Argument After`). Write `=TABLE(!Y7,)` for a table
+with only a row input. `ExcelMacroRunner` does not carry it out.
 
 ## Old fixed-argument tokens in Excel 1.5 (deliberate)
 
@@ -226,3 +291,74 @@ with system error 10 while it draws the window: two cells at 30 and 40 do, two a
 at 63. Which indices crash depends on the bytes that lie past the table in memory, which the file does not decide. Excel's own files never have such indices; a file renumbered from another
 count of built-in formats can (spec §7).
 
+## A criteria name from a formula can be read by its old result (Excel 1.00)
+
+Seen in Excel 1.00. A database function takes a criteria name from a formula only when the result the formula
+already holds is text: `4c.11` checks the stored result's type before it recalculates the formula (`05.16`). Excel
+recalculates a sheet row by row, so a function above a criteria name `="Qty"` that last held 0 finds no field of that
+name. It then takes the column as computed criteria, and `>5` under it matches nothing (`Database 03`, B98 and B99).
+Placed below the name, the function finds it (`Database Headers`). The library always reads the name's new result.
+
+## PPMT takes an earlier payment (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, November 2026 (`Functions 1.5 Math`).
+
+PPMT (`2f.1c` in 1.5) is the payment less IPMT, and reads the payment from a global that IPMT (`2f.1b`) fills when it
+works out PMT. In the first period with payments at the start, IPMT returns 0 before working the payment out, so PPMT
+takes whatever payment an earlier formula left there: `=PPMT(0.1,1,3,1000,0,1)` gave −432.33, the payment of the
+`PPMT(0.1,3,3,1000,100)` worked out just before it, not −365.56. The calculator gives the payment.
+
+## GET.WINDOW counts columns with the wrong sheet's widths (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, November 2026 (`Macro Get`).
+
+GET.WINDOW(15), the last column a window shows (`4e.01` in 1.5), adds up column widths from a global table that
+holds the widths of the document being calculated: the macro sheet whose formula asks, not the window's sheet. With
+column E of the worksheet 150 pixels wide and the macro sheet's columns all 75, a 493-pixel window showing A to E
+whole gave 6, the answer for the macro sheet's widths. The runner uses the window's own sheet and gives 5.
+
+
+## A cut moves a reference's corners apart (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` P13, I15).
+
+Cutting and pasting moves each corner of a reference that lies in the cut cells and leaves the other where it was,
+then takes the box around the two, so a reference that reaches outside the cut cells grows to cover cells it never
+did: `=SUM(A3:A5)` with A4:A6 cut to H7 is `=SUM(A3:H8)`, and `A4:A6` with A3:A5 cut to H7 is `A6:H8`. In P13 that
+put F5's `=SUM(A3:H8)` inside its own area. The runner does the same.
+
+## Refused pastes and fills still give TRUE (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` A12, A16, R10, R12).
+
+When `PASTE` of copied cells, `PASTE.SPECIAL`, `FILL.DOWN`, `FILL.RIGHT` or `DATA.SERIES` would change part of an
+array formula or table, Excel shows its alert and does nothing, but the command gives TRUE, as if it had worked
+(`PASTE`'s loop, `3e.04` in 1.00, returns the result it set before pasting). A macro cannot tell. `CUT` and `PASTE`, `INSERT`,
+`EDIT.DELETE`, `CLEAR`, `FORMULA`, `SORT` and `TABLE` give #VALUE! for the same refusal.
+
+## SORT leaves a moved array formula's values (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Array Editing` R04).
+
+SORT recalculates the formulas it moves, but not an array formula moving with its line: `{=A3:A5*2}` moved from
+column C to column A by sorting columns is `{=#REF!*2}` and still shows 2, 4 and 6, while the formulas depending
+on its new cells are recalculated with those values. The runner does the same.
+
+## SPLIT refused for negative rows still moves the right panes (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, December 2026 (`Split Panes` SP05).
+
+`SPLIT(columns, rows)` works out the columns first and, in a window not split down, sets the column the right panes
+start at, then gives #VALUE! for a negative row count (`0f.47` in 1.5) without splitting: `SPLIT(2,-1)` on an
+unsplit window leaves it unsplit but its right panes starting at column C, where a later split down shows them from.
+The runner does the same.
+
+## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).
+
+`PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` takes its eighth argument for the Print
+Gridlines box and also stores it, as the text `TRUE` or `FALSE`, as the printer message, the set-up string Excel
+sends a TTY printer (spec §14): `PAGE.SETUP(,,,,,,1,0)` turns gridlines off and saves the message `FALSE`. With the
+eighth argument left out the message stays as it was. The code that hands a macro's arguments to Page Setup's dialog
+items (`51.04`, `51.09` in 1.00) has not been read for the cause. The runner does the same.

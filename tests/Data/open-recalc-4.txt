@@ -1,0 +1,16 @@
+# What Excel 1.5 recalculates when it opens a sheet: relative names.
+name R =D40
+name W =ROW()
+name Q =$D$40:$D$41
+value E42 11
+value E43 13
+value D40 7
+value D41 3
+=0
+=R
+=SUM(R)
+=SUM(W)
+=ROW(D40)+COLUMN()
+=D40+0
+=SUM(Q)
+=Q

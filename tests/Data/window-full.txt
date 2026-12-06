@@ -1,0 +1,28 @@
+# Excel 1.00 ran these on Window V Input (tests/Samples/Excel 1.00/Window Commands), titled F: each line is a command,
+# what it gave, and the file its SAVE.AS saved after it, if any. WINDOWS lines give COLUMNS(WINDOWS()) and the titles.
+=SELECT(!$C$1)	TRUE	
+=COLUMN.WIDTH(20)	TRUE	
+=SELECT(!$E$1)	TRUE	
+=COLUMN.WIDTH(4)	TRUE	
+=SELECT(!$H$1)	TRUE	
+=COLUMN.WIDTH(30)	TRUE	
+=SELECT(!$A$1)	TRUE	
+=SIZE(300,200)	TRUE	F01
+=FULL(TRUE)	TRUE	F02
+=FULL(TRUE)	TRUE	F03
+=FULL(FALSE)	TRUE	F04
+=FULL(FALSE)	TRUE	F05
+=FULL()	TRUE	F06
+=FULL()	TRUE	F07
+=MOVE(100,80)	TRUE	F08
+=FULL()	TRUE	F09
+=FULL()	TRUE	F10
+=FULL(TRUE)	TRUE	F11
+=NEW(1)	TRUE	
+=FULL(TRUE)	TRUE	FW1
+=FULL()	TRUE	FW2
+=FULL()	TRUE	FW3
+=CLOSE()	TRUE	
+=WINDOWS	3:Test:F11|Driver|Worksheet1|||	
+=FULL(FALSE)	TRUE	F12
+=FULL()	TRUE	F13

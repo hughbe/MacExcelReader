@@ -1,0 +1,63 @@
+# Header formulas, a computed criterion on the next record, and dates and times as criteria (Database Headers, Excel 1.00).
+# After building, I1 and I7 were given the stored result "Qty"; I4 kept 0.
+recalc 1
+value D1 Name
+value E1 Qty
+value D2 apple
+value E2 5
+value D3 pear
+value E3 10
+value D4 fig
+value E4 70
+value X1 V
+value Y1 W
+value X2 1
+value Y2 100
+value X3 10
+value Y3 200
+value X4 1
+value Y4 300
+value X5 10
+value Y5 400
+value Z1 When
+value Z2 29000
+value Z3 29300.75
+value Z4 30000
+value Z5 0.5
+cell I1 ="Qty"
+value I2 >5
+cell I4 ="Qty"
+value I5 >5
+cell I7 ="Nope"
+value I8 >5
+value I10 Nope
+cell I11 =X2>5
+value I13 Nope
+cell I14 =X3>5
+value I16 Nope
+cell I17 =X$2>5
+value I19 When
+value I20 >1/1/84
+value I22 When
+value I23 <12:00
+value I25 When
+value I26 >1/1/84 12:00
+value I28 When
+value I29 =5/7/84
+value I31 When
+value I32 3-Jan-82
+## Round 3
+=DCOUNT($D$1:$E$4,,$I$1:$I$2)
+=DSUM($D$1:$E$4,"Qty",$I$1:$I$2)
+=DCOUNT($D$1:$E$4,,$I$4:$I$5)
+=DSUM($D$1:$E$4,"Qty",$I$4:$I$5)
+=DCOUNT($D$1:$E$4,,$I$7:$I$8)
+=DSUM($D$1:$E$4,"Qty",$I$7:$I$8)
+=DSUM($X$1:$Y$5,"W",$I$10:$I$11)
+=DSUM($X$1:$Y$5,"W",$I$13:$I$14)
+=DSUM($X$1:$Y$5,"W",$I$16:$I$17)
+=DCOUNT($Z$1:$Z$5,,$I$19:$I$20)
+=DCOUNT($Z$1:$Z$5,,$I$22:$I$23)
+=DCOUNT($Z$1:$Z$5,,$I$25:$I$26)
+=DCOUNT($Z$1:$Z$5,,$I$28:$I$29)
+=DCOUNT($Z$1:$Z$5,,$I$31:$I$32)

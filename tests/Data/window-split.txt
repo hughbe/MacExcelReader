@@ -1,0 +1,26 @@
+# Excel 1.00 ran these on split windows (tests/Samples/Excel 1.00/Window Commands, Q): Render Split Both with its active
+# pane set to each of the four (QA to QD), Render Split H with the lower pane active (QH) and Render Split V with the right
+# one (QV). Each line is a command, what it gave, and the number of the file its SAVE.AS saved after it, after the title.
+=SELECT(!$C$1)	TRUE	
+=COLUMN.WIDTH(20)	TRUE	
+=SELECT(!$E$1)	TRUE	
+=COLUMN.WIDTH(4)	TRUE	
+=SELECT(!$H$1)	TRUE	
+=COLUMN.WIDTH(30)	TRUE	
+=SELECT(!$A$1)	TRUE	
+=VLINE(3)	TRUE	01
+=HLINE(2)	TRUE	02
+=VPAGE(1)	TRUE	03
+=HPAGE(1)	TRUE	04
+=HPAGE(-1)	TRUE	05
+=VPAGE(-1)	TRUE	06
+=VSCROLL(0.6)	TRUE	07
+=HSCROLL(0.5)	TRUE	08
+=VSCROLL(0)	TRUE	09
+=HSCROLL(0)	TRUE	10
+=VLINE(-2)	TRUE	11
+=HLINE(5)	TRUE	12
+=FORMULA.GOTO(!$Z$100)	TRUE	13
+=SELECT(!$B$3)	TRUE	14
+=SHOW.ACTIVE.CELL()	TRUE	15
+=SELECT.LAST.CELL()	TRUE	16

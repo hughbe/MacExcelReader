@@ -1,0 +1,24 @@
+# FORMULA.GOTO in Excel 1.5 (the Goto Frozen folder: FZM saved, and Excel's results): Far, Near, Inside and Back each
+# ran with =RUN("'FZM saved'!Name") on a copy of Frozen Panes (Goto Frozen Far, Near, Inside, Back), Far and Back on
+# PW1 saved from Split Windows (Goto Split Far 1.5, Goto Split Back 1.5) and on a new sheet (Goto Far 1.5, Goto Back
+# 1.5). Each writes the GOTO's result into the cell it went to. The macro sheet:
+external !
+name Far =$C$1 command a
+name Near =$D$1 command b
+name Inside =$E$1 command c
+name Back =$F$1 command d
+## Macros
+=1
+cell C1 =FORMULA.GOTO(!$Z$100)
+cell C2 =FORMULA(C1)
+cell C3 =RETURN()
+cell D1 =FORMULA.GOTO(!$A$1)
+cell D2 =FORMULA(D1)
+cell D3 =RETURN()
+cell E1 =FORMULA.GOTO(!$E$9)
+cell E2 =FORMULA(E1)
+cell E3 =RETURN()
+cell F1 =FORMULA.GOTO(!$Z$100)
+cell F2 =FORMULA.GOTO(!$D$6)
+cell F3 =FORMULA(F2)
+cell F4 =RETURN()

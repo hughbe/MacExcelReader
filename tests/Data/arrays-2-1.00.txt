@@ -1,0 +1,65 @@
+# Left-out and mixed arguments, unions, ROW and COLUMN as arrays, and IF over arrays (Array Formulas 2, Excel 1.00).
+recalc 1
+value T1 1
+value T2 2
+value T3 3
+value U1 10
+value U2 20
+value U3 30
+value V1 4
+value W1 5
+value X1 6
+value W5 1
+value X5 2
+value W6 3
+value X6 4
+value T5 a
+value Y1 3
+value Y2 5
+value Y3 7
+value Y4 10
+value Y5 15
+value Z1 1
+value Z2 2
+value Z3 3
+value Z4 4
+value Z5 5
+value Z7 6
+value Z8 7
+value T6 7
+value T7 8
+value T8 9
+## Left-out and mixed arguments
+=LINEST(Y1:Y5,)
+=TREND(Y1:Y5,Z1:Z5,)
+=GROWTH(Y1:Y5,,Z7)
+=LINEST((Y1:Y2,Y3:Y5))
+=TREND(Y1:Y5,(Z1:Z2,Z3:Z5))
+=TRANSPOSE(T6:T8)
+=TRANSPOSE(T5:T7)
+=TRANSPOSE(T7)
+=COLUMNS(TREND(Y1:Y5,Z1:Z5,{8,"a"}))
+=SUM(TREND(Y1:Y5,Z1:Z5,{8,"a"}))
+=LINEST(5)
+=LINEST(T6:T8,5)
+=ROW(T1:T3)+1
+=COLUMN(V1:X1)*1
+=SUM(ROW(T1:T3))
+=ROWS(ROW(T1:T3))
+{=TREND(Y1:Y5,Z1:Z5,{8,"a"})} 1x2
+{=SUM(SQRT(T1:T3))} 1
+{=ROW()} 2
+{=COLUMN()} 1x2
+{=TRANSPOSE((T1:T3,U1:U3))} 1x3
+{=T1:T3+{1,2}} 3x2
+{=IF({1,0},T1:T3,U1:U3)} 3x2
+{=IF(T1:T3,{1,2})} 3x2
+{=ABS(-T1:T3)} 3
+{=SUM(ABS(-T1:T3))} 1
+{=T1:T3%} 3
+{=LINEST(Y1:Y5,Z1:Z5)} 2x1
+{=INDEX(T1:T3*2,2)} 1
+{=COUNT(T1:T3>1)} 1
+{=SUM((T1:T3>1)*U1:U3)} 1
+{=MAX(T1:T3*{1,2,3})} 1
+{=AND(T1:T3>0)} 2

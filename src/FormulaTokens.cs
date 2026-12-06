@@ -403,9 +403,9 @@ public static class FormulaTokens
     /// Renumbers the name tokens of an expression after the names are reordered: <paramref name="map"/>[old] is the
     /// new 1-based index. In a cell formula the index is a fix-up word (spec §12.5), in a name definition the token's
     /// first operand word (spec §11). A name token inside an external reference indexes that document's names
-    /// (spec §10) and is left alone.
+    /// (spec §10) and is left alone. <paramref name="used"/>[index] is set for each name a token refers to.
     /// </summary>
-    internal static void RemapNames(ReadOnlySpan<byte> expression, Span<byte> fixups, ReadOnlySpan<ushort> map, bool definition)
+    internal static void RemapNames(ReadOnlySpan<byte> expression, Span<byte> fixups, ReadOnlySpan<ushort> map, bool definition, Span<bool> used = default)
     {
         if (IsSharedReference(expression))
         {
@@ -414,7 +414,7 @@ public static class FormulaTokens
                 && BinaryPrimitives.ReadUInt16BigEndian(fixups) == SharedAnchorMarker && fixups.Length >= 13 + fixups[12])
             {
                 var shared = fixups.Slice(13, fixups[12]);
-                RemapNames(shared, fixups.Slice(13 + shared.Length), map, definition: false);
+                RemapNames(shared, fixups.Slice(13 + shared.Length), map, definition: false, used);
             }
 
             return;
@@ -442,7 +442,7 @@ public static class FormulaTokens
                     {
                         // The definition is the span `fixups` here: its tokens hold the indices.
                         var operand = fixups.Slice(token.Offset + 1, 2);
-                        BinaryPrimitives.WriteUInt16BigEndian(operand, Remap(BinaryPrimitives.ReadUInt16BigEndian(operand), map));
+                        BinaryPrimitives.WriteUInt16BigEndian(operand, Remap(BinaryPrimitives.ReadUInt16BigEndian(operand), map, used));
                     }
 
                     break;
@@ -451,7 +451,7 @@ public static class FormulaTokens
                     if (!external)
                     {
                         var word = fixups.Slice(position, 2);
-                        BinaryPrimitives.WriteUInt16BigEndian(word, Remap(BinaryPrimitives.ReadUInt16BigEndian(word), map));
+                        BinaryPrimitives.WriteUInt16BigEndian(word, Remap(BinaryPrimitives.ReadUInt16BigEndian(word), map, used));
                     }
 
                     position += 2;
@@ -465,7 +465,15 @@ public static class FormulaTokens
             }
         }
 
-        static ushort Remap(ushort index, ReadOnlySpan<ushort> map) => index >= 1 && index < map.Length ? map[index] : index;
+        static ushort Remap(ushort index, ReadOnlySpan<ushort> map, Span<bool> used)
+        {
+            if (index < used.Length)
+            {
+                used[index] = true;
+            }
+
+            return index >= 1 && index < map.Length ? map[index] : index;
+        }
     }
 
     internal static void SkipArrayBlock(ReadOnlySpan<byte> data, ref int position)

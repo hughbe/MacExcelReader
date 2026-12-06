@@ -13,6 +13,13 @@ internal static class TestData
     /// </summary>
     public static string SamplePath(string name)
     {
+        // A path relative to the samples directory ("Excel 1.00/FM saved"), or a name found anywhere under it.
+        string exact = Path.Combine(SamplesDirectory, name);
+        if (File.Exists(exact))
+        {
+            return exact;
+        }
+
         string bare = Path.GetExtension(name) is ".xls" or ".xlm" ? Path.GetFileNameWithoutExtension(name) : name;
         return Directory.GetFiles(SamplesDirectory, bare, SearchOption.AllDirectories).Single();
     }
@@ -73,6 +80,12 @@ internal static class TestData
         var hash = System.Security.Cryptography.MD5.HashData(file.AsSpan(28, length - 14));
         return Convert.ToHexString(hash, 0, 4) == "63CE4783";
     }
+
+    /// <summary>
+    /// Answers Excel's alert for a failed command with Continue, which carries on with the cell #VALUE! (or #REF!) as
+    /// Driver's ERROR(FALSE) did in the runs the samples come from.
+    /// </summary>
+    public static bool Continue(ExcelMacroError error) => true;
 
     public static byte[] Sample(string name) => File.ReadAllBytes(SamplePath(name));
 

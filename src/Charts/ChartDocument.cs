@@ -91,6 +91,22 @@ public sealed class ChartDocument
         return document;
     }
 
+    /// <summary>
+    /// Creates the chart Excel 1.00's New makes of a range of a sheet (docs/Calculation.md, "New charts"): a column
+    /// chart whose series run along the rows or the columns, with names and categories taken from the first column or
+    /// row when they hold labels, each series keeping a copy of its values and its references to the sheet.
+    /// </summary>
+    /// <param name="sheet">The sheet the range is on.</param>
+    /// <param name="range">The cells to chart.</param>
+    /// <param name="sheetTitle">The sheet's window title, which the series name as their document (<c>Test:Sales</c>).</param>
+    /// <param name="version">The release whose new chart to make: its fonts and bytes differ (spec §16.5).</param>
+    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentException.ThrowIfNullOrEmpty(sheetTitle);
+        return NewChart.Create(sheet, range, sheetTitle, version);
+    }
+
     /// <summary>Reads a chart document from a file.</summary>
     public static ChartDocument Load(string path) => Read(File.ReadAllBytes(path));
 
@@ -308,9 +324,11 @@ public sealed class ChartDocument
         writer.WriteBytes(_chartSetHeader.AsSpan(0, 4));
         writer.WriteUInt16((ushort)Charts.Count);
         writer.WriteBytes(_chartSetHeader.AsSpan(6, 2));
-        foreach (var chart in Charts)
+        for (int i = 0; i < Charts.Count; i++)
         {
-            WriteChart(writer, chart);
+            // The words Save builds for the file (spec §16.5): (1, 0) for the overlay, (0, 2) for a main chart with one.
+            Charts[i].SetOverlayRole(isOverlay: Charts.Count == 2 && i == 0, hasOverlay: Charts.Count == 2 && i == 1);
+            WriteChart(writer, Charts[i]);
         }
 
         writer.WriteUInt16((ushort)WindowTop);
@@ -448,20 +466,21 @@ public sealed class ChartDocument
 
     /// <summary>
     /// Gets the series a chart plots: all of them for a lone chart; with an overlay, the main chart has those before
-    /// the overlay's first series (<see cref="Chart.FirstOverlaySeries"/>, counted from 1) and the overlay the rest.
+    /// the overlay's first series (<see cref="Chart.FirstOverlaySeries"/>, counted from 1) and the overlay the rest. A
+    /// pie plots only the first of its series (<c>37.13</c>), and counts as a chart of one series.
     /// </summary>
     public IReadOnlyList<ChartSeries> GetSeries(Chart chart) => SeriesOf(chart).ToArray();
 
     internal ReadOnlySpan<ChartSeries> SeriesOf(Chart chart)
     {
         var all = CollectionsMarshal.AsSpan(Series);
-        if (OverlayChart is not { } overlay)
+        if (OverlayChart is { } overlay)
         {
-            return all;
+            int first = Math.Clamp(overlay.FirstOverlaySeries - 1, 0, all.Length);
+            all = chart == overlay ? all[first..] : all[..first];
         }
 
-        int first = Math.Clamp(overlay.FirstOverlaySeries - 1, 0, all.Length);
-        return chart == overlay ? all[first..] : all[..first];
+        return chart.Type == ChartType.Pie && all.Length > 1 ? all[..1] : all;
     }
 
     /// <summary>
@@ -534,12 +553,171 @@ public sealed class ChartDocument
     /// drawn, the default 15/16 of the drawing's width by 23/25 of its height): the border, the title, the tick
     /// length, the legend, the axis titles, how many tick labels fit, and the plot area left when the labels have
     /// taken their room. The labels are measured from the scales as they are;
-    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. An overlay's own layout is not covered.
+    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. With an overlay, both charts are laid out and plot where
+    /// their plot areas overlap (<c>37.00</c>, <c>37.31</c>).
     /// </summary>
     /// <param name="chart">The main or overlay chart.</param>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="version">The release laying it out: an automatic title is Geneva 10 from 1.03 on, Geneva 9 in 1.00.</param>
-    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => new ChartLayoutEngine(this, chart, fonts, version).LayOut();
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => LayOut(chart, fonts, version, ChartDevice.Screen);
+
+    /// <summary>
+    /// Lays a chart out as Excel 1.00 draws it for the printer (docs/Display.md, "Printing a chart"): as
+    /// <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/> does on screen, but with its text measured in the
+    /// printer's dots, in the sizes <see cref="ChartPrinting.FontSize"/> gives, and mapped onto the drawing's twips as
+    /// the dots of <see cref="ChartPrinting.Rectangle"/> cover them.
+    /// </summary>
+    /// <param name="chart">The main or overlay chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release laying it out.</param>
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(printing);
+        return LayOut(chart, fonts, version, printing.Device);
+    }
+
+    /// <summary>
+    /// Lays a chart out as Excel 1.00 leaves it once COPY.CHART has copied it as shown when printed, the layout the chart
+    /// is then saved with (docs/Display.md, "Printing a chart"): Excel draws it again with the printer's dots still mapped
+    /// onto the twips but the fonts back at their own sizes, so its text is measured in screen pixels counted as the
+    /// printer's dots.
+    /// </summary>
+    /// <param name="chart">The main or overlay chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release laying it out.</param>
+    public ChartLayout LayOutAfterCopyAsPrinted(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(printing);
+        return LayOut(chart, fonts, version, printing.DeviceAfterCopy);
+    }
+
+    // 37.00: with an overlay, Excel lays the overlay out in the main chart's area, then the main chart, and 37.31 gives
+    // both the plot area where their own overlap (37.32, 37.33).
+    private ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version, ChartDevice device)
+    {
+        var layout = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+        if (OverlayChart is not { } overlay)
+        {
+            return layout;
+        }
+
+        var other = new ChartLayoutEngine(this, chart == overlay ? MainChart : overlay, fonts, version, device).LayOut();
+        return layout with { PlotArea = Overlap(layout.PlotArea, other.PlotArea) };
+    }
+
+    // 37.32, 37.33: the edges nearer the middle of two plot areas, each way.
+    private static ChartBox Overlap(ChartBox a, ChartBox b)
+    {
+        int top = Math.Max(a.Top, b.Top), left = Math.Max(a.Left, b.Left);
+        int height = Math.Min(a.Top + a.Height, b.Top + b.Height) - top, width = Math.Min(a.Left + a.Width, b.Left + b.Width) - left;
+        return new ChartBox((short)top, (short)left, (short)height, (short)width);
+    }
+
+    /// <summary>
+    /// Lays the main chart out as Excel 1.00 does when it draws it in its window, and writes back what Excel saves from
+    /// that drawing (docs/Display.md, "Laying out a chart"): the chart and plot areas, the margins, the gap above the
+    /// plot area, the tick lengths, the axes' lines, the automatic scales, the legend's box, the titles' boxes and a pie's
+    /// labels' room. A chart without series is left as it is.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        UpdateLayout(fonts, ChartDevice.Screen, version);
+    }
+
+    /// <summary>
+    /// Lays the main chart out as Excel 1.00 does when it prints it (docs/Display.md, "Printing a chart"), and writes
+    /// back what that drawing leaves, as <see cref="UpdateLayout(Rendering.MacFontSet, ExcelVersion)"/> does on screen.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        ArgumentNullException.ThrowIfNull(printing);
+        UpdateLayout(fonts, printing.Device, version);
+    }
+
+    /// <summary>
+    /// Leaves the main chart as Excel 1.00's COPY.CHART(2), as shown when printed, leaves it, and so saves it
+    /// (docs/Display.md, "Printing a chart"): the chart is drawn for the printer, which places its title, then laid out
+    /// again with the printer's dots still mapped onto the twips but the fonts at their own sizes (<c>5a.0c</c>), which
+    /// writes back the rest, the scales among them, and resizes the title without moving it.
+    /// </summary>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
+    /// <param name="version">The release drawing it.</param>
+    public void UpdateLayoutAfterCopyAsPrinted(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        ArgumentNullException.ThrowIfNull(fonts);
+        ArgumentNullException.ThrowIfNull(printing);
+        UpdateLayout(fonts, printing.Device, version);
+        var title = MainChart.Texts.FirstOrDefault(t => t.Kind == ChartTextKind.ChartTitle);
+        var placed = title?.Area.Box;
+        UpdateLayout(fonts, printing.DeviceAfterCopy, version);
+        if (title is not null && placed is { } box)
+        {
+            title.Area.Box = title.Area.Box with { Top = box.Top, Left = box.Left };
+        }
+    }
+
+    // 37.03, 37.08: the counts of labels against the provisional plot area decide the scales, from which the labels
+    // are measured and the plot area laid out.
+    internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version)
+    {
+        UpdateSharedScales();
+        var main = MainChart;
+        if (SeriesOf(main).IsEmpty)
+        {
+            return;
+        }
+
+        // 37.00: an overlay takes the main chart's area and margins and is laid out first, then the main chart.
+        var overlay = OverlayChart;
+        if (overlay is not null)
+        {
+            overlay.ChartArea.CopyFrom(main.ChartArea);
+            overlay.DrawingMargins = main.DrawingMargins;
+        }
+
+        ReadOnlySpan<Chart> charts = overlay is null ? [main] : [overlay, main];
+        Span<ChartLayout> layouts = new ChartLayout[charts.Length];
+        var engines = new ChartLayoutEngine[charts.Length];
+        for (int i = 0; i < charts.Length; i++)
+        {
+            var chart = charts[i];
+            if (HasScales(chart))
+            {
+                var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+                UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
+                if (chart.XScale is not null)
+                {
+                    UpdateScale(chart, ChartAxisKind.Category, counts.CategoryLabelSpaces);
+                }
+            }
+
+            engines[i] = new ChartLayoutEngine(this, chart, fonts, version, device);
+            layouts[i] = engines[i].LayOut();
+        }
+
+        // 37.31: both charts plot in the plot area where their own overlap.
+        if (overlay is not null)
+        {
+            var plot = Overlap(layouts[0].PlotArea, layouts[1].PlotArea);
+            layouts[0] = layouts[0] with { PlotArea = plot };
+            layouts[1] = layouts[1] with { PlotArea = plot };
+        }
+
+        for (int i = 0; i < charts.Length; i++)
+        {
+            engines[i].Save(layouts[i]);
+        }
+    }
 
     /// <summary>
     /// Gets the size, in twips, of the box Excel 1.00 lays out for an axis's largest tick label (<c>37.09</c>): its
@@ -557,7 +735,7 @@ public sealed class ChartDocument
 
     /// <summary>
     /// Works out every automatic scale field of the document's charts as Excel 1.00 does when it draws them in their
-    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
+    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
     /// scatter X axis from its data (<see cref="GetDataRange"/>) and the tick labels that fit along it
     /// (<see cref="GetLabelSpaces"/>). Fixed fields stay as they are. A pie chart, which has no axes, and a chart with
     /// no series keep their scales.
@@ -640,7 +818,7 @@ public sealed class ChartDocument
     // the category axis when both are scatter charts, or when either's category axis is hidden, neither is a pie or a
     // scatter chart, and both are bars or neither. The chart whose axis is hidden takes the other's logarithmic and
     // reverse-order settings, and on a shared category axis the overlay takes the main chart's crossing.
-    private void UpdateSharedScales()
+    internal void UpdateSharedScales()
     {
         if (OverlayChart is not { } overlay || SeriesOf(MainChart).IsEmpty || SeriesOf(overlay).IsEmpty)
         {

@@ -250,7 +250,7 @@ public sealed class ExcelDocument
     private static ExcelDocument Create(ExcelDocumentKind kind)
     {
         var document = new ExcelDocument(ExcelSheetState.CreateDefault()) { Kind = kind };
-        foreach (var name in new[] { "Criteria", "Database", "Print_Area", "Print_Titles", "Recorder" })
+        foreach (var name in BuiltInNames)
         {
             document.Names.Add(new ExcelDefinedName(name));
         }
@@ -408,6 +408,7 @@ public sealed class ExcelDocument
         // do not read where the table says, measure the cell data and read them from its end.
         bool fromTable = table[6] >= cellData && table[6] <= table[7] && table[7] <= data.Length;
         reader.Position = fromTable ? table[6] : MeasureCellData(data, cellTable, cellData, rows, columns);
+        int cellDataEnd = reader.Position;
         try
         {
             document.ReadWindows(reader);
@@ -415,9 +416,11 @@ public sealed class ExcelDocument
         catch (ExcelFormatException) when (fromTable)
         {
             document.Windows.Clear();
-            reader.Position = MeasureCellData(data, cellTable, cellData, rows, columns);
+            reader.Position = cellDataEnd = MeasureCellData(data, cellTable, cellData, rows, columns);
             document.ReadWindows(reader);
         }
+
+        document.Cells.SetSourceDataEnd(cellDataEnd);
         var printSettings = reader;
         if (document.ExtraHeader.Length == 0)
         {
@@ -663,6 +666,94 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Writes the document as text, byte for byte as Excel 1.00's Save As does with the Text type (docs/Text.md): every
+    /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed (as
+    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument?)"/> gives it), or, when the front window shows
+    /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView(ExcelCellRef, ExcelDocument, ExcelVersion)"/>), in quotes with its quotes
+    /// doubled when it holds a quote or a comma, the cells of a row separated by tabs and the rows by carriage returns
+    /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
+    /// </summary>
+    /// <remarks>Like <see cref="Save(string)"/>, this first sets the grid size from the cells (spec §6.1).</remarks>
+    public void ExportText(IBufferWriter<byte> output) => ExportText(output, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Writes the document as text as <see cref="ExportText(IBufferWriter{byte})"/> does, as the release given writes
+    /// it: with formulas shown, Excel 1.5 writes a number in a date or time format as
+    /// <see cref="ExcelValueFormatter.FormatEntry"/> gives it (<c>1/2/1984</c>, where 1.00 writes <c>29221</c>).
+    /// </summary>
+    public void ExportText(IBufferWriter<byte> output, ExcelVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        UpdateExtent();
+        // The rows and columns Excel uses, the grid's margin left out (spec §6.1).
+        int lastRow = State.GridRows - 1, lastColumn = State.GridColumns - 1;
+        // With the front window showing formulas, each cell is what it shows there (docs/Text.md).
+        bool formulas = Windows.Count > 0 ? Windows[0].DisplayFormulas : Kind == ExcelDocumentKind.MacroSheet;
+        Span<byte> one = stackalloc byte[1];
+        for (int row = 0; row <= lastRow; row++)
+        {
+            if (row > 0)
+            {
+                one[0] = (byte)'\r';
+                output.Write(one);
+            }
+
+            for (int column = 0; column <= lastColumn; column++)
+            {
+                if (column > 0)
+                {
+                    one[0] = (byte)'\t';
+                    output.Write(one);
+                }
+
+                if (Cells.Find(row, column) is { HasValue: true } cell)
+                {
+                    string text = formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this);
+                    if (text.AsSpan().IndexOfAny('"', ',') >= 0)
+                    {
+                        text = "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+                    }
+
+                    var bytes = output.GetSpan(text.Length);
+                    int written = MacRoman.GetBytes(text, bytes);
+                    output.Advance(written);
+                }
+            }
+        }
+    }
+
+    private string FormulaViewText(int row, int column, ExcelVersion version)
+    {
+        Cells.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
+        return ExcelValueFormatter.FormatFormulaView(new ExcelCellRef(Cells, row, column, word0, word1, word2), this, version);
+    }
+
+    /// <summary>
+    /// Writes the document as a Lotus 1-2-3 release 1A worksheet, byte for byte as Excel 1.00's Save As does with
+    /// the WKS type (docs/Wks.md): the grid but its margin, column widths, the names Lotus can hold, and each formula
+    /// Lotus can express translated, any other as its value. Give the file Finder type <c>LWKS</c>.
+    /// </summary>
+    /// <remarks>Like <see cref="Save(string)"/>, this first sets the grid size from the cells (spec §6.1).</remarks>
+    /// <returns>
+    /// False when something could not be written as it is, where Excel warns: a formula written as its value, a label
+    /// cut to 240 characters, or a name left out.
+    /// </returns>
+    public bool ExportWks(IBufferWriter<byte> output) => ExportWks(output, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Writes the document as a Lotus 1-2-3 worksheet as <see cref="ExportWks(IBufferWriter{byte})"/> does, as the
+    /// release given writes it (docs/Wks.md, "Excel 1.5").
+    /// </summary>
+    /// <returns>False when something could not be written as it is.</returns>
+    public bool ExportWks(IBufferWriter<byte> output, ExcelVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        var writer = new WksWriter(this, output, version);
+        writer.Write();
+        return writer.Complete;
+    }
+
+    /// <summary>
     /// Writes the document as SYLK to a stream (see <see cref="ExportSylk(IBufferWriter{byte}, ExcelVersion)"/>).
     /// </summary>
     public void ExportSylk(Stream stream, ExcelVersion version = ExcelVersion.Excel100)
@@ -716,6 +807,60 @@ public sealed class ExcelDocument
     public string FinderType => Kind == ExcelDocumentKind.MacroSheet ? "XLPG" : "XLBN";
 
     /// <summary>
+    /// Makes a table (spec §12.6) of a range of cells, as the TABLE command does with the range below and right of the
+    /// selection's first row and column: each cell is worked out with its row's value (from the column left of the range)
+    /// in <paramref name="columnInput"/> and its column's value (from the row above) in <paramref name="rowInput"/>. The
+    /// top-left cell holds the table's record; the bytes Excel leaves over from memory are written as 0, and the list
+    /// pointers as 0 and <c>FF FF</c>, as a table saved after Open has them (spec §12.6).
+    /// </summary>
+    /// <exception cref="ArgumentException">Neither input is given.</exception>
+    public void SetTable(ExcelRange range, ExcelCellAddress? rowInput, ExcelCellAddress? columnInput)
+    {
+        range.Validate(nameof(range));
+        if (rowInput is null && columnInput is null)
+        {
+            throw new ArgumentException("A table needs a row input, a column input or both.", nameof(rowInput));
+        }
+
+        // The first input is the row input when there is one; byte 14 says which and whether there is a second.
+        var first = rowInput ?? columnInput!.Value;
+        var second = rowInput is not null ? columnInput : null;
+        var anchor = new byte[3 + TableRecordSize];
+        BinaryPrimitives.WriteUInt16BigEndian(anchor, FormulaTokens.SharedAnchorMarker);
+        var record = anchor.AsSpan(3);
+        BinaryPrimitives.WriteUInt16BigEndian(record, (ushort)range.FirstRow);
+        BinaryPrimitives.WriteUInt16BigEndian(record[2..], (ushort)range.LastRow);
+        record[4] = (byte)range.FirstColumn;
+        record[5] = (byte)range.LastColumn;
+        record[9] = (byte)first.Column;
+        BinaryPrimitives.WriteUInt16BigEndian(record[10..], (ushort)(first.Row << TableInputRowShift));
+        BinaryPrimitives.WriteUInt16BigEndian(record[12..], 0xFFFF);
+        record[14] = (byte)((second is not null ? TableHasSecondInput : 0) | (rowInput is not null ? TableFirstIsRowInput : 0));
+        if (second is { } column)
+        {
+            record[15] = (byte)column.Column;
+            BinaryPrimitives.WriteUInt16BigEndian(record[16..], (ushort)(column.Row << TableInputRowShift));
+        }
+
+        for (int row = range.FirstRow; row <= range.LastRow; row++)
+        {
+            for (int c = range.FirstColumn; c <= range.LastColumn; c++)
+            {
+                byte[] trailer = row == range.FirstRow && c == range.FirstColumn
+                    ? anchor
+                    : [(byte)(range.FirstRow >> 8), (byte)range.FirstRow, (byte)range.FirstColumn];
+                var formula = new ExcelFormula([0x02, 0, 0, 0], trailer);
+                formula.SetResult(0);
+                Cells[row, c].SetFormula(formula);
+            }
+        }
+    }
+
+    // A table's in-memory record (spec §12.6): its size, where an input's row sits in its word, and byte 14's flags.
+    private const int TableRecordSize = 18, TableInputRowShift = 2;
+    private const byte TableHasSecondInput = 0x80, TableFirstIsRowInput = 0x40;
+
+    /// <summary>
     /// Enters an array formula, such as <c>=TREND(B1:B5)</c>, into a range of cells (spec §12.6). The top-left cell
     /// holds the shared formula; the other cells refer to it. Braces around the text are optional.
     /// </summary>
@@ -760,10 +905,36 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Grows the cells in use (spec §6.1) to take in each area, with the blank margin after them, as Excel's grid-sizing
+    /// does for the format commands and Excel 1.00–1.04's unions in macros: an area running to the last row adds no rows
+    /// and one running to the last column no columns. Returns the rows and columns now in use.
+    /// </summary>
+    internal (int Rows, int Columns) GrowCellsInUse(ReadOnlySpan<ExcelRange> ranges)
+    {
+        UpdateExtent();
+        int rows = State.GridRows, columns = State.GridColumns;
+        foreach (var range in ranges)
+        {
+            rows = Math.Max(rows, range.LastRow == ExcelCellGrid.MaxRows - 1 ? range.FirstRow : range.LastRow + 1);
+            columns = Math.Max(columns, range.LastColumn == ExcelCellGrid.MaxColumns - 1 ? range.FirstColumn : range.LastColumn + 1);
+        }
+
+        Cells.Grow(rows + 1, columns + 1);
+        return (rows, columns);
+    }
+
+    /// <summary>
     /// Sets the grid-size words (spec §6.1) from the cells, as Save and the SYLK export need them.
     /// </summary>
     internal void UpdateExtent()
     {
+        // Cells untouched since reading keep the table Excel saved them in, whatever size the rules below would give
+        // (Excel 1.5 saved `Functions 1.5 Edges` without the column a CELL formula refers to).
+        if (Cells.IsUntouched)
+        {
+            return;
+        }
+
         int rows = Cells.ColumnCount == 0 ? 0 : Cells.RowCount;
         int columns = rows == 0 ? 0 : Cells.ColumnCount;
 
@@ -791,14 +962,12 @@ public sealed class ExcelDocument
         // (C:D, B2:B16384), one that runs to the last column not for columns, and other documents' cells not at all;
         // a name a formula uses counts with the cells of its definition, from the cell that uses it. A macro sheet's
         // formulas run only as a macro, so they do not grow it, and a table read in the count form is kept as it is.
-        // Excel cannot hold a table larger than the Mac's memory (6 bytes a cell, 4 MB on a Mac Plus) and will not open
-        // a sheet whose formulas need one, so such a sheet is written at the size of its cells.
+        // Excel cannot hold a table larger than the Mac's memory and will not open a sheet whose formulas need one
+        // (CellTableFitsInMemory), so such a sheet is written at the size of its cells.
         if (rows > 0 && Kind == ExcelDocumentKind.Worksheet && !State.HoldsCountForm(rows, columns))
         {
-            var (referencedRows, referencedColumns) = GetReferencedExtent();
-            int grownRows = Math.Max(rows, Math.Min(referencedRows + 1, ExcelCellGrid.MaxRows + 1));
-            int grownColumns = Math.Max(columns, Math.Min(referencedColumns + 1, ExcelCellGrid.MaxColumns + 1));
-            if ((grownRows > rows || grownColumns > columns) && (long)grownRows * grownColumns * 6 <= 4 << 20)
+            var (grownRows, grownColumns) = GrownTable(rows, columns);
+            if ((grownRows > rows || grownColumns > columns) && TableFits(grownRows, grownColumns))
             {
                 rows = grownRows;
                 columns = grownColumns;
@@ -810,6 +979,36 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Gets whether Excel 1.x can hold this document's cell table in memory once Open has grown it to every cell the
+    /// formulas refer to (spec §6.1). Excel will not open a worksheet for which this is false: OPEN gives #VALUE! for
+    /// one with formulas referring to both the last row and the last column (<c>=IV16384</c>), a table of 25 MB.
+    /// </summary>
+    public bool CellTableFitsInMemory
+    {
+        get
+        {
+            int rows = Cells.RowCount, columns = Cells.ColumnCount;
+            if (Kind == ExcelDocumentKind.Worksheet)
+            {
+                (rows, columns) = GrownTable(rows, columns);
+            }
+
+            return TableFits(rows, columns);
+        }
+    }
+
+    // The table Open grows a worksheet's to: the cells its formulas refer to, with the margin after them.
+    private (int Rows, int Columns) GrownTable(int rows, int columns)
+    {
+        var (referencedRows, referencedColumns) = GetReferencedExtent();
+        return (Math.Max(rows, Math.Min(referencedRows + 1, ExcelCellGrid.MaxRows + 1)),
+            Math.Max(columns, Math.Min(referencedColumns + 1, ExcelCellGrid.MaxColumns + 1)));
+    }
+
+    private static bool TableFits(int rows, int columns)
+        => (long)rows * columns * ExcelCellGrid.EntrySize <= ExcelCellGrid.MaxTableBytes;
+
+    /// <summary>
     /// Gets how many rows and columns the cells' formulas refer to, as Excel counts them when Open grows a worksheet's
     /// cell table (spec §6.1): through the names they use, with a relative name counted from the cell that uses it,
     /// and leaving out other documents' cells and the rows (or columns) of an area that runs to the last row (or
@@ -818,7 +1017,42 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
-        int rows = 0, columns = 0;
+        var extent = new ExtentVisitor();
+        VisitReferences(ref extent);
+        return (extent.Rows, extent.Columns);
+    }
+
+    // Counts how far references reach: an area running to the last row (or column) does not count for rows (columns).
+    private struct ExtentVisitor : IReferenceVisitor
+    {
+        public int Rows, Columns;
+
+        public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
+        {
+            if (!area || lastRow < ExcelCellGrid.MaxRows - 1)
+            {
+                Rows = Math.Max(Rows, lastRow + 1);
+            }
+
+            if (!area || lastColumn < ExcelCellGrid.MaxColumns - 1)
+            {
+                Columns = Math.Max(Columns, lastColumn + 1);
+            }
+        }
+
+        public readonly void VisitName(int formulaRow, int formulaColumn, int index)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Visits every cell and area the cells' formulas refer to, as Excel's dependencies count them: through the names
+    /// they use, a relative name's references counted from the cell that uses it, leaving out other documents' cells
+    /// and every reference of a volatile formula (one starting <c>19 01</c>, spec §15.2), which Excel recalculates
+    /// every time rather than through its dependencies (`Grow` samples).
+    /// </summary>
+    internal void VisitReferences<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
         var following = new HashSet<int>();
         foreach (var entry in Cells.NonEmptyCells)
         {
@@ -831,17 +1065,59 @@ public sealed class ExcelDocument
             if (Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
                 && !UsesName(record.Slice(15, record[14])))
             {
-                AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref rows, ref columns);
+                if (!IsVolatile(record.Slice(15, record[14])))
+                {
+                    AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
+                }
             }
-            else if (entry.GetCell().Formula is { } formula)
+            else if (entry.GetCell().Formula is { } formula && !IsVolatile(formula.Expression))
             {
-                AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref rows, ref columns);
-                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref rows, ref columns);
+                AddReferences(formula.Expression, formula.Fixups, definition: false, at, following, ref visitor);
+                AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, at, following, ref visitor);
             }
         }
-
-        return (rows, columns);
     }
+
+    // Visits what each array formula and table depends on, from its anchor: an array's shared expression's references,
+    // and a table's row of formulas above it, its column of values to the left and its input cells. Recalculation
+    // follows these; the referenced extent (GetReferencedExtent) does not.
+    internal void VisitSharedReferences<TVisitor>(ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
+    {
+        var following = new HashSet<int>();
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is not (ExcelCellType.Formula or ExcelCellType.NumericFormula)
+                || entry.GetCell().Formula is not { IsSharedAnchor: true, SharedRange: { } range } formula)
+            {
+                continue;
+            }
+
+            if (formula.IsArrayFormula)
+            {
+                if (!IsVolatile(formula.SharedExpression))
+                {
+                    AddReferences(formula.SharedExpression, formula.SharedFixups, definition: false, (entry.Row, entry.Column), following, ref visitor);
+                }
+
+                continue;
+            }
+
+            visitor.Visit(entry.Row, entry.Column, range.FirstRow - 1, range.FirstColumn - 1, range.FirstRow - 1, range.LastColumn, area: true);
+            visitor.Visit(entry.Row, entry.Column, range.FirstRow, range.FirstColumn - 1, range.LastRow, range.FirstColumn - 1, area: true);
+            if (formula.TableInputs is var (rowInput, columnInput))
+            {
+                foreach (var input in (ReadOnlySpan<ExcelCellAddress?>)[rowInput, columnInput])
+                {
+                    if (input is { } cell)
+                    {
+                        visitor.Visit(entry.Row, entry.Column, cell.Row, cell.Column, cell.Row, cell.Column, area: false);
+                    }
+                }
+            }
+        }
+    }
+
+    internal static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
     private static bool UsesName(ReadOnlySpan<byte> expression)
     {
@@ -862,12 +1138,12 @@ public sealed class ExcelDocument
         return false;
     }
 
-    // Adds the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
+    // Visits the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
     // out like 24 and 25, whose relative rows and columns are offsets from the cell the name is used in (spec §11). A
     // cell formula's name tokens take their index from its fix-up words, a definition's from the token itself.
     // `following` holds the names being followed, so a name that refers to itself through others ends there.
-    private void AddReferences(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups, bool definition, (int Row, int Column) at,
-        HashSet<int> following, ref int rows, ref int columns)
+    private void AddReferences<TVisitor>(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups, bool definition, (int Row, int Column) at,
+        HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
     {
         bool external = false;
         int position = 0;
@@ -901,7 +1177,8 @@ public sealed class ExcelDocument
 
                         if (!external && index >= 1 && index <= Names.Count && following.Add(index))
                         {
-                            AddReferences(Names[index - 1].Definition.Span, default, definition: true, at, following, ref rows, ref columns);
+                            visitor.VisitName(at.Row, at.Column, index);
+                            AddReferences(Names[index - 1].Definition.Span, default, definition: true, at, following, ref visitor);
                             following.Remove(index);
                         }
 
@@ -918,27 +1195,18 @@ public sealed class ExcelDocument
                         int rowWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]);
                         int row = ResolveRow(rowWord, at.Row, definition);
                         int column = ResolveColumn(expression[token.Offset + 3], rowWord, at.Column, definition);
-                        rows = Math.Max(rows, row + 1);
-                        columns = Math.Max(columns, column + 1);
-
+                        visitor.Visit(at.Row, at.Column, row, column, row, column, area: false);
                         break;
                     }
 
                     case 0x25 or 0x2D when !external && token.Offset + 7 <= expression.Length:
                     {
+                        int firstWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]);
                         int lastWord = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 3)..]);
-                        int lastRow = ResolveRow(lastWord, at.Row, definition);
+                        int firstRow = ResolveRow(firstWord, at.Row, definition), lastRow = ResolveRow(lastWord, at.Row, definition);
+                        int firstColumn = ResolveColumn(expression[token.Offset + 5], firstWord, at.Column, definition);
                         int lastColumn = ResolveColumn(expression[token.Offset + 6], lastWord, at.Column, definition);
-                        if (lastRow < ExcelCellGrid.MaxRows - 1)
-                        {
-                            rows = Math.Max(rows, lastRow + 1);
-                        }
-
-                        if (lastColumn < ExcelCellGrid.MaxColumns - 1)
-                        {
-                            columns = Math.Max(columns, lastColumn + 1);
-                        }
-
+                        visitor.Visit(at.Row, at.Column, Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn), Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn), area: true);
                         break;
                     }
                 }
@@ -947,6 +1215,61 @@ public sealed class ExcelDocument
         catch (ExcelFormatException)
         {
             // A damaged formula refers to nothing Excel could size the table for.
+        }
+    }
+
+    /// <summary>
+    /// Visits each cell and area a cell formula refers to on another document: the 1-based index of the
+    /// <see cref="ExternalDocuments"/> entry and the cells. Names it uses are not followed.
+    /// </summary>
+    internal static void VisitExternalReferences(ExcelFormula formula, Action<int, ExcelRange> visit)
+    {
+        ReadOnlySpan<byte> expression = formula.Expression, fixups = formula.Fixups;
+        int external = 0, position = 0;
+        try
+        {
+            foreach (var token in FormulaTokens.Enumerate(expression))
+            {
+                switch (token.Code)
+                {
+                    case FormulaTokens.ExternalSheet:
+                        external = FormulaTokens.ReadWord(fixups, ref position);
+                        break;
+                    case 0x1B:
+                        external = 0;
+                        break;
+                    case FormulaTokens.Name:
+                        FormulaTokens.Skip(fixups, ref position, 2);
+                        break;
+                    case FormulaTokens.Array:
+                        FormulaTokens.SkipArrayBlock(fixups, ref position);
+                        break;
+                    case FormulaTokens.MemoryArea:
+                        FormulaTokens.Skip(fixups, ref position, FormulaTokens.ReadWord(fixups, ref position) * 6);
+                        break;
+                    case 0x24 or 0x2C when external != 0 && token.Offset + 4 <= expression.Length:
+                    {
+                        int row = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]) & 0x3FFF;
+                        int column = expression[token.Offset + 3];
+                        visit(external, new ExcelRange(row, column, row, column));
+                        break;
+                    }
+
+                    case 0x25 or 0x2D when external != 0 && token.Offset + 7 <= expression.Length:
+                    {
+                        int firstRow = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 1)..]) & 0x3FFF;
+                        int lastRow = BinaryPrimitives.ReadUInt16BigEndian(expression[(token.Offset + 3)..]) & 0x3FFF;
+                        int firstColumn = expression[token.Offset + 5], lastColumn = expression[token.Offset + 6];
+                        visit(external, new ExcelRange(Math.Min(firstRow, lastRow), Math.Min(firstColumn, lastColumn),
+                            Math.Max(firstRow, lastRow), Math.Max(firstColumn, lastColumn)));
+                        break;
+                    }
+                }
+            }
+        }
+        catch (ExcelFormatException)
+        {
+            // A damaged formula refers to nothing.
         }
     }
 
@@ -1022,6 +1345,122 @@ public sealed class ExcelDocument
 
         Names.Clear();
         Names.AddRange(names);
+    }
+
+    /// <summary>
+    /// The names Excel gives every new document and adds to any it opens without them (spec §11).
+    /// </summary>
+    public static IReadOnlyList<string> BuiltInNames { get; } = ["Criteria", "Database", "Print_Area", "Print_Titles", "Recorder"];
+
+    /// <summary>
+    /// Gets the undefined names, other than the built-in ones, that no formula or definition of this document uses.
+    /// </summary>
+    internal HashSet<ExcelDefinedName> FindUnusedUndefinedNames()
+    {
+        var used = FindUsedNames();
+        var unused = new HashSet<ExcelDefinedName>();
+        for (int i = 0; i < Names.Count; i++)
+        {
+            if (Names[i].Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(Names[i].Name))
+            {
+                unused.Add(Names[i]);
+            }
+        }
+
+        return unused;
+    }
+
+    // Whether each name, by its 1-based index, is used by a formula or a name's definition.
+    private bool[] FindUsedNames()
+    {
+        var used = new bool[Names.Count + 1];
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                entry.GetCell().Formula!.MarkNames(used);
+            }
+        }
+
+        foreach (var name in Names)
+        {
+            if (name.Definition.Length > 0)
+            {
+                FormulaTokens.RemapNames(name.Definition.Span, name.Definition.ToArray(), default, definition: true, used);
+            }
+        }
+
+        return used;
+    }
+
+    /// <summary>
+    /// Removes every name with no definition that no formula or definition of this document refers to, other than the
+    /// built-in names and those in <paramref name="keep"/>, renumbering the name tokens to match. Excel drops a name
+    /// when DELETE.NAME leaves it undefined with nothing using it, or when the last formula or definition using an
+    /// undefined name goes; an undefined name nothing has used since it opened the document stays (spec §11).
+    /// </summary>
+    /// <param name="keep">Undefined names to keep though nothing uses them, such as those unused since the document was
+    /// opened.</param>
+    /// <returns>How many names were removed.</returns>
+    public int RemoveUnusedNames(IReadOnlySet<ExcelDefinedName>? keep = null)
+    {
+        var used = FindUsedNames();
+
+        // map[old 1-based index] = new 1-based index, 0 for a name removed.
+        var map = new ushort[Names.Count + 1];
+        var kept = new List<ExcelDefinedName>(Names.Count);
+        for (int i = 0; i < Names.Count; i++)
+        {
+            var name = Names[i];
+            if (name.Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(name.Name) && keep?.Contains(name) != true)
+            {
+                continue;
+            }
+
+            kept.Add(name);
+            map[i + 1] = (ushort)kept.Count;
+        }
+
+        int removed = Names.Count - kept.Count;
+        if (removed == 0)
+        {
+            return 0;
+        }
+
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                entry.GetCell().Formula!.RemapNames(map);
+            }
+        }
+
+        foreach (var name in kept)
+        {
+            if (name.Definition.Length > 0)
+            {
+                var definition = name.Definition.ToArray();
+                FormulaTokens.RemapNames(definition, definition, map, definition: true);
+                name.Definition = definition;
+            }
+        }
+
+        Names.Clear();
+        Names.AddRange(kept);
+        return removed;
+    }
+
+    private static bool IsBuiltInName(string text)
+    {
+        foreach (string builtIn in BuiltInNames)
+        {
+            if (string.Equals(builtIn, text, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -1312,6 +1751,14 @@ public sealed class ExcelDocument
 
     private void WriteCells(BigEndianWriter writer, int tableStart, int rows, int columns)
     {
+        // Cells untouched since reading: the table and data as they were, records no cell points at included.
+        if (Cells.TryGetSourceSections(rows, columns, out var sourceTable, out var sourceData))
+        {
+            writer.PatchBytes(tableStart, sourceTable);
+            writer.WriteBytes(sourceData);
+            return;
+        }
+
         int dataStart = writer.Position;
         for (int r = 0; r < rows; r++)
         {
@@ -1414,4 +1861,13 @@ public sealed class ExcelDocument
                 : "Only a file without an extra header can hold extra function names.");
         }
     }
+}
+
+/// <summary>Receives the cells and areas a formula refers to (<see cref="ExcelDocument.VisitReferences"/>).</summary>
+internal interface IReferenceVisitor
+{
+    void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area);
+
+    /// <summary>Receives a name the formula uses, directly or in another name's definition: its 1-based index.</summary>
+    void VisitName(int formulaRow, int formulaColumn, int index);
 }

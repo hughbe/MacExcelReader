@@ -4,6 +4,35 @@ namespace MacExcelReader.Tests;
 
 public class FormulaParserTests
 {
+    [Theory]
+    [InlineData(151, true)]   // SERIES
+    [InlineData(176, true)]   // the unnamed placeholders
+    [InlineData(203, true)]
+    [InlineData(204, true)]
+    [InlineData(4, false)]    // SUM
+    [InlineData(53, false)]   // GOTO, macro-only
+    public void ChartOnlyFunctions_AreSeriesAndThePlaceholders(int number, bool chartOnly)
+    {
+        // Flag 0x02 (spec §15.3): the compiler takes these only in a chart and Paste Function leaves them out
+        // (11.00, 2b.05 in Excel 1.00).
+        var function = ExcelFunctions.Get(number);
+        Assert.NotNull(function);
+        Assert.Equal(chartOnly, function.IsChartOnly);
+        Assert.Equal(chartOnly, (function.TableFlags & 0x02) != 0);
+    }
+
+    [Theory]
+    [InlineData("=SERIES(\"a\",R1C1,R1C2,1)")]
+    [InlineData("=SERIES(,,,1)")]
+    [InlineData("=IF(A1,SERIES(\"a\",A1,B1,1))")]
+    public void ChartOnlyFunctions_AreRefusedOutsideCharts(string text)
+    {
+        // Excel's compiler takes SERIES only in a chart's series formula: 1.00's FORMULA would not enter it in a
+        // macro-sheet cell (Empty Arguments sample, spec §15.3). Every formula the parser compiles is a sheet's.
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text, ExcelDocument.CreateMacroSheet()));
+    }
+
     public static TheoryData<string> Sheets => AllSheets();
 
     /// <summary>
@@ -41,6 +70,29 @@ public class FormulaParserTests
         return true;
     }
 
+    // A macro function in a worksheet formula, which the library wrote from tokens to see what the WKS export makes of it
+    // (WKS Mapping 02): text on a worksheet refuses it, as Excel does.
+    private static bool CallsMacroFunction(ReadOnlySpan<byte> expression, ExcelVersion version)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int number = token.Code switch
+            {
+                0x21 => expression[token.Offset + 1],
+                0x22 => expression[token.Offset + 2],
+                0x39 => 256 + expression[token.Offset + 1],
+                0x3A => 256 + expression[token.Offset + 2],
+                _ => -1,
+            };
+            if (number >= 0 && ExcelFunctions.Get(number, version) is { IsMacroOnly: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsKnownException(byte[] file, ExcelFormula formula)
     {
         // A range of two areas (25 25 11), which Excel 1.03 compiled from GET.FORMULA's whole-row text
@@ -59,6 +111,17 @@ public class FormulaParserTests
             }
         }
 
+        // A reference deleted by an edit (2A, 2B), which keeps the bytes of the reference it was (`Array Editing`); text
+        // compiles #REF! to 2A 00 00 00.
+        var tokens = formula.IsArrayFormula && formula.IsSharedAnchor ? formula.SharedExpression : formula.Expression;
+        foreach (var token in FormulaTokens.Enumerate(tokens))
+        {
+            if (token.Code is 0x2A or 0x2B && (token.Code == 0x2B || tokens.Slice(token.Offset + 1, token.Length - 1).ContainsAnyExcept((byte)0)))
+            {
+                return true;
+            }
+        }
+
         // A number constant (1F) outside the range Excel takes typed, 1E-307 up to below 1E+306 (`Constant Edges`): the
         // library wrote "Calc 1" from tokens, and Excel calculated them, but no text compiles to them.
         foreach (var token in FormulaTokens.Enumerate(formula.Expression))
@@ -67,6 +130,13 @@ public class FormulaParserTests
             {
                 double value = Math.Abs(System.Buffers.Binary.BinaryPrimitives.ReadDoubleBigEndian(formula.Expression.Slice(token.Offset + 1)));
                 if (value != 0 && (value < 1E-307 || value >= 1E306))
+                {
+                    return true;
+                }
+
+                // A constant with more digits than Excel's 14 that rounds to a whole number in them, which reads back
+                // as an integer (1E): the library wrote "Calc Math" from 15-digit text (SQRT(1.00000000000001)).
+                if (value != Math.Round(value) && ExcelValueFormatter.FormatGeneral(value) is var text && !text.Contains('.') && !text.Contains('E'))
                 {
                     return true;
                 }
@@ -79,6 +149,22 @@ public class FormulaParserTests
         foreach (var token in FormulaTokens.Enumerate(formula.Expression))
         {
             if (token.Code == FormulaTokens.MemoryArea && formula.Fixups.Length >= 2 && formula.Fixups[0] == 0 && formula.Fixups[1] == 0)
+            {
+                return true;
+            }
+        }
+
+        // A chart-only function (SERIES): the library wrote the "Formulas … Sheet 5" samples from tokens, and Excel kept
+        // them, but its compiler takes SERIES only in a chart.
+        foreach (var token in FormulaTokens.Enumerate(formula.Expression))
+        {
+            int number = token.Code switch
+            {
+                0x21 => formula.Expression[token.Offset + 1],
+                0x22 => formula.Expression[token.Offset + 2],
+                _ => -1,
+            };
+            if (number >= 0 && ExcelFunctions.Get(number) is { IsChartOnly: true })
             {
                 return true;
             }
@@ -145,7 +231,8 @@ public class FormulaParserTests
             var cell = entry.GetCell();
             var address = new ExcelCellAddress(row, column);
             // Tables are made by the TABLE command; their text cannot be compiled.
-            if (cell.Formula is not { } formula || formula.IsTable || IsKnownException(bytes, formula) || (formula.IsArrayFormula && !formula.IsSharedAnchor))
+            if (cell.Formula is not { } formula || formula.IsTable || IsKnownException(bytes, formula) || (formula.IsArrayFormula && !formula.IsSharedAnchor)
+                || (document.Kind == ExcelDocumentKind.Worksheet && CallsMacroFunction(formula.Expression, version)))
             {
                 continue;
             }
@@ -153,6 +240,7 @@ public class FormulaParserTests
             string text = formula.ToText(document);
             ReadOnlySpan<byte> expected;
             byte[] actual;
+            string? parsedText = null;
             if (formula.IsArrayFormula)
             {
                 expected = formula.SharedExpression;
@@ -163,6 +251,7 @@ public class FormulaParserTests
                 expected = formula.Expression;
                 var parsed = ExcelFormula.Parse(text, document, version);
                 actual = parsed.Expression.ToArray();
+                parsedText = parsed.ToText(document);
                 Assert.Equal(formula.FixupWords.ToArray(), parsed.FixupWords.ToArray());
             }
 
@@ -170,7 +259,10 @@ public class FormulaParserTests
                 Normalize(expected, false).AsSpan().SequenceEqual(Normalize(actual, false))
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
                     || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
-                    || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false)),
+                    || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
+                    // Excel keeps a typed -0 as a number constant, which makes an IF around it jump further.
+                    || (WithoutNegativeZero(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document)) == text)
+                    || (formula.IsArrayFormula && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }
     }
@@ -195,11 +287,19 @@ public class FormulaParserTests
             var arrays = compiled.ArrayConstants.Select(a => a.ToArray()).ToList();
             Assert.True(
                 Normalize(name.Definition.Span, true).AsSpan().SequenceEqual(Normalize(parsed, true))
-                    || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document),
+                    || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document)
+                    || IsStoredNumber(name.Definition.Span, text),
                 $"{name.Name} = {text}: {Convert.ToHexString(name.Definition.Span)} vs {Convert.ToHexString(parsed)}");
             Assert.Equal(name.ArrayConstants.Select(a => ClearLeftovers(a.ToArray())), arrays.Select(ClearLeftovers));
         }
     }
+
+    // A name Excel gave a value while a macro ran (FOR's counter, spec §11) holds the number as it was worked out: a double
+    // even when whole or negative (`n` is 3 and `j` −2 in Macro Loops), where its text compiles to an integer.
+    private static bool IsStoredNumber(ReadOnlySpan<byte> definition, string text)
+        => definition.Length == 9 && definition[0] == 0x1F
+            && double.TryParse(text.TrimStart('='), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number)
+            && number == System.Buffers.Binary.BinaryPrimitives.ReadDoubleBigEndian(definition[1..]);
 
     // Excel shows a number constant to 14 significant digits, so its text may not give back the stored double:
     // CORRECT MACROS defines Tb as a time whose text is 0.71097222222222, and Calc 1 has =123456789012345678
@@ -209,8 +309,24 @@ public class FormulaParserTests
         => expected.Length == actual.Length && text.Contains('.')
             && new ExcelDefinedName("Name", actual).GetDefinitionText(document) == text;
 
+    // Recalculating an array formula whose IF condition is a range rewrites the skips after its branches to flags 00 in
+    // place (spec §15.2); the compiler writes 08.
+    private static byte[] WithSkipFlags(byte[] expression)
+    {
+        var output = expression.ToArray();
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            if (token.Code == 0x19 && output[token.Offset + 1] == 0x00)
+            {
+                output[token.Offset + 1] = 0x08;
+            }
+        }
+
+        return output;
+    }
+
     // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1); that
-    // text compiles to the integer 0.
+    // text compiles to the integer 0, which is shorter, so the skips of an IF around it differ too (Calc Random S2 05).
     private static byte[] WithoutNegativeZero(byte[] expression)
     {
         var output = new List<byte>(expression.Length);
@@ -315,7 +431,7 @@ public class FormulaParserTests
     }
 
     [Theory]
-    [InlineData("=0.12345678901234567", "=0.12345678901235")]
+    [InlineData("=0.12345678901234567", "=0.12345678901234")] // Excel keeps 14 digits of typed text (11.0d)
     [InlineData("=1/3", "=1/3")]
     [InlineData("=0.1", "=0.1")]
     public void NumberConstantsShowFourteenDigits(string text, string expected)
@@ -572,5 +688,27 @@ public class FormulaParserTests
         Assert.Equal(aex, ExcelFormula.Parse("=aéx", document).FixupWords.ToArray()[0]);
         Assert.Equal(aex, ExcelFormula.Parse("=AEX", document).FixupWords.ToArray()[0]);
         Assert.Equal(aaex, ExcelFormula.Parse("=aæx", document).FixupWords.ToArray()[0]);
+    }
+
+    [Fact]
+    public void Parse_AddExternalDocuments_AddsWhatTheFormulaNames()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
+        var formula = ExcelFormula.Parse("='My Budget'!Total+budget!A1+'It''s'!B2+!C3", document, addExternalDocuments: true);
+        Assert.Equal(["Budget", "My Budget", "It's", "\0"], document.ExternalDocuments.Select(d => d.Name));
+        Assert.Equal(["Total"], document.ExternalDocuments[1].Names);
+        Assert.Equal("='My Budget'!Total+Budget!A1+'It''s'!B2+!C3", formula.ToText(document));
+    }
+
+    [Fact]
+    public void Parse_AddExternalDocuments_AddsNothingWhenTheTextIsRefused()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=Other!A1+Budget!Rate+", document, addExternalDocuments: true));
+        Assert.Equal(["Budget"], document.ExternalDocuments.Select(d => d.Name));
+        Assert.Empty(document.ExternalDocuments[0].Names);
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=Other!A1", document));
     }
 }

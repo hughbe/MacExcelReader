@@ -1,0 +1,1 @@
+Intended formula (text)	Formula		1	=RC[-1]+1	29221				1.5	=SUM(R[-1]C[-1]:R[1]C[-1])		W			-2	"=""a""&""b"""		=1	=1		1E+20	=R[-2]C[-1]*2					hi there	0.125					TRUE						=NA()															far

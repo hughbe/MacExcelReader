@@ -17,7 +17,7 @@ namespace MacExcelReader;
 internal sealed class SylkWriter : IDisposable
 {
     // Excel's widths are in pixels; SYLK's in characters, and a column of 10 needs no record.
-    private const int StandardWidth = 10;
+    internal const int StandardWidth = 10;
 
     // Characters that Excel writes as ESC, 'N' and a letter (docs/Sylk.md): each pair is the letter and the Mac
     // OS Roman character, from Excel 1.00's table at PCOD 0 offset 0x2CB6.
@@ -207,7 +207,7 @@ internal sealed class SylkWriter : IDisposable
         for (int column = 0; column < ExcelCellGrid.MaxColumns; column++)
         {
             int pixels = state.GetColumnWidth(column);
-            int width = pixels == 0 || digit == 0 ? 0 : (pixels + digit / 2 - 5) / digit;
+            int width = pixels == 0 || digit == 0 ? 0 : (pixels + digit / 2 - ExcelSheetState.ColumnPadding) / digit;
             if (width != runWidth)
             {
                 WriteWidths(runStart + 1, column, runWidth);
@@ -221,7 +221,7 @@ internal sealed class SylkWriter : IDisposable
 
     // Excel works out the width of 0 from the standard font when it opens a file, rather than trusting the cached
     // value: Expenses, saved by a build before 1.00, caches 8 for Geneva 10, which is 7 wide.
-    private static int DigitWidth(ExcelSheetState state)
+    internal static int DigitWidth(ExcelSheetState state)
         => state.StandardFont == 3 && state.StandardFontSize == 10 ? 7 : state.DigitWidth;
 
     private void WriteWidths(int first, int last, int width)
@@ -334,7 +334,7 @@ internal sealed class SylkWriter : IDisposable
     // decimals, centred.
     private void AppendFormatCode(char field, CellFormat format)
     {
-        var (code, digits) = FormatCode(format.Number);
+        var (code, digits) = FormatCode(_document, format.Number);
         AppendByte((byte)';');
         AppendByte((byte)field);
         AppendByte((byte)(code == 'F' && digits == 0 ? 'I' : code));
@@ -352,10 +352,11 @@ internal sealed class SylkWriter : IDisposable
     // Classifies a format by its positive section (docs/Sylk.md): a number with % (two more scaling digits
     // than decimals), with a currency symbol first, or plain; scientific; or General for anything else, dates
     // included.
-    private (char Code, int Digits) FormatCode(int index)
+    // The WKS writer classifies formats the same way (docs/Wks.md).
+    internal static (char Code, int Digits) FormatCode(ExcelDocument document, int index)
     {
         var format = index < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.BuiltIn[index]
-            : index - ExcelNumberFormat.BuiltInCount < _document.NumberFormats.Count ? _document.NumberFormats[index - ExcelNumberFormat.BuiltInCount]
+            : index - ExcelNumberFormat.BuiltInCount < document.NumberFormats.Count ? document.NumberFormats[index - ExcelNumberFormat.BuiltInCount]
             : null;
         var section = format is null ? default : format.GetSection(ExcelNumberFormatSection.Positive);
         if (section.Length < 4)
