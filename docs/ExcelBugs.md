@@ -190,6 +190,19 @@ have kept, rather than the found value's own: `MATCH("x",{1,2,"x"},0)` is 1, `MA
 before it the place is right. Excel 1.01 and later give 3, 3 and 8 (`Calc Types` and `Text Formats Plain` samples;
 docs/Calculation.md).
 
+## MATCH of empty text depends on memory (Excel 1.00 to 1.5)
+
+`MATCH(text, vector, 0)` matches text with the criteria's wildcard matcher (`4c.1f` in 1.00, `53.1f` in 1.5), which
+splits the pattern into pieces at each `*` and notes whether the piece it is on began with one. Once the pattern is
+used up, text left unmatched fails unless that note is set. An empty pattern has no piece, so the note is never set
+and the matcher reads the word left over in its frame by whatever last ran at that depth. Empty text therefore always
+matches empty text, but matches other text only when that word is not 0. Mostly it is not: `MATCH("",{"a","b"},0)` is 1
+in every release. In Excel 1.5 a MATCH of other text whose last piece does not begin with `*` leaves it 0, so
+`MATCH("",{"x";""},0)` after `MATCH("ab",{"a","ab"},0)` is 2. It stays 2 after LOOKUP, MATCH of type 1 or −1, SEARCH,
+EXACT or `=`, and is 1 again after HLOOKUP, VLOOKUP or DCOUNT, which leave the word set. In Excel 1.00 the same
+formulas gave 1 throughout. The library takes empty text as equal to any text (`Match Empty` samples of 1.00 and 1.5;
+docs/Calculation.md, "Lookups").
+
 ## LOOKUP reads a result array it should not (Excel 1.00 to 1.5)
 
 `LOOKUP(value, lookup, result)` with an array as the result gives the place found only when the result lies the same

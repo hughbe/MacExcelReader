@@ -9,7 +9,7 @@
 # The Functions 1.5 Math and Calc Random 1.5 S17 and S18 PPMT lines are Excel's bug: PPMT in the first period with payments at the start takes an earlier formula's payment (docs/ExcelBugs.md).
 # The Array Editing Sort Array Column Off Sheet lines are Excel's quirk: SORT moves an array formula whose reference it deleted and leaves its values (docs/ExcelBugs.md).
 # The Calc Random and Lookups LOOKUP lines are Excel's bug: LOOKUP reads a result array past its end, or down one of one row, from what is left over in memory (docs/ExcelBugs.md).
-# The Lookups MATCH line is Excel 1.5 once taking empty text as unequal to x, which it took as equal on two other sheets (unknown why).
+# The Lookups MATCH lines are Excel's bug: MATCH of empty text reads whether the criteria matcher's last piece began with * from what is left over in memory (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
@@ -429,6 +429,23 @@ Excel 1.5/Lookups/Lookup One 04	B2	=LOOKUP(1,{1},{5,6})	ours #VALUE!	Excel 3FF00
 Excel 1.5/Lookups/Lookup One 05	B2	=LOOKUP(1,{1;2},{5})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.5/Lookups/Lookup Shapes	B6	=LOOKUP(2,{1,2;3,4},{10,20})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.5/Lookups/Lookup Values 01	B7	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 01	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 02	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 02	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 03	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 04	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 04	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 05	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 05	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 06	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 06	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 07	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 08	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 08	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 09	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 09	B5	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 10	B3	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
+Excel 1.5/Lookups/Match Empty 10	B4	=MATCH("",{"x";""},0)	ours 3FF0000000000000 1	Excel 4000000000000000 2
 Excel 1.5/Lookups/Sum Match 04	B7	=LOOKUP(2,{1,2,3},{5;6;7})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.5/Macro Loops/LW saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Macro Open Items/OW saved	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0

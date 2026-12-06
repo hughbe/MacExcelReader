@@ -1069,19 +1069,25 @@ internal static partial class WorksheetFunctions
                 continue;
             }
 
-            int order = FormulaEvaluator.CompareValues(candidate, value);
             if (type == 0)
             {
-                // Empty text equals any text: MATCH("",{"a","b"},0) is 1 (`Lookup Values`).
-                if (order == 0 || value is { Kind: ExcelValueKind.Text, Text.Length: 0 })
+                // Text goes through the criteria's matcher, whole, so ? and * are wildcards (`Match Wildcards`). Empty
+                // text matches empty text, and any other text as Excel usually leaves memory (docs/ExcelBugs.md).
+                bool equal = value.Kind == ExcelValueKind.Text
+                    ? value.Text!.Length == 0 || WildcardMatch(candidate.Text!, value.Text!, prefix: false)
+                    : FormulaEvaluator.CompareValues(candidate, value) == 0;
+                if (equal)
                 {
                     found = e.Version >= ExactMatchPlaceFixed ? i : found + 1;
                     return Operand.Of(found + 1);
                 }
 
                 found = i;
+                continue;
             }
-            else if (type > 0 ? order <= 0 : order >= 0)
+
+            int order = FormulaEvaluator.CompareValues(candidate, value);
+            if (type > 0 ? order <= 0 : order >= 0)
             {
                 found = i;
             }

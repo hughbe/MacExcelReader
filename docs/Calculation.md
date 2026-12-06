@@ -1321,9 +1321,13 @@ as 1.03), the same in every release but for `MATCH`:
 * `VLOOKUP` and `HLOOKUP` search first, so a value not found is #N/A whatever the index; then an index below 1 is
   #VALUE! and one past the table #REF!, for a reference as for an array.
 * `MATCH` of a table of more than one row and column is #N/A. A type above 0 (2 and 0.5 too) finds the last value not
-  greater, below 0 the last not smaller, and 0 the first equal, where empty text is equal to any text
-  (`MATCH("",{"a","b"},0)` is 1, though `MATCH("a",{"ab","a"},0)` is 2). On one sheet Excel 1.5 gave 2 for
-  `MATCH("",{"x";""},0)`, which it gave as 1 on two others **(unknown)**. Excel 1.00 gives for type 0 one more than the place of
+  greater, below 0 the last not smaller, and 0 the first equal. Type 0 matches text as the criteria do, all of it
+  (`45.01` in 1.00 calls `4c.1f`): `?` and `*` are wildcards (`MATCH("a*",{"x","abc"},0)` and
+  `MATCH("a?c",{"x","abc"},0)` are 2, `Match Wildcards`) and `MATCH("a",{"ab","a"},0)` is 2. Empty text matches empty
+  text, and any other text only as memory is left: the matcher reads whether the last piece of an earlier pattern
+  began with `*`, which it never sets for an empty one (Excel bugs). Mostly it is set, so `MATCH("",{"a","b"},0)` is 1;
+  in Excel 1.5 a MATCH of other text clears it, so `MATCH("",{"x";""},0)` after `MATCH("ab",{"a","ab"},0)` is 2, until
+  an HLOOKUP, VLOOKUP or DCOUNT sets it again (`Match Empty`). The library takes empty text as equal to any text. Excel 1.00 gives for type 0 one more than the place of
   the last value of the looked-up type before the one found, rather than its own place: `MATCH("x",{1,2,"x"},0)` is 1,
   `MATCH(3,G1:G3,0)` with G2 empty 2, and `MATCH(FALSE,D1:D8,0)` 5 for the FALSE in D8 after TRUE in D4. Without other
   types or empty cells before it the two are the same. Excel 1.01 and later give the value's own place (Excel bugs;

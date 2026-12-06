@@ -5801,6 +5801,28 @@ public class ExperimentTests
     private static readonly (int Offset, int Length)[] s_drawnFields =
         [(4, 1), (6, 2), (14, 4), (36, 4), (46, 6), (70, 6), (88, 40), (130, 2), (146, 8), (358, 4)];
 
+    // MATCH of type 0 takes text through the criteria's matcher in every release, so ? and * are wildcards. Given empty
+    // text the matcher reads whether the last piece of an earlier pattern began with * from what is left over in memory:
+    // in Excel 1.5 a MATCH of other text leaves it clear, so empty text then matches only empty text (2 in B3), until
+    // HLOOKUP, VLOOKUP or DCOUNT leave it set (1 in B5); in Excel 1.00 it stayed set (docs/ExcelBugs.md).
+    [Theory]
+    [InlineData("Excel 1.00/Lookups/Match Wildcards 1", "B2", 2)]
+    [InlineData("Excel 1.00/Lookups/Match Wildcards 2", "B2", 2)]
+    [InlineData("Excel 1.5/Lookups/Match Wildcards 1", "B2", 2)]
+    [InlineData("Excel 1.5/Lookups/Match Wildcards 2", "B2", 2)]
+    [InlineData("Excel 1.00/Lookups/Match Empty 01", "B3", 1)]
+    [InlineData("Excel 1.00/Lookups/Match Empty 04", "B4", 1)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 01", "B3", 2)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 01", "B5", 1)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 02", "B5", 2)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 03", "B5", 1)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 07", "B5", 1)]
+    [InlineData("Excel 1.5/Lookups/Match Empty 10", "B4", 2)]
+    public void Match_TakesWildcardsAndEmptyTextAsExcelLeftIt(string name, string cell, double expected)
+    {
+        Assert.Equal(expected, TestData.Load(name).Cells[cell].Value.Number);
+    }
+
     private static void AssertSameNewChart(ChartDocument excel, ChartDocument ours)
     {
         Assert.Equal((excel.Version, excel.Signature, excel.WindowTop, excel.WindowLeft, excel.WindowHeight, excel.WindowWidth, excel.ChartWidth, excel.ChartHeight, excel.PageSetup is null),
