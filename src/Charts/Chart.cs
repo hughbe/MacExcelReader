@@ -524,7 +524,7 @@ public sealed class Chart
 
     // The bytes Excel 1.5 sets in a new chart's record beyond 1.03's, the same in all 122 charts of `Chart Commands`:
     // the overlay-option word's low byte, byte 4 of the chart area's, plot area's and legend's area formats and of the
-    // label templates' (offset 24 within each), the chart area's flags without bit 12, and byte 10 of object −2.
+    // label templates' (their foreground colour 1), the chart area's automatic-area bit clear, and byte 10 of object −2.
     private static readonly (int Offset, byte Value)[] s_newRecord150 =
         [(23, 0x3F), (28, 0x10), (30, 0xE0), (142, 0x10), (164, 0x10), (276, 0x02), (290, 0x10), (336, 0x10)];
 
@@ -752,6 +752,19 @@ public sealed class ChartAreaFormat
 
     /// <summary>Gets or sets whether a text box sizes itself automatically (bit 14 of the word at offset 6).</summary>
     public bool AutomaticSize { get => (GetWord(6) & 0x4000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x4000 : GetWord(6) & ~0x4000)); }
+
+    /// <summary>
+    /// Gets or sets whether the area is automatic (bit 12 of the word at offset 6): Excel 1.5's Patterns dialog shows
+    /// Area as Automatic, and Excel gives it its automatic colours. A new format has it; Excel 1.5 clears it when it
+    /// draws an area with no pattern or with its two colours the same (spec §16.4).
+    /// </summary>
+    public bool AutomaticArea { get => (GetWord(6) & 0x1000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x1000 : GetWord(6) & ~0x1000)); }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's two colours for the area (byte 4): the first in the high four bits, the second in the
+    /// low four. Excel 1.00 to 1.04 keep the byte as the file has it (spec §16.4).
+    /// </summary>
+    public byte Colors { get => _data[_offset + 4]; set => _data[_offset + 4] = value; }
 
     // 37.00: the whole format, as Excel gives an overlay the main chart's area.
     internal void CopyFrom(ChartAreaFormat other) => other._data.AsSpan(other._offset, Size).CopyTo(_data.AsSpan(_offset, Size));

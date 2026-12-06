@@ -696,6 +696,11 @@ footer) are properties of the document. Each record's bytes are also readable (`
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.
 
+The chart area, plot area, legend and text boxes each have a `ChartAreaFormat` (`ChartArea`, `PlotArea`,
+`LegendArea`): its `Border`, `BackgroundPattern`, `HasShadow`, `AutomaticSize` and `Box`, and Excel 1.5's
+`AutomaticArea` (the Patterns dialog's Automatic) and `Colors` (foreground in the high four bits, background in the
+low four).
+
 A chart file stores a copy of the plotted data, so the values are available without the worksheet. Numbers
 in chart files use Microsoft's 8-byte decimal format; `MicrosoftDecimal` converts them. `CategoryCount`,
 `DrawingMargins`, the area formats' `Box` and the axes' `TickLength`, `TickLabelsAt` and `LineAt` are the layout Excel worked out the

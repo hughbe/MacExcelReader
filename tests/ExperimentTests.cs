@@ -569,6 +569,41 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("1.00", "Gallery Column 1", true, true)]
+    [InlineData("1.03", "Gallery Column 1", true, true)]
+    [InlineData("1.04", "Gallery Column 1", true, true)]
+    [InlineData("1.5", "Gallery Column 1", false, true)]
+    [InlineData("1.00", "Gallery Pie 1", true, true)]
+    [InlineData("1.03", "Gallery Pie 1", true, true)]
+    [InlineData("1.04", "Gallery Pie 1", true, true)]
+    [InlineData("1.5", "Gallery Pie 1", false, false)]
+    public void ChartAreaFormat_AutomaticAreaIsClearedOnlyByExcel15sDrawing(string release, string sample, bool chartArea, bool plotArea)
+    {
+        // Every release sets the automatic-area bit in a new chart's area formats and 1.00 to 1.04 never change it;
+        // Excel 1.5 clears it, with the foreground colour set to 1, when it draws an area with no background pattern:
+        // every main chart's chart area, and a pie's plot area (spec §16.4).
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/{sample}")).MainChart;
+        Assert.Equal((chartArea, plotArea, true), (chart.ChartArea.AutomaticArea, chart.PlotArea.AutomaticArea, chart.LegendArea.AutomaticArea));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartAreaFormat_Excel15DrawsEveryChartAreaWithoutAutomaticArea(string path)
+    {
+        // Excel 1.5 draws each main chart's chart area before it saves it, clearing the automatic-area bit of an area
+        // with no background pattern or with its two colours the same and giving it foreground colour 1 (spec §16.4).
+        var area = ChartDocument.Load(SampleFile(path)).MainChart.ChartArea;
+        if (!path.StartsWith("Excel 1.5/", StringComparison.Ordinal)
+            || (area.BackgroundPattern != ChartPattern.None && area.Colors >> 4 != (area.Colors & 0xF)))
+        {
+            return;
+        }
+
+        Assert.False(area.AutomaticArea);
+        Assert.Equal(1, area.Colors >> 4);
+    }
+
+    [Theory]
     [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
     public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string path)
     {

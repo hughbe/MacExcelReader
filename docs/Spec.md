@@ -1875,10 +1875,17 @@ Line weight:
 | 0 | Not used |
 | 1 | Border pattern (0 = none) |
 | 2 | Word: border weight and flags, as the line format's (above) |
-| 4 | Not used |
+| 4 | Excel 1.5's colours (below); 1.00 to 1.04 write 0 in a new format and keep what the file has |
 | 5 | Background pattern (0 = none) |
 | 6 | Word of flags (below) |
 | 8 | Four words: the box as top, left, height and width, in twips, worked out when the chart is drawn. The chart area's is (0, 0, height, width) of the drawing rectangle (§16.5); the plot area's is relative to it. `PROFIT CHART`'s chart area is (0, 0, 4784, 9075) and its plot area (996, 1336, 2824, 7213). |
+
+Area format byte 4, in Excel 1.5:
+
+| Bits | Meaning |
+|-----:|---------|
+| 7–4 | Foreground colour: 1 in a new format. The colours' numbering is **(unknown)** |
+| 3–0 | Background colour: 0 in a new format |
 
 Area format word at offset 6:
 
@@ -1886,7 +1893,8 @@ Area format word at offset 6:
 |-----:|---------|
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
-| 13–12 | Both set in every area format of a chart New makes; their meaning is **(unknown)** |
+| 13 | Set in every area format of a chart New makes; its meaning is **(unknown)** |
+| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the foreground colour to 1, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
 | 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
@@ -1988,19 +1996,19 @@ left over from memory, and 360 holds the number of series.
 
 Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
 samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
-and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, whose meaning is
-**(unknown)**:
+and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, the colours of
+each area format (§16.4) and two whose meaning is **(unknown)**:
 
 | Offset | 1.00–1.04 | 1.5 | Field |
 |-------:|---|---|---|
-| 23 | `00` | `3F` | Overlay option word, low byte |
-| 28 | `00` | `10` | Chart area format, byte 4 |
-| 30 | `F0` | `E0` | Chart area flags: bit 12 clear |
-| 142 | `00` | `10` | Plot area format, byte 4 |
-| 164 | `00` | `10` | Legend area format, byte 4 |
-| 276 | `00` | `02` | Text object −2, byte 10 |
-| 290 | `00` | `10` | Text object −2's area format, byte 4 |
-| 336 | `00` | `10` | Text object −1's area format, byte 4 |
+| 23 | `00` | `3F` | Overlay option word, low byte **(unknown)** |
+| 28 | `00` | `10` | Chart area format: foreground colour 1 |
+| 30 | `F0` | `E0` | Chart area flags: automatic area clear, as Excel 1.5 draws the new chart before it saves it |
+| 142 | `00` | `10` | Plot area format: foreground colour 1 |
+| 164 | `00` | `10` | Legend area format: foreground colour 1 |
+| 276 | `00` | `02` | Text object −2, byte 10 **(unknown)** |
+| 290 | `00` | `10` | Text object −2's area format: foreground colour 1 |
+| 336 | `00` | `10` | Text object −1's area format: foreground colour 1 |
 
 Excel 1.5 also stores the category count as a word at 4–5 (below).
 
@@ -2490,8 +2498,8 @@ Every area format, and line formats 1–6, clear the crossing bit at 133; line f
 Excel 1.03, 1.04 and 1.5 make the same changes (`Chart Commands` in each release), from their own new chart (§16.5),
 but for two in 1.5: Line format 6 also shows the category axis's major gridlines in 50% grey, and Line formats 4–6
 and Scatter formats 4 and 5 clear bit 10 of the word of each gridline they show (§16.4), which a later format's reset
-leaves clear. Bit 12 of the plot area's flags (offset 144) is also clear in 1.5's saves of a pie chart with no
-overlay, and set in a main chart with an overlay; what clears and sets it is **(unknown)** (§18).
+leaves clear. Gallery formats leave the plot area's automatic-area bit (offset 144, bit 12) as it is: Excel 1.5
+clears it when it draws a pie (§16.4), so it is clear in a chart that is or has been a pie.
 
 **COMBINATION** resets the main chart as above, gives it the format's type, and replaces any overlay with a new
 one: a new chart's record (§16.5) of the format's overlay type with both axes' lines at pattern 0 and the four
@@ -2585,9 +2593,7 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 None of these affects reading the samples or writing valid files.
 
-* What clears and sets bit 12 of the plot area's flags in Excel 1.5 (§16.10): it is clear in every chart saved as a
-  lone pie or as a pie overlay, or that had been a lone pie, and set in every main chart with an overlay; Gallery
-  formats do not reset it.
+* Which colours Excel 1.5's colour numbers in an area format's byte 4 stand for (§16.4).
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
 
 ---

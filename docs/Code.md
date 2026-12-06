@@ -226,6 +226,9 @@ release is given.
 
 * `37.03` in 1.00: …twips, worked out when the chart is drawn
 * `31.07`, `38.02`: …only value Excel 1.00 draws or lays out
+* `0f.07` in 1.00, `10.07` in 1.5: …Every release sets it in a new format, and 1.00 to 1.04 never change it
+* `60.26` in 1.5: …Patterns dialog shows the area as Automatic
+* `31.07` in 1.5: …with no background pattern or with its two colours the same
 * `0f.10` in 1.00: …Both set when Excel makes a descriptor (Geneva 9, plain)
 * `33.22` in 1.00, `33.24` in 1.5: …bit 4 of the style is bold and bit 5 italic; Excel never reads them
 * `5d.06` in 1.00: …the writer adds `0x80` for style bit 4 and `0x40` for bit 5

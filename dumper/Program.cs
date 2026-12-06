@@ -758,6 +758,7 @@ sealed class ChartCommand : Command<ChartSettings>
                 table.AddRow("First series", chart.FirstOverlaySeries.ToString(CultureInfo.InvariantCulture));
             }
 
+            table.AddRow("Areas", $"chart {Area(chart.ChartArea)}; plot {Area(chart.PlotArea)}; legend {Area(chart.LegendArea)}");
             var (top, left) = chart.DrawingMargins;
             table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, {chart.GapAbovePlot} below the title; tick length {chart.ValueAxis.TickLength}");
             if (fonts is not null && chart.Type != ChartType.Pie)
@@ -831,6 +832,9 @@ sealed class ChartCommand : Command<ChartSettings>
 
         return 0;
     }
+
+    private static string Area(ChartAreaFormat area)
+        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours 0x{area.Colors:X2}";
 
     private static string Box(ChartBox box) => $"top {box.Top}, left {box.Left}, {box.Height} × {box.Width}";
 
