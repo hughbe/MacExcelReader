@@ -660,9 +660,7 @@ public static class ExcelRenderer
 
             grid.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
             var cell = new ExcelCellRef(grid, row, column, word0, word1, word2);
-            string text = cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
-                ? cell.GetCell().Formula!.ToText(_document)
-                : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatGeneral(cell.Value.Number) : cell.Value.ToString();
+            string text = ExcelValueFormatter.FormatFormulaView(cell, _document);
             _view.Text(_font, left + 2, top + _ascent, text, cell.Bold, cell.Italic, left, top, left + width - 1, top + _rowHeight - 1);
         }
 

@@ -16,11 +16,20 @@ formula's reference can give it, is written as empty cells; nothing past the gri
 **Cells.** Each cell is the text Excel displays for it (`6b.03`, the routine that draws cells; docs/Display.md):
 a number in its number format (`3.00`, `13%`, `1E+20`, `1/2/84`), text as it is, TRUE, FALSE and errors by name
 (`#N/A`), and a formula its value the same way. The text is not cut to the column's width. An empty cell is
-nothing. The writer passes the cell routine a byte of the front window's record (offset 209), which looks like its
-"show formulas" flag, so a sheet shown with formulas may export formulas instead **(inferred)**.
+nothing.
+
+**Formulas shown.** The writer passes the cell routine the front window's formula display (offset 209 of its
+record, the window's offset 26 in the file; docs/Display.md, "Formulas shown"), so with formulas shown each cell is
+what it shows there: a formula's text in the document's reference style (`=D1+1`, or `=RC[-1]+1`, relative
+references counted from the cell), a number in General (`29221` for `1/2/84`, `0.125` for `13%`), text, TRUE, FALSE
+and errors as they are. Every cell of an array formula shows the array's formula without braces, its R1C1 references
+counted from the array's first cell; every cell of a table shows `=TABLE(,X1)`, its inputs as `X1` without dollar
+signs, or `R1C24` in R1C1 style (`Text Formulas`, `Text Arrays`, `Text Tables` and their `R1C1` versions in
+`tests/Data/Excel Exports`, saved after `DISPLAY(TRUE)` and `A1.R1C1(FALSE)`).
 
 **Quotes.** A cell whose text holds a double quote or a comma is written between double quotes, each quote inside
-doubled: `a,b` is `"a,b"`, `say "hi"` is `"say ""hi"""`.
+doubled: `a,b` is `"a,b"`, `say "hi"` is `"say ""hi"""`, `=TABLE(,X1)` is `"=TABLE(,X1)"`. No cell's text is
+longer than 255 characters, so neither is any part of a line.
 
 **Separators.** A tab (`09`) before every cell of a row but the first, a carriage return (`0D`) before every row
 but the first, so nothing ends the last row. Characters are Mac OS Roman bytes, as stored.
@@ -35,8 +44,3 @@ W⇥⇥⇥-2⇥ab⇥⇥↵
 
 **What Excel does with the window.** Save As with Text, like any Save As, gives the window the file's name
 (`Test:ST`) and leaves the document as it was, still a worksheet.
-
-## Open questions
-
-* Whether the front window's formula display makes the text hold formulas (offset 209 above), and as A1 or R1C1.
-* Text longer than 255 characters cannot be in a cell, so the line has no length limit to test.

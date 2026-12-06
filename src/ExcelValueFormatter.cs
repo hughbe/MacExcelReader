@@ -449,6 +449,22 @@ public static class ExcelValueFormatter
     /// </summary>
     public static string FormatCell(ExcelCellRef cell, ExcelDocument? document = null)
         => FormatValue(cell.Value, cell.NumberFormat, document);
+
+    /// <summary>
+    /// Gets what a cell shows when its window shows formulas (docs/Display.md, "Formulas shown"), and what the text
+    /// export then writes for it: a formula's text, as <see cref="ExcelFormula.ToDisplayText"/> gives it, a number in
+    /// General, and text, TRUE, FALSE and errors as they are. An empty cell shows nothing.
+    /// </summary>
+    public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return cell.Type switch
+        {
+            ExcelCellType.Empty => string.Empty,
+            ExcelCellType.Formula or ExcelCellType.NumericFormula => cell.GetCell().Formula!.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column)),
+            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatGeneral(cell.Value.Number) : cell.Value.ToString(),
+        };
+    }
     /// <summary>
     /// Formats a cell's value as Excel shows it in its column (docs/Display.md): General fits the column, fills repeat
     /// across it, and a number, TRUE, FALSE or error too wide for it shows as a row of <c>#</c>. Text is returned

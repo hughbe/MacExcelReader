@@ -238,7 +238,13 @@ Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 190
 var formula = cell.Formula!;
 string text = formula.ToText(document);     // "=IF(NOT(B19),RETURN())"
 ExcelValue result = formula.Result;         // the value Excel last calculated
+string shown = formula.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column));
+                                            // as the cell shows it with formulas shown: "=RC[-1]+1" in R1C1 style,
+                                            // an array formula or table without braces
 ```
+
+`ExcelValueFormatter.FormatFormulaView` gives what any cell shows with formulas shown: that text for a formula, a
+number in General, anything else as it is.
 
 Passing the document lets the decompiler resolve defined names and external documents. Formulas are stored
 as **parsed expressions** (spec §15): reverse-Polish tokens closely related to BIFF2. You can walk them
@@ -550,7 +556,7 @@ so its own export shows whatever was in effect when it ran.
 ## Exporting text and WKS
 
 `ExportText` writes what Save As's text type writes ([Text](Text.md)): each row's values as displayed, separated by
-tabs, rows ending in carriage returns. `ExportWks` writes what its WKS type writes ([WKS](Wks.md)): a Lotus 1-2-3
+tabs, rows ending in carriage returns; when the document's first window shows formulas, each cell as it shows there. `ExportWks` writes what its WKS type writes ([WKS](Wks.md)): a Lotus 1-2-3
 worksheet, with formulas translated into Lotus's where Lotus has the functions and written as their values where it
 does not. It returns false when something could not be written as it is, where Excel warns.
 

@@ -268,7 +268,11 @@ lined up and rotated by the pane's phase as the gridlines are. They show whether
 the gridline above it, the right and bottom borders on its own gridlines.
 
 **Formulas shown** (offset 26): columns are twice their width, and every cell shows what was typed into it, a
-formula's text or a constant (numbers in General), from *L* + 2, left aligned and clipped to its own cell.
+formula's text or a constant (numbers in General), from *L* + 2, left aligned and clipped to its own cell. A
+formula is in the document's reference style, R1C1 references counted from its cell; every cell of an array formula
+shows the array's formula without braces, counted from the array's first cell, and every cell of a table
+`=TABLE(,X1)`, its inputs without dollar signs (`R1C24` in R1C1 style). The text export writes the same text
+([Text](Text.md)), from which this was read.
 
 **The selection.** Each selected area is inverted from the pixel left of the gridline before its first column to
 the pixel right of the gridline after its last column, and from the pixel above the gridline over its first row to

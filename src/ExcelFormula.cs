@@ -361,6 +361,71 @@ public sealed class ExcelFormula
     public ReadOnlySpan<byte> SharedFixups
         => SharedExpression.IsEmpty ? default : Fixups.Slice(13 + Fixups[12]);
 
+    /// <summary>
+    /// Gets the formula as its cell shows it when the window shows formulas (docs/Display.md, "Formulas shown"), and as
+    /// the text export then writes it: in the document's reference style, R1C1 references relative to
+    /// <paramref name="cell"/> (<c>=RC[-1]+1</c>). Every cell of an array formula shows the array's formula, relative
+    /// to its first cell, and every cell of a table <c>=TABLE(row,column)</c>, its inputs as <c>X1</c> or <c>R1C24</c>;
+    /// neither has braces.
+    /// </summary>
+    /// <param name="document">The document the formula is on, for its names and reference style.</param>
+    /// <param name="cell">The formula's cell.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        bool r1c1 = document.State.ReferenceStyle == ExcelReferenceStyle.R1C1;
+        var expression = Expression;
+        var fixups = Fixups;
+        if (IsArrayFormula || IsTable)
+        {
+            if (SharedAnchor is not { } anchor
+                || (IsSharedAnchor ? this : document.Cells.Find(anchor.Row, anchor.Column)?.Formula) is not { IsSharedAnchor: true } shared)
+            {
+                return IsTable ? TablePlaceholder : ArrayFormulaPlaceholder;
+            }
+
+            if (IsTable)
+            {
+                return shared.TableInputs is { } inputs
+                    ? $"=TABLE({Input(inputs.RowInput, shared.RowInputDeleted)},{Input(inputs.ColumnInput, shared.ColumnInputDeleted)})"
+                    : TablePlaceholder;
+            }
+
+            if (shared.Fixups.Length < 13 || shared.Fixups.Length < 13 + shared.Fixups[12])
+            {
+                return ArrayFormulaPlaceholder;
+            }
+
+            // The shared record: a header whose last byte is the expression's length, the expression, its fix-ups.
+            expression = shared.Fixups.Slice(13, shared.Fixups[12]);
+            fixups = shared.Fixups[(13 + expression.Length)..];
+            cell = anchor;
+        }
+
+        if (!r1c1)
+        {
+            return FormulaDecompiler.Decompile(expression, fixups, document, "=", string.Empty);
+        }
+
+        var text = new TextBuffer(stackalloc char[256]);
+        try
+        {
+            text.Append('=');
+            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, document, cell, plusSign: false);
+            return text.ToString();
+        }
+        finally
+        {
+            text.Dispose();
+        }
+
+        string Input(ExcelCellAddress? input, bool deleted)
+            => deleted ? ExcelError.Reference.ToText()
+                : input is not { } address ? string.Empty
+                : r1c1 ? $"R{address.Row + 1}C{address.Column + 1}"
+                : address.ToString()!;
+    }
+
     private static string Absolute(ExcelCellAddress? address)
     {
         if (address is null)

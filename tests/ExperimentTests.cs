@@ -5227,6 +5227,31 @@ public class ExperimentTests
         Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As Text")), buffer.WrittenSpan.ToArray());
     }
 
+    [Theory]
+    [InlineData("File Commands/Save As Source", "Text Formulas", false)]
+    [InlineData("File Commands/Save As Source", "Text Formulas R1C1", true)]
+    [InlineData("Array Formulas", "Text Arrays", false)]
+    [InlineData("Array Formulas", "Text Arrays R1C1", true)]
+    [InlineData("Tables", "Text Tables", false)]
+    [InlineData("Tables", "Text Tables R1C1", true)]
+    public void ExportText_WithFormulasShown_IsWhatExcelSaved(string sample, string export, bool r1c1)
+    {
+        // Excel 1.00 ran DISPLAY(TRUE), after A1.R1C1(FALSE) for R1C1, then SAVE.AS with type 3: each cell as the window
+        // shows it, formulas in the reference style, numbers in General, array formulas and tables without braces.
+        var document = Load($"Excel 1.00/{sample}");
+        document.Windows[0].DisplayFormulas = true;
+        if (r1c1)
+        {
+            document.State.ReferenceStyle = ExcelReferenceStyle.R1C1;
+        }
+
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        document.ExportText(buffer);
+        Assert.Equal(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export), System.Text.Encoding.Latin1).Split('\r'),
+            System.Text.Encoding.Latin1.GetString(buffer.WrittenSpan).Split('\r'));
+    }
+
     [Fact]
     public void FileCommands_ReopenCancelAndCloseUnsavedAsExcelDid()
     {
