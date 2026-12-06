@@ -1,4 +1,4 @@
-# Excel 1.00 and 1.5 entered constants in date, time and other formats on Text Constants Input with FORMULA and FORMAT.NUMBER
+# Excel 1.00 and 1.5 entered constants in date, time and other formats on Headed Blank Input (a sheet built by dumper sheet with only its headers) with FORMULA and FORMAT.NUMBER
 # (what each gave after the tab), saving Text Constants; SAVE.AS of type 3 after DISPLAY(TRUE) wrote Text Constants and
 # Text Constants 1.5 in Excel Exports. FORMULA's text is R1C1, so =A1 is #VALUE!.
 =SELECT(!$A$1)	TRUE	TRUE

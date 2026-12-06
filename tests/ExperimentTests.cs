@@ -5413,6 +5413,19 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(ExcelVersion.Excel100, "Excel 1.00/Formula Find Dates")]
+    [InlineData(ExcelVersion.Excel150, "Excel 1.5/Formula Find Dates")]
+    public void FormulaFind_OfDateConstants_IsWhatExcelFound(ExcelVersion version, string sample)
+    {
+        // Excel 1.00 and 1.5 searched formulas and values for a date, a time and numbers in date formats
+        // (tests/Data/formula-find-dates.txt): 1.00 reads a number as General (29221, 0.5), 1.5 a date-formatted one as its
+        // date and time (1/2/1984, 12:00:00 PM, -1/6/1904). The runner finds the same cells and saves the sheet Excel saved.
+        var input = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Headed Blank Input")));
+        var runner = RunCommandsGivingWhatExcelGave("formula-find-dates.txt", version, input);
+        AssertSameCells(Load(sample), runner.ActiveDocument!);
+    }
+
+    [Theory]
     [InlineData(ExcelVersion.Excel100, "Excel 1.00/Text Constants", "Text Constants")]
     [InlineData(ExcelVersion.Excel150, "Excel 1.5/Text Constants", "Text Constants 1.5")]
     public void ExportText_OfDateConstantsWithFormulasShown_IsWhatExcelSaved(ExcelVersion version, string sample, string export)
@@ -5421,7 +5434,7 @@ public class ExperimentTests
         // sheet, then saved it as text after DISPLAY(TRUE). 1.00 writes every number in General; 1.5 writes one in a date
         // or time format as its date and time (1/2/1984  1:30:00 PM, -1/6/1904, 12:00:00 AM for 0.999999), and one past
         // the dates it shows in General (3000000, 1E+20).
-        var input = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Text Constants Input")));
+        var input = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Headed Blank Input")));
         var runner = RunCommandsGivingWhatExcelGave("text-constants.txt", version, input);
         var excel = Load(sample);
         AssertSameCells(excel, runner.ActiveDocument!);

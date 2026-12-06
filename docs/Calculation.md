@@ -715,7 +715,9 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   looks over the sheet's grid and selects the cell. At 1 the text matches all of a cell's text, with `?` and `*` as wildcards and
   case ignored (the criteria's matching, `4c.1f`); at 2 any cell containing it. Empty text finds an empty cell. In 1
   a cell's text is its formula, A1 style (`=D1&"!"`), or its constant as typed (123.5 formatted `0.00` is
-  `123.5`), leaving out hidden formulas on a protected document; in 2 it is the value as displayed (`123.50`),
+  `123.5`; in Excel 1.5 a number in a date or time format is its date and time as GET.FORMULA gives it, so `1984`
+  and `PM` find `1/2/84` and `12:00 PM` and `0.5` no longer finds a time, `Formula Find Dates`), leaving out hidden
+  formulas on a protected document; in 2 it is the value as displayed (`123.50`),
   leaving out hidden columns. It gives TRUE when it finds one and FALSE, changing nothing, when not. Arguments left
   out take the last search's, and `FORMULA.FIND.NEXT()` and `.PREV()` repeat it forward or back.
 * `TABLE(row input, column input)` makes a table (Tables, below) of the selection's cells below its first row and right

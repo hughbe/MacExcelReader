@@ -72,7 +72,8 @@ internal sealed partial class CommandSession
     /// the active cell, otherwise in the sheet's grid, selecting the cell. The text matches as Excel's criteria do, all
     /// of a cell's text with ? and * as wildcards and case ignored, or with part any cell containing it; empty text
     /// finds an empty cell. Looking at formulas, a cell's text is its formula (A1 style) or its constant as typed
-    /// (123.5 formatted 0.00 is <c>123.5</c>), leaving out hidden formulas on a protected document; looking at values,
+    /// (123.5 formatted 0.00 is <c>123.5</c>, and in Excel 1.5 a number in a date or time format its date and time,
+    /// <c>1/2/1984</c>), leaving out hidden formulas on a protected document; looking at values,
     /// it is the value as displayed (<c>123.50</c>), leaving out hidden columns. TRUE when found, FALSE, changing
     /// nothing, when not (`Edge Commands`). A selection of several ranges is searched range by range (`Open Commands`).
     /// </summary>
@@ -121,7 +122,7 @@ internal sealed partial class CommandSession
         for (int n = 1; n <= count; n++)
         {
             var (row, column) = cells[((start + n * step) % count + count) % count];
-            if (FindText(document, row, column, search.Values) is not { } text
+            if (FindText(document, row, column, search.Values, active.Version) is not { } text
                 || (empty ? text.Length != 0 : text.Length == 0 || !WorksheetFunctions.WildcardMatch(text, pattern, prefix: false)))
             {
                 continue;
@@ -140,7 +141,7 @@ internal sealed partial class CommandSession
     }
 
     // A cell's text as FORMULA.FIND reads it, or null for a cell it leaves out.
-    private static string? FindText(ExcelDocument document, int row, int column, bool values)
+    private static string? FindText(ExcelDocument document, int row, int column, bool values, ExcelVersion version)
     {
         var cell = document.Cells.Find(row, column);
         if (values)
@@ -163,7 +164,10 @@ internal sealed partial class CommandSession
             return null;
         }
 
-        return cell.Formula is { } formula ? formula.ToText(document) : WorksheetFunctions.ConstantText(cell.Value);
+        // A number is its text as typed, which in Excel 1.5 is a date-formatted number's date (`Formula Find Dates`).
+        return cell.Formula is { } formula ? formula.ToText(document)
+            : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, version)
+            : WorksheetFunctions.ConstantText(cell.Value);
     }
 
     /// <summary>
