@@ -879,7 +879,12 @@ section ends in a space, as `$#,##0 ` does, stands half a space right of the oth
 Currency`). Value labels are in the first series' values format and a scatter chart's X labels in its categories'
 (X values') format (`37.3d`; `Draw Labels Format Axis`), General with the room of the label's slot when that is
 General. A user format (19 or more) is looked up in the sheet the series come from (`37.35` makes its format table
-current), and is General when that sheet is not open. Value labels right-aligned a pixel inside the widest
+current), and is General when that sheet is not open. Format 63, which a new chart gives a series whose cells' formats
+differ ([Calculation](Calculation.md), "New charts"), stands for each point's own cell's format while that sheet is open
+(`37.3d`, `37.20`): the cell at the point's place along the series' reference, General when the reference has no
+cell there or the cell is blank. The axes' labels take the first series' first point's, so the value labels of `Value
+Formats` are `$0.00 ` to `$2.00 ` (its B38) and those of `Mixed Value Formats` `0.00` to `3.50` (its B24, where C24 is
+blank); a point's label and a category's label take their own cell's. With the sheet closed format 63 is General. Value labels right-aligned a pixel inside the widest
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
 centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
 axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
@@ -1018,9 +1023,6 @@ Column`).
   0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
   chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the
   defaults the charts had before Excel copied them.
-* How Excel formats value labels in format 63, which a new chart gives series whose values' formats differ
-  (docs/Calculation.md, "New charts"): it draws them wider than General, the plot area 15 pixels narrower in `Value
-  Formats` (labels 0 to 2 by 0.2) and 6 in `Mixed Value Formats`; the library lays them out in General.
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.

@@ -1437,7 +1437,7 @@ public static class ChartRenderer
             foreach (var (s, i, middle, end, below, centredLabel) in labels)
             {
                 var template = chart.PointLabelTemplate;
-                string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s]);
+                string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s], i);
                 int gap = 2 * ScreenPixel;
                 if (centredLabel)
                 {
@@ -1753,10 +1753,10 @@ public static class ChartRenderer
 
         // A point label's text: the value in its series' values format (`Draw Labels Format`), General in the room
         // of a long line when that is General (`Draw Labels General`).
-        private string ValueLabel(double value, ChartText template, ChartSeries series)
+        private string ValueLabel(double value, ChartText template, ChartSeries series, int point)
         {
             Span<char> number = stackalloc char[256];
-            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number, document.NumberFormatSource, version);
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), _engine.LabelFormat(series, point, categories: false), number, document.NumberFormatSource, version);
             return number[..length].ToString();
         }
 
@@ -2066,7 +2066,7 @@ public static class ChartRenderer
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * ScreenPixel, LineValueAt(all, s, i, scatter), 1, 1);
+                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series, i), x + 5 * ScreenPixel, LineValueAt(all, s, i, scatter), 1, 1);
                     }
 
                     ClipToWidenedPlotArea();

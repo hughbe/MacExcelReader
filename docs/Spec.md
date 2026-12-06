@@ -2406,7 +2406,7 @@ Series words 14 and 16:
 | Bits | Meaning |
 |-----:|---------|
 | 15–14 | How the reference is held: 0 none (word 14 of a series New makes with no categories, the whole word 0), 2 literal text, 3 formula |
-| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ. |
+| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ, which labels each point in its own cell's format ([Display](Display.md)). |
 
 Series type:
 

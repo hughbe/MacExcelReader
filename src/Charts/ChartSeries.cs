@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader.Charts;
@@ -151,8 +152,72 @@ public sealed class ChartSeries
 
     /// <summary>
     /// Gets the format index Excel saves for a reference whose cells have different formats (header words 14 and 16).
+    /// Excel then labels each point in the format of its own cell while the source sheet is open (docs/Display.md).
     /// </summary>
     public const int MixedFormats = 63;
+
+    /// <summary>
+    /// Tries to read the values' reference as the cells it names: <c>R38C2:R38C3</c>, or a single cell.
+    /// </summary>
+    public bool TryGetValuesRange(out ExcelRange range) => TryParseReference(ValuesReference, out range);
+
+    /// <summary>
+    /// Tries to read the categories' reference as the cells it names: <c>R37C2:R37C3</c>, or a single cell.
+    /// </summary>
+    public bool TryGetCategoriesRange(out ExcelRange range) => TryParseReference(CategoriesReference, out range);
+
+    /// <summary>
+    /// Gets the cell a point's value or category comes from: the point's place in the reference, along its row or
+    /// column, or null when the reference is not a range or has no cell for the point.
+    /// </summary>
+    /// <param name="point">The point, from 0.</param>
+    /// <param name="categories">Whether to take the categories' reference rather than the values'.</param>
+    public ExcelCellAddress? GetPointCell(int point, bool categories = false)
+    {
+        if (point < 0 || !(categories ? TryGetCategoriesRange(out var range) : TryGetValuesRange(out range))
+            || point >= range.RowCount * range.ColumnCount)
+        {
+            return null;
+        }
+
+        return new ExcelCellAddress(range.FirstRow + point / range.ColumnCount, range.FirstColumn + point % range.ColumnCount);
+    }
+
+    // R<row>C<column>, optionally followed by :R<row>C<column>, rows and columns from 1.
+    private static bool TryParseReference(ReadOnlySpan<char> text, out ExcelRange range)
+    {
+        range = default;
+        int colon = text.IndexOf(':');
+        if (!TryParseCell(colon < 0 ? text : text[..colon], out var first))
+        {
+            return false;
+        }
+
+        var last = first;
+        if (colon >= 0 && (!TryParseCell(text[(colon + 1)..], out last) || last.Row < first.Row || last.Column < first.Column))
+        {
+            return false;
+        }
+
+        range = new ExcelRange(first, last);
+        return true;
+    }
+
+    private static bool TryParseCell(ReadOnlySpan<char> text, out ExcelCellAddress cell)
+    {
+        cell = default;
+        int c = text.IndexOfAny('C', 'c');
+        if (text.Length < 4 || (text[0] | 0x20) != 'r' || c < 2
+            || !int.TryParse(text[1..c], NumberStyles.None, CultureInfo.InvariantCulture, out int row)
+            || !int.TryParse(text[(c + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int column)
+            || row is < 1 or > ExcelCellGrid.MaxRows || column is < 1 or > ExcelCellGrid.MaxColumns)
+        {
+            return false;
+        }
+
+        cell = new ExcelCellAddress(row - 1, column - 1);
+        return true;
+    }
 
     /// <summary>
     /// Sets the categories' format as Excel saves it: the Excel format index, and Microsoft Chart's format class and

@@ -204,7 +204,6 @@ internal sealed class ChartLayoutEngine
         }
 
         int room = _device.DotsAcross(slot);
-        int format = first.GetCategoryFormat(_document.OpenedVersion);
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
         int lines = 0, widest = 0;
         for (int i = 0; i < first.PointCount; i++)
@@ -217,6 +216,7 @@ internal sealed class ChartLayoutEngine
             else
             {
                 double value = i < first.CategoryValues.Count ? first.CategoryValues[i].ToDouble() : i + 1;
+                int format = LabelFormat(first, i, categories: true);
                 text = format == 0
                     ? number[..FormatInRoom(value, Math.Max(room, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
                     : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version);
@@ -275,7 +275,7 @@ internal sealed class ChartLayoutEngine
         }
 
         Span<char> number = stackalloc char[256];
-        int length = FormatNumberLabel(value, 1000, GetTextFont(_chart.PointLabelTemplate), series.GetValueFormat(_document.OpenedVersion), number, _document.NumberFormatSource, _version);
+        int length = FormatNumberLabel(value, 1000, GetTextFont(_chart.PointLabelTemplate), LabelFormat(series, index, categories: false), number, _document.NumberFormatSource, _version);
         return number[..length].ToString();
     }
 
@@ -1063,19 +1063,32 @@ internal sealed class ChartLayoutEngine
     }
 
     /// <summary>
-    /// The number format an axis's number labels take (37.3d): the first series' values format for the value axis, or
-    /// its categories' (X values') format for a scatter chart's X axis; General when there is no series. A user format
-    /// (19 or more) is the source sheet's while it is open (37.35), and General without it.
+    /// The number format an axis's number labels take (37.3d): the first series' first point's, in its values format
+    /// for the value axis or its categories' (X values') for a scatter chart's X axis; General when there is no series.
     /// </summary>
     internal int NumberLabelFormatFor(bool xAxis)
+        => _document.SeriesOf(_chart) is { Length: > 0 } series ? LabelFormat(series[0], 0, xAxis) : 0;
+
+    /// <summary>
+    /// The number format a point's label takes (37.3d): its series' format for its values or categories. A user format
+    /// (19 or more) is the source sheet's while it is open (37.35), and General without it; for cells whose formats
+    /// differ (<see cref="ChartSeries.MixedFormats"/>) it is the format of the point's own cell on that sheet, and
+    /// General when the sheet is not open or the reference has no cell for the point.
+    /// </summary>
+    internal int LabelFormat(ChartSeries series, int point, bool categories)
     {
-        if (_document.SeriesOf(_chart) is not { Length: > 0 } series)
+        int format = categories ? series.GetCategoryFormat(_document.OpenedVersion) : series.GetValueFormat(_document.OpenedVersion);
+        if (_document.NumberFormatSource is not { } sheet)
         {
-            return 0;
+            return format >= ExcelNumberFormat.BuiltInCount ? 0 : format;
         }
 
-        int format = xAxis ? series[0].GetCategoryFormat(_document.OpenedVersion) : series[0].GetValueFormat(_document.OpenedVersion);
-        return format > 18 && _document.NumberFormatSource is null ? 0 : format;
+        if (format != ChartSeries.MixedFormats)
+        {
+            return format;
+        }
+
+        return series.GetPointCell(point, categories) is { } cell && sheet.Cells.Find(cell) is { } found ? found.NumberFormat : 0;
     }
 
     /// <summary>A number label (33.01): General in the room, or the value in another format.</summary>
@@ -1131,7 +1144,6 @@ internal sealed class ChartLayoutEngine
         // Otherwise each label is its category: text, or a number in the series' format for them (General with the
         // slot's room).
         int slot = _device.DotsAcross(SlotWidth(plotWidth, area, step));
-        int format = first.GetCategoryFormat(_document.OpenedVersion);
         Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(64)];
         int lines = 0, widest = 0;
         for (int i = 0; i < first.PointCount; i += step)
@@ -1144,6 +1156,7 @@ internal sealed class ChartLayoutEngine
             else
             {
                 double value = i < first.CategoryValues.Count ? first.CategoryValues[i].ToDouble() : i + 1;
+                int format = LabelFormat(first, i, categories: true);
                 text = format == 0
                     ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
                     : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version);
@@ -1180,7 +1193,7 @@ internal sealed class ChartLayoutEngine
             return index < first.CategoryTexts.Count ? first.CategoryTexts[index] : string.Empty;
         }
 
-        int format = first.GetCategoryFormat(_document.OpenedVersion);
+        int format = LabelFormat(first, index, categories: true);
         double value = index < first.CategoryValues.Count ? first.CategoryValues[index].ToDouble() : index + 1;
         return format == 0
             ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)].ToString()

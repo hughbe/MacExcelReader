@@ -203,8 +203,11 @@ var chart = ChartDocument.Load("Sales Chart");
 File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
 // As Excel 1.03 draws it under System 3.2: an automatic title in Geneva 10, and a zoom box.
 var as103 = ChartRenderer.Render(chart, fonts103, title: "Sales Chart", version: ExcelVersion.Excel103);
-// A series format of 19 or more is a user format of the sheet the series come from: give that sheet to format labels.
+// A series format of 19 or more is a user format of the sheet the series come from, and format 63
+// (ChartSeries.MixedFormats) each point's own cell's: give that sheet to format labels as Excel does while it is open.
 chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");
+ExcelCellAddress? cell = chart.Series[0].GetPointCell(point: 2);     // the cell point 2's value comes from
+bool found = chart.Series[0].TryGetCategoriesRange(out ExcelRange categories);   // R37C2:R37C3 as B37:C37
 ```
 
 `ExcelPrintPreview` splits a worksheet or macro sheet into printed pages and draws them as Excel 1.00's Print

@@ -3971,20 +3971,20 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        return document.Series.Count > 0 && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
+        return document.Series.Count > 0 && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path)
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
     }));
 
     private static bool IsLayoutNotScreens(string path)
         => s_layoutNotScreens.Contains(Path.GetFileName(path)) || Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal);
 
-    // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
-    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
+    // Charts whose labels take formats from their source sheet: PROFIT CHART's user format, which
+    // LayOut_UsesTheSourceSheetsUserFormat gives it, and the cells' own formats of those whose values' formats differ
+    // (format 63), which LayOut_GivesMixedFormatsTheFirstPointsCellFormat gives them.
+    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART", "Value Formats", "Mixed Value Formats"];
 
-    // Charts whose saved layout is not the screen's the library lays out (docs/Display.md, open questions): the last
-    // drawn as printed, by COPY.CHART(2), and those whose values' formats differ (format 63), whose labels Excel draws
-    // wider than General's.
-    private static readonly HashSet<string> s_layoutNotScreens =
-        ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range", "Value Formats", "Mixed Value Formats"];
+    // Charts whose saved layout is not the screen's the library lays out: the last drawn as printed, by COPY.CHART(2).
+    private static readonly HashSet<string> s_layoutNotScreens = ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range"];
 
     [Fact]
     public void CopyChartAsPrinted_LeavesThePrintedLayout()
@@ -4265,6 +4265,35 @@ public class ExperimentTests
         Assert.Equal(996, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea.Left);
         document.NumberFormatSource = Load("BREAKEVEN");
         Assert.Equal(chart.PlotArea.Box, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea);
+    }
+
+    [Theory]
+    [InlineData("Value Formats", "New Charts Input", "B38", "$#,##0.00 ;($#,##0.00)", "C38", "0.00")]
+    [InlineData("Mixed Value Formats", "New Chart Types Input", "B24", "0.00", "D24", "0.00")]
+    public void LayOut_GivesMixedFormatsTheFirstPointsCellFormat(string sample, string input, string first, string firstFormat, string other, string otherFormat)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). A new chart of cells whose formats differ saves format 63, and Excel
+        // 1.00 labels each point in its own cell's format while the sheet is open (37.3d): the value axis in the first
+        // series' first cell's, "$2.00 " in `Value Formats` and "2.00" in `Mixed Value Formats`, whose C24 is blank.
+        // Without the sheet the labels are General and the plot area comes out wider than Excel saved it.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath(sample));
+        var chart = document.MainChart;
+        Assert.Equal(ChartSeries.MixedFormats, document.Series[0].GetValueFormat(document.OpenedVersion));
+        Assert.True(document.LayOut(chart, fonts).PlotArea.Width > chart.PlotArea.Box.Width);
+
+        // The sheet as the Driver left it when NEW(2) charted it (tests/Data/new-charts.txt, new-chart-types.txt).
+        var sheet = ExcelDocument.Load(Path.Combine(AppContext.BaseDirectory, "Data", input));
+        sheet.Cells[first].NumberFormat = sheet.AddNumberFormat(firstFormat);
+        sheet.Cells[other].NumberFormat = sheet.AddNumberFormat(otherFormat);
+        document.NumberFormatSource = sheet;
+        var layout = document.LayOut(chart, fonts);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
     }
 
     [Theory]
