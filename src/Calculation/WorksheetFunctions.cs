@@ -15,8 +15,8 @@ internal static partial class WorksheetFunctions
         {
             FunctionNumber.Count => Count(e, arguments),
             FunctionNumber.If => If(e, arguments),
-            FunctionNumber.Isna when arguments is [var argument] => Operand.Of(e.ToValue(argument) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable }),
-            FunctionNumber.Iserror when arguments is [var argument] => Operand.Of(e.ToValue(argument).Kind == ExcelValueKind.Error),
+            FunctionNumber.Isna when arguments is [_] => Operand.Of(e.ToValue(arguments[0]) is { Kind: ExcelValueKind.Error, Error: ExcelError.NotAvailable }),
+            FunctionNumber.Iserror when arguments is [_] => Operand.Of(e.ToValue(arguments[0]).Kind == ExcelValueKind.Error),
             FunctionNumber.Sum => Aggregate(e, arguments, Sum),
             FunctionNumber.Average => Aggregate(e, arguments, Average),
             FunctionNumber.Min => Aggregate(e, arguments, Min),
@@ -28,66 +28,67 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Stdev => Aggregate(e, arguments, StandardDeviation),
             FunctionNumber.Dollar => Format(e, arguments, dollar: true),
             FunctionNumber.Fixed => Format(e, arguments, dollar: false),
-            FunctionNumber.Sin when arguments is [var argument] => Math1(e, argument, ExcelMath.Sin),
-            FunctionNumber.Cos when arguments is [var argument] => Math1(e, argument, ExcelMath.Cos),
-            FunctionNumber.Tan when arguments is [var argument] => Math1(e, argument, ExcelMath.Tan),
-            FunctionNumber.Atan when arguments is [var argument] => Math1(e, argument, ExcelMath.Atan),
+            FunctionNumber.Sin when arguments is [_] => Math1(e, arguments[0], ExcelMath.Sin),
+            FunctionNumber.Cos when arguments is [_] => Math1(e, arguments[0], ExcelMath.Cos),
+            FunctionNumber.Tan when arguments is [_] => Math1(e, arguments[0], ExcelMath.Tan),
+            FunctionNumber.Atan when arguments is [_] => Math1(e, arguments[0], ExcelMath.Atan),
             FunctionNumber.Pi => Operand.Of(Math.PI),
-            FunctionNumber.Sqrt when arguments is [var argument] => Math1(e, argument, ExcelMath.Sqrt),
-            FunctionNumber.Exp when arguments is [var argument] => Math1(e, argument, ExcelMath.Exp),
-            FunctionNumber.Ln when arguments is [var argument] => Math1(e, argument, ExcelMath.Ln),
-            FunctionNumber.Log10 when arguments is [var argument] => Math1(e, argument, ExcelMath.Log10),
-            FunctionNumber.Abs when arguments is [var argument] => Number1(e, argument, Math.Abs),
-            FunctionNumber.Int when arguments is [var argument] => Number1(e, argument, Math.Floor),
-            FunctionNumber.Sign when arguments is [var argument] => Number1(e, argument, Sign),
+            FunctionNumber.Sqrt when arguments is [_] => Math1(e, arguments[0], ExcelMath.Sqrt),
+            FunctionNumber.Exp when arguments is [_] => Math1(e, arguments[0], ExcelMath.Exp),
+            FunctionNumber.Ln when arguments is [_] => Math1(e, arguments[0], ExcelMath.Ln),
+            FunctionNumber.Log10 when arguments is [_] => Math1(e, arguments[0], ExcelMath.Log10),
+            FunctionNumber.Abs when arguments is [_] => Number1(e, arguments[0], Math.Abs),
+            FunctionNumber.Int when arguments is [_] => Number1(e, arguments[0], Math.Floor),
+            FunctionNumber.Sign when arguments is [_] => Number1(e, arguments[0], Sign),
             FunctionNumber.Round => Round(e, arguments),
             FunctionNumber.Lookup => Lookup(e, arguments),
             FunctionNumber.Index => Index(e, arguments),
             FunctionNumber.Rept => Rept(e, arguments),
             FunctionNumber.Mid => Mid(e, arguments),
-            FunctionNumber.Len when arguments is [var argument] => Text1(e, argument, t => Operand.Of(t.Length)),
+            FunctionNumber.Len when arguments is [_] => Text1(e, arguments[0], t => Operand.Of(t.Length)),
             FunctionNumber.Value => Value(e, arguments),
             FunctionNumber.True => Operand.Of(true),
             FunctionNumber.False => Operand.Of(false),
             FunctionNumber.And => Logical(e, arguments, and: true),
             FunctionNumber.Or => Logical(e, arguments, and: false),
-            FunctionNumber.Not when arguments is [var argument] => Not(e, argument),
+            FunctionNumber.Not when arguments is [_] => Not(e, arguments[0]),
             FunctionNumber.Mod => Mod(e, arguments),
             FunctionNumber.Dcount or FunctionNumber.Dsum or FunctionNumber.Daverage or FunctionNumber.Dmin or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar => Database(e, arguments, number),
             FunctionNumber.Linest or FunctionNumber.Trend or FunctionNumber.Logest or FunctionNumber.Growth => Regression(e, arguments, number),
             FunctionNumber.Rand => Operand.Of((ushort)e.NextRandom() / 65536.0),
             FunctionNumber.Offset => Offset(e, arguments),
             FunctionNumber.Absref => AbsRef(e, arguments),
-            FunctionNumber.Relref when arguments is [var reference, var relativeTo] => RelRef(reference, relativeTo),
-            FunctionNumber.Deref when arguments is [var argument] => Operand.Of(e.ToValue(argument)),
-            FunctionNumber.GetFormula when arguments is [var argument] => GetFormula(e, argument),
-            FunctionNumber.GetName when arguments is [var argument] => GetName(e, argument),
+            FunctionNumber.Relref when arguments is [_, _] => RelRef(arguments[0], arguments[1]),
+            FunctionNumber.Deref when arguments is [_] => Operand.Of(e.ToValue(arguments[0])),
+            FunctionNumber.GetFormula when arguments is [_] => GetFormula(e, arguments[0]),
+            FunctionNumber.GetName when arguments is [_] => GetName(e, arguments[0]),
             FunctionNumber.Reftext => RefText(e, arguments),
             FunctionNumber.Textref => TextRef(e, arguments),
             FunctionNumber.Indirect => Indirect(e, arguments),
             FunctionNumber.GetDef => GetDef(e, arguments),
-            FunctionNumber.Iserr when arguments is [var argument] => Operand.Of(e.ToValue(argument) is { Kind: ExcelValueKind.Error } v && v.Error != ExcelError.NotAvailable),
-            FunctionNumber.Istext when arguments is [var argument] => Operand.Of(FirstCellValue(e, argument).Kind == ExcelValueKind.Text),
-            FunctionNumber.Isnontext when arguments is [var argument] => Operand.Of(FirstCellValue(e, argument).Kind != ExcelValueKind.Text),
-            FunctionNumber.Isnumber when arguments is [var argument] => Operand.Of(FirstCellValue(e, argument).Kind == ExcelValueKind.Number),
-            FunctionNumber.Islogical when arguments is [var argument] => Operand.Of(FirstCellValue(e, argument).Kind == ExcelValueKind.Boolean),
-            FunctionNumber.Isblank when arguments is [var argument] => Operand.Of(FirstCellValue(e, argument).Kind == ExcelValueKind.Empty),
+            FunctionNumber.Iserr when arguments is [_] => Operand.Of(e.ToValue(arguments[0]) is { Kind: ExcelValueKind.Error } v && v.Error != ExcelError.NotAvailable),
+            FunctionNumber.Istext when arguments is [_] => Operand.Of(FirstCellValue(e, arguments[0]).Kind == ExcelValueKind.Text),
+            FunctionNumber.Isnontext when arguments is [_] => Operand.Of(FirstCellValue(e, arguments[0]).Kind != ExcelValueKind.Text),
+            FunctionNumber.Isnumber when arguments is [_] => Operand.Of(FirstCellValue(e, arguments[0]).Kind == ExcelValueKind.Number),
+            FunctionNumber.Islogical when arguments is [_] => Operand.Of(FirstCellValue(e, arguments[0]).Kind == ExcelValueKind.Boolean),
+            FunctionNumber.Isblank when arguments is [_] => Operand.Of(FirstCellValue(e, arguments[0]).Kind == ExcelValueKind.Empty),
             FunctionNumber.Left or FunctionNumber.Right => LeftOrRight(e, arguments, left: number == FunctionNumber.Left),
             FunctionNumber.Find => Find(e, arguments),
             FunctionNumber.Replace => Replace(e, arguments),
             FunctionNumber.Substitute => Substitute(e, arguments),
-            FunctionNumber.Code when arguments is [var argument] => Text1(e, argument, Code),
+            FunctionNumber.Code when arguments is [_] => Text1(e, arguments[0], Code),
             FunctionNumber.Char => Char(e, arguments),
-            FunctionNumber.Upper or FunctionNumber.Lower when arguments is [var argument] => Text1(e, argument, t => ChangeCase(t, upper: number == FunctionNumber.Upper)),
-            FunctionNumber.Proper when arguments is [var argument] => Text1(e, argument, Proper),
-            FunctionNumber.Trim when arguments is [var argument] => Text1(e, argument, Trim),
-            FunctionNumber.Clean when arguments is [var argument] => Text1(e, argument, Clean),
-            FunctionNumber.Exact when arguments is [var first, var second] => Exact(e, first, second),
-            FunctionNumber.T when arguments is [var argument] => T(e, argument),
-            FunctionNumber.N when arguments is [var argument] => N(e, argument),
+            FunctionNumber.Upper when arguments is [_] => Text1(e, arguments[0], Upper),
+            FunctionNumber.Lower when arguments is [_] => Text1(e, arguments[0], Lower),
+            FunctionNumber.Proper when arguments is [_] => Text1(e, arguments[0], Proper),
+            FunctionNumber.Trim when arguments is [_] => Text1(e, arguments[0], Trim),
+            FunctionNumber.Clean when arguments is [_] => Text1(e, arguments[0], Clean),
+            FunctionNumber.Exact when arguments is [_, _] => Exact(e, arguments[0], arguments[1]),
+            FunctionNumber.T when arguments is [_] => T(e, arguments[0]),
+            FunctionNumber.N when arguments is [_] => N(e, arguments[0]),
             FunctionNumber.Datevalue or FunctionNumber.Timevalue => DateOrTimeValue(e, arguments, date: number == FunctionNumber.Datevalue),
             FunctionNumber.Log => Log(e, arguments),
-            FunctionNumber.Trunc when arguments is [var argument] => Number1(e, argument, Math.Truncate),
+            FunctionNumber.Trunc when arguments is [_] => Number1(e, arguments[0], Math.Truncate),
             FunctionNumber.Fact => Fact(e, arguments),
             FunctionNumber.Mdeterm => Mdeterm(e, arguments),
             FunctionNumber.Minverse => Minverse(e, arguments),
@@ -117,19 +118,19 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Date => Date(e, arguments),
             FunctionNumber.Time => Time(e, arguments),
             FunctionNumber.Day or FunctionNumber.Month or FunctionNumber.Year or FunctionNumber.Weekday or FunctionNumber.Hour or FunctionNumber.Minute or FunctionNumber.Second => DatePart(e, arguments, number),
-            FunctionNumber.Areas when arguments is [var argument] => argument.Kind == OperandKind.Reference ? Operand.Of(argument.AreaCount) : Operand.Of(ExcelError.Value),
-            FunctionNumber.Rows when arguments is [var argument] => Dimension(argument, rows: true),
-            FunctionNumber.Columns when arguments is [var argument] => Dimension(argument, rows: false),
+            FunctionNumber.Areas when arguments is [_] => arguments[0].Kind == OperandKind.Reference ? Operand.Of(arguments[0].AreaCount) : Operand.Of(ExcelError.Value),
+            FunctionNumber.Rows when arguments is [_] => Dimension(arguments[0], rows: true),
+            FunctionNumber.Columns when arguments is [_] => Dimension(arguments[0], rows: false),
             FunctionNumber.Search => Search(e, arguments),
-            FunctionNumber.Transpose when arguments is [var argument] => Transpose(e, argument),
-            FunctionNumber.Type when arguments is [var argument] => Type(e, argument),
+            FunctionNumber.Transpose when arguments is [_] => Transpose(e, arguments[0]),
+            FunctionNumber.Type when arguments is [_] => Type(e, arguments[0]),
             FunctionNumber.Atan2 => Math2(e, arguments, ExcelMath.Atan2),
-            FunctionNumber.Asin when arguments is [var argument] => Math1(e, argument, ExcelMath.Asin),
-            FunctionNumber.Acos when arguments is [var argument] => Math1(e, argument, ExcelMath.Acos),
+            FunctionNumber.Asin when arguments is [_] => Math1(e, arguments[0], ExcelMath.Asin),
+            FunctionNumber.Acos when arguments is [_] => Math1(e, arguments[0], ExcelMath.Acos),
             FunctionNumber.Choose => Choose(e, arguments),
             FunctionNumber.Hlookup => TableLookup(e, arguments, vertical: false),
             FunctionNumber.Vlookup => TableLookup(e, arguments, vertical: true),
-            FunctionNumber.Isref when arguments is [var argument] => Operand.Of(argument.Kind == OperandKind.Reference),
+            FunctionNumber.Isref when arguments is [_] => Operand.Of(arguments[0].Kind == OperandKind.Reference),
             _ => Operand.Missing,
         };
 
@@ -846,6 +847,19 @@ internal static partial class WorksheetFunctions
 
         public bool IsReference => operand.Kind == OperandKind.Reference;
 
+        // FindSorted over the cells of a single area, from what the area's document keeps.
+        public bool TryFindSorted(bool down, int count, ExcelValue value, out int found)
+        {
+            found = -1;
+            if (operand.Kind != OperandKind.Reference || operand.AreaCount != 1)
+            {
+                return false;
+            }
+
+            var area = operand.GetArea(0);
+            return e.CalculatorOf(area).TryFindSorted(area.FirstRow, area.FirstColumn, count, down, value, out found);
+        }
+
         public Operand Cell(int row, int column) => IsReference
             ? Operand.Of(CellArea.Of(operand.GetArea(0).FirstRow + row, operand.GetArea(0).FirstColumn + column) with { Source = operand.GetArea(0).Source })
             : Operand.Of(this[row, column]);
@@ -926,6 +940,11 @@ internal static partial class WorksheetFunctions
     private static int FindSorted(Grid grid, bool down, ExcelValue value)
     {
         int count = down ? grid.Rows : grid.Columns;
+        if (grid.TryFindSorted(down, count, value, out int sorted))
+        {
+            return sorted;
+        }
+
         int found = -1;
         for (int i = 0; i < count; i++)
         {

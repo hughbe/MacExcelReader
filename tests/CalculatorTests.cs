@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace MacExcelReader.Tests;
 
 public class CalculatorTests
@@ -787,6 +789,110 @@ public class CalculatorTests
         foreach (var (address, value) in saved)
         {
             Assert.Equal(value, document.Cells[address].Value);
+        }
+    }
+
+    // A long lookup vector is searched by halves, which must find what Excel's pass over every cell finds: the last
+    // value of the looked-up type not greater than it, before the first greater one, whether or not the vector is
+    // sorted, with other types and empty cells passed over; and the search must see a cell changed since the last.
+    [Fact]
+    public void LongLookups_FindWhatAPassOverEveryCellFinds()
+    {
+        const int Length = 200;
+        var random = new Random(31);
+        var document = ExcelDocument.CreateWorksheet();
+        var calculator = new ExcelCalculator(document);
+        string[] texts = ["apple", "Banana", "cherry", "DATE", "elder", "fig", "grape", "Kiwi", "lime", "mango", "café"];
+        var values = new object?[Length];
+        void Put(int i, object? value)
+        {
+            values[i] = value;
+            var cell = document.Cells[i, 0];
+            switch (value)
+            {
+                case double number: cell.SetNumber(number); break;
+                case string text: cell.SetText(text); break;
+                case bool logical: cell.SetBoolean(logical); break;
+                default: cell.Clear(); break;
+            }
+
+            document.Cells[Length + 2, i].SetNumber(i + 1);
+            switch (value)
+            {
+                case double number: document.Cells[Length + 1, i].SetNumber(number); break;
+                case string text: document.Cells[Length + 1, i].SetText(text); break;
+                case bool logical: document.Cells[Length + 1, i].SetBoolean(logical); break;
+                default: document.Cells[Length + 1, i].Clear(); break;
+            }
+        }
+
+        object? RandomValue(int i) => random.Next(10) switch
+        {
+            < 5 => i * 0.5 + random.Next(-20, 20),      // mostly rising, with dips
+            < 7 => texts[random.Next(texts.Length - 1)], // ASCII text, so the halves can be searched
+            8 => random.Next(2) == 0,
+            _ => null,
+        };
+
+        for (int i = 0; i < Length; i++)
+        {
+            Put(i, RandomValue(i));
+            document.Cells[i, 1].SetNumber(i + 1);
+        }
+
+        for (int round = 0; round < 3; round++)
+        {
+            foreach (object lookup in new object[] { -30.0, 0.0, 12.5, 49.0, 120.0, "a", "c", "Fig", "zzz", false, true })
+            {
+                string literal = lookup switch
+                {
+                    double number => number.ToString(CultureInfo.InvariantCulture),
+                    string text => $"\"{text}\"",
+                    _ => (bool)lookup ? "TRUE" : "FALSE",
+                };
+
+                int expected = -1;
+                for (int i = 0; i < Length; i++)
+                {
+                    if (values[i] is not { } candidate || candidate.GetType() != lookup.GetType())
+                    {
+                        continue;
+                    }
+
+                    int order = candidate switch
+                    {
+                        double number => number.CompareTo((double)lookup),
+                        string text => string.Compare(text.ToUpperInvariant(), ((string)lookup).ToUpperInvariant(), StringComparison.Ordinal),
+                        _ => ((bool)candidate).CompareTo((bool)lookup),
+                    };
+
+                    if (order > 0)
+                    {
+                        break;
+                    }
+
+                    expected = i;
+                }
+
+                var want = expected < 0 ? ExcelValue.FromError(ExcelError.NotAvailable) : ExcelValue.FromNumber(expected + 1);
+                foreach (string formula in new[]
+                {
+                    $"=VLOOKUP({literal},$A$1:$B${Length},2)",
+                    $"=LOOKUP({literal},$A$1:$A${Length},$B$1:$B${Length})",
+                    $"=HLOOKUP({literal},$A${Length + 2}:$GR${Length + 3},2)",
+                })
+                {
+                    Assert.True(calculator.TryEvaluate(ExcelFormula.Parse(formula), new ExcelCellAddress(0, 5), out var value), formula);
+                    Assert.True(want.Equals(value), $"round {round}: {formula} gave {value}, Excel {want}");
+                }
+            }
+
+            // Change some cells, so the next round searches what they hold now.
+            for (int k = 0; k < 20; k++)
+            {
+                int i = random.Next(Length);
+                Put(i, RandomValue(i));
+            }
         }
     }
 }

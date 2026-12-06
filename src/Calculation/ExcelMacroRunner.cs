@@ -541,16 +541,16 @@ public sealed class ExcelMacroRunner
 
     internal ExcelDocument? Resolve(string name) => DocumentResolver?.Invoke(name);
 
-    // What each document's cells held after the last recalculation, by cell: a fingerprint of a constant's value or a
-    // formula's expression, so that the next recalculation knows which cells a command changed.
-    private readonly Dictionary<ExcelDocument, Dictionary<int, ulong>> _contents = [];
+    // The journal of what a document's cells held before commands changed them, which the runner keeps from the first
+    // command that changes the document, so that the next recalculation knows which cells changed.
+    private CellJournal? JournalOf(ExcelDocument document) => document.Cells.Journal is { } journal && journal.Owner == this ? journal : null;
 
-    // Notes what a document's cells hold before a command changes them, unless already noted.
+    // Starts noting what a document's cells hold before a command changes them, unless already noting.
     internal void Remember(ExcelDocument document)
     {
-        if (!_contents.ContainsKey(document))
+        if (JournalOf(document) is null)
         {
-            _contents[document] = Fingerprints(document);
+            document.Cells.Journal = new CellJournal(this);
             _names[document] = NameFingerprints(document);
         }
     }
@@ -558,38 +558,25 @@ public sealed class ExcelMacroRunner
     // Makes the document's next recalculation recalculate every formula, as after PRECISION.
     internal void RecalculateAll(ExcelDocument document)
     {
-        _contents.Remove(document);
+        if (JournalOf(document) is not null)
+        {
+            document.Cells.Journal = null;
+        }
+
         _names.Remove(document);
     }
 
     // Whether a document's cells or names changed since it was last recalculated.
     internal bool HasChanges(ExcelDocument document)
     {
-        if (!_contents.TryGetValue(document, out var before))
+        if (JournalOf(document) is not { } journal)
         {
             return false;
         }
 
-        if (_entered.TryGetValue(document, out var entered) && entered.Count > 0)
-        {
-            return true;
-        }
-
-        var now = Fingerprints(document);
-        if (now.Count != before.Count)
-        {
-            return true;
-        }
-
-        foreach (var (key, fingerprint) in now)
-        {
-            if (!before.TryGetValue(key, out ulong old) || old != fingerprint)
-            {
-                return true;
-            }
-        }
-
-        return _names.TryGetValue(document, out var names) && !names.AsSpan().SequenceEqual(NameFingerprints(document));
+        return _entered.TryGetValue(document, out var entered) && entered.Count > 0
+            || journal.HasChanges(document.Cells)
+            || _names.TryGetValue(document, out var names) && !names.AsSpan().SequenceEqual(NameFingerprints(document));
     }
 
     // Cells a command entered since the last recalculation: entering a cell changes it even when it holds what it held
@@ -642,30 +629,15 @@ public sealed class ExcelMacroRunner
     internal void RecalculateChanges(ExcelCalculator calculator)
     {
         var document = calculator.Document;
-        var now = Fingerprints(document);
-        if (!_contents.TryGetValue(document, out var before) || document.State.RecalculationState != ExcelRecalculationState.Clean)
+        var journal = JournalOf(document);
+        if (journal is null || document.State.RecalculationState != ExcelRecalculationState.Clean)
         {
             calculator.Recalculate();
         }
         else
         {
             var changed = new List<ExcelCellAddress>();
-            foreach (var (key, fingerprint) in now)
-            {
-                if (!before.TryGetValue(key, out ulong old) || old != fingerprint)
-                {
-                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
-                }
-            }
-
-            foreach (int key in before.Keys)
-            {
-                if (!now.ContainsKey(key))
-                {
-                    changed.Add(new ExcelCellAddress(key >> 8, key & 0xFF));
-                }
-            }
-
+            journal.AddChanged(document.Cells, changed);
             if (_entered.TryGetValue(document, out var entered))
             {
                 foreach (int key in entered)
@@ -699,7 +671,15 @@ public sealed class ExcelMacroRunner
 
         _entered.Remove(document);
         _kept.Remove(document);
-        _contents[document] = Fingerprints(document);
+        if (journal is null)
+        {
+            document.Cells.Journal = new CellJournal(this);
+        }
+        else
+        {
+            journal.Clear();
+        }
+
         _names[document] = NameFingerprints(document);
     }
 
@@ -730,68 +710,12 @@ public sealed class ExcelMacroRunner
         var fingerprints = new ulong[document.Names.Count];
         for (int i = 0; i < fingerprints.Length; i++)
         {
-            fingerprints[i] = Fnv(FnvOffset, document.Names[i].Definition.Span);
+            var hash = new Fnv1a();
+            hash.Add(document.Names[i].Definition.Span);
+            fingerprints[i] = hash.Value;
         }
 
         return fingerprints;
-    }
-
-    private static Dictionary<int, ulong> Fingerprints(ExcelDocument document)
-    {
-        var fingerprints = new Dictionary<int, ulong>();
-        foreach (var entry in document.Cells.NonEmptyCells)
-        {
-            var type = entry.Type;
-            ulong hash = Fnv(FnvOffset, (byte)type);
-            if (type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
-            {
-                // The expression, not the result a recalculation changes; an array formula's or table's fix-ups too,
-                // which hold its shared expression or inputs.
-                if (document.Cells.TryGetRawData(entry.Row, entry.Column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length)
-                {
-                    var expression = record.Slice(15, record[14]);
-                    hash = Fnv(hash, expression);
-                    if (FormulaTokens.IsSharedReference(expression) && entry.GetCell().Formula is { } shared)
-                    {
-                        hash = Fnv(hash, shared.Fixups);
-                    }
-                }
-                else if (entry.GetCell().Formula is { } formula)
-                {
-                    hash = Fnv(Fnv(hash, formula.Expression), formula.Fixups);
-                }
-            }
-            else if (type != ExcelCellType.Empty)
-            {
-                hash = Fnv(hash, (ulong)entry.Value.GetHashCode());
-            }
-
-            fingerprints[(entry.Row << 8) | entry.Column] = hash;
-        }
-
-        return fingerprints;
-    }
-
-    private const ulong FnvOffset = 14695981039346656037, FnvPrime = 1099511628211;
-
-    private static ulong Fnv(ulong hash, ReadOnlySpan<byte> bytes)
-    {
-        foreach (byte b in bytes)
-        {
-            hash = (hash ^ b) * FnvPrime;
-        }
-
-        return hash;
-    }
-
-    private static ulong Fnv(ulong hash, ulong value)
-    {
-        for (int i = 0; i < 8; i++, value >>= 8)
-        {
-            hash = (hash ^ (value & 0xFF)) * FnvPrime;
-        }
-
-        return hash;
     }
 
     // The documents the runner has open: the macro sheet, the active document and every one it has worked on.

@@ -1489,7 +1489,10 @@ internal sealed class FormulaEvaluator
     public ExcelValue CellValue(int row, int column) => _calculator.GetCellValue(row, column);
 
     // A cell of an area, read from the document the area is in.
-    public ExcelValue CellValue(in CellArea area, int row, int column) => (area.Source ?? _calculator).GetCellValue(row, column);
+    public ExcelValue CellValue(in CellArea area, int row, int column) => CalculatorOf(area).GetCellValue(row, column);
+
+    // The calculator of the document an area is in.
+    public ExcelCalculator CalculatorOf(in CellArea area) => area.Source ?? _calculator;
 
     // NOW's clock and RAND's generator are the calculator's.
     public DateTime LocalNow => _calculator.TimeProvider.GetLocalNow().DateTime;

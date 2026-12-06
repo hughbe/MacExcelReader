@@ -55,6 +55,53 @@ public sealed class ExcelCellGrid
     /// <summary>Gets the number of rows.</summary>
     public int RowCount => _rowCount;
 
+    /// <summary>
+    /// The journal of what cells held before they changed, which a macro runner keeps to recalculate only what a
+    /// command changed; null when nothing keeps one.
+    /// </summary>
+    internal CellJournal? Journal { get; set; }
+
+    /// <summary>
+    /// The cells whose formulas changed since <see cref="Dependencies"/> last caught up, by
+    /// <c>row &lt;&lt; 8 | column</c>, kept while there is an index to catch up.
+    /// </summary>
+    internal List<int>? FormulaLog { get; set; }
+
+    /// <summary>A count that moves on whenever any cell's content changes, so what is worked out from it knows to start again.</summary>
+    internal int ContentVersion { get; private set; }
+
+    // A cell's content is about to change; formula says whether it holds a formula before or after.
+    internal void CellChanging(int key, ExcelCell cell, bool formula)
+    {
+        ContentVersion++;
+        if (formula)
+        {
+            FormulasChanged(key);
+        }
+
+        Journal?.Note(key, cell);
+    }
+
+    private void FormulasChanged(int key)
+    {
+        if (FormulaLog is not { } log)
+        {
+            return;
+        }
+
+        // Past this many changes, building the index again is cheaper than catching it up, so stop logging.
+        if (log.Count == DependencyIndex.MaxLoggedChanges)
+        {
+            Dependencies = null;
+            FormulaLog = null;
+            return;
+        }
+        log.Add(key);
+    }
+
+    /// <summary>What the formulas depend on, kept up to date from <see cref="FormulaLog"/>.</summary>
+    internal DependencyIndex? Dependencies { get; set; }
+
     /// <summary>Gets the number of columns.</summary>
     public int ColumnCount { get; private set; }
 
@@ -363,7 +410,14 @@ public sealed class ExcelCellGrid
     {
         _rows ??= new ExcelCell?[]?[_rowCount];
         var cells = _rows[row] ??= new ExcelCell?[ColumnCount];
-        return cells[column] ??= CreateCell(row, column);
+        if (cells[column] is { } cell)
+        {
+            return cell;
+        }
+
+        cell = CreateCell(row, column);
+        cell.Attach(this, row, column);
+        return cells[column] = cell;
     }
 
     private ExcelCell CreateCell(int row, int column)
@@ -414,6 +468,7 @@ public sealed class ExcelCellGrid
 
         _rows = null;
         _rowCount = rows;
+        ContentVersion++;
 
         _source = source;
         _tableStart = tableStart;
