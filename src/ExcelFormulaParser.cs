@@ -42,14 +42,35 @@ internal static class ExcelFormulaParser
         bool addExternalDocuments = false)
     {
         ArgumentNullException.ThrowIfNull(text);
+        var formula = Parse(text, document, version, addExternalDocuments, out var newNames);
+        if (newNames is not null)
+        {
+            AddNewNames(document!, newNames);
+        }
+
+        return formula;
+    }
+
+    /// <summary>
+    /// Parses formula text as <see cref="Parse(string, ExcelDocument?, ExcelVersion, bool)"/> does, but leaves the names
+    /// the text uses and the document lacks for <see cref="AddNewNames"/> to add: their tokens hold the indices they
+    /// would have after the document's names.
+    /// </summary>
+    internal static ExcelFormula Parse(string text, ExcelDocument? document, ExcelVersion version, bool addExternalDocuments,
+        out List<string>? newNames)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        newNames = null;
         var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false)
         {
             AddExternalDocuments = addExternalDocuments && document is not null,
+            NewNames = addExternalDocuments && document is not null ? [] : null,
         };
         int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
+            newNames = compiler.NewNames is { Count: > 0 } added ? added : null;
             return ExcelFormula.FromCompiled(compiler.Expression.AsSpan(), compiler.Fixups.AsSpan());
         }
         catch when (names is not null)
@@ -61,6 +82,19 @@ internal static class ExcelFormulaParser
         finally
         {
             compiler.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Adds the names a formula entered on the document uses and the document lacks, undefined, as Excel adds a name
+    /// typed in a formula (spec §11). They go after the document's names, where the formula's tokens already point;
+    /// saving sorts them (<see cref="ExcelDocument.SortNames"/>), as DEFINE.NAME's names are.
+    /// </summary>
+    internal static void AddNewNames(ExcelDocument document, List<string> newNames)
+    {
+        foreach (string name in newNames)
+        {
+            document.Names.Add(new ExcelDefinedName(name));
         }
     }
 
@@ -606,6 +640,10 @@ internal static class ExcelFormulaParser
 
         // Whether an external document or name the document lacks is added to its list rather than refused.
         public bool AddExternalDocuments;
+
+        // The names the text uses and the document lacks, when it is entered: each takes the index after the
+        // document's names and those before it here, for AddNewNames to put in place.
+        public List<string>? NewNames;
 
         private int _highestFunction;
         private bool _isVolatile;
@@ -1475,6 +1513,20 @@ internal static class ExcelFormulaParser
             if (TryFindName(name, out int index))
             {
                 return index;
+            }
+
+            if (NewNames is not null)
+            {
+                for (int i = 0; i < NewNames.Count; i++)
+                {
+                    if (NameKey.Equal(name, NewNames[i]))
+                    {
+                        return _document!.Names.Count + i + 1;
+                    }
+                }
+
+                NewNames.Add(name.ToString());
+                return _document!.Names.Count + NewNames.Count;
             }
 
             throw new ExcelFormulaSyntaxException(

@@ -861,6 +861,13 @@ internal static partial class WorksheetFunctions
             return array;
         }
 
+        // A single value where the array goes is #VALUE!: the argument takes only a reference or an array (`Formula
+        // Gaps`: INDEX(GET.WINDOW(13),2) of a frozen window's single value, Excel 1.5).
+        if (array.Kind != OperandKind.Reference && !array.IsArrayLike)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var grid = new Grid(e, array);
         double row = 0, column = 0;
         if (rowArgument.IsGiven() && !TryNumber(e, rowArgument, out row, out var error))

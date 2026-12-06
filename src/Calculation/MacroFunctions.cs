@@ -156,13 +156,17 @@ internal static partial class WorksheetFunctions
 
         if (cell.Formula is not { } formula)
         {
-            return Operand.Of(ConstantText(cell.Value));
+            return Operand.Of(cell.Value.Kind == ExcelValueKind.Number
+                ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, e.Version)
+                : ConstantText(cell.Value));
         }
 
+        // Every cell of an array formula gives the array's formula without braces, counted from its first cell, and
+        // every cell of a table its TABLE (`Formula Gaps`).
         if (formula.IsArrayFormula || formula.IsTable)
         {
-            e.Unsupported();
-            return Operand.Of(ExcelError.Value);
+            return Operand.Of(formula.ToDisplayText(document, new ExcelCellAddress(area.FirstRow, area.FirstColumn),
+                r1c1 ? ExcelReferenceStyle.R1C1 : ExcelReferenceStyle.A1));
         }
 
         var text = new TextBuffer(stackalloc char[256]);
@@ -301,7 +305,7 @@ internal static partial class WorksheetFunctions
     /// </summary>
     private static Operand GetDef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        var (definitionArgument, documentArgument, typeArgument) = arguments;
+        var (definitionArgument, documentArgument) = arguments;
         if (!TryText(e, definitionArgument, out string text, out var error))
         {
             return error;
@@ -321,13 +325,6 @@ internal static partial class WorksheetFunctions
             }
 
             document = named.Document;
-        }
-
-        if (typeArgument.IsGiven())
-        {
-            // Which names to look at: 1 those shown, 2 hidden ones, 3 all. The library does not yet read which are hidden.
-            e.Unsupported();
-            return Operand.Of(ExcelError.Value);
         }
 
         string wanted = text.StartsWith('=') ? text : "=" + text;
@@ -677,14 +674,16 @@ internal static partial class WorksheetFunctions
             case >= WindowInfo.FirstColumn and <= WindowInfo.LastRow:
             {
                 // One value for each pane (4e.01): upper left; then upper right, or lower left when the window is split
-                // only across; then lower left and lower right (`Split Windows`).
-                if (window.PanesFrozen || (type is WindowInfo.LastColumn or WindowInfo.LastRow && active.Document.State.CachedRowHeight == 0))
+                // only across; then lower left and lower right (`Split Windows`). Excel counts the panes from splits it
+                // clears while the panes are frozen, so a frozen window gives the upper-left pane's value alone, up to
+                // the frozen lines (`Formula Gaps`: columns I to K and rows 6 to 9 give 9, 6, 11 and 9).
+                if (type is WindowInfo.LastColumn or WindowInfo.LastRow && active.Document.State.CachedRowHeight == 0)
                 {
                     e.Unsupported();
                     return Operand.Of(ExcelError.Value);
                 }
 
-                bool across = window.HorizontalSplit != 0, down = window.VerticalSplit != 0;
+                bool across = window.HorizontalSplit != 0 && !window.PanesFrozen, down = window.VerticalSplit != 0 && !window.PanesFrozen;
                 int panes = (across ? 2 : 1) * (down ? 2 : 1);
                 if (panes == 1)
                 {

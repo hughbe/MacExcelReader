@@ -451,18 +451,61 @@ public static class ExcelValueFormatter
         => FormatValue(cell.Value, cell.NumberFormat, document);
 
     /// <summary>
+    /// Gets the text Excel gives a number entered as a constant, as its formula bar shows it, GET.FORMULA gives it and a
+    /// window showing formulas shows it: General, but in Excel 1.5, where the number's format is a date or time format,
+    /// its date as m/d/yyyy, its time as h:mm:ss AM/PM, or both two spaces apart: the date when the number has whole
+    /// days or no fraction, the time when it has a fraction (<c>1/2/1984  1:30:00 PM</c>, <c>12:00:30 PM</c>,
+    /// <c>1/1/1904</c> for 0). A negative number has a minus sign before its magnitude's text (<c>-1/6/1904</c>), and one
+    /// past the dates Excel can show is General (<c>Formula Gaps</c>, <c>Text Constants</c>).
+    /// </summary>
+    /// <param name="value">The number.</param>
+    /// <param name="formatIndex">The cell's number format index.</param>
+    /// <param name="document">The document whose formats the index is into.</param>
+    /// <param name="version">The release whose rules to follow.</param>
+    public static string FormatEntry(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
+    {
+        bool date = version >= ExcelVersion.Excel150
+            && (document?.GetNumberFormat(formatIndex, version)
+                ?? (formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.GetBuiltIn(version)[formatIndex] : null))?.ShowsDateOrTime == true;
+        if (date)
+        {
+            double magnitude = Math.Abs(value);
+            double days = Math.Floor(magnitude);
+            bool time = magnitude != days;
+            var entry = days != 0 || !time ? (time ? s_entryDateTime : s_entryDate) : s_entryTime;
+            if (entry.TryFormatForText(value, out string text))
+            {
+                return text;
+            }
+        }
+
+        return FormatGeneral(value);
+    }
+
+    private static readonly ExcelNumberFormat s_entryDate = ExcelNumberFormat.Parse("m/d/yyyy", ExcelVersion.Excel150);
+    private static readonly ExcelNumberFormat s_entryTime = ExcelNumberFormat.Parse("h:mm:ss AM/PM", ExcelVersion.Excel150);
+    private static readonly ExcelNumberFormat s_entryDateTime = ExcelNumberFormat.Parse("m/d/yyyy  h:mm:ss AM/PM", ExcelVersion.Excel150);
+
+    /// <summary>
     /// Gets what a cell shows when its window shows formulas (docs/Display.md, "Formulas shown"), and what the text
     /// export then writes for it: a formula's text, as <see cref="ExcelFormula.ToDisplayText"/> gives it, a number in
     /// General, and text, TRUE, FALSE and errors as they are. An empty cell shows nothing.
     /// </summary>
     public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document)
+        => FormatFormulaView(cell, document, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Gets what a cell shows when its window shows formulas, as <see cref="FormatFormulaView(ExcelCellRef, ExcelDocument)"/>
+    /// does, a number as <see cref="FormatEntry"/> gives it for the release: Excel 1.5 shows a date as m/d/yyyy.
+    /// </summary>
+    public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document, ExcelVersion version)
     {
         ArgumentNullException.ThrowIfNull(document);
         return cell.Type switch
         {
             ExcelCellType.Empty => string.Empty,
             ExcelCellType.Formula or ExcelCellType.NumericFormula => cell.GetCell().Formula!.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column)),
-            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatGeneral(cell.Value.Number) : cell.Value.ToString(),
+            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatEntry(cell.Value.Number, cell.NumberFormat, document, version) : cell.Value.ToString(),
         };
     }
     /// <summary>

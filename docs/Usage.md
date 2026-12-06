@@ -241,10 +241,13 @@ ExcelValue result = formula.Result;         // the value Excel last calculated
 string shown = formula.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column));
                                             // as the cell shows it with formulas shown: "=RC[-1]+1" in R1C1 style,
                                             // an array formula or table without braces
+string a1 = formula.ToDisplayText(document, address, ExcelReferenceStyle.A1);  // in a style of your choosing
 ```
 
 `ExcelValueFormatter.FormatFormulaView` gives what any cell shows with formulas shown: that text for a formula, a
-number in General, anything else as it is.
+number in General, anything else as it is. Pass an `ExcelVersion` for Excel 1.5's formula bar, which shows a number in
+a date or time format as a date and time (`1/2/1984  1:30:00 PM`); `ExcelValueFormatter.FormatEntry` gives that text
+for a number alone.
 
 Passing the document lets the decompiler resolve defined names and external documents. Formulas are stored
 as **parsed expressions** (spec §15): reverse-Polish tokens closely related to BIFF2. You can walk them
@@ -475,8 +478,10 @@ Name definitions are parsed expressions too; name tokens inside them refer to ot
 into `document.Names`. Excel keeps the names in alphabetical order, ignoring case and accents, and finds a name
 typed in a formula by searching that order, so saving sorts names that changed and renumbers the formulas and
 definitions that use them. `document.SortNames()` does it on demand. Excel saves no undefined name that nothing
-uses, other than its five built-in ones (`ExcelDocument.BuiltInNames`): `document.RemoveUnusedNames()` drops them and
-renumbers the rest, as the macro runner does before it saves. `document.ExternalDocuments` lists the other documents
+uses, other than its five built-in ones (`ExcelDocument.BuiltInNames`) and any it read from the file that nothing has
+used since: `document.RemoveUnusedNames(keep)` drops them and renumbers the rest, keeping the names in `keep`, as the
+macro runner does before it saves. A formula the runner enters with a name the document lacks adds the name,
+undefined, as Excel does. `document.ExternalDocuments` lists the other documents
 the sheet links to; each entry's `Names` are the names the sheet uses from that document.
 
 Excel 1.5 can save **version-18** files (`document.Version` is 18) when a document uses something older
@@ -565,6 +570,7 @@ does not. It returns false when something could not be written as it is, where E
 ```csharp
 var text = new ArrayBufferWriter<byte>();
 document.ExportText(text);                    // give it Finder type TEXT
+document.ExportText(text, ExcelVersion.Excel150);  // as Excel 1.5 writes it: dates as dates with formulas shown
 
 var wks = new ArrayBufferWriter<byte>();
 bool complete = document.ExportWks(wks);      // give it Finder type LWKS; false if a formula became its value,

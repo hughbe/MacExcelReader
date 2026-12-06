@@ -674,7 +674,14 @@ public sealed class ExcelDocument
     /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
     /// </summary>
     /// <remarks>Like <see cref="Save(string)"/>, this first sets the grid size from the cells (spec §6.1).</remarks>
-    public void ExportText(IBufferWriter<byte> output)
+    public void ExportText(IBufferWriter<byte> output) => ExportText(output, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Writes the document as text as <see cref="ExportText(IBufferWriter{byte})"/> does, as the release given writes
+    /// it: with formulas shown, Excel 1.5 writes a number in a date or time format as
+    /// <see cref="ExcelValueFormatter.FormatEntry"/> gives it (<c>1/2/1984</c>, where 1.00 writes <c>29221</c>).
+    /// </summary>
+    public void ExportText(IBufferWriter<byte> output, ExcelVersion version)
     {
         ArgumentNullException.ThrowIfNull(output);
         UpdateExtent();
@@ -701,7 +708,7 @@ public sealed class ExcelDocument
 
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    string text = formulas ? FormulaViewText(row, column) : ExcelValueFormatter.FormatCell(cell, this);
+                    string text = formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this);
                     if (text.AsSpan().IndexOfAny('"', ',') >= 0)
                     {
                         text = "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
@@ -715,10 +722,10 @@ public sealed class ExcelDocument
         }
     }
 
-    private string FormulaViewText(int row, int column)
+    private string FormulaViewText(int row, int column, ExcelVersion version)
     {
         Cells.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
-        return ExcelValueFormatter.FormatFormulaView(new ExcelCellRef(Cells, row, column, word0, word1, word2), this);
+        return ExcelValueFormatter.FormatFormulaView(new ExcelCellRef(Cells, row, column, word0, word1, word2), this, version);
     }
 
     /// <summary>
@@ -1339,12 +1346,25 @@ public sealed class ExcelDocument
     public static IReadOnlyList<string> BuiltInNames { get; } = ["Criteria", "Database", "Print_Area", "Print_Titles", "Recorder"];
 
     /// <summary>
-    /// Removes every name with no definition that no formula or definition of this document refers to, other than the
-    /// built-in names, renumbering the name tokens to match: Excel saves no such name, so a name DELETE.NAME left
-    /// undefined goes once nothing uses it (spec §11).
+    /// Gets the undefined names, other than the built-in ones, that no formula or definition of this document uses.
     /// </summary>
-    /// <returns>How many names were removed.</returns>
-    public int RemoveUnusedNames()
+    internal HashSet<ExcelDefinedName> FindUnusedUndefinedNames()
+    {
+        var used = FindUsedNames();
+        var unused = new HashSet<ExcelDefinedName>();
+        for (int i = 0; i < Names.Count; i++)
+        {
+            if (Names[i].Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(Names[i].Name))
+            {
+                unused.Add(Names[i]);
+            }
+        }
+
+        return unused;
+    }
+
+    // Whether each name, by its 1-based index, is used by a formula or a name's definition.
+    private bool[] FindUsedNames()
     {
         var used = new bool[Names.Count + 1];
         foreach (var entry in Cells.NonEmptyCells)
@@ -1363,13 +1383,29 @@ public sealed class ExcelDocument
             }
         }
 
+        return used;
+    }
+
+    /// <summary>
+    /// Removes every name with no definition that no formula or definition of this document refers to, other than the
+    /// built-in names and those in <paramref name="keep"/>, renumbering the name tokens to match. Excel drops a name
+    /// when DELETE.NAME leaves it undefined with nothing using it, or when the last formula or definition using an
+    /// undefined name goes; an undefined name nothing has used since it opened the document stays (spec §11).
+    /// </summary>
+    /// <param name="keep">Undefined names to keep though nothing uses them, such as those unused since the document was
+    /// opened.</param>
+    /// <returns>How many names were removed.</returns>
+    public int RemoveUnusedNames(IReadOnlySet<ExcelDefinedName>? keep = null)
+    {
+        var used = FindUsedNames();
+
         // map[old 1-based index] = new 1-based index, 0 for a name removed.
         var map = new ushort[Names.Count + 1];
         var kept = new List<ExcelDefinedName>(Names.Count);
         for (int i = 0; i < Names.Count; i++)
         {
             var name = Names[i];
-            if (name.Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(name.Name))
+            if (name.Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(name.Name) && keep?.Contains(name) != true)
             {
                 continue;
             }
@@ -1405,19 +1441,19 @@ public sealed class ExcelDocument
         Names.Clear();
         Names.AddRange(kept);
         return removed;
+    }
 
-        static bool IsBuiltInName(string text)
+    private static bool IsBuiltInName(string text)
+    {
+        foreach (string builtIn in BuiltInNames)
         {
-            foreach (string builtIn in BuiltInNames)
+            if (string.Equals(builtIn, text, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(builtIn, text, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
+                return true;
             }
-
-            return false;
         }
+
+        return false;
     }
 
     /// <summary>

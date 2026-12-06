@@ -255,7 +255,13 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
   column.
 * `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6,
   a positive offset with no plus sign, `RC[4]`, unlike SYLK's `RC[+4]`), a
-  constant as its text and an empty cell as empty text. `GET.NAME(name)` gives a definition the same way
+  constant as its text and an empty cell as empty text. A cell of an array formula gives the array's formula
+  without its braces, relative to the array's first cell (`=R1C2:R3C2*2` for each cell of `{=B1:B3*2}` in A1:A3),
+  and a cell of a table `=TABLE(,R1C7)` (`Formula Gaps`). Excel 1.00 writes a number constant in General; Excel 1.5
+  writes one in a date or time format as its formula bar shows it: the date as `m/d/yyyy` when the number has whole
+  days or no fraction, the time as `h:mm:ss AM/PM` when it has a fraction, two spaces between (`1/2/1984`,
+  `12:00:30 PM`, `1/3/1904  12:00:00 PM` for 2.5 in d-mmm-yy), a negative number with `-` before its magnitude's
+  text (`-1/6/1904` for −5 in m/d/yy), and a number past the last date (3000000) in General. `GET.NAME(name)` gives a definition the same way
   (`=R1C11`), or the value `ARGUMENT` bound (`=7`); a name with no definition is an error.
 * `SET.NAME(name, value)` defines a name on the macro sheet and gives TRUE: a reference as an absolute one
   (`=R1C25:R2C25` for `Y1:Y2`), one on another document as an external reference to it (`='Test:IW'!R1C5` for
@@ -293,7 +299,8 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 * `GET.CELL(type, reference)` reports the reference's first cell, the active cell with none: 1 its reference as
   text (A1 or R1C1 as the workspace shows them, with the document's name when on another: `GW!$E$3`, `$Y$1`), 2 its
   row, 3 its column, 4 its value's type as TYPE gives it, but 256 for an empty cell, 5 its value (0 when empty), 6
-  its formula as text, a constant as GET.FORMULA gives it (`4`, `hi`), 7 its number format's text, 8 its alignment
+  its formula as text in the workspace's reference style (`=$B$1:$B$3*2` for an array cell, `=TABLE(,G1)` for a
+  table's), a constant as GET.FORMULA gives it (`4`, `hi`, `1/2/1984`), 7 its number format's text, 8 its alignment
   (1 General to 5 Fill), 9 to 12 its left, right, top and bottom borders, 13 shading (always FALSE: Excel 1.x has
   none), 14 locked, 15 hidden, 16 its column's width in characters, the pixels less 5 over the width of `0`
   rounded (spec §6: 150 pixels is 21, 76 and 78 are 10, under 5 is 0), 17 the row height in pixels, 18 and 19 the
@@ -322,7 +329,9 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   left pane's columns run from the headings to the vertical split, a right pane's from 4 pixels past it (the split
   bar) to the width less 15; an upper pane's rows from the heading row to the horizontal split, a lower pane's from
   4 pixels past it to the height less 15. A 493 × 274 window split at 253 and 90 gives last columns 3 and 5.96 and
-  last rows 6 and 18.769230769231 (`Split Windows`). 17 the active pane
+  last rows 6 and 18.769230769231 (`Split Windows`). With its panes frozen a window counts as one pane, the upper
+  left, and 13 to 16 are single values (9, 6, 11 and 9 for panes frozen at J10 after `SPLIT(3,4)`, `Formula
+  Gaps`): `4e.01` in 1.5 counts the panes from the split widths the window keeps, which freezing clears. 17 the active pane
   (from 1), 18 and 19 whether it is split into left and right or upper and lower panes.
 * `GET.WORKSPACE(type)` reports Excel itself: 1 `Macintosh`, 2 its version (`1.5`), 3 fixed decimals (0), 4 whether
   references show R1C1 style, 5 to 7 the scroll bars, status bar and formula bar showing (TRUE), 8 remote requests
@@ -335,7 +344,7 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
 The runner answers GET.CELL whole, and GET.DOCUMENT, GET.WINDOW and GET.WORKSPACE from the document and the
 `Windows` it is told about, a document it has edited counting as changed and none as read-only, and what only the
 Mac knows (a document's folder, the screen, memory and a coprocessor) from the `Mac` the host fills in; a
-fact left out is not carried out, nor are the panes of a window whose panes are frozen.
+fact left out is not carried out.
 
 The macro sheet has to be open: Excel 1.00 names a document from another disk with its volume (`Test:FM saved`),
 so a link without it gives #REF! there ([Excel bugs](ExcelBugs.md)). The calculator runs the macro sheet
@@ -488,7 +497,8 @@ learns what is open from `ExcelMacroRunner.Windows`):
 * `ALERT(message, type)` and `INPUT(prompt, type, title)` wait for someone at the keyboard, so the runner asks the
   `Alert` and `Input` the host sets. ALERT gives TRUE for OK and FALSE for Cancel, which only type 1 offers. INPUT
   gives FALSE for Cancel, and reads an answer this way (Excel 1.5, answered by the harness, `Macro Open Items`):
-  * Type 0 gives a formula as R1C1 text relative to the active cell: `=E1*2` with A1 active is `=RC[4]*2`.
+  * Type 0 gives a formula as R1C1 text relative to the active cell: `=E1*2` with A1 active is `=RC[4]*2`. A
+    constant is given as a formula of it: `5` is `=5` and `abc` is `="abc"` (Excel 1.00 and 1.5, `Formula Gaps`).
   * Any other formula is worked out on the active document and its value given the type: `=1+2` is 3, or `"3"` for
     type 2.
   * Type 8 reads a reference, A1 style, on the active document (`$E$1`), and type 64 an array in braces (`{1,2}`).
@@ -1300,8 +1310,11 @@ on opening, and `IS Functions`):
   `col`, `row`, `contents` (0 when empty), `protect` (1 locked), `type` (`b` empty, `l` text, `v` otherwise),
   `width` in whole characters as `GET.CELL(16)`, `prefix` (for text `'`, `^` centred, `"` right, `\` fill; nothing
   for other values), and `format`: `G` for General, `D1` d-mmm-yy, `D2` d-mmm, `D3` mmm-yy, `D4` m/d/yy (with or
-  without h:mm), `D6` h:mm:ss AM/PM, `D7` h:mm AM/PM, `D8` h:mm:ss, `D9` h:mm, or else P (a percentage), S
-  (scientific), C (currency) or F with the first section's decimal places (`#,##0` F0, `0.000` F3). `filename`,
+  without h:mm), `D6` h:mm:ss AM/PM, `D7` h:mm AM/PM, `D8` h:mm:ss, `D9` h:mm, `G` for any other format with a date
+  or time part (`d`, `mmmm d, yyyy`, `h`, `m/d`, `mmm`) or no digit placeholder (`@`), or else P (a percentage), S
+  (scientific), C (currency) or F with the first section's decimal places, read from the first section alone and
+  ignoring commas (`#,##0` F0, `0.000` F3, `0.0;(0.0)` F1, `$#,##0;($#,##0)` C0, `0.00;[Red]-0.00` F2;
+  `Formula Gaps`). `filename`,
   `color`, `parentheses` and anything else are #VALUE!.
 
 ## Comparisons and logic
@@ -1380,7 +1393,8 @@ as 1.03), the same in every release but for `MATCH`:
 * `COUNT(1,"a",TRUE,1/0)` is 2: it counts the number and TRUE. A value given directly counts when it converts to a
   number, so text that reads as one counts too (`COUNT("5")`, `COUNT("$5")`, `COUNT("1/2/84")` are 1; `"a"`, `""` and
   `"TRUE"` are not), where text in a cell or an array never does (`Count Text`, the same in 1.00, 1.03 and 1.5).
-* `INDEX` outside its array is #REF!; a row or column of 0 is every row or column, in every release: `INDEX(D1:E4,0,2)`
+* `INDEX` outside its array is #REF!, and of a single value, not a reference or an array, #VALUE!
+  (`INDEX(GET.WINDOW(13),2)` with frozen panes, `Formula Gaps`); a row or column of 0 is every row or column, in every release: `INDEX(D1:E4,0,2)`
   is the reference E1:E4 (`ROWS` 4, `SUM` its numbers, as a value the cell in the formula's row or #VALUE!) and
   `INDEX({1,2;3,4},0,2)` the array {2;4} (`Index Zero`); `IRR` that does not converge is #NUM!; `STDEV` of one value is #DIV/0!.
 

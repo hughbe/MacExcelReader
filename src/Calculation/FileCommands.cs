@@ -245,8 +245,9 @@ internal sealed partial class CommandSession
         byte[] bytes;
         if (type == SaveFileType.Normal)
         {
-            // A name DELETE.NAME left undefined that nothing uses any more is not saved (`Name Removal`).
-            document.RemoveUnusedNames();
+            // A name DELETE.NAME left undefined that nothing uses any more is not saved, but one never used is
+            // (`Name Removal`, `Name Removal 2`).
+            document.RemoveUnusedNames(Runner.UnusedNamesKept(document));
             bytes = document.ToArray();
         }
         else
@@ -258,7 +259,7 @@ internal sealed partial class CommandSession
                     document.ExportSylk(buffer, Runner.Version);
                     break;
                 case SaveFileType.Text:
-                    document.ExportText(buffer);
+                    document.ExportText(buffer, Runner.Version);
                     break;
                 default:
                     document.ExportWks(buffer);

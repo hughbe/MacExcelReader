@@ -816,16 +816,9 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(document.State.GetColumnWidthInCharacters(area.FirstColumn));
             case "format":
             {
-                string? code = document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
-                    ? FormatCode(format.ToText(e.Calculator.Version))
-                    : null;
-                if (code is null)
-                {
-                    e.Unsupported();
-                    return Operand.Of(ExcelError.Value);
-                }
-
-                return Operand.Of(code);
+                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
+                    ? Operand.Of(FormatCode(format.ToText(e.Calculator.Version)))
+                    : Operand.Of(ExcelError.Value);
             }
 
             case "prefix":
@@ -844,7 +837,7 @@ internal static partial class WorksheetFunctions
     // CELL("format")'s code for a number format (Functions 1.5 Edges): G for General; D1 to D9 for the built-in dates
     // and times; otherwise P for a percentage, S for scientific, C for currency or F, then the first section's decimal
     // places (`#,##0` is F0, `0.000` F3). Null for a date or time format Excel 1.5 has no code for here.
-    private static string? FormatCode(string format)
+    private static string FormatCode(string format)
     {
         switch (format)
         {
@@ -868,10 +861,12 @@ internal static partial class WorksheetFunctions
                 return "D9";
         }
 
+        // Any other date or time format, and one with no digit placeholder (`@`), is G; a comma changes nothing (`Formula
+        // Gaps`: `yyyy`, `mmmm d, yyyy` and `@` G, `#,##0` F0, `0.0;(0.0)` F1).
         string section = format.Split(';')[0];
-        if (section.AsSpan().IndexOfAny("dmyhs") >= 0)
+        if (section.AsSpan().IndexOfAny("dmyhs") >= 0 || section.AsSpan().IndexOfAny("0#") < 0)
         {
-            return null;
+            return "G";
         }
 
         int point = section.IndexOf('.');

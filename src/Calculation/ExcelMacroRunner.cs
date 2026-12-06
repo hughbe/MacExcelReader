@@ -27,6 +27,7 @@ public sealed class ExcelMacroRunner
         MacroSheet = macroSheet;
         Version = version;
         _macros = new ExcelCalculator(macroSheet, version) { DocumentResolver = Resolve };
+        MeetNames(macroSheet);
     }
 
     /// <summary>Gets the macro sheet whose macros run.</summary>
@@ -502,10 +503,41 @@ public sealed class ExcelMacroRunner
         {
             calculator = new ExcelCalculator(document, Version) { DocumentResolver = Resolve, TimeProvider = TimeProvider };
             _calculators[document] = calculator;
+            MeetNames(document);
         }
 
         return calculator;
     }
+
+    // Each document's undefined names that nothing has used, nor defined, since the runner met it. Excel drops a name
+    // when its last use goes or DELETE.NAME leaves it unused, and keeps one that never had a use (`Name Removal`,
+    // `Name Removal 2`: Orphan kept, Orphan2 used and cleared dropped). Only compiling a formula or definition gives such
+    // a name a use, which the scan after each command sees.
+    private readonly Dictionary<ExcelDocument, HashSet<ExcelDefinedName>> _unusedNames = [];
+
+    private void MeetNames(ExcelDocument document)
+    {
+        if (document.FindUnusedUndefinedNames() is { Count: > 0 } unused)
+        {
+            _unusedNames[document] = unused;
+        }
+    }
+
+    // Takes off each document's list the names a command has since used or defined.
+    internal void UpdateUnusedNames()
+    {
+        foreach (var (document, unused) in _unusedNames)
+        {
+            if (unused.Count > 0)
+            {
+                unused.IntersectWith(document.FindUnusedUndefinedNames());
+            }
+        }
+    }
+
+    // The names to keep when the document is saved, though nothing uses them.
+    internal IReadOnlySet<ExcelDefinedName>? UnusedNamesKept(ExcelDocument document)
+        => _unusedNames.GetValueOrDefault(document);
 
     internal ExcelDocument? Resolve(string name) => DocumentResolver?.Invoke(name);
 
@@ -834,6 +866,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     /// Carries out a command: Missing when the runner cannot, which makes the formula, and so the run, unsupported.
     /// </summary>
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
+    {
+        var result = CarryOut(e, number, arguments);
+        Runner.UpdateUnusedNames();
+        return result;
+    }
+
+    private Operand CarryOut(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         // A command given an error where the function table's argument type takes none gives #VALUE!, whatever the error,
         // and is not carried out (FORMULA of an error leaves the cell as it was), whether the error is given or read
@@ -1616,10 +1655,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Typed(e.ConvertToType(worked, type), worked);
         }
 
+        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, e.Version, e.LocalNow.Year, out _);
         if (type == ExcelValueTypes.None)
         {
-            e.Unsupported();
-            return Operand.Of(ExcelError.Value);
+            // Type 0 makes any other answer a formula of its typed value: `5` is `=5` and `abc` is `="abc"`, in Excel
+            // 1.00 and 1.5 (`Formula Gaps`).
+            return Operand.Of("=" + WorksheetFunctions.ConstantText(value, quoted: true));
         }
 
         if (type.HasFlag(ExcelValueTypes.Reference) && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
@@ -1637,7 +1678,6 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             return Operand.Of(answer);
         }
 
-        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, e.Version, e.LocalNow.Year, out _);
         return Typed(e.ConvertToType(value, type), value);
 
         // A conversion that fails is no answer: Excel asks again.
@@ -2066,6 +2106,13 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             {
                 return builtIn.Count + i;
             }
+        }
+
+        // Excel 1.5 keeps any format it reads, and a document holding one only 1.5 reads saves as version 18 (spec §2.1).
+        if (Runner.Version >= ExcelVersion.Excel150 && document.Version < ExcelFormatVersion.Version18
+            && ExcelNumberFormat.Parse(text, Runner.Version).RequiresVersion18)
+        {
+            document.Version = ExcelFormatVersion.Version18;
         }
 
         try

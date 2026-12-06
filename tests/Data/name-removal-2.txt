@@ -1,0 +1,8 @@
+# Constant Cells with the undefined name Orphan added, which nothing uses (Name Removal 2 Input): names made undefined by a formula cleared (Typed) and by a definition deleted (Holder's Ghost), and Holder itself, as Excel 1.00's and 1.5's Driver ran them, in order: the command, what 1.00 gave and what 1.5 gave.
+=SELECT(!$H$33)	TRUE	TRUE
+=FORMULA("=Typed*2")	TRUE	TRUE
+=FORMULA("")	TRUE	TRUE
+=DEFINE.NAME("Holder","=Ghost+1")	TRUE	TRUE
+=DELETE.NAME("Holder")	TRUE	TRUE
+=SELECT(!$H$30)	TRUE	TRUE
+=SAVE.AS("Test:DM1")	TRUE	TRUE

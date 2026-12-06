@@ -32,9 +32,10 @@ internal static class R1C1Formula
 
         int[]? names = addExternalDocuments ? ExcelFormulaParser.ExternalNameCounts(document) : null;
         ExcelFormula formula;
+        List<string>? newNames;
         try
         {
-            formula = ExcelFormulaParser.Parse(a1, document, addExternalDocuments: addExternalDocuments);
+            formula = ExcelFormulaParser.Parse(a1, document, ExcelVersion.Excel100, addExternalDocuments, out newNames);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -59,6 +60,11 @@ internal static class R1C1Formula
             }
 
             return null;
+        }
+
+        if (newNames is not null)
+        {
+            ExcelFormulaParser.AddNewNames(document, newNames);
         }
 
         return formula;

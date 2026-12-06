@@ -800,7 +800,7 @@ internal sealed class ExcelPrintLayout
             return null;
         }
 
-        string text = ExcelValueFormatter.FormatFormulaView(cell, _document);
+        string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _version);
         int width = ColumnWidth(cell.Column);
         return new ExcelCellDisplay(text, ExcelAlignment.Left, left + 2, TextWidth(text, bold ? 1 : 0), left, left + width - 1);
     }

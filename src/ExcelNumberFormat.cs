@@ -184,6 +184,24 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// <summary>Gets whether the format has a single section: every slot is the same bytes at offset 0.</summary>
     public bool IsSingleSection => Descriptor[^1] != 0;
 
+    // Whether the positive section has any date or time token: Excel 1.5's formula bar shows a number in such a format
+    // as a date or time (`Formula Gaps`: h:mm:ss gives 12:00:30 PM).
+    internal bool ShowsDateOrTime
+    {
+        get
+        {
+            foreach (var token in Tokens(ExcelNumberFormatSection.Positive))
+            {
+                if (IsDateToken(token))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>
     /// Gets whether the format shows a date: its positive section has a day, month or year token. Hours, minutes,
     /// seconds and AM/PM do not count, as in Excel's own test (<c>07.18</c> in 1.00; docs/Display.md).

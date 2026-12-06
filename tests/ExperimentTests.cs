@@ -2868,6 +2868,30 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("2", ExcelVersion.Excel100)]
+    [InlineData("2", ExcelVersion.Excel150)]
+    [InlineData("3", ExcelVersion.Excel100)]
+    [InlineData("3", ExcelVersion.Excel150)]
+    public void UndefinedNames_GoWithTheirLastUse(string run, ExcelVersion version)
+    {
+        // Excel 1.00 and 1.5 opened sheets holding undefined names, Orphan and Orphan2 unused and Haunt used by a formula,
+        // and ran tests/Data/name-removal-N.txt: an undefined name goes when its last use goes (Typed, Ghost, Orphan2,
+        // Haunt) or DELETE.NAME leaves it unused (Holder), but Orphan, never used, is saved ("Name Removal 2", "3").
+        var disk = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var input = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"Name Removal {run} Input")));
+        RunCommandsGivingWhatExcelGave($"name-removal-{run}.txt", version, input, runner =>
+        {
+            runner.Windows.AddRange(["Test:DM", "Driver"]);
+            runner.WriteFile = (name, bytes) => { disk[name] = bytes; return true; };
+        });
+        var excel = Load((version == ExcelVersion.Excel100 ? "Excel 1.00/" : "Excel 1.5/") + $"Name Removal {run}");
+        var ours = ExcelDocument.Read(disk["Test:DM1"]);
+        Assert.Contains(excel.Names, name => name.Name == "Orphan");
+        Assert.Equal(excel.Names.Select(n => $"{n.Name}={n.GetDefinitionText(excel)}"), ours.Names.Select(n => $"{n.Name}={n.GetDefinitionText(ours)}"));
+        AssertSameCells(excel, ours);
+    }
+
+    [Theory]
     [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel100)]
     [InlineData("edge-arguments.txt", "Test:SY", "Edge Arguments", ExcelVersion.Excel150)]
     [InlineData("series-and-tables.txt", "Test:SZ", "Series And Tables", ExcelVersion.Excel100)]
@@ -3269,6 +3293,43 @@ public class ExperimentTests
         }
 
         Assert.Empty(differences);
+    }
+
+    [Theory]
+    [InlineData("1.00")]
+    [InlineData("1.5")]
+    public void FormulaGaps_AreWhatExcelGave(string release)
+    {
+        // Excel 1.00 and 1.5 ran Go (tests/Data/formula-gaps.txt): GET.FORMULA of array, table and constant cells (1.5
+        // gives a date constant as 1/2/1984), INPUT of type 0 answered 5 and abc, and in 1.5 GET.CELL(6), CELL("format")
+        // of custom formats and GET.WINDOW with frozen panes. The runner, given the same answers, leaves every cell of
+        // the macro sheet as Excel saved it.
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        string input = "Formula Gaps Input" + (release == "1.5" ? " 1.5" : string.Empty);
+        var macros = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load($"Excel {release}/Formula Gaps/EM saved");
+        var answers = new Queue<string>(["5", "abc"]);
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            MacroError = TestData.Continue,
+            ActiveDocument = macros,
+            Input = (_, _, _) => answers.Dequeue(),
+            TimeProvider = new FixedClock(new DateTime(2026, 1, 1)),
+        };
+        runner.Windows.AddRange(["EM", "Driver", "Worksheet1"]);
+        bool ran = runner.Run("Go");
+        var differences = new List<string>();
+        foreach (var entry in excel.Cells.NonEmptyCells)
+        {
+            var address = new ExcelCellAddress(entry.Row, entry.Column);
+            if (entry.GetCell().Formula is not null && excel.Cells[address].Value.ToString() is var theirs && runner.GetMacroValue(address).ToString() is var ours && theirs != ours)
+            {
+                differences.Add($"{address}: Excel {theirs}, the runner {ours}");
+            }
+        }
+
+        Assert.Empty(differences);
+        Assert.True(ran);
     }
 
     [Fact]

@@ -373,7 +373,21 @@ public sealed class ExcelFormula
     public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell)
     {
         ArgumentNullException.ThrowIfNull(document);
-        bool r1c1 = document.State.ReferenceStyle == ExcelReferenceStyle.R1C1;
+        return ToDisplayText(document, cell, document.State.ReferenceStyle);
+    }
+
+    /// <summary>
+    /// Gets the formula as <see cref="ToDisplayText(ExcelDocument, ExcelCellAddress)"/> does, in the reference style
+    /// given: GET.FORMULA gives R1C1 text and Excel 1.5's GET.CELL(6) the document's style, array formulas and tables
+    /// included (<c>=R1C2:R3C2*2</c> in every cell of an array, <c>=TABLE(,R1C7)</c>; <c>Formula Gaps</c>).
+    /// </summary>
+    /// <param name="document">The document the formula is on, for its names.</param>
+    /// <param name="cell">The formula's cell.</param>
+    /// <param name="style">The reference style to write.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell, ExcelReferenceStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        bool r1c1 = style == ExcelReferenceStyle.R1C1;
         var expression = Expression;
         var fixups = Fixups;
         if (IsArrayFormula || IsTable)
