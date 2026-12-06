@@ -639,10 +639,16 @@ macro sheet is in `tests/Data/format-commands.txt`):
   `=3+(D8+1)`), and the target's (`=1+1` with 5 added is `=(1+1)+5`). On an empty target the copied cell is pasted as
   with no operation (a stored 5 stays a stored number); an empty copied cell, text on either side, and TRUE, FALSE
   or an error landed on leave the target's value, and so does a copied TRUE, FALSE or error, while a copied formula
-  still combines (`=1>0` added to 5 is `=5+(1>0)`). Pasting everything takes the copied cells' formats, an empty
+  still combines (`=1>0` added to 5 is `=5+(1>0)`). Dividing by 0 enters #DIV/0! and overflowing #NUM!, and the
+  paste goes on to the next cell (`Array Editing` W22–W25: 1 divided by 0 is #DIV/0!, while `=A3` divided by 0 is
+  `=(A3)/0`). A combined formula too long to enter stops the paste with #VALUE!, the cells before it pasted and the
+  rest not (W26, W37, W38). Pasting everything takes the copied cells' formats, an empty
   one's included (`Edge Commands`, `Open Commands`, `Last Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
-  pastes blanks too. After `CUT`, pasting the values or formats leaves the cut cells as they were, as after `COPY`
-  (`Series Defaults`: `PASTE.SPECIAL(3)`); the runner does not paste formulas after `CUT`, which was not tried.
+  pastes blanks too. After `CUT` it pastes everything, the formulas, the values or the formats as after `COPY`: the
+  cut cells stay, the pasted formulas' relative references move as a copy's do and no reference to the cut cells
+  changes, and a paste area or overlap a copy would refuse gives #VALUE! (`Series Defaults`: `PASTE.SPECIAL(3)`;
+  `Array Editing` W01–W09: `=SUM(C3:C5)` cut from F3 and pasted at H7 is `=SUM(E7:E9)`). The cells stay cut, so a
+  `PASTE` after it moves them (W05).
   `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
@@ -1161,6 +1167,12 @@ over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`
   paste landing on a table cell is refused, and so is one landing on any array cell when more than one cell was
   copied (R10); with one cell copied, the operation combines the array's formula where it lands on the array's first
   cell (R28, R30: 1 added to `{=A3:A5*2}` is `{=(A3:A5*2)+1}`) and leaves its other cells (R11). Refused, TRUE.
+  Copied array and table cells pasted with an operation are not arrays or tables where they land (W10–W20): a table
+  cell is its value, entered as typed (10 added to 1 is the integer 11; onto an empty cell the integer 10), and an
+  array cell is the array's formula moved to that cell as a copy moves it, an ordinary formula, or its value when
+  pasting values. So C5 of `{=A3:A5*2}` over C3:C5 is `=A5:A7*2` moved: copied with C3:C4 to F3:F5, where F3 holds
+  `=SUM(C3:C5)`, F4 nothing and F5 `=SUM(A3:A5)`, the operation 2 gives `=(SUM(C3:C5))+(D3:D5*2)`, `=D4:D6*2` and
+  `=(SUM(A3:A5))+(D5:D7*2)` (W14).
 * `FILL.DOWN` and `FILL.RIGHT` paste the first row (or column) into each of the others as `PASTE` does: from part of
   an array each gets an array of its own (R01: C5 of the array filled into C6:C7 gives `{=A6:A8*2}` and
   `{=A7:A9*2}`; R02: the whole array filled right is `{=B3:B5*2}` over D3:D5), and from a table its values (R03). The
@@ -1177,11 +1189,12 @@ over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`
   its cells is recalculated (R04: the array moved from column C to A is `{=#REF!*2}` still showing 2, 4, 6; R05).
 * `DATA.SERIES` refuses a selection that splits an array or table, its lines taken as rows whichever way the series
   runs, and gives TRUE (`4c.14` in 1.00; R12, R23); a one-row array inside it is overwritten (R27).
-* `EXTRACT` empties an array reaching into the cells below the names, all of it (R14), and fills them as usual
-  (R13).
+* `EXTRACT` empties an array or table reaching into the cells below the names, all of it, and fills them as usual
+  (R13, R14, W28–W31, W39, W40: names over one results column of a two-column table empty both). A table's formula
+  row and input column are other cells: emptied only where they lie below the names, and a table whose input column
+  is emptied stays and works out from the empty cells (W28: 0 in each result).
 
-The runner does all of this. It does not carry out (`Run` returns false) an operation pasting copied cells of an
-array or table, nor `EXTRACT` reaching a table, which were not tried.
+The runner does all of this.
 
 Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
 below).

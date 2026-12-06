@@ -66,6 +66,9 @@ internal sealed partial class CommandSession
                 return Operand.Of(ExcelError.Value);
             case EditOutcome.Unsupported:
                 return Operand.Missing;
+            case EditOutcome.Stopped:
+                Recalculate(active);
+                return Operand.Of(ExcelError.Value);
             case EditOutcome.Done:
                 Recalculate(active);
                 break;
@@ -75,8 +78,7 @@ internal sealed partial class CommandSession
     }
 
     // Whether an entry in the ranges would change part of an array formula or table, which Excel refuses with #VALUE!
-    // (`Array Editing` A10, A11, T07, T11, P22); the commands not tried there (DATA.SERIES, EXTRACT, TABLE) are not
-    // carried out.
+    // (`Array Editing` A10, A11, T07, T11, P22).
     private static bool ChangesPartOfShared(ExcelDocument document, ReadOnlySpan<ExcelRange> ranges)
     {
         foreach (var range in ranges)

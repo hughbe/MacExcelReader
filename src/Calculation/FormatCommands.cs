@@ -239,14 +239,14 @@ internal sealed partial class CommandSession
         }
 
         // With nothing copied it gives #VALUE! (`Reference Arguments`: PASTE.SPECIAL(1)).
-        if (Runner.Clipboard is not var (source, range, cut))
+        if (Runner.Clipboard is not var (source, range, _))
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        // After CUT it pastes the values or formats as after COPY, leaving the cells cut (`Series Defaults`:
-        // PASTE.SPECIAL(3)); formulas pasted after CUT were not tried.
-        if (cut && part is PastePart.All or PastePart.Formulas || source != active.Document)
+        // After CUT it pastes as after COPY, the cut cells staying and still cut for a PASTE after it (`Series
+        // Defaults`: PASTE.SPECIAL(3); `Array Editing` W01–W09).
+        if (source != active.Document)
         {
             return Operand.Missing;
         }
