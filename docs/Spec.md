@@ -1963,7 +1963,7 @@ come from and go back to.
 | Offset | mem | Size | Meaning |
 |-------:|----:|-----:|---------|
 | 0 | 0 | 18 | Chart header (below) |
-| 18 | — | 6 | Built for the file: two words, (0, 0) for a lone chart, (1, 0) for the overlay and (0, 2) for a main chart that has an overlay (ignored on load); then a word whose bits 11–8 are the overlay option flags (below) |
+| 18 | — | 6 | Built for the file: two words, (0, 0) for a lone chart, (1, 0) for the overlay and (0, 2) for a main chart that has an overlay (ignored on load); then a word whose bits 11–8 are the overlay option flags (below), bits 15–12 0 and the low byte left over from memory |
 | 24 | 20 | 16 | **Chart area** format |
 | 40 | 36 | 24 | **Category axis** (axis record, below) |
 | 64 | 62 | 24 | **Value axis** (axis record) |
@@ -1993,7 +1993,8 @@ chart.
 | 8 | The same for the X axis |
 
 Showing an overlay axis with Chart > Axes sets that axis's line pattern (`Overlay Axis` sample), not these
-bits. The word's low byte is 0 from Excel 1.00 and 1.03 and `0x0F` in the 1.5 samples.
+bits. Excel builds the six bytes on its stack and never sets the word's low byte, which is left over from memory: 0
+from Excel 1.00 to 1.04, `0x3F` in a new chart and `0x0F` in the other samples from Excel 1.5.
 
 The two built-in text objects are addressed as indices −2 and −1 of the chart's text list and are formatted
 together with the axis labels by "apply to all". They are the templates for data labels: a new chart makes
@@ -2031,11 +2032,11 @@ left over from memory, and 360 holds the number of series.
 Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
 samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
 and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, the colours of
-each area format and the series labels' background (§16.4), and one whose meaning is **(unknown)**:
+each area format and the series labels' background (§16.4), and a byte left over from memory:
 
 | Offset | 1.00–1.04 | 1.5 | Field |
 |-------:|---|---|---|
-| 23 | `00` | `3F` | Overlay option word, low byte **(unknown)** |
+| 23 | `00` | `3F` | Overlay option word, low byte, left over from memory (above) |
 | 28 | `00` | `10` | Chart area format: foreground colour white |
 | 30 | `F0` | `E0` | Chart area flags: automatic area clear, as Excel 1.5 draws the new chart before it saves it |
 | 142 | `00` | `10` | Plot area format: foreground colour white |
@@ -2393,13 +2394,22 @@ Each series is:
 | n × 8 bytes | Second array, decimal numbers; the strings follow it |
 | Pascal string | Series name |
 | 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). A series New makes from a sheet has the series name as the first part and `X` and `Y` as the second (`Sales.X`, `Sales.Y`; `.X` and `.Y` with no name). |
-| Pascal string | Source marker: empty (`00`) in every series of the charts Excel made itself in the samples (`PROFIT CHART`, `BREAK CHART`, the charts New made), with or without a source document. The library's charts have `1B 06` (the bytes `02 1B 06`), which Excel keeps when it saves them; what it means is **(unknown)**. |
+| Pascal string | Multiplan link: `1B 06` (the bytes `02 1B 06`) or empty (below) |
 | Pascal string | Name of the source document. Excel 1.x plots only data on a document: a series without one opens and draws in Excel 1.00, but its SERIES formula shows bytes left over from memory as the document name. |
 | Pascal string | Second reference, the values, **as formula text** in R1C1 form without `=` or the document (`R26C7:R37C7` in `PROFIT CHART`, whose document is `BREAKEVEN`). An empty reference gets a short string left over from memory when Excel saves (5 bytes in every chart Excel 1.00 re-saved in the experiments). |
 | Pascal string | First reference, the categories, likewise. Excel shows an empty one held as literal text (header word 14) as just the document name: `=SERIES("S1",Data!,Data!R2C1:R2C3,1)`. |
 | 4 bytes | Four empty strings |
 
 A zero word ends the series section.
+
+The **Multiplan link** is Microsoft Chart's mark for a series linked to a Multiplan document. Excel reads only
+whether the string is exactly `1B 06`, and writes `1B 06` for a series that has a source document and the mark,
+and an empty string otherwise. New marks a series when its source document was opened from a SYLK or Multiplan
+file, and drawing the chart drops the mark when the source document is open and was opened from anything else, an
+Excel file, text or WKS among them. Open keeps the mark. In a Microsoft Chart file (version bit 3 clear) Open
+reads the source document only for a series with the mark, holding each reference as formula text when it reads
+as a reference (`R1C1` style) and as literal text otherwise. Every series of the charts Excel made itself in the samples is unmarked; the
+`Draw` charts, which the library built before it stopped writing the mark, have it.
 
 **Series header** (98 bytes). Open uses only the fields marked †; the rest are constants Excel writes for
 Microsoft Chart.
@@ -2629,8 +2639,6 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 None of these affects reading the samples or writing valid files.
 
-* What the low byte of Excel 1.5's overlay option word holds: `3F` in a new chart, `0F` in the samples (§16.5).
-* What a series' source marker `1B 06`, which the library's charts have, means (§16.9).
 * Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
 
 ---

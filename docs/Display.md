@@ -757,10 +757,13 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   axis under a label is cut away only behind its lines (`Draw Log Point Below Axis`, `Draw Labels Column
   Negative`, the wrapped labels of `Draw Overlay Axis`). The text is clipped to its box.
 * **Excel 1.5's text colour and background** come from the text's font descriptor (spec §16.4; the text drawer,
-  `33.1b` in 1.00, `33.1d` in 1.5). Automatic colour is black; otherwise the text takes the colour in byte 0. A
-  transparent background skips the test that decides the erasing (`33.1c` in 1.5). Automatic counts as white out on
-  a screen of fewer than four bits a pixel (`09.1a` in 1.5 decides that from the main screen's depth), so on the
-  black-and-white Mac the harness runs, a new chart's labels erase behind themselves as Excel 1.00's do.
+  `33.1b` in 1.00, `33.1d` in 1.5). Automatic colour is black; otherwise the text takes the colour in byte 0.
+  Transparent text erases nothing behind it: the labels of `Draw Labels Plot Pattern Transparent 1.5` vanish into
+  the black columns and grey plot area, where Excel 1.00, which never reads the background, erases behind them as
+  always. Automatic counts as white out on a screen of fewer than four bits a pixel (`09.1a` in 1.5 decides that
+  from the main screen's depth), and on the Mac Plus white out erases as Excel 1.00 does, over a grey plot area or
+  chart area too (`Draw Labels Plot Pattern`, `Draw Labels Plot Pattern White Out`, `Draw Labels Chart Pattern`).
+  On a colour screen the erasing depends on colours (`33.1c` in 1.5, below).
 * **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
   run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
@@ -1039,8 +1042,13 @@ Column`).
 
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* What Excel 1.5 erases behind text of automatic or white-out background on a colour screen: `33.1c` compares the
-  text's colour with the area behind it (the plot area for a data label inside it, otherwise the chart area) and
-  changes both, but every capture comes from a black-and-white screen, and the renderer draws as on that.
+* How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,
+  `33.1b` in 1.5): text in a box with a pattern of its own erases nothing; otherwise the area behind it is the
+  plot area for a data label whose box meets the plot area's, else the chart area. Of that area's two colours the
+  one its pattern shows most of is the text's background colour, the other if that is the text's colour, and the
+  text erases with the area's pattern when its background is white out, when its colour is that most-shown
+  colour, or, for a pattern other than solid and white, when it is the other colour. With no patterned area
+  behind it, white-out text, and text the colour of the window's background, erases with white. How these
+  patterns and colours come out on screen is **(unknown)**: the Mac Plus captures erase white (above).
 * How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
   width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.

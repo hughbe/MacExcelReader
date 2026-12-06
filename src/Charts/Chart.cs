@@ -163,15 +163,24 @@ public sealed class Chart
 
     /// <summary>
     /// Gets a copy of built-in text object −2, the template for a series' data label (record offset 266, spec §16.5,
-    /// §16.8): its font, alignment and box. Changing the copy does not change the chart.
+    /// §16.8): its font, alignment and box; or sets the template to a copy of a text object's record. Changing the
+    /// copy changes the chart only once it is set back.
     /// </summary>
-    public ChartText SeriesLabelTemplate => new(Data.AsSpan(266, ChartText.RecordSize).ToArray());
+    public ChartText SeriesLabelTemplate
+    {
+        get => new(Data.AsSpan(SeriesLabelTemplateOffset, ChartText.RecordSize).ToArray());
+        set => value.Record.CopyTo(Data.AsSpan(SeriesLabelTemplateOffset, ChartText.RecordSize));
+    }
 
     /// <summary>
-    /// Gets a copy of built-in text object −1, the template for each data point's label (record offset 312).
-    /// Changing the copy does not change the chart.
+    /// Gets a copy of built-in text object −1, the template for each data point's label (record offset 312), or sets
+    /// it to a copy of a text object's record.
     /// </summary>
-    public ChartText PointLabelTemplate => new(Data.AsSpan(312, ChartText.RecordSize).ToArray());
+    public ChartText PointLabelTemplate
+    {
+        get => new(Data.AsSpan(PointLabelTemplateOffset, ChartText.RecordSize).ToArray());
+        set => value.Record.CopyTo(Data.AsSpan(PointLabelTemplateOffset, ChartText.RecordSize));
+    }
 
     /// <summary>Gets the per-series word list (ignored by Excel on load).</summary>
     public List<ushort> SeriesWords { get; } = [];

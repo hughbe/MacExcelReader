@@ -244,6 +244,7 @@ release is given.
 **16.5 Chart record (378 bytes)**
 
 * `0f.04` in 1.00: …hides the overlay's axes at the same time
+* `5d.05` in 1.00, `5c.05` in 1.03, `64.05` in 1.5: …never sets the word's low byte, which is left over from memory
 * `0f.06`: …No effect: a new chart's record clears them
 * `37.0a`: …the overlay plots against the main chart's axis
 * `37.34`: …out again each time it draws the chart
@@ -293,6 +294,12 @@ release is given.
 * `5d.0e` in 1.00: …Save gives words 2 and 4 the class and sub-code of the array's number format
 * `5e.15` in 1.00: …takes the format indices from words 14 and 16 when the version has bit 3, otherwise derives them
 * `5e.16` in 1.00: …format class and sub-code to an Excel format
+* `5e.00` in 1.00, `65.00` in 1.5: …Excel reads only whether the string is exactly `1B 06`
+* `5d.0d`, `5d.12` in 1.00, `5c.12` in 1.03, `64.12` in 1.5: …writes `1B 06` for a series that has a source document and the mark
+* `34.00` in 1.00: …New marks a series when its source document was opened from a SYLK or Multiplan file
+* `72.00` in 1.00: …(the type the document was opened as: 1 SYLK, 2 text, 3 WKS, 4 Multiplan, file type `BNMP`)
+* `37.36` in 1.00: …drawing the chart drops the mark when the source document is open
+* `5e.1f`, `5e.20` in 1.00: …when it reads as a reference (`R1C1` style)
 * `37.35` in 1.00: …the first series' values format, which the value axis's labels take
 
 **Appendix B. Workspace files**

@@ -70,7 +70,6 @@ public sealed class ChartSeries
             Name = name,
             FirstLabel = name + ".",
             SecondLabel = name + ".",
-            SourceMarker = "\u001B\u0006",
             SourceDocument = document,
             CategoriesReference = categoriesReference ?? string.Empty,
             ValuesReference = valuesReference,
@@ -315,14 +314,22 @@ public sealed class ChartSeries
 
     private string _secondLabel = string.Empty;
 
-    /// <summary>Gets or sets the source-document marker string (empty, or the two bytes 0x1B 0x06).</summary>
-    public string SourceMarker
+    /// <summary>
+    /// Gets or sets whether the series is marked as linked to a Multiplan document: the marker string <c>1B 06</c>
+    /// that Microsoft Chart writes before the source document's name, which Excel writes when the source document
+    /// was opened from a SYLK or Multiplan file and the series has one. Excel reads the source document of a Microsoft
+    /// Chart file only when the mark is there (spec §16.9).
+    /// </summary>
+    public bool MultiplanLink
     {
-        get => _sourceMarker;
-        set => _sourceMarker = PascalText.Check(value, nameof(value));
+        get => SourceMarker == MultiplanMarker;
+        set => SourceMarker = value ? MultiplanMarker : string.Empty;
     }
 
-    private string _sourceMarker = string.Empty;
+    // The marker string as the file has it, written back as it was read; Excel reads only whether it is the mark.
+    internal string SourceMarker { get; set; } = string.Empty;
+
+    private const string MultiplanMarker = "\u001B\u0006";
 
     /// <summary>Gets or sets the name of the source document.</summary>
     public string SourceDocument

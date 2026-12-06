@@ -612,6 +612,45 @@ public class ExperimentTests
     }
 
     [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartSeries_AMultiplanLinkHasASourceDocument(string path)
+    {
+        // Excel writes the Multiplan mark only for a series with a source document, and writes nothing in its place
+        // otherwise (spec §16.9).
+        Assert.All(ChartDocument.Load(SampleFile(path)).Series, series => Assert.True(!series.MultiplanLink || series.SourceDocument.Length > 0));
+    }
+
+    [Theory]
+    [InlineData("1.00")]
+    [InlineData("1.03")]
+    [InlineData("1.04")]
+    [InlineData("1.5")]
+    public void NewChart_DoesNotMarkASeriesFromAWorksheetAsAMultiplanLink(string release)
+    {
+        // New marks a series only when its source document was opened from a SYLK or Multiplan file (spec §16.9).
+        foreach (var file in Directory.EnumerateFiles(SampleFile($"Excel {release}/Chart Commands")))
+        {
+            Assert.All(ChartDocument.Load(file).Series, series => Assert.False(series.MultiplanLink));
+        }
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/Draw Labels Transparent")]
+    [InlineData("Excel 1.00/Draw Labels Plot Pattern Transparent")]
+    [InlineData("Excel 1.00/Draw Labels Plot Pattern White Out")]
+    [InlineData("Excel 1.5/Draw Labels Transparent 1.5")]
+    [InlineData("Excel 1.5/Draw Labels Plot Pattern Transparent 1.5")]
+    [InlineData("Excel 1.5/Draw Labels Plot Pattern White Out 1.5")]
+    public void ChartText_ExcelKeepsTheLabelBackground(string path)
+    {
+        // The library set both label templates' backgrounds, and Excel 1.00 and 1.5 drew and saved the charts. Both keep
+        // the byte; only 1.5 draws by it, transparent labels erasing nothing behind them (spec §16.4, docs/Display.md).
+        var chart = ChartDocument.Load(SampleFile(path)).MainChart;
+        var expected = path.Contains("Transparent", StringComparison.Ordinal) ? ChartTextBackground.Transparent : ChartTextBackground.WhiteOut;
+        Assert.Equal((expected, expected), (chart.SeriesLabelTemplate.Font.Background, chart.PointLabelTemplate.Font.Background));
+    }
+
+    [Theory]
     [InlineData("1.00", ChartTextBackground.Automatic)]
     [InlineData("1.03", ChartTextBackground.Automatic)]
     [InlineData("1.04", ChartTextBackground.Automatic)]
@@ -6294,8 +6333,8 @@ public class ExperimentTests
             var (s, t) = (excel.Series[i], ours.Series[i]);
             // Header bytes 22 to 25 are pointers left over from memory (spec §16.9).
             Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
-            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.SourceMarker, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
-                (t.Name, t.FirstLabel, t.SecondLabel, t.SourceMarker, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
+            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.MultiplanLink, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
+                (t.Name, t.FirstLabel, t.SecondLabel, t.MultiplanLink, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
             Assert.Equal(s.CategoryTexts, t.CategoryTexts);
             Assert.Equal(s.CategoryValues.Select(v => v.ToDouble()), t.CategoryValues.Select(v => v.ToDouble()));
             Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));

@@ -111,3 +111,8 @@ Draw Labels Font Monaco 24 1.5	F4_24 saved	0
 Draw Labels Font Geneva 18 1.5	F3_18 saved	0
 Draw Vertical Title Geneva 24 1.5	VT24 saved	0
 Draw Vertical Title Geneva 12 1.5	VT12 saved	0
+Draw Labels Plot Pattern 1.5	B Plot saved	0
+Draw Labels Chart Pattern 1.5	B Chart saved	0
+Draw Labels Transparent 1.5	B Transparent saved	0
+Draw Labels Plot Pattern White Out 1.5	B Plot White Out saved	0
+Draw Labels Plot Pattern Transparent 1.5	C Plot Transparent saved	0

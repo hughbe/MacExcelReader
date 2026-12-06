@@ -827,7 +827,7 @@ sealed class ChartCommand : Command<ChartSettings>
                     i < series.Values.Count ? series.Values[i].ToString() : string.Empty);
             }
 
-            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
+            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}{(series.MultiplanLink ? ", marked as a Multiplan link" : string.Empty)}");
             AnsiConsole.Write(table);
         }
 

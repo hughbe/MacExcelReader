@@ -844,7 +844,7 @@ public static class ChartRenderer
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
                         text.Area.Border.Pattern != ChartPattern.None ? PenSize(text.Area.Border.Weight).Width : 0,
-                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White), WrapRoom(text));
+                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White) && !IsTransparent(text), WrapRoom(text));
                 }
 
                 titled |= text.Kind == ChartTextKind.ChartTitle;
@@ -1831,8 +1831,12 @@ public static class ChartRenderer
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
             var (boxLeft, boxTop) = TextPoint(left, bottom + boxHeight);
-            DrawTextBox(text, box, style, template.HorizontalAlignment, wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
+            DrawTextBox(text, box, style, template.HorizontalAlignment, erase: !IsTransparent(template), wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
         }
+
+        // Excel 1.5 draws text of a transparent background without erasing behind it (33.1d in 1.5); 1.00 to 1.04
+        // never read the background (spec §16.4, `Draw Labels Plot Pattern Transparent`).
+        private bool IsTransparent(ChartText text) => version >= ExcelVersion.Excel150 && text.Font.Background == ChartTextBackground.Transparent;
 
         // 56.04: a slice's radii and edge. Each radius runs from the centre to the edge, both nudged by the pen
         // according to the radius's quadrant (56.05).

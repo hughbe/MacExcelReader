@@ -713,8 +713,10 @@ The chart area, plot area, legend and text boxes each have a `ChartAreaFormat` (
 `AutomaticArea` (the Patterns dialog's Automatic), `ForegroundColor` and `BackgroundColor` (`ExcelColor`, the
 worksheet's eight colours). A line format's `Automatic` is the line's automatic setting. Excel 1.5 also gives text a
 colour and background in its `ChartFontDescriptor`: `AutomaticColor` (black), `Color` and `Background`
-(`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are the
-two built-in text objects data labels are made from.
+(`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are copies of the
+two built-in text objects data labels are made from; set one back to change the chart. A series' `MultiplanLink` is
+Microsoft Chart's mark for a series linked to a Multiplan document, which Excel writes only for a source document
+opened from a SYLK or Multiplan file; `ChartSeries.Create` leaves it clear.
 
 A chart file stores a copy of the plotted data, so the values are available without the worksheet. Numbers
 in chart files use Microsoft's 8-byte decimal format; `MicrosoftDecimal` converts them. `CategoryCount`,
