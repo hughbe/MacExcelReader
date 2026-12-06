@@ -907,7 +907,7 @@ internal static partial class WorksheetFunctions
     /// <summary>COUNTA: the values among the arguments, everything but an empty cell (text, errors, empty text too).</summary>
     private static Operand CountAll(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        var values = t_values ??= [];
+        using var valuesLease = ScratchList<(ExcelValue Value, bool Direct)>.Rent(out var values);
         int count = 0;
         foreach (var argument in arguments)
         {

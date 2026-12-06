@@ -227,17 +227,11 @@ internal static partial class WorksheetFunctions
         }
     }
 
-    [ThreadStatic]
-    private static List<(ExcelValue Value, bool Direct)>? t_values;
-
-    [ThreadStatic]
-    private static List<double>? t_numbers;
-
     // The numbers of a SUM-like function's arguments: a number typed as an argument, TRUE or FALSE, or text that reads
     // as a number counts; in a reference or array only numbers count. An error is the result.
     private static bool TryNumbers(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, List<double> numbers, out ExcelError error)
     {
-        var values = t_values ??= [];
+        using var valuesLease = ScratchList<(ExcelValue Value, bool Direct)>.Rent(out var values);
         error = default;
         numbers.Clear();
         foreach (var argument in arguments)
@@ -273,7 +267,7 @@ internal static partial class WorksheetFunctions
 
     private static Operand Aggregate(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, Func<FormulaEvaluator, List<double>, Operand> function)
     {
-        var numbers = t_numbers ??= [];
+        using var numbersLease = ScratchList<double>.Rent(out var numbers);
         return TryNumbers(e, arguments, numbers, out var error) ? function(e, numbers) : Operand.Of(error);
     }
 
@@ -347,7 +341,7 @@ internal static partial class WorksheetFunctions
     // FALSE, and text that reads as one ("5", "$5", "1/2/84"), in every release (docs/Calculation.md; `Count Text`).
     private static Operand Count(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        var values = t_values ??= [];
+        using var valuesLease = ScratchList<(ExcelValue Value, bool Direct)>.Rent(out var values);
         int count = 0;
         foreach (var argument in arguments)
         {
@@ -368,7 +362,7 @@ internal static partial class WorksheetFunctions
 
     private static Operand Logical(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool and)
     {
-        var values = t_values ??= [];
+        using var valuesLease = ScratchList<(ExcelValue Value, bool Direct)>.Rent(out var values);
         bool result = and, counted = false;
         foreach (var argument in arguments)
         {
@@ -1203,7 +1197,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        var numbers = t_numbers ??= [];
+        using var numbersLease = ScratchList<double>.Rent(out var numbers);
         if (!TryNumbers(e, arguments[1..], numbers, out var code))
         {
             return Operand.Of(code);
@@ -1342,7 +1336,7 @@ internal static partial class WorksheetFunctions
         }
 
         // An error among the values, or none at all, is #VALUE! (4a.03), whatever the error.
-        var numbers = t_numbers ??= [];
+        using var numbersLease = ScratchList<double>.Rent(out var numbers);
         if (!TryNumbers(e, arguments[..1], numbers, out _) || numbers.Count == 0)
         {
             return Operand.Of(ExcelError.Value);
@@ -1483,7 +1477,7 @@ internal static partial class WorksheetFunctions
     private static Operand Mirr(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (values, financeRate, reinvestRate) = arguments;
-        var numbers = t_numbers ??= [];
+        using var numbersLease = ScratchList<double>.Rent(out var numbers);
         if (!TryNumbers(e, arguments[..1], numbers, out var code))
         {
             return Operand.Of(code);

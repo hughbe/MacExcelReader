@@ -895,4 +895,26 @@ public class CalculatorTests
             }
         }
     }
+
+    // A function reading its arguments can meet a formula not yet worked out, and work it out first; that formula's own
+    // functions must not disturb the numbers the first has collected (C1 read 93 when A2's SUM shared its lists).
+    [Theory]
+    [InlineData("=SUM(A1:A3)", 34)]
+    [InlineData("=SUM(A1,A2,A3)", 34)]
+    [InlineData("=MAX(A1:A3)+COUNT(A1:A3)", 33)]
+    [InlineData("=AVERAGE(A1:A3)*3", 34)]
+    [InlineData("=MIN(A1:A3)+3", 4)]
+    [InlineData("=NPV(0,A1:A3)", 34)]
+    public void Functions_ReadingAFormulaNotYetWorkedOut_KeepTheirValues(string formula, double expected)
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetNumber(1);
+        document.Cells["A2"].SetFormula(ExcelFormula.Parse("=SUM(B1:B2)+COUNT(B1:B2)-2"));
+        document.Cells["A3"].SetNumber(3);
+        document.Cells["B1"].SetNumber(10);
+        document.Cells["B2"].SetNumber(20);
+        document.Cells["C1"].SetFormula(ExcelFormula.Parse(formula));
+        new ExcelCalculator(document).Recalculate();
+        Assert.Equal(ExcelValue.FromNumber(expected), document.Cells["C1"].Value);
+    }
 }
