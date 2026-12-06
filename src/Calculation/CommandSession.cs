@@ -1457,13 +1457,23 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
         return area.IsCell ? Cell(area.FirstRow, area.FirstColumn) : Cell(area.FirstRow, area.FirstColumn) + ":" + Cell(area.LastRow, area.LastColumn);
     }
 
-    // Excel's calculation of what a change touches, unless calculation is manual; CALCULATE.NOW's whatever the mode.
+    // Excel's calculation of what a change touches, unless calculation is manual; CALCULATE.NOW's whatever the mode. A
+    // macro sheet is never recalculated: only the formulas a command entered there are worked out.
     private void Recalculate(ExcelCalculator? active, bool now = false)
     {
-        if (active is not null)
+        if (active is null)
         {
-            Runner.Changed.Add(active.Document);
-            if (now || active.Document.State.CalculationMode != ExcelCalculationMode.Manual)
+            return;
+        }
+
+        Runner.Changed.Add(active.Document);
+        if (now || active.Document.State.CalculationMode != ExcelCalculationMode.Manual)
+        {
+            if (active.Document.Kind == ExcelDocumentKind.MacroSheet)
+            {
+                Runner.CalculateEntered(active);
+            }
+            else
             {
                 Runner.RecalculateChanges(active);
             }

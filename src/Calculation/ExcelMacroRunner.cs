@@ -630,6 +630,20 @@ public sealed class ExcelMacroRunner
         cells.Add((cell.Row << 8) | cell.Column);
     }
 
+    // Works out the formulas a command entered on a macro sheet and nothing else, since Excel never recalculates a
+    // macro sheet (`Macro Sheet Recalculation`: =2+3 entered in A1 is 5, and =A1*2+1 stays 0).
+    internal void CalculateEntered(ExcelCalculator calculator)
+    {
+        var document = calculator.Document;
+        if (_entered.TryGetValue(document, out var entered) && entered.Count > 0)
+        {
+            calculator.RecalculateOnly(entered);
+            entered.Clear();
+        }
+
+        _kept.Remove(document);
+    }
+
     // Recalculates what the changes since the document's cells were last noted touch, as Excel does; the whole
     // document when they were never noted or the document is marked as needing recalculation.
     internal void RecalculateChanges(ExcelCalculator calculator)

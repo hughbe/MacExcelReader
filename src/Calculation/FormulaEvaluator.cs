@@ -627,32 +627,51 @@ internal sealed class FormulaEvaluator
             return;
         }
 
-        if (_calculator.CurrentRun is { } run && (IsMacroControl(number) || (run.Session is not null && CommandSession.Handles(number))))
+        if (_calculator.CurrentRun is { } run)
         {
-            _count = start + argumentCount;
-            var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
-            if (control.IsError && CommandSession.IsCommand(number, Version) && !TryReportFailure(run, ref control))
+            // A formula a command entered on the running macro sheet is worked out then, not run: a command in it gives
+            // FALSE and does nothing (`Macro Sheet Recalculation`: =FORMULA(7) entered in A1 is FALSE, and A1 keeps it).
+            if (_calculator.IsRecalculating)
             {
-                control = Operand.Missing;
+                if (CommandSession.IsCommand(number, Version))
+                {
+                    _count = start;
+                    Push(Operand.Of(false));
+                    return;
+                }
             }
-
-            if (control.Kind != OperandKind.Missing)
+            else if (IsMacroControl(number) || (run.Session is not null && CommandSession.Handles(number)))
             {
-                _count = start;
-                Push(control);
+                RunControl(run, number, start, argumentCount);
+                return;
             }
-            else
-            {
-                Unsupported();
-            }
-
-            return;
         }
 
         if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
         {
             _count = start;
             Push(result);
+        }
+        else
+        {
+            Unsupported();
+        }
+    }
+
+    // A macro control or command, run as the macro's next step.
+    private void RunControl(MacroRun run, FunctionNumber number, int start, int argumentCount)
+    {
+        _count = start + argumentCount;
+        var control = MacroControl(run, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount));
+        if (control.IsError && CommandSession.IsCommand(number, Version) && !TryReportFailure(run, ref control))
+        {
+            control = Operand.Missing;
+        }
+
+        if (control.Kind != OperandKind.Missing)
+        {
+            _count = start;
+            Push(control);
         }
         else
         {

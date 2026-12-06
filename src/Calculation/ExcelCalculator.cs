@@ -26,6 +26,9 @@ public sealed class ExcelCalculator
     private int _depth;
     private bool _recalculating;
 
+    // Whether the calculator is working out formulas, not running a macro's next step.
+    internal bool IsRecalculating => _recalculating;
+
     // While recalculating what a change touches, the formulas being recalculated; the rest keep their results.
     private HashSet<int>? _only;
 
@@ -105,10 +108,7 @@ public sealed class ExcelCalculator
     /// <returns>The number of formulas recalculated; the others kept their saved results.</returns>
     public int Recalculate()
     {
-        _results.Clear();
-        _inProgress.Clear();
-        _unresolved.Clear();
-        _recalculating = true;
+        BeginRecalculation();
         int count = 0;
         try
         {
@@ -650,17 +650,22 @@ public sealed class ExcelCalculator
             recalculate.ExceptWith(kept);
         }
 
-        _results.Clear();
-        _inProgress.Clear();
-        _unresolved.Clear();
-        _recalculating = true;
+        return RecalculateOnly(recalculate);
+    }
+
+    // Works out the formulas among the cells given, each after those of the others it depends on, and none besides:
+    // a formula they refer to outside them keeps what it holds.
+    internal int RecalculateOnly(HashSet<int> recalculate)
+    {
+        BeginRecalculation();
         _only = recalculate;
         int count = 0;
         try
         {
             foreach (int key in recalculate)
             {
-                if (Compute(new ExcelCellAddress(key >> 8, key & 0xFF), out _))
+                if (_document.Cells.GetCellType(key >> 8, key & 0xFF) is ExcelCellType.Formula or ExcelCellType.NumericFormula
+                    && Compute(new ExcelCellAddress(key >> 8, key & 0xFF), out _))
                 {
                     count++;
                 }
@@ -841,6 +846,21 @@ public sealed class ExcelCalculator
             _circular |= outer;
             _inProgress.Remove(key);
         }
+    }
+
+    // The results and the cells in progress are shared by one recalculation at a time: nothing a recalculation works
+    // out recalculates its own document, since commands run only from a macro sheet, which is never recalculated.
+    private void BeginRecalculation()
+    {
+        if (_recalculating)
+        {
+            throw new InvalidOperationException("The document is already being recalculated.");
+        }
+
+        _results.Clear();
+        _inProgress.Clear();
+        _unresolved.Clear();
+        _recalculating = true;
     }
 
     private static int Key(ExcelCellAddress address) => (address.Row << 8) | address.Column;

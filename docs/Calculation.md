@@ -1485,6 +1485,10 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
   every formula, the change's dependents and the rest (`=1` saved as 0 comes out 1, PWa), as does CALCULATION(2)
   (PCa), and so does SAVE.AS before
   saving (PSa); with no change since calculation went manual, neither recalculates anything (PZa, PVa).
+* **A macro sheet** is never recalculated: a command on it works out the formulas it enters and nothing else
+  (`Macro Sheet Recalculation`, Go run on its own macro sheet): `=2+3` entered in A1 is 5, while `=A1*2+1` keeps 0,
+  even after CALCULATE.NOW, and `=IF(A1>0,SELECT(!$B$9),0)` never runs its SELECT. A command in the formula entered
+  is worked out, not run: `=FORMULA(7)` entered in A1 is FALSE, and A1 keeps it.
 
 The runner notes what each cell held before a command first changed it and a fingerprint of each name's definition,
 notes the cells FORMULA enters, and recalculates what the differences touch (`ExcelCalculator.Recalculate(changed)`).
