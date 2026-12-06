@@ -34,10 +34,12 @@ public class CalculatorTests
         int same = 0;
         foreach (string path in TestData.AllSamples().Order(StringComparer.Ordinal))
         {
-            // The Recalculation samples keep results Excel left wrong on purpose, which ExperimentTests checks against the
-            // macro runner's recalculation of what each change touched.
+            // The Recalculation and Open Recalc samples keep results Excel left wrong on purpose, which ExperimentTests
+            // checks against the macro runner's recalculation of what each change touched and against what Excel
+            // recalculates when it opens a document.
             byte[] bytes = File.ReadAllBytes(TestData.SampleFile(path));
-            if (bytes[0] == 0x01 || path.Replace('\\', '/').StartsWith("Excel 1.00/Recalculation/", StringComparison.Ordinal))
+            string slashed = path.Replace('\\', '/');
+            if (bytes[0] == 0x01 || slashed.StartsWith("Excel 1.00/Recalculation/", StringComparison.Ordinal) || slashed.Contains("/Open Recalc/", StringComparison.Ordinal))
             {
                 continue;
             }

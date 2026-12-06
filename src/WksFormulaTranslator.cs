@@ -29,6 +29,7 @@ internal sealed class FormulaTranslator
         UnaryMinus = 0x13,
         Percent = 0x14,
         Parentheses = 0x15,
+        MissingArgument = 0x16,
         Attribute = 0x19,
         Error = 0x1C,
         Boolean = 0x1D,
@@ -43,7 +44,18 @@ internal sealed class FormulaTranslator
         DeletedArea = 0x2B,
         NameReference = 0x2C,
         NameArea = 0x2D,
+        FunctionHigh = 0x39,          // Excel 1.5: functions numbered from 256
+        FunctionVarArgsHigh = 0x3A,
     }
+
+    // Excel 1.5's function tokens add 256 to their byte.
+    private const int HighFunctions = 256;
+
+    // The count byte of a call with a variable number of arguments; Excel 1.5 sets bit 7 for a command's dialog form.
+    private const byte ArgumentCountMask = 0x7F;
+
+    // What Excel 1.5's @YEAR is given, as Lotus counts years from 1900: a + 1900 after it.
+    private const short LotusYearBase = 1900;
 
     // Lotus's formula codes.
     private const byte LotusNumber = 0x00, LotusCell = 0x01, LotusRange = 0x02, LotusParentheses = 0x04,
@@ -78,8 +90,9 @@ internal sealed class FormulaTranslator
     private const int MaxLength = 246;
     private const int MaxOperands = 40;
 
-    // The value Excel gives IRR's guess when it is left out: Lotus's ERR.
-    private const double MissingGuess = double.PositiveInfinity;
+    // The value Excel gives IRR's guess when it is left out: Lotus's ERR in Excel 1.00 to 1.04, 0.1 (Excel's own
+    // default) in 1.5.
+    private const double MissingGuess = double.PositiveInfinity, MissingGuess15 = 0.1;
 
     // An operand on the stack: a run of bytes from Start to the next operand's start, and the byte its precedence is
     // read from when an operator or function takes it, which is where the token that made it began. Excel keeps that
@@ -94,6 +107,7 @@ internal sealed class FormulaTranslator
     }
 
     private readonly ExcelDocument _document;
+    private readonly bool _excel15;
     private readonly Operand[] _operands = new Operand[MaxOperands + 8];
     private readonly List<int> _expanding = [];
 
@@ -107,7 +121,11 @@ internal sealed class FormulaTranslator
     private int _nextFixup;
     private bool _endedWithArea;
 
-    public FormulaTranslator(ExcelDocument document) => _document = document;
+    public FormulaTranslator(ExcelDocument document, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        _document = document;
+        _excel15 = version >= ExcelVersion.Excel150;
+    }
 
     /// <summary>
     /// Translates the formula of the cell at <paramref name="row"/>, <paramref name="column"/>; the bytes stay valid
@@ -142,8 +160,14 @@ internal sealed class FormulaTranslator
 
     private bool TranslateExpression(ReadOnlySpan<byte> expression, bool definition, bool valueContext)
     {
+        int skipTo = 0;
         foreach (var token in FormulaTokens.Enumerate(expression))
         {
+            if (token.Offset < skipTo)
+            {
+                continue;
+            }
+
             if (_count >= MaxOperands || _length >= MaxLength)
             {
                 return false;
@@ -174,7 +198,11 @@ internal sealed class FormulaTranslator
                 Token.Integer => Constant(BinaryPrimitives.ReadUInt16BigEndian(data)),
                 Token.Number => Constant(BinaryPrimitives.ReadDoubleBigEndian(data)),
                 Token.Function => Function((FunctionNumber)data[0], ExcelFunctions.Get(data[0])?.MinArguments ?? 0, variable: false),
-                Token.FunctionVarArgs => Function((FunctionNumber)data[1], data[0], variable: true),
+                Token.FunctionVarArgs => Function((FunctionNumber)data[1], data[0] & ArgumentCountMask, variable: true),
+                Token.FunctionHigh when _excel15 => Function((FunctionNumber)(HighFunctions + data[0]),
+                    ExcelFunctions.Get(HighFunctions + data[0])?.MinArguments ?? 0, variable: false),
+                Token.FunctionVarArgsHigh when _excel15 => Function((FunctionNumber)(HighFunctions + data[1]), data[0] & ArgumentCountMask, variable: true),
+                Token.MissingArgument when _excel15 => Constant((short)0),
                 Token.Name => Name(definition ? BinaryPrimitives.ReadUInt16BigEndian(data) : NextFixup(),
                     valueClass: token.RawCode >= 0x40, last: token.Offset + token.Length == expression.Length, valueContext),
                 Token.Reference => Reference(new Area(BinaryPrimitives.ReadUInt16BigEndian(data), data[2]), referenceClass: true, nameArea: false),
@@ -190,10 +218,31 @@ internal sealed class FormulaTranslator
             {
                 return false;
             }
+
+            if (_excel15 && (Token)token.Code == Token.Function && (FunctionNumber)data[0] == FunctionNumber.Year)
+            {
+                // Lotus's @YEAR counts from 1900: Excel 1.5 adds 1900, or takes off a - 1900 that follows.
+                int next = token.Offset + token.Length;
+                if (SubtractsYearBase(expression[next..]))
+                {
+                    skipTo = next + SubtractYearBaseLength;
+                }
+                else if (!Adjust(0, Adjustment.AddYearBase))
+                {
+                    return false;
+                }
+            }
         }
 
         return true;
     }
+
+    // An integer token holding 1900, then subtraction: Excel 1.5 looks for these bytes after YEAR's token.
+    private const int SubtractYearBaseLength = 4;
+
+    private static bool SubtractsYearBase(ReadOnlySpan<byte> rest)
+        => rest.Length >= SubtractYearBaseLength && rest[0] == (byte)Token.Integer
+            && BinaryPrimitives.ReadInt16BigEndian(rest[1..]) == LotusYearBase && rest[3] == (byte)Token.Subtract;
 
     private int NextFixup() => _nextFixup < _fixups.Length ? _fixups[_nextFixup++] : 0;
 
@@ -278,9 +327,23 @@ internal sealed class FormulaTranslator
 
     private bool Function(FunctionNumber number, int argumentCount, bool variable)
     {
-        if (LotusFunction(number) is not byte code || _count < argumentCount)
+        if (LotusFunction(number, _excel15) is not byte code || _count < argumentCount)
         {
             return false;
+        }
+
+        if (_excel15)
+        {
+            // LOG of one argument is @LOG; with a base Lotus has nothing.
+            if (number == FunctionNumber.Log)
+            {
+                if (argumentCount != 1)
+                {
+                    return false;
+                }
+
+                variable = false;
+            }
         }
 
         // Where the function's token began: the byte there, once its arguments are moved and folded, decides how
@@ -335,7 +398,7 @@ internal sealed class FormulaTranslator
                 // @IRR(guess, range).
                 if (argumentCount == 1)
                 {
-                    Constant(MissingGuess);
+                    Constant(_excel15 ? MissingGuess15 : MissingGuess);
                     argumentCount = 2;
                 }
 
@@ -355,7 +418,8 @@ internal sealed class FormulaTranslator
                 Adjust(0, Adjustment.Decrement);
                 break;
             case FunctionNumber.Dcount or FunctionNumber.Dsum or FunctionNumber.Daverage or FunctionNumber.Dmin
-                or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar:
+                or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar
+                or FunctionNumber.Dcounta or FunctionNumber.Dstdevp or FunctionNumber.Dvarp:
                 // The field, counted from 0.
                 Adjust(1, Adjustment.Decrement);
                 break;
@@ -388,6 +452,12 @@ internal sealed class FormulaTranslator
         int slot = _count - argumentCount + 2;
         for (int remaining = argumentCount; remaining > 2; remaining--, slot++)
         {
+            if (_excel15)
+            {
+                // Excel 1.5 finds the next argument from the top of the stack each time.
+                slot = _count - remaining + 2;
+            }
+
             int at = _operands[slot].Start;
             Insert(at, [code]);
             Shift(slot, _count - 1, 1);
@@ -418,6 +488,7 @@ internal sealed class FormulaTranslator
         Negate,
         Decrement,
         Percent,
+        AddYearBase,
     }
 
     // Negates the operand `depth` from the top, takes 1 from it or divides it by 100. A negation or + 1 that made the
@@ -433,7 +504,7 @@ internal sealed class FormulaTranslator
         int index = _count - 1 - depth;
         ref var operand = ref _operands[index];
         int end = End(index);
-        if (adjustment != Adjustment.Percent && operand.Mark != Cleared)
+        if (adjustment is Adjustment.Negate or Adjustment.Decrement && operand.Mark != Cleared)
         {
             if (!IsLeaf(index))
             {
@@ -457,6 +528,11 @@ internal sealed class FormulaTranslator
                 FoldConstant(index, adjustment);
                 return true;
             }
+            else if (_excel15 && _code[operand.Start] == LotusNumber)
+            {
+                FoldNumber(index, adjustment);
+                return true;
+            }
         }
 
         if (adjustment == Adjustment.Negate)
@@ -468,8 +544,15 @@ internal sealed class FormulaTranslator
         }
 
         // The constant becomes an operand above this one, then the operator takes both.
-        bool percent = adjustment == Adjustment.Percent;
-        Insert(end, [LotusInteger, percent ? (byte)100 : (byte)1, 0, percent ? LotusDivide : LotusSubtract]);
+        Span<byte> bytes = [LotusInteger, 0, 0, 0];
+        (short constant, bytes[3]) = adjustment switch
+        {
+            Adjustment.Percent => ((short)100, LotusDivide),
+            Adjustment.AddYearBase => (LotusYearBase, LotusAdd),
+            _ => ((short)1, LotusSubtract),
+        };
+        BinaryPrimitives.WriteInt16LittleEndian(bytes[1..], constant);
+        Insert(end, bytes);
         Combine(keep: depth, count: 0, end);
         Combine(keep: depth, count: 2, end + 3);
         Shift(index + 1, _count - 1, 4);
@@ -493,6 +576,26 @@ internal sealed class FormulaTranslator
         _code[start] = LotusNumber;
         BinaryPrimitives.WriteDoubleLittleEndian(_code.AsSpan(start + 1), value);
         Shift(index + 1, _count - 1, Growth);
+    }
+
+    // Excel 1.5 also negates a number constant or takes 1 from it in place, writing it as a whole number when it
+    // becomes one that fits a word.
+    private void FoldNumber(int index, Adjustment adjustment)
+    {
+        int start = _operands[index].Start;
+        double value = BinaryPrimitives.ReadDoubleLittleEndian(_code.AsSpan(start + 1));
+        value = adjustment == Adjustment.Negate ? -value : value - 1;
+        if (WksWriter.TryGetInteger(value, out short integer))
+        {
+            const int Shrink = 6;
+            Remove(start + 3, Shrink);
+            _code[start] = LotusInteger;
+            BinaryPrimitives.WriteInt16LittleEndian(_code.AsSpan(start + 1), integer);
+            Shift(index + 1, _count - 1, -Shrink);
+            return;
+        }
+
+        BinaryPrimitives.WriteDoubleLittleEndian(_code.AsSpan(start + 1), value);
     }
 
     private bool IsIntegerOne(int at) => at >= 0 && _code[at] == LotusInteger && _code[at + 1] == 1 && _code[at + 2] == 0;
@@ -608,9 +711,19 @@ internal sealed class FormulaTranslator
         _length -= length;
     }
 
-    // Lotus's function codes for Excel's functions; the others have none.
-    private static byte? LotusFunction(FunctionNumber number) => number switch
+    // Lotus's function codes for Excel's functions; the others have none. Excel 1.5 also writes its own functions
+    // that do what a Lotus function does (Lotus's @COUNT counts what COUNTA does, @STD and @VAR are STDEVP's and VARP's).
+    private static byte? LotusFunction(FunctionNumber number, bool excel15) => number switch
     {
+        FunctionNumber.Counta when excel15 => LotusFunction(FunctionNumber.Count, false),
+        FunctionNumber.Stdevp when excel15 => LotusFunction(FunctionNumber.Stdev, false),
+        FunctionNumber.Varp when excel15 => LotusFunction(FunctionNumber.Var, false),
+        FunctionNumber.Trunc when excel15 => LotusFunction(FunctionNumber.Int, false),
+        FunctionNumber.Iserr when excel15 => LotusFunction(FunctionNumber.Iserror, false),
+        FunctionNumber.Log when excel15 => LotusFunction(FunctionNumber.Log10, false),
+        FunctionNumber.Dcounta when excel15 => LotusFunction(FunctionNumber.Dcount, false),
+        FunctionNumber.Dstdevp when excel15 => LotusFunction(FunctionNumber.Dstdev, false),
+        FunctionNumber.Dvarp when excel15 => LotusFunction(FunctionNumber.Dvar, false),
         FunctionNumber.And => LotusAnd,
         FunctionNumber.Or => LotusOr,
         FunctionNumber.Not => 0x16,

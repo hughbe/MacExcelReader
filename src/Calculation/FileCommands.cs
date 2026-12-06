@@ -262,7 +262,7 @@ internal sealed partial class CommandSession
                     document.ExportText(buffer, Runner.Version);
                     break;
                 default:
-                    document.ExportWks(buffer);
+                    document.ExportWks(buffer, Runner.Version);
                     break;
             }
 

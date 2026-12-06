@@ -5603,6 +5603,78 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void ExportWks_IsWhatExcel15SavedAsWks()
+    {
+        // Excel 1.5's SAVE.AS of Save As Source with type 4 (tests/Data/Excel Exports/Save As WKS 1.5): 1.00's file but
+        // for the cursor, the active cell D5, and the 13-byte number record of the formula written as its value.
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.False(Load("Excel 1.00/File Commands/Save As Source").ExportWks(buffer, ExcelVersion.Excel150));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Save As WKS 1.5")), buffer.WrittenSpan.ToArray());
+    }
+
+    [Theory]
+    [InlineData("WKS Mapping 02")]
+    [InlineData("WKS Mapping 03")]
+    [InlineData("WKS Mapping 04")]
+    [InlineData("WKS Mapping 05")]
+    [InlineData("WKS Mapping 06")]
+    [InlineData("WKS Mapping 1.5")]
+    [InlineData("WKS Precedence")]
+    [InlineData("WKS Precedence 2")]
+    [InlineData("WKS Precedence 3")]
+    [InlineData("WKS Formats")]
+    public void ExportWks_TranslatesFormulasAsExcel15Did(string name)
+    {
+        // Excel 1.5 opened each sheet and saved it as WKS (tests/Data/Excel Exports/NAME 1.5; WKS Mapping 1.5 from
+        // tests/Data/wks-mapping-15.txt): its own functions that Lotus has, empty arguments as 0, number constants folded,
+        // @YEAR + 1900, IRR's guess 0.1, AND and OR in order, and none of 1.00's folding bugs (docs/Wks.md, "Excel 1.5").
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"{name} Input")));
+        string export = name == "WKS Mapping 1.5" ? name : $"{name} 1.5";
+        byte[] excel = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export));
+        new ExcelCalculator(sheet, ExcelVersion.Excel150).RecalculateOpened();
+        if (name == "WKS Mapping 02")
+        {
+            // References to a document that is not there, which Excel tried when it opened the sheet: an error, +∞.
+            foreach (var row in (int[])[55, 56])
+            {
+                sheet.Cells[row, 1].Formula!.SetResult(ExcelValue.FromError(ExcelError.Reference));
+            }
+        }
+
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        sheet.ExportWks(buffer, ExcelVersion.Excel150);
+        Assert.Equal(Convert.ToHexString(excel), Convert.ToHexString(buffer.WrittenSpan));
+    }
+
+    [Theory]
+    [InlineData("Open Recalc 1 Input", "Excel 1.5/Open Recalc/Open Recalc 1", ExcelVersion.Excel150)]
+    [InlineData("Open Recalc 1 Input 1.5", "Excel 1.5/Open Recalc/Open Recalc 1 1.5", ExcelVersion.Excel150)]
+    [InlineData("Open Recalc 2 Input", "Excel 1.5/Open Recalc/Open Recalc 2", ExcelVersion.Excel150)]
+    [InlineData("Open Recalc 2 Input", "Excel 1.00/Open Recalc/Open Recalc 2", ExcelVersion.Excel100)]
+    [InlineData("Open Recalc 3 Input", "Excel 1.5/Open Recalc/Open Recalc 3", ExcelVersion.Excel150)]
+    [InlineData("Open Recalc 4 Input", "Excel 1.5/Open Recalc/Open Recalc 4", ExcelVersion.Excel150)]
+    [InlineData("WKS Mapping 02 Input", "Excel 1.5/Open Recalc/WKS Mapping 02", ExcelVersion.Excel150)]
+    [InlineData("WKS Mapping 02 Input", "Excel 1.00/Open Recalc/WKS Mapping 02", ExcelVersion.Excel100)]
+    public void RecalculateOpened_IsWhatExcelRecalculatedOnOpening(string input, string sample, ExcelVersion version)
+    {
+        // Excel opened sheets built with dumper sheet (tests/Data/open-recalc-N.txt), their formulas saved as 0 and not
+        // waiting, and saved them again. Excel 1.00 recalculated none of them; 1.5 every formula that reads its own cell
+        // (ROW() or COLUMN() with no argument, an area taken as a value, a name with a relative reference or reading the
+        // cell) and then what depends on those as after a change (docs/Calculation.md, "What a change recalculates").
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var excel = Load(sample);
+        new ExcelCalculator(sheet, version).RecalculateOpened();
+
+        // WKS Mapping 02's references to a document that is not there: Excel tried them when it opened the sheet.
+        bool external = input.StartsWith("WKS", StringComparison.Ordinal);
+        AssertSameCells(excel, sheet, (row, column) => external && row is 55 or 56);
+        if (external)
+        {
+            Assert.Equal(ExcelError.Reference, excel.Cells[55, 1].Formula!.Result.Error);
+        }
+    }
+
+    [Fact]
     public void SaveAsWks_WritesWhatExcelDid()
     {
         // Excel 1.00's Driver formatted WKS Formats Input and saved it with SAVE.AS(…,4) (tests/Data/wks-formats.txt):

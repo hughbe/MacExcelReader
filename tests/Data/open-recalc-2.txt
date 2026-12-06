@@ -1,0 +1,61 @@
+# What Excel 1.5 recalculates when it opens a sheet: formulas using their own cell, then what depends on them.
+name X =$D$40:$D$41
+value D40 7
+value D41 3
+value E40 5
+value C30 9
+value E52 4
+value C31 6
+=ROW()
+=COLUMN()+0
+=ROW(D40)
+=D40:D41
+=SUM(D40:D41)
+=ISREF(D40:D41)
+=D40
+=X
+=X+0
+=SUM(X)
+=ROWS(D40:D41)*1
+=D40:E40
+=IF(FALSE,ROW(),D40)
+=COLUMN(D40)
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=ROW()
+=E52
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=D40:D41
+=D40:D41*1
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=0
+=C30
+=B30+1
+=E52
+=C31
+=B31

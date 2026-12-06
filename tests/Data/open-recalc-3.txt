@@ -1,0 +1,21 @@
+# What Excel 1.5 recalculates when it opens a sheet: names, intersections and unions.
+name Y =$D$40
+name Z =$D$40+1
+name W =ROW()
+name V =D40:D41
+value D40 7
+value D41 3
+=Y
+=Z
+=W
+=V
+=SUM(V)
+=INDEX(D40:D41,1)+0
+=D40:D41 D40
+=(D40,D41)
+=SUM(D40:D41 D40:D40)
+=V*1
+=ISREF(V)
+=COLUMN()*0+D40
+=AREAS(D40:D41)+0
+=$D$40:$D$41

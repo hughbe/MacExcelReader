@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -386,7 +387,128 @@ public sealed class ExcelCalculator
     /// </summary>
     /// <returns>The number of formulas recalculated.</returns>
     public int RecalculateOpened()
-        => _document.State.RecalculationState == ExcelRecalculationState.Clean && _document.State.FullPrecision ? Recalculate([]) : Recalculate();
+    {
+        if (_document.State.RecalculationState != ExcelRecalculationState.Clean || !_document.State.FullPrecision)
+        {
+            return Recalculate();
+        }
+
+        if (Version < ExcelVersion.Excel150)
+        {
+            return Recalculate([]);
+        }
+
+        // Excel 1.5 also recalculates every formula that reads the cell it is in, then what depends on those as after a
+        // change (`Open Recalc`).
+        var own = new List<ExcelCellAddress>();
+        foreach (var entry in _document.Cells.NonEmptyCells)
+        {
+            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula && ReadsOwnCell(entry.GetCell().Formula!))
+            {
+                own.Add(new ExcelCellAddress(entry.Row, entry.Column));
+            }
+        }
+
+        return Recalculate(own);
+    }
+
+    // Whether a formula reads the cell it is in: ROW() or COLUMN() with no argument, an area taken as a value (whose
+    // value is the cell in the formula's row or column; an array formula takes it element by element instead), or a
+    // name whose definition has a relative reference or reads the cell itself.
+    private bool ReadsOwnCell(ExcelFormula formula)
+    {
+        if (formula.IsTable)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> expression = formula.Expression, fixupBytes = formula.Fixups;
+        if (formula.IsArrayFormula)
+        {
+            var anchor = formula.IsSharedAnchor ? formula : formula.SharedAnchor is { } at ? _document.Cells.Find(at)?.Formula : null;
+            if (anchor is null || anchor.SharedExpression.IsEmpty)
+            {
+                return false;
+            }
+
+            expression = anchor.SharedExpression;
+            fixupBytes = anchor.SharedFixups;
+        }
+
+        var fixups = new FormulaDecompiler.FixupSource(fixupBytes);
+        return ReadsOwnCell(expression, ref fixups, definition: false, intersects: !formula.IsArrayFormula, depth: 0);
+    }
+
+    private const int MaxNameDepth = 16;
+
+    private bool ReadsOwnCell(ReadOnlySpan<byte> expression, ref FormulaDecompiler.FixupSource fixups, bool definition, bool intersects,
+        int depth)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int p = token.Offset + 1;
+            var tokenClass = (TokenClass)(token.RawCode >> 5 & 3);
+            switch (token.Code)
+            {
+                case FunctionVarArgs when (FunctionNumber)expression[p + 1] is FunctionNumber.Row or FunctionNumber.Column
+                    && (expression[p] & ArgumentCountMask) == 0:
+                    return true;
+                case AreaToken or MemoryAreaToken when !definition && intersects && tokenClass == TokenClass.Value:
+                    return true;
+                case RelativeReferenceToken when definition && (BinaryPrimitives.ReadUInt16BigEndian(expression[p..]) & RowWord.Flags) != 0:
+                    return true;
+                case RelativeAreaToken when definition
+                    && ((BinaryPrimitives.ReadUInt16BigEndian(expression[p..]) | BinaryPrimitives.ReadUInt16BigEndian(expression[(p + 2)..])) & RowWord.Flags) != 0:
+                    return true;
+                case NameToken:
+                {
+                    ushort index = fixups.NextWord(expression, token);
+                    var names = _document.Names;
+                    if (index < 1 || index > names.Count || depth >= MaxNameDepth || names[index - 1].Definition.IsEmpty)
+                    {
+                        continue;
+                    }
+
+                    var definitionBytes = names[index - 1].Definition.Span;
+                    var inPlace = new FormulaDecompiler.FixupSource([], null, inPlace: true);
+                    if (ReadsOwnCell(definitionBytes, ref inPlace, definition: true, intersects, depth + 1)
+                        || (!definition && intersects && tokenClass == TokenClass.Value && EndsWithArea(definitionBytes)))
+                    {
+                        return true;
+                    }
+
+                    continue;
+                }
+            }
+
+            if (!definition)
+            {
+                fixups.Pass(expression, token);
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a definition's last token is an area, so that the name used for a value takes one cell of it.
+    private static bool EndsWithArea(ReadOnlySpan<byte> definition)
+    {
+        byte last = 0;
+        foreach (var token in FormulaTokens.Enumerate(definition))
+        {
+            last = token.Code;
+        }
+
+        return last is AreaToken or RelativeAreaToken;
+    }
+
+    // The tokens ReadsOwnCell looks for (spec §15.2): a definition's references are 2C and 2D, relative where a row
+    // word's flags say so.
+    private const byte NameToken = 0x23, AreaToken = 0x25, MemoryAreaToken = 0x26, RelativeReferenceToken = 0x2C,
+        RelativeAreaToken = 0x2D, FunctionVarArgs = 0x22;
+
+    // The count byte of a call with a variable number of arguments; Excel 1.5 sets bit 7 for a command's dialog form.
+    private const byte ArgumentCountMask = 0x7F;
 
     /// <summary>
     /// Recalculates what Excel 1.00 recalculates after cells change (docs/Calculation.md, "What a change

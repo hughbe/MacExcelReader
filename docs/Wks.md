@@ -8,6 +8,8 @@ exports in `tests/Data/Excel Exports`: `Save As WKS` (the `File Commands` sheet 
 (every 1.00 function and operator in the formula list `tests/Data/formulas-1.0.txt`; Excel 1.00 cannot open its first part, whose `=IV16384` needs a 25 MB cell table, spec §6.1) and `WKS Formats` (every
 built-in number format, alignment and error, unlocked cells and column widths). The library writes the same bytes as
 all seven, but for the one Excel bug below. It uses the spec's conventions and cites code as [SYLK](Sylk.md) does.
+Excel 1.01, 1.03 and 1.04 write the same; what Excel 1.5 changes is in [Excel 1.5](#excel-15), and
+`ExportWks(output, ExcelVersion.Excel150)` follows it.
 
 ## Records
 
@@ -198,7 +200,7 @@ function-to-Lotus table):
 | `VLOOKUP(x, table, n)` | @VLOOKUP | `55` | The table a reference; `n` less 1 |
 | `NPV(rate, values)` | @NPV | `56` | Only with two arguments, `values` a reference |
 | `VAR`, `STDEV` | @VAR, @STD | `57`, `58` + count | |
-| `IRR(values, guess)` | @IRR(guess, range) | `59` | The guess first, +∞ when left out |
+| `IRR(values, guess)` | @IRR(guess, range) | `59` | The guess first, +∞ when left out (0.1 in 1.5) |
 | `HLOOKUP(x, table, n)` | @HLOOKUP | `5A` | The table a reference; `n` less 1 |
 | `DSUM`, `DAVERAGE`, `DCOUNT`, `DMIN`, `DMAX`, `DVAR`, `DSTDEV` | @DSUM … @DSTD | `5B`–`61` | The field less 1 |
 | `AND(a, b, …)`, `OR(a, b, …)` | #AND#, #OR# | `14`, `15` | At least two arguments and no range: `a b 14 c 14` |
@@ -217,6 +219,31 @@ negated or less 1 is written as the bytes of +∞ without a code before them, an
 the formula ([Excel's bugs](ExcelBugs.md)). The library writes the right value, and `1F 08` or `1F 05 0100 0A` for
 `NA()`.
 
+## Excel 1.5
+
+Excel 1.5 rewrites the writer (segment `7b`, with the formula helpers in `79`): WINDOW1 in `7b.03` (`74.01` in 1.00,
+`73.01` in 1.03, `75.01` in 1.04), the translator in `7b.06` (`74.04` in 1.00), the function table in `7b.09`
+(`74.07`), the function arguments in `79.20` (`72.1e`) and folding in `79.1c` (`72.1a`). 1.04 keeps 1.00's. It was
+read from that code and from Excel 1.5's exports of the same sheets (`Save As WKS 1.5`, `WKS Mapping 02 1.5`–`06 1.5`,
+`WKS Precedence 1.5`–`3 1.5`, `WKS Formats 1.5`) and of a sheet of what 1.5 adds (`WKS Mapping 1.5`, list in
+`tests/Data/wks-mapping-15.txt`); the library writes all eleven byte for byte.
+
+* **WINDOW1's cursor** is the active cell of the front window, where 1.00 to 1.04 always write A1.
+* **A formula written as its value** is a NUMBER of 13 bytes, without the two left-over bytes.
+* **An empty argument** is written as the constant 0 (`05 0000`), where 1.00 refuses the formula.
+* **IRR** with no guess gets 0.1, where 1.00 writes +∞.
+* **Folding** a negation or taking 1 changes a number constant to its right value, and to `05` and a word when that
+  is a whole number from −32768 to 32767: 1.00's three folding bugs are gone. Anything else gets `08` or
+  `05 0100 0A` as before.
+* **YEAR** gets `05 6C07 09` (+ 1900) after @YEAR, since Lotus counts years from 1900, unless the formula already
+  takes 1900 off right after it (`YEAR(A1)-1900`, `1E 076C 04` in Excel's tokens), when both are dropped.
+* **AND and OR** of four arguments or more: 1.5 works out each operator's place again from the top of the stack,
+  where 1.00 adds to a place it no longer updates. Where the parentheses go is unchanged.
+* **1.5's own functions** that Lotus has are written as Lotus's: COUNTA as @COUNT, STDEVP as @STD, VARP as @VAR,
+  TRUNC of one argument as @INT, DCOUNTA, DSTDEVP and DVARP as @DCOUNT, @DSTD and @DVAR (the field less 1), ISERR as
+  @ISERR, and LOG of one argument as @LOG. LOG of two arguments, ISNONTEXT, ISNUMBER and SEARCH refuse the formula,
+  as do text and `&`, which 1.5 writes only in WK1.
+
 ## Open questions
 
-* Whether the front window's formula display or anything else changes WINDOW1's cursor and size.
+None.

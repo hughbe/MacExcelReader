@@ -738,10 +738,17 @@ public sealed class ExcelDocument
     /// False when something could not be written as it is, where Excel warns: a formula written as its value, a label
     /// cut to 240 characters, or a name left out.
     /// </returns>
-    public bool ExportWks(IBufferWriter<byte> output)
+    public bool ExportWks(IBufferWriter<byte> output) => ExportWks(output, ExcelVersion.Excel100);
+
+    /// <summary>
+    /// Writes the document as a Lotus 1-2-3 worksheet as <see cref="ExportWks(IBufferWriter{byte})"/> does, as the
+    /// release given writes it (docs/Wks.md, "Excel 1.5").
+    /// </summary>
+    /// <returns>False when something could not be written as it is.</returns>
+    public bool ExportWks(IBufferWriter<byte> output, ExcelVersion version)
     {
         ArgumentNullException.ThrowIfNull(output);
-        var writer = new WksWriter(this, output);
+        var writer = new WksWriter(this, output, version);
         writer.Write();
         return writer.Complete;
     }

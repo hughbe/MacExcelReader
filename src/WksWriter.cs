@@ -38,7 +38,7 @@ internal sealed class WksWriter
     private const int NameFieldLength = 16;
     private const int MaxColumns = 256;        // Lotus 1-2-3's columns, which Excel writes a width for
 
-    // The window Excel describes: cursor at A1, 7 columns and 20 rows shown, then Lotus's own fields.
+    // The window Excel describes: cursor at A1 (Excel 1.5: the active cell), 7 columns and 20 rows shown, then Lotus's own fields.
     private const int ShownColumns = 7, ShownRows = 20, WindowTitleColumns = 4, WindowTitleRows = 4, WindowOffset = 72;
 
     // Lotus format byte: bit 7 protected, bits 6–4 the type, bits 3–0 the decimals or a special format.
@@ -68,14 +68,16 @@ internal sealed class WksWriter
     private readonly ExcelDocument _document;
     private readonly IBufferWriter<byte> _output;
     private readonly FormulaTranslator _translator;
+    private readonly ExcelVersion _version;
     private byte[] _record = new byte[RecordBufferLength];
     private byte _defaultFormat;
 
-    public WksWriter(ExcelDocument document, IBufferWriter<byte> output)
+    public WksWriter(ExcelDocument document, IBufferWriter<byte> output, ExcelVersion version = ExcelVersion.Excel100)
     {
         _document = document;
         _output = output;
-        _translator = new FormulaTranslator(document);
+        _version = version;
+        _translator = new FormulaTranslator(document, version);
     }
 
     /// <summary>Whether everything was written as it is.</summary>
@@ -159,6 +161,14 @@ internal sealed class WksWriter
 
         var body = Body[..31];
         body.Clear();
+        if (_version >= ExcelVersion.Excel150 && _document.Windows.Count > 0)
+        {
+            // Excel 1.5 puts the cursor at the front window's active cell; earlier releases at A1.
+            var window = _document.Windows[0];
+            BinaryPrimitives.WriteUInt16LittleEndian(body, window.ActiveColumn);
+            BinaryPrimitives.WriteUInt16LittleEndian(body[2..], window.ActiveRow);
+        }
+
         body[4] = _defaultFormat;
         BinaryPrimitives.WriteUInt16LittleEndian(body[6..], SylkWriter.StandardWidth);
         BinaryPrimitives.WriteUInt16LittleEndian(body[8..], ShownColumns);
@@ -289,9 +299,9 @@ internal sealed class WksWriter
         }
         else
         {
-            // Written as its value, in a record that keeps the formula's length slot, as it was in the buffer.
+            // Written as its value. Excel 1.00 to 1.04 keep the formula's length slot, as it was in the buffer.
             Complete = false;
-            WriteNumber(format, row, column, value, formulaLengthSlot: true);
+            WriteNumber(format, row, column, value, formulaLengthSlot: _version < ExcelVersion.Excel150);
         }
     }
 

@@ -70,6 +70,29 @@ public class FormulaParserTests
         return true;
     }
 
+    // A macro function in a worksheet formula, which the library wrote from tokens to see what the WKS export makes of it
+    // (WKS Mapping 02): text on a worksheet refuses it, as Excel does.
+    private static bool CallsMacroFunction(ReadOnlySpan<byte> expression, ExcelVersion version)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int number = token.Code switch
+            {
+                0x21 => expression[token.Offset + 1],
+                0x22 => expression[token.Offset + 2],
+                0x39 => 256 + expression[token.Offset + 1],
+                0x3A => 256 + expression[token.Offset + 2],
+                _ => -1,
+            };
+            if (number >= 0 && ExcelFunctions.Get(number, version) is { IsMacroOnly: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsKnownException(byte[] file, ExcelFormula formula)
     {
         // A range of two areas (25 25 11), which Excel 1.03 compiled from GET.FORMULA's whole-row text
@@ -208,7 +231,8 @@ public class FormulaParserTests
             var cell = entry.GetCell();
             var address = new ExcelCellAddress(row, column);
             // Tables are made by the TABLE command; their text cannot be compiled.
-            if (cell.Formula is not { } formula || formula.IsTable || IsKnownException(bytes, formula) || (formula.IsArrayFormula && !formula.IsSharedAnchor))
+            if (cell.Formula is not { } formula || formula.IsTable || IsKnownException(bytes, formula) || (formula.IsArrayFormula && !formula.IsSharedAnchor)
+                || (document.Kind == ExcelDocumentKind.Worksheet && CallsMacroFunction(formula.Expression, version)))
             {
                 continue;
             }

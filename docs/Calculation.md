@@ -1437,7 +1437,15 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
 
 * **Opening** recalculates every formula of a sheet saved needing recalculation (spec §6), or of any sheet while
   precision is as displayed (PY2a, opened after PY1's PRECISION(FALSE)), and otherwise only the formulas waiting to be
-  recalculated (spec §12.3): `=1` saved as 0 stays 0 (`Format Commands`, `Font Monaco 9`).
+  recalculated (spec §12.3): `=1` saved as 0 stays 0 (`Format Commands`, `Font Monaco 9`). Excel 1.5 also
+  recalculates, on opening, every formula that reads its own cell, and then what depends on those as after a change
+  (`Open Recalc 1`–`4` and `WKS Mapping 02` in `tests/Samples/Excel 1.5/Open Recalc`, opened and saved, lists in
+  `tests/Data/open-recalc-*.txt`; Excel 1.00 left every one of them as it was, `tests/Samples/Excel 1.00/Open Recalc`).
+  A formula reads its own cell when it has ROW() or COLUMN() with no argument; an area taken as a value, an implicit
+  intersection (spec §15.2), outside an array formula (`=D40:D41`, `=D40:D41*1`); or a name whose definition does,
+  has a relative reference, or ends with an area and is used for a value. `ROW(D40)`, `SUM(D40:D41)`,
+  `ISREF(D40:D41)`, an array formula `{=A1:A2*2}`, a name defined as an absolute cell or used in `SUM(X)`, unions and
+  volatile formulas are left as they are.
 * **A changed cell** (a constant or formula entered or cleared, or a formula whose recalculation it starts) that some
   formula refers to has Excel recalculate every formula that refers to a cell in its row from another column, and
   every formula in its own column that refers to the cell itself; then, in turn, those formulas' dependents the same
