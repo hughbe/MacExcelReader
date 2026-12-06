@@ -103,24 +103,10 @@ public static class ExcelPrintPreview
         int offsetX = -originH, offsetY = ContentTop - originV;
         var paper = geometry.PaperFrame;
 
-        // The grey round the paper and its shadow: everything in the window but the two rectangles. Patterns line up
-        // with the window's local coordinates, which SetOrigin has moved with the paper.
-        var shadow = paper.Offset(2, 2);
-        for (int y = ContentTop; y < ScreenHeight; y++)
-        {
-            int v = y - offsetY;
-            byte row = (byte)(Gray >> (8 * (7 - (v & 7))));
-            for (int x = 0; x < ScreenWidth; x++)
-            {
-                int h = x - offsetX;
-                bool inPaper = h >= paper.Left && h < paper.Right && v >= paper.Top && v < paper.Bottom;
-                bool inShadow = h >= shadow.Left && h < shadow.Right && v >= shadow.Top && v < shadow.Bottom;
-                if (!inPaper && !inShadow)
-                {
-                    screen[x, y] = (row & (0x80 >> (h & 7))) != 0;
-                }
-            }
-        }
+        // The grey round the paper and its shadow: everything in the window but the two rectangles, which the paper and
+        // its shadow then cover. Patterns line up with the window's local coordinates, which SetOrigin has moved with
+        // the paper.
+        screen.FillPattern(0, ContentTop, ScreenWidth, ScreenHeight, Gray, -offsetX, -offsetY);
 
         // The paper: a one-pixel frame, a two-pixel shadow right and below, and white inside.
         Fill(screen, paper.Offset(offsetX, offsetY), true);

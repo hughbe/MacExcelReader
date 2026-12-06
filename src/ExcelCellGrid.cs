@@ -70,12 +70,16 @@ public sealed class ExcelCellGrid
     /// <summary>A count that moves on whenever any cell's content changes, so what is worked out from it knows to start again.</summary>
     internal int ContentVersion { get; private set; }
 
+    /// <summary>A count that moves on whenever a cell gains, loses or changes a formula.</summary>
+    internal int FormulaVersion { get; private set; }
+
     // A cell's content is about to change; formula says whether it holds a formula before or after.
     internal void CellChanging(int key, ExcelCell cell, bool formula)
     {
         ContentVersion++;
         if (formula)
         {
+            FormulaVersion++;
             FormulasChanged(key);
         }
 
@@ -469,6 +473,7 @@ public sealed class ExcelCellGrid
         _rows = null;
         _rowCount = rows;
         ContentVersion++;
+        FormulaVersion++;
 
         _source = source;
         _tableStart = tableStart;

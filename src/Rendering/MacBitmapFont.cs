@@ -223,69 +223,106 @@ public sealed class MacBitmapFont
             : (int)(((ratio >> 1) + (long)i * ratio) >> 16);
 
         // Vertically a DDA with an error term starting at minus half the source height: each destination row is the
-        // OR of the source rows read since the last, and is repeated while the error stays at or above zero.
-        var row = new bool[srcWidth];
-        var dstRow = new bool[dstWidth];
+        // OR of the source rows read since the last, and is repeated while the error stays at or above zero. Rows are
+        // packed bits, the leftmost pixel in a byte's top bit, as the bitmaps hold them.
+        int srcBytes = (srcWidth + 7) >> 3, dstBytes = (dstWidth + 7) >> 3;
+        byte[]? rented = srcBytes + dstBytes > 512 ? System.Buffers.ArrayPool<byte>.Shared.Rent(srcBytes + dstBytes) : null;
+        Span<byte> scratch = rented is null ? stackalloc byte[srcBytes + dstBytes] : rented.AsSpan(0, srcBytes + dstBytes);
+        Span<byte> row = scratch[..srcBytes], dstRow = scratch[srcBytes..];
+        var source = buffer.Bits.AsSpan();
+        int stride = buffer.Stride;
         int error = -(srcHeight >> 1), sourceRow = 0, vertical = dstTop;
-        while (sourceRow < srcHeight)
+        try
         {
-            Array.Clear(row);
-            do
+            while (sourceRow < srcHeight)
             {
-                for (int i = 0; i < srcWidth; i++)
+                row.Clear();
+                do
                 {
-                    row[i] |= buffer[margin + i, sourceRow];
-                }
-
-                sourceRow++;
-                error += dstHeight;
-            }
-            while (error <= 0 && sourceRow < srcHeight);
-
-            Array.Clear(dstRow);
-            if (shrinking)
-            {
-                for (int i = 0; i < srcWidth; i++)
-                {
-                    if (row[i])
+                    // The buffer's column `margin` is the pen, a whole number of bytes in.
+                    var bits = source.Slice(sourceRow * stride + (margin >> 3), srcBytes);
+                    for (int b = 0; b < srcBytes; b++)
                     {
-                        dstRow[Step(i)] = true;
+                        row[b] |= bits[b];
+                    }
+
+                    sourceRow++;
+                    error += dstHeight;
+                }
+                while (error <= 0 && sourceRow < srcHeight);
+
+                dstRow.Clear();
+                if (shrinking)
+                {
+                    for (int b = 0; b < srcBytes; b++)
+                    {
+                        for (int bits = row[b]; bits != 0; bits &= bits - 1)
+                        {
+                            int i = (b << 3) + 7 - System.Numerics.BitOperations.TrailingZeroCount(bits);
+                            if (i < srcWidth)
+                            {
+                                int column = Step(i);
+                                dstRow[column >> 3] |= (byte)(0x80 >> (column & 7));
+                            }
+                        }
                     }
                 }
-            }
-            else
-            {
-                for (int i = minLeft - dstLeft; i < minRight - dstLeft; i++)
+                else
                 {
-                    int column = Step(i);
-                    dstRow[i] = column < srcWidth && row[column];
-                }
-            }
-
-            do
-            {
-                if (vertical >= minTop)
-                {
-                    for (int px = minLeft; px < minRight; px++)
+                    for (int i = minLeft - dstLeft; i < minRight - dstLeft; i++)
                     {
-                        if (dstRow[px - dstLeft])
+                        int column = Step(i);
+                        if (column < srcWidth && (row[column >> 3] & (0x80 >> (column & 7))) != 0)
                         {
-                            target[px, vertical] = true;
+                            dstRow[i >> 3] |= (byte)(0x80 >> (i & 7));
                         }
                     }
                 }
 
-                if (++vertical >= minBottom)
+                do
                 {
-                    return advance;
-                }
+                    if (vertical >= minTop)
+                    {
+                        for (int start = minLeft - dstLeft; start < minRight - dstLeft; start += 64)
+                        {
+                            int count = Math.Min(64, minRight - dstLeft - start);
+                            target.OrBits(dstLeft + start, vertical, ReadBits(dstRow, start, count), count, minLeft, minRight);
+                        }
+                    }
 
-                error -= srcHeight;
+                    if (++vertical >= minBottom)
+                    {
+                        return advance;
+                    }
+
+                    error -= srcHeight;
+                }
+                while (error >= 0);
             }
-            while (error >= 0);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         return advance;
+    }
+
+    // Up to 64 bits of a packed row from bit `start`, into the top bits of the result.
+    private static ulong ReadBits(ReadOnlySpan<byte> row, int start, int count)
+    {
+        ulong bits = 0;
+        int index = start >> 3, shift = start & 7;
+        for (int i = 0; i < 9 && index + i < row.Length; i++)
+        {
+            int at = 56 - 8 * i + shift;
+            bits |= at >= 0 ? (ulong)row[index + i] << at : (ulong)row[index + i] >> -at;
+        }
+
+        return count >= 64 ? bits : bits & (ulong.MaxValue << (64 - count));
     }
 
     /// <summary>

@@ -9,8 +9,9 @@ internal sealed class BigEndianWriter : IDisposable
 {
     private byte[] _buffer;
 
-    // Whether the buffer is rented from the shared pool, to be returned by Dispose.
-    private readonly bool _pooled;
+    // Whether the buffer is rented from the shared pool, to be returned by Dispose or ToArray. A writer that starts with
+    // a buffer of its own rents one when it outgrows it, so growing allocates nothing more.
+    private bool _pooled;
 
     public BigEndianWriter(int capacity = 4096, bool pooled = false)
     {
@@ -39,17 +40,15 @@ internal sealed class BigEndianWriter : IDisposable
         if (Position + count > _buffer.Length)
         {
             int size = Math.Max(_buffer.Length + _buffer.Length / 2, Position + count);
+            var larger = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
+            _buffer.AsSpan(0, Position).CopyTo(larger);
             if (_pooled)
             {
-                var larger = System.Buffers.ArrayPool<byte>.Shared.Rent(size);
-                _buffer.AsSpan(0, Position).CopyTo(larger);
                 System.Buffers.ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = larger;
             }
-            else
-            {
-                Array.Resize(ref _buffer, size);
-            }
+
+            _buffer = larger;
+            _pooled = true;
         }
 
         var span = _buffer.AsSpan(Position, count);
@@ -119,5 +118,19 @@ internal sealed class BigEndianWriter : IDisposable
     /// Gets the bytes written. When they fill the buffer exactly, the buffer itself is returned and the writer must
     /// not be used again.
     /// </summary>
-    public byte[] ToArray() => !_pooled && Position == _buffer.Length ? _buffer : _buffer.AsSpan(0, Position).ToArray();
+    /// <summary>
+    /// Gets the bytes written: the writer's own buffer when they fill it exactly, otherwise a copy, after which a
+    /// pooled buffer goes back to the pool and the writer is spent.
+    /// </summary>
+    public byte[] ToArray()
+    {
+        if (!_pooled && Position == _buffer.Length)
+        {
+            return _buffer;
+        }
+
+        var bytes = _buffer.AsSpan(0, Position).ToArray();
+        Dispose();
+        return bytes;
+    }
 }

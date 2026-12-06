@@ -423,7 +423,7 @@ public sealed class ChartDocument
     private static void WriteSeries(BigEndianWriter writer, ChartSeries series, bool lastInList)
     {
         int count = series.PointCount;
-        var body = new BigEndianWriter();
+        using var body = new BigEndianWriter(pooled: true);
         var header = series.Header.ToArray();
         header[60] = header[62] = (byte)(count >> 8);
         header[61] = header[63] = (byte)count;
@@ -458,7 +458,7 @@ public sealed class ChartDocument
             body.WritePascalString(text);
         }
 
-        var bytes = body.ToArray();
+        var bytes = body.WrittenSpan;
         writer.WriteUInt16((ushort)(lastInList ? 0 : 4 + bytes.Length));
         writer.WriteUInt16(checked((ushort)secondArrayOffset));
         writer.WriteBytes(bytes);

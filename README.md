@@ -180,7 +180,8 @@ Measured with BenchmarkDotNet (`benchmarks/`) on an Apple Silicon Mac with .NET 
 | Read large sheet and create every cell object (`GetCell`) | 1.4 ms | 2.7 MB |
 | Read and re-save Expenses unchanged | 11.3 µs | 32 KB |
 | Read Expenses with `copyData: false` and write it to a stream | 10.7 µs | 1.8 KB |
-| Read and re-save the large sheet unchanged | 626 µs | 1.7 MB |
+| Read and re-save the large sheet unchanged | 72 µs | 1.6 MB |
+| Read the large sheet, change one cell and re-save it | 1.06 ms | 1.6 MB |
 | Read DB.FORM and decompile all 275 formulas | 51 µs | 95 KB |
 | Format every DB.FORM cell for display, as strings | 11.6 µs | 20 KB |
 | Format every DB.FORM cell for display, into a span (`TryFormatCell`) | 14.8 µs | 0 B |

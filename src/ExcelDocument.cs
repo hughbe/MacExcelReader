@@ -1051,8 +1051,8 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
-        // Kept until a cell or a name's definition changes, as saving and exporting ask again and again.
-        int version = Cells.ContentVersion;
+        // Kept until a formula or a name's definition changes, as saving and exporting ask again and again.
+        int version = Cells.FormulaVersion;
         ulong names = NamesFingerprint();
         if (_referencedExtent is { } kept && kept.Version == version && kept.Names == names)
         {
@@ -1125,12 +1125,13 @@ public sealed class ExcelDocument
     internal void VisitReferences<TVisitor>(int row, int column, HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
     {
         var at = (row, column);
-        if (Cells.TryGetRawData(row, column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
-            && !UsesName(record.Slice(15, record[14])))
+        if (Cells.TryGetRawData(row, column, out var record) && RawFixupsOffset(record) is > 0 and var fixups)
         {
-            if (!IsVolatile(record.Slice(15, record[14])))
+            // Read in place, as the file has it: the expression, then any text result, then the fix-up words.
+            var expression = record.Slice(FormulaExpressionOffset, record[FormulaLengthOffset]);
+            if (!IsVolatile(expression))
             {
-                AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
+                AddReferences(expression, record[fixups..], definition: false, at, following, ref visitor);
             }
         }
         else if (Cells.Find(row, column)?.Formula is { } formula && !IsVolatile(formula.Expression))
@@ -1189,23 +1190,31 @@ public sealed class ExcelDocument
 
     internal static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
-    private static bool UsesName(ReadOnlySpan<byte> expression)
+    // A formula record's expression length, and where its expression starts (spec §12.3).
+    private const int FormulaLengthOffset = 14, FormulaExpressionOffset = 15;
+
+    // Where a formula record's fix-up words start, after its expression and any text result; 0 when the record runs
+    // past the data.
+    private static int RawFixupsOffset(ReadOnlySpan<byte> record)
     {
-        try
+        if (record.Length <= FormulaExpressionOffset)
         {
-            foreach (var token in FormulaTokens.Enumerate(expression))
-            {
-                if (token.Code == FormulaTokens.Name)
-                {
-                    return true;
-                }
-            }
-        }
-        catch (ExcelFormatException)
-        {
+            return 0;
         }
 
-        return false;
+        int at = FormulaExpressionOffset + record[FormulaLengthOffset];
+        if (at > record.Length)
+        {
+            return 0;
+        }
+
+        // A text result (FF FF 00 in the value) follows the expression as a Pascal string.
+        if (record[0] == 0xFF && record[1] == 0xFF && record[2] == 0)
+        {
+            at = at < record.Length && at + 1 + record[at] <= record.Length ? at + 1 + record[at] : 0;
+        }
+
+        return at;
     }
 
     // Visits the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
@@ -1354,7 +1363,10 @@ public sealed class ExcelDocument
     /// <summary>
     /// Serialises the document.
     /// </summary>
-    public byte[] ToArray() => Serialize(pooled: false).ToArray();
+    public byte[] ToArray()
+        // Untouched cells write back at the file's size, into a buffer of that size handed back as it is; once they
+        // have changed the size is unknown, so the bytes go into a pooled buffer and are copied out once.
+        => Serialize(pooled: !Cells.IsUntouched).ToArray();
 
     /// <summary>
     /// Finds a defined name as Excel matches names: ignoring case and accents, so that <c>Café</c> finds <c>CAFE</c>
