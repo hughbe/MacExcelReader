@@ -301,7 +301,10 @@ release is given.
 * `34.00` in 1.00: …New marks a series when its source document was opened from a SYLK or Multiplan file
 * `72.00` in 1.00: …(the type the document was opened as: 1 SYLK, 2 text, 3 WKS, 4 Multiplan, file type `BNMP`)
 * `37.36` in 1.00: …drawing the chart drops the mark when the source document is open
-* `5e.1f`, `5e.20` in 1.00: …when it reads as a reference (`R1C1` style)
+* `5e.00` in 1.00: …Open ignores header words 14 and 16 and decides how each reference is held
+* `5e.20` in 1.00: …Excel 1.00 accepts a cell or two cells joined by `:`
+* `5e.1f`, `5e.21`, `5e.1e`, `5e.1d` in 1.00: …Multiplan's ranges written as one cell with `:` and digits
+* `34.0f`, `34.11`, `34.12` in 1.00: …which the SERIES formula shows as an array constant (`{1,2,3}`)
 * `37.35` in 1.00: …the first series' values format, which the value axis's labels take
 
 **Appendix B. Workspace files**

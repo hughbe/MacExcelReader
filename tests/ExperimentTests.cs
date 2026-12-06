@@ -673,6 +673,31 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(16)]
+    [InlineData(28)]
+    public void ChartSeries_ExcelOpensAMicrosoftChartFilesReferencesByTheirText(int version)
+    {
+        // Library charts of each version, their series marked as Multiplan links with no categories reference, opened
+        // and saved by Excel 1.00 (`Chart Version` samples). For a version without bit 3, other than 2 and 3, Excel took
+        // the empty reference as the chart's own data and the values' R1C1 text as a formula, and saved those kinds;
+        // otherwise it kept the stored ones (spec §16.9).
+        var saved = ChartDocument.Load(SampleFile($"Excel 1.00/Chart Version {version:00}")).Series[0];
+        var built = ChartSeries.Create("S", [1, 2, 3, 4], "Data", "R1C1:R1C4");
+        built.MultiplanLink = true;
+        var opened = new ChartDocument { Version = (ushort)version }.OpenedVersion;
+        Assert.Equal((saved.CategoriesHeldAs, saved.ValuesHeldAs), (built.GetCategoriesHeldAs(opened), built.GetValuesHeldAs(opened)));
+        Assert.Equal("Data", built.GetSourceDocument(opened));
+    }
+
+    [Theory]
     [InlineData("1.00", ChartTextBackground.Automatic)]
     [InlineData("1.03", ChartTextBackground.Automatic)]
     [InlineData("1.04", ChartTextBackground.Automatic)]

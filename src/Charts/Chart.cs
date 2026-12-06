@@ -489,7 +489,7 @@ public sealed class Chart
 
     // A new chart's record in a release (`Chart Commands` in each release). Excel 1.03 gives a new font the default font
     // it reads from its resources, Geneva 10, where 1.00 sets Geneva 9 (docs/Display.md): the tick labels', the legend's
-    // and the two label templates' saved sizes. Excel 1.5 also sets bytes whose meaning is (unknown) (spec §16.5).
+    // and the two label templates' saved sizes. Excel 1.5 also sets its colours and a few bytes of its own (below).
     private static byte[] NewRecordFor(ExcelVersion version)
     {
         var chart = new Chart(Convert.FromHexString(NewRecord));

@@ -491,10 +491,11 @@ public sealed class ChartDocument
     public ChartFont GetLabelFont(ChartAxis axis) => axis.GetFont(OpenedVersion);
 
     /// <summary>
-    /// Gets the version Excel 1.00 to 1.06 read the chart as: 2 and 3 are taken as 12 (spec §16.2), whose bit 2 says
-    /// the real fonts are hidden in the records.
+    /// Gets the version Excel reads the chart as: Excel 1.00 to 1.06 take 2 and 3 as 12, and Excel 1.5, the only
+    /// release that opens version 1, takes 1 as 12 (spec §16.2). Bit 2 says the real fonts are hidden in the records,
+    /// and bit 3 that the file is from Excel rather than Microsoft Chart.
     /// </summary>
-    public int OpenedVersion => Version is 2 or 3 ? CurrentVersion : Version;
+    public int OpenedVersion => Version is 1 or 2 or 3 ? CurrentVersion : Version;
 
     /// <summary>
     /// Gets or sets the worksheet the series come from, if it is known. A series' number format of 19 or more is one of

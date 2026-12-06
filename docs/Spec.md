@@ -2408,10 +2408,24 @@ The **Multiplan link** is Microsoft Chart's mark for a series linked to a Multip
 whether the string is exactly `1B 06`, and writes `1B 06` for a series that has a source document and the mark,
 and an empty string otherwise. New marks a series when its source document was opened from a SYLK or Multiplan
 file, and drawing the chart drops the mark when the source document is open and was opened from anything else, an
-Excel file, text or WKS among them. Open keeps the mark. In a Microsoft Chart file (version bit 3 clear) Open
-reads the source document only for a series with the mark, holding each reference as formula text when it reads
-as a reference (`R1C1` style) and as literal text otherwise. Every series of the charts Excel made itself in the samples is unmarked; the
-`Draw` charts, which the library built before it stopped writing the mark, have it.
+Excel file, text or WKS among them. Open keeps the mark. Every series of the charts Excel made itself in the
+samples is unmarked; the `Draw` charts, which the library built before it stopped writing the mark, have it.
+
+In a **Microsoft Chart file** (version bit 3 clear) Open ignores header words 14 and 16 and decides how each
+reference is held from the mark and the text:
+
+| Series | Source document | Reference | Held as (bits 15–14) |
+|---|---|---|---:|
+| Unmarked | None | Either | 1, the chart's own data |
+| Marked | Read | Empty | 1 |
+| Marked | Read | A cell or range in R1C1 form | 3, formula |
+| Marked | Read | Anything else | 2, literal text |
+
+A cell is `R`, digits, `C`, digits, `R` and `C` in either case. Excel 1.00 accepts a cell or two cells joined by
+`:` (`R1C1:R1C4`), and Multiplan's ranges written as one cell with `:` and digits after the row, the column or
+both (`R1:3C2`, `R2C1:3`, `R1:2C3:4`); no spaces.
+Excel 1.00–1.06 open versions 2 and 3 as version 12, and Excel 1.5 opens version 1 as Excel 1.5's own, so this
+applies to versions 0 and 4–7 only (`Chart Version`).
 
 **Series header** (98 bytes). Open uses only the fields marked †; the rest are constants Excel writes for
 Microsoft Chart.
@@ -2453,8 +2467,17 @@ Series words 14 and 16:
 
 | Bits | Meaning |
 |-----:|---------|
-| 15–14 | How the reference is held: 0 none (word 14 of a series New makes with no categories, the whole word 0), 2 literal text, 3 formula |
+| 15–14 | How the reference is held (below) |
 | 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ, which labels each point in its own cell's format ([Display](Display.md)). |
+
+How the reference is held:
+
+| Value | Meaning |
+|---:|---|
+| 0 | None: word 14 of a series New makes with no categories, the whole word 0 |
+| 1 | The chart's own data, which the SERIES formula shows as an array constant (`{1,2,3}`): what Open gives a Microsoft Chart series with no document (above) |
+| 2 | Literal text |
+| 3 | Formula |
 
 Series type:
 

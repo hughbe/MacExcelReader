@@ -228,7 +228,7 @@ internal sealed class WksWriter
         cells.GetWords(row, column, out _, out ushort word1, out ushort word2);
         byte format = FormatByte(CellWords.NumberFormat(word1), CellWords.Has(word2, CellWords.LockedBit));
         var type = CellWords.Type(word1);
-        var cell = type is ExcelCellType.Empty or ExcelCellType.Unknown7 ? null : cells.Find(row, column);
+        var cell = type is ExcelCellType.Empty or ExcelCellType.NotUsed ? null : cells.Find(row, column);
         if (cell is null)
         {
             // A cell with only a format is written when its format is not the sheet's.

@@ -717,7 +717,10 @@ colour and background in its `ChartFontDescriptor`: `AutomaticColor` (black), `C
 (`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are copies of the
 two built-in text objects data labels are made from; set one back to change the chart. A series' `MultiplanLink` is
 Microsoft Chart's mark for a series linked to a Multiplan document, which Excel writes only for a source document
-opened from a SYLK or Multiplan file; `ChartSeries.Create` leaves it clear.
+opened from a SYLK or Multiplan file; `ChartSeries.Create` leaves it clear. Excel opens a Microsoft Chart file's
+references from that mark and their text rather than the stored kinds: `GetSourceDocument`, `GetCategoriesHeldAs`
+and `GetValuesHeldAs` take `OpenedVersion` and give the document and `ChartReferenceKind` Excel uses, `ChartData`
+for a series that shows its own data as an array constant.
 
 A chart file stores a copy of the plotted data, so the values are available without the worksheet. Numbers
 in chart files use Microsoft's 8-byte decimal format; `MicrosoftDecimal` converts them. `CategoryCount`,

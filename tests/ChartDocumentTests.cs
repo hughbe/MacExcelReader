@@ -466,4 +466,31 @@ public class ChartDocumentTests
         library.MainChart.ValueAxis.SavedFontSize = 10;
         Assert.Equal(new ChartFont(4, 10, false, false), library.GetLabelFont(library.MainChart.ValueAxis));
     }
+
+    [Theory]
+    [InlineData("R1C1", ChartReferenceKind.Formula)]
+    [InlineData("r2c3:R4c5", ChartReferenceKind.Formula)]
+    [InlineData("R1:3C2", ChartReferenceKind.Formula)]
+    [InlineData("R2C1:3", ChartReferenceKind.Formula)]
+    [InlineData("R1:2C3:4", ChartReferenceKind.Formula)]
+    [InlineData("", ChartReferenceKind.ChartData)]
+    [InlineData("R1C1 ", ChartReferenceKind.Text)]
+    [InlineData("R1C1:", ChartReferenceKind.Text)]
+    [InlineData("A1", ChartReferenceKind.Text)]
+    [InlineData("RC1", ChartReferenceKind.Text)]
+    [InlineData("R1C1:R2", ChartReferenceKind.Text)]
+    [InlineData("Sales", ChartReferenceKind.Text)]
+    public void ChartSeries_AMicrosoftChartFileHoldsAMarkedReferenceByItsText(string reference, ChartReferenceKind kind)
+    {
+        // In a Microsoft Chart file a marked series' reference is a formula when it reads as R1C1 cells or Multiplan's
+        // ranges, the chart's own data when empty and literal text otherwise; an unmarked series has no document and
+        // holds both as the chart's own data (spec §16.9).
+        const int microsoftChart = 4;
+        var series = ChartSeries.Create("S", [1, 2, 3], "Data", "R9C9", reference);
+        Assert.Equal((ChartReferenceKind.ChartData, ChartReferenceKind.ChartData, string.Empty), (series.GetCategoriesHeldAs(microsoftChart), series.GetValuesHeldAs(microsoftChart), series.GetSourceDocument(microsoftChart)));
+
+        series.MultiplanLink = true;
+        Assert.Equal((kind, ChartReferenceKind.Formula, "Data"), (series.GetCategoriesHeldAs(microsoftChart), series.GetValuesHeldAs(microsoftChart), series.GetSourceDocument(microsoftChart)));
+        Assert.Equal((series.CategoriesHeldAs, series.ValuesHeldAs), (series.GetCategoriesHeldAs(ChartDocument.CurrentVersion), series.GetValuesHeldAs(ChartDocument.CurrentVersion)));
+    }
 }

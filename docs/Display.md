@@ -253,7 +253,8 @@ and matched pixel for pixel by `ExcelRenderer`; docs/Testing.md).
 a row of one row height across the top. Excel sets the strip's width from the standard font and the digits of
 the last row number showing, at least three, each time the window scrolls (`18.00` in 1.00), and saves it: 29 pixels
 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and in Geneva 10 37 with rows past 999 showing
-and 45 past 9999 (`Window Commands`): the digits' width and 5 pixels more **(inferred)**. Each column letter and row number is in the standard font, bold, centred in
+and 45 past 9999 (`Window Commands`): the bold digit's width for each digit, and 5 pixels more, a pixel and two
+margins of two (`17.16` in 1.00). Each column letter and row number is in the standard font, bold, centred in
 its heading less the line at its right or bottom edge, but never starting left of the heading: in a column
 narrower than its letter, the letter starts at the column's left edge. The headings' lines are solid: one along the strip's right
 edge, one under the heading row, and one at each column's right edge and each row's bottom edge.
