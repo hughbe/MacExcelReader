@@ -5380,6 +5380,58 @@ public class ExperimentTests
             System.Text.Encoding.Latin1.GetString(buffer.WrittenSpan).Split('\r'));
     }
 
+    [Theory]
+    [InlineData("Text Formulas 1.5", false)]
+    [InlineData("Text Formulas R1C1 1.5", true)]
+    public void ExportText_WithFormulasShown_IsWhatExcel15Saved(string export, bool r1c1)
+    {
+        // Excel 1.5 ran the same on Save As Source: as 1.00 wrote, but for E1's 1/2/84, a constant in a date format, which
+        // is its date where 1.00 writes 29221. Its exports of Array Formulas and Tables are 1.00's byte for byte.
+        var document = Load("Excel 1.00/File Commands/Save As Source");
+        document.Windows[0].DisplayFormulas = true;
+        if (r1c1)
+        {
+            document.State.ReferenceStyle = ExcelReferenceStyle.R1C1;
+        }
+
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        document.ExportText(buffer, ExcelVersion.Excel150);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export)), buffer.WrittenSpan.ToArray());
+        foreach (var (sample, other) in new[] { ("Array Formulas", "Text Arrays"), ("Tables", "Text Tables") })
+        {
+            var shown = Load($"Excel 1.00/{sample}");
+            shown.Windows[0].DisplayFormulas = true;
+            if (r1c1)
+            {
+                shown.State.ReferenceStyle = ExcelReferenceStyle.R1C1;
+            }
+
+            var text = new System.Buffers.ArrayBufferWriter<byte>();
+            shown.ExportText(text, ExcelVersion.Excel150);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", other + (r1c1 ? " R1C1" : string.Empty))), text.WrittenSpan.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100, "Excel 1.00/Text Constants", "Text Constants")]
+    [InlineData(ExcelVersion.Excel150, "Excel 1.5/Text Constants", "Text Constants 1.5")]
+    public void ExportText_OfDateConstantsWithFormulasShown_IsWhatExcelSaved(ExcelVersion version, string sample, string export)
+    {
+        // Excel 1.00 and 1.5 entered numbers in date, time and other formats (tests/Data/text-constants.txt) and saved the
+        // sheet, then saved it as text after DISPLAY(TRUE). 1.00 writes every number in General; 1.5 writes one in a date
+        // or time format as its date and time (1/2/1984  1:30:00 PM, -1/6/1904, 12:00:00 AM for 0.999999), and one past
+        // the dates it shows in General (3000000, 1E+20).
+        var input = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Text Constants Input")));
+        var runner = RunCommandsGivingWhatExcelGave("text-constants.txt", version, input);
+        var excel = Load(sample);
+        AssertSameCells(excel, runner.ActiveDocument!);
+
+        excel.Windows[0].DisplayFormulas = true;
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        excel.ExportText(buffer, version);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export)), buffer.WrittenSpan.ToArray());
+    }
+
     [Fact]
     public void FileCommands_ReopenCancelAndCloseUnsavedAsExcelDid()
     {

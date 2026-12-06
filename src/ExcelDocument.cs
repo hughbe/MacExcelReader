@@ -669,7 +669,7 @@ public sealed class ExcelDocument
     /// Writes the document as text, byte for byte as Excel 1.00's Save As does with the Text type (docs/Text.md): every
     /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed (as
     /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument?)"/> gives it), or, when the front window shows
-    /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView"/>), in quotes with its quotes
+    /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView(ExcelCellRef, ExcelDocument, ExcelVersion)"/>), in quotes with its quotes
     /// doubled when it holds a quote or a comma, the cells of a row separated by tabs and the rows by carriage returns
     /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
     /// </summary>

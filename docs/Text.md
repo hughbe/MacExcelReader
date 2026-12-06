@@ -27,6 +27,12 @@ counted from the array's first cell; every cell of a table shows `=TABLE(,X1)`, 
 signs, or `R1C24` in R1C1 style (`Text Formulas`, `Text Arrays`, `Text Tables` and their `R1C1` versions in
 `tests/Data/Excel Exports`, saved after `DISPLAY(TRUE)` and `A1.R1C1(FALSE)`).
 
+Excel 1.5 writes the same, but with formulas shown a number in a date or time format is its date and time, as 1.5
+shows it there (docs/Display.md, "Formulas shown"): `1/2/1984` for `1/2/84`, `1/2/1984  1:30:00 PM`, `12:00:30 PM`,
+`-1/6/1904` for −5, and a number past the dates it shows in General (`Text Formulas 1.5` and its `R1C1` version;
+`Text Constants` and `Text Constants 1.5`, the constants entered by `tests/Data/text-constants.txt`). Its exports of
+`Array Formulas` and `Tables` are 1.00's byte for byte. `ExportText(output, ExcelVersion.Excel150)` follows it.
+
 **Quotes.** A cell whose text holds a double quote or a comma is written between double quotes, each quote inside
 doubled: `a,b` is `"a,b"`, `say "hi"` is `"say ""hi"""`, `=TABLE(,X1)` is `"=TABLE(,X1)"`. No cell's text is
 longer than 255 characters, so neither is any part of a line.

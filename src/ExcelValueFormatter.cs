@@ -488,8 +488,9 @@ public static class ExcelValueFormatter
 
     /// <summary>
     /// Gets what a cell shows when its window shows formulas (docs/Display.md, "Formulas shown"), and what the text
-    /// export then writes for it: a formula's text, as <see cref="ExcelFormula.ToDisplayText"/> gives it, a number in
-    /// General, and text, TRUE, FALSE and errors as they are. An empty cell shows nothing.
+    /// export then writes for it: a formula's text, as
+    /// <see cref="ExcelFormula.ToDisplayText(ExcelDocument, ExcelCellAddress, ExcelReferenceStyle)"/> gives it, a
+    /// number in General, and text, TRUE, FALSE and errors as they are. An empty cell shows nothing.
     /// </summary>
     public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document)
         => FormatFormulaView(cell, document, ExcelVersion.Excel100);
