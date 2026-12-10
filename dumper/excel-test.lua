@@ -3,6 +3,7 @@
 --   volume       the test disk's volume name
 --   finder       where the Finder shows Excel's icon, to open it from there: { window, h, v } (the 64K ROM's Mac)
 --   drive        the test disk's drive: 2, or 1 where it is also the startup disk (the 64K ROM's 400K disks)
+--   colour       true on the Mac II, whose screen is the video card's, at the depth its PRAM sets
 --   driver       Driver's file name
 --   timeout      seconds of emulated time before giving up
 --   auto_open    true when Excel runs Driver by itself as it opens it (Excel 1.5's Auto_Open)
@@ -30,6 +31,7 @@ local SysEvtMask, SysEvtBuf, EventQueue, SysEvtCnt = 0x144, 0x146, 0x14A, 0x154
 local Ticks, SFSaveDisk, VCBQHdr, ScrnBase, Mouse = 0x16A, 0x214, 0x356, 0x824, 0x830
 local CurApName, WindowList, DAStrings = 0x910, 0x9D6, 0xAA0
 local MTemp, RawMouse, CrsrNew, MBState = 0x828, 0x82C, 0x8CE, 0x172
+local MainDevice = 0x8A4
 
 -- TTY printing (`run --tty`): Excel writes to the serial port itself, with CTS handshaking, and the Mac's serial
 -- driver sends nothing until an interrupt reports CTS changing. MAME's patch box on each port holds CTS deasserted
@@ -90,6 +92,39 @@ local function handle_string(h)
   h = h & 0xFFFFFF
   if h == 0 or r32(h) & 0xFFFFFF == 0 then return "" end
   return pstring(r32(h) & 0xFFFFFF)
+end
+
+-- A window's port's origin: the top and left of its bitmap's bounds, in a colour port (portVersion's top two bits
+-- set) those of its pixel map.
+local function origin(w)
+  if r16(w + 6) & 0xC000 == 0xC000 then
+    local pm = r32(r32(w + 2) & 0xFFFFFF) & 0xFFFFFF
+    return s16(pm + 6), s16(pm + 8)
+  end
+  return s16(w + 8), s16(w + 10)
+end
+
+-- The screen: its first byte, bytes per row, size and bits per pixel. The Mac Plus's is 512 × 342 at ScrnBase; the
+-- Mac II's is the main device's pixel map, on the video card. In 24-bit mode the card in slot s is at $s00000, which
+-- the Mac II maps to $Fs000000.
+local function physical(a)
+  a = a & 0xFFFFFF
+  if a >= 0x900000 and a < 0xF00000 then return 0xF0000000 | ((a >> 20) << 24) | (a & 0xFFFFF) end
+  return a
+end
+local function screen()
+  if not CONFIG.colour then return { base = r32(ScrnBase) & 0xFFFFFF, row = 64, width = 512, height = 342, depth = 1 } end
+  local device = r32(r32(MainDevice) & 0xFFFFFF) & 0xFFFFFF
+  local pm = r32(r32(device + 22) & 0xFFFFFF) & 0xFFFFFF
+  return { base = physical(r32(pm)), row = r16(pm + 4) & 0x3FFF, width = s16(pm + 12) - s16(pm + 8),
+    height = s16(pm + 10) - s16(pm + 6), depth = r16(pm + 32), table = r32(r32(pm + 42) & 0xFFFFFF) & 0xFFFFFF }
+end
+-- Whether the screen's pixel at (x, y) is black: all its bits set, the last colour of the standard tables.
+local function black(s, x, y)
+  local bit = x * s.depth
+  local byte = r8(s.base + y * s.row + (bit >> 3))
+  local all = (1 << s.depth) - 1
+  return (byte >> (8 - s.depth - (bit & 7))) & all == all
 end
 
 -- The front visible window that is a dialog (kind 2) or has a title: its kind, title, and record address. Excel's
@@ -278,8 +313,9 @@ local function click_item(w, item)
     local length = r8(p + 13)
     p = p + 14 + length + (length % 2)
   end
-  local v = (s16(p + 4) + s16(p + 8)) // 2 - s16(w + 8)
-  local h = (s16(p + 6) + s16(p + 10)) // 2 - s16(w + 10)
+  local top, left = origin(w)
+  local v = (s16(p + 4) + s16(p + 8)) // 2 - top
+  local h = (s16(p + 6) + s16(p + 10)) // 2 - left
   local where = ((v & 0xFFFF) << 16) | (h & 0xFFFF)
   pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
   pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
@@ -324,19 +360,36 @@ end
 -- x 99–113 and the enter box at x 117–131, y 21–35 on the screen. The enter box is looked at, clear of the pointer
 -- after a click on the cancel box.
 local function editing()
-  local base, black = r32(ScrnBase) & 0xFFFFFF, 0
+  local s, count = screen(), 0
   for y = 21, 35 do
     for x = 117, 131 do
-      if r8(base + y * 64 + (x >> 3)) & (0x80 >> (x & 7)) ~= 0 then black = black + 1 end
+      if black(s, x, y) then count = count + 1 end
     end
   end
-  return black > 20
+  return count > 20
 end
 
+-- The screen as "SCRN", its width, height and bits per pixel (16 bits each), its rows packed, and on a screen of more
+-- than 1 bit its colour table: each colour's red, green and blue, 8 bits each.
 local function save_screen(path)
-  local base = r32(ScrnBase) & 0xFFFFFF
-  local t = {}
-  for i = 0, 512 * 342 / 8 - 1 do t[#t + 1] = string.char(r8(base + i)) end
+  local s = screen()
+  local t = { "SCRN", string.pack(">I2I2I2", s.width, s.height, s.depth) }
+  local bytes = (s.width * s.depth + 7) // 8
+  for y = 0, s.height - 1 do
+    local row = s.base + y * s.row
+    for i = 0, bytes - 1 do t[#t + 1] = string.char(r8(row + i)) end
+  end
+  if s.depth > 1 then
+    local colours = {}
+    for i = 0, (1 << s.depth) - 1 do colours[i] = "\0\0\0" end
+    for i = 0, math.min(s16(s.table + 6), 255) do
+      local e = s.table + 8 + 8 * i
+      -- A device's table (ctFlags' top bit set) lists the colours in order; another gives each its index.
+      local index = r16(s.table + 4) & 0x8000 ~= 0 and i or r16(e)
+      if index < (1 << s.depth) then colours[index] = string.char(r8(e + 2), r8(e + 4), r8(e + 6)) end
+    end
+    for i = 0, (1 << s.depth) - 1 do t[#t + 1] = colours[i] end
+  end
   local f = io.open(path, "wb")
   f:write(table.concat(t))
   f:close()
@@ -361,8 +414,11 @@ end
 -- Print Preview's shrunk page, needs.
 local function settle()
   local function sum()
-    local base, total = r32(ScrnBase) & 0xFFFFFF, 0
-    for i = 0, 512 * 342 / 8 - 1, 4 do total = (total * 31 + r32(base + i)) & 0xFFFFFFFF end
+    local s, total = screen(), 0
+    for y = 0, s.height - 1 do
+      local row = s.base + y * s.row
+      for i = 0, (s.width * s.depth + 7) // 8 - 4, 4 do total = (total * 31 + r32(row + i)) & 0xFFFFFFFF end
+    end
     return total
   end
   local stop, last = now() + 30, sum()
@@ -392,8 +448,9 @@ local function click_control(w, title)
   while c ~= 0 do
     local p = r32(c) & 0xFFFFFF
     if pstring(p + 40) == title then
-      local v = (s16(p + 8) + s16(p + 12)) // 2 - s16(w + 8)
-      local h = (s16(p + 10) + s16(p + 14)) // 2 - s16(w + 10)
+      local top, left = origin(w)
+      local v = (s16(p + 8) + s16(p + 12)) // 2 - top
+      local h = (s16(p + 10) + s16(p + 14)) // 2 - left
       local where = ((v & 0xFFFF) << 16) | (h & 0xFFFF)
       pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
       pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
@@ -421,8 +478,9 @@ local function wait_for_alert(text, seconds)
       -- A click in the window first, such as on Print Preview's page to see it full size.
       local click_where = nil
       if next_modal.x then
-        local where = (((s16(m.address + 16) - s16(m.address + 8) + next_modal.y) & 0xFFFF) << 16)
-          | ((s16(m.address + 18) - s16(m.address + 10) + next_modal.x) & 0xFFFF)
+        local top, left = origin(m.address)
+        local where = (((s16(m.address + 16) - top + next_modal.y) & 0xFFFF) << 16)
+          | ((s16(m.address + 18) - left + next_modal.x) & 0xFFFF)
         pending[#pending + 1] = { what = 1, message = 0, modifiers = 0, where = where, button = 0 }
         pending[#pending + 1] = { what = 2, message = 0, modifiers = 0, where = where, button = 0x80 }
         click_where = where
@@ -546,8 +604,9 @@ end
 -- screen is its port rectangle less the port's bitmap bounds.
 capture = function(i, title, address)
   local a = address or front().address
-  local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
-  local bottom, right = s16(a + 20) - s16(a + 8), s16(a + 22) - s16(a + 10)
+  local y0, x0 = origin(a)
+  local top, left = s16(a + 16) - y0, s16(a + 18) - x0
+  local bottom, right = s16(a + 20) - y0, s16(a + 22) - x0
   save_screen("capture" .. i .. ".bin")
   if CONFIG.memory then
     local t = {}
@@ -652,12 +711,15 @@ local function run()
   -- Each drag: its window to the front, the pointer at the first point, MAME's mouse button held (the ROM reads
   -- the button each tick, so a queued mouse-down alone would be released at once), the pointer moved a few pixels
   -- at a time to the second and the button released there, then the file saved in place (Command-S).
-  local button = manager.machine.ioport.ports[":MOUSE0"].fields["Mouse Button"]
+  -- The Mac Plus's mouse button: the Mac II's mouse is on ADB, which the run does not drive.
+  local mouse = manager.machine.ioport.ports[":MOUSE0"]
+  local button = mouse and mouse.fields["Mouse Button"]
   for i, d in ipairs(CONFIG.drags) do
     if bring(d.window) then
       wait(2)
       local a = front().address
-      local top, left = s16(a + 16) - s16(a + 8), s16(a + 18) - s16(a + 10)
+      local y0, x0 = origin(a)
+      local top, left = s16(a + 16) - y0, s16(a + 18) - x0
       point(left + d.x1, top + d.y1)
       wait(0.5)
       button:set_value(1)
@@ -706,8 +768,9 @@ local function run()
   -- Eject the test disk, which flushes it, so the image holds every file Excel wrote. On the Mac Plus, Command-Shift-2:
   -- GetNextEvent takes Command-Shift with a character code below 10 as the number of an FKEY (in the ROM's
   -- GetNextEvent, after SystemEvent); FKEY 2 ejects drive 2. The 64K ROM has no FKEYs, and there the test disk is the
-  -- startup disk in drive 1: the Open dialog's Eject button ejects it, as the volume the dialog shows.
-  if CONFIG.drive == 2 then
+  -- startup disk in drive 1: the Open dialog's Eject button ejects it, as the volume the dialog shows. On the Mac II,
+  -- where Command-Shift-2 leaves MAME's second drive's disk in place, so does the Eject button.
+  if CONFIG.drive == 2 and not CONFIG.colour then
     key("2", CMD | SHIFT, "\002")
   else
     mem:write_u16(SFSaveDisk, (-test.vrefnum) & 0xFFFF)
@@ -731,8 +794,12 @@ local finished = false
 emu.register_periodic(function()
   if finished then return end
   if #pending > 0 and interrupts_enabled() then
-    -- A mouse event also sets the button's state, which Button and StillDown read.
+    -- A mouse event also sets the button's state, which Button and StillDown read. On the Mac II the pointer goes to
+    -- the event's point too: there a click on a control misses unless the pointer is on it (TrackControl follows the
+    -- pointer; the Mac Plus's settles from the event's point when the mouse-up is already queued) (inferred).
     if pending[1].button ~= nil then mem:write_u8(MBState, pending[1].button) end
+    local where = pending[1].where
+    if CONFIG.colour and pending[1].button ~= nil and where then point(where & 0xFFFF, (where >> 16) & 0xFFFF) end
     if enqueue(pending[1].what, pending[1].message, pending[1].modifiers, pending[1].where) then
       table.remove(pending, 1)
     end

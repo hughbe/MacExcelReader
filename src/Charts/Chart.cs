@@ -755,23 +755,23 @@ public sealed class ChartAreaFormat
     public bool AutomaticArea { get => (GetWord(6) & 0x1000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x1000 : GetWord(6) & ~0x1000)); }
 
     /// <summary>
-    /// Gets or sets Excel 1.5's foreground colour for the area, the colour of a pattern's set pixels (bits 7–4 of byte
-    /// 4): <see cref="ExcelColor.White"/> in a new format. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
+    /// Gets or sets Excel 1.5's foreground colour for the area, the colour of a pattern's set pixels (bits 3–0 of byte
+    /// 4): <see cref="ExcelColor.Black"/> in a new format. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
     /// </summary>
     public ExcelColor ForegroundColor
     {
-        get => (ExcelColor)(_data[_offset + 4] >> 4);
-        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0x0F) | (((int)value & 0xF) << 4));
+        get => (ExcelColor)(_data[_offset + 4] & 0x0F);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0xF0) | ((int)value & 0xF));
     }
 
     /// <summary>
-    /// Gets or sets Excel 1.5's background colour for the area, the colour of a pattern's clear pixels (bits 3–0 of
-    /// byte 4): <see cref="ExcelColor.Black"/> in a new format.
+    /// Gets or sets Excel 1.5's background colour for the area, the colour of a pattern's clear pixels (bits 7–4 of
+    /// byte 4): <see cref="ExcelColor.White"/> in a new format.
     /// </summary>
     public ExcelColor BackgroundColor
     {
-        get => (ExcelColor)(_data[_offset + 4] & 0x0F);
-        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0xF0) | ((int)value & 0xF));
+        get => (ExcelColor)(_data[_offset + 4] >> 4);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0x0F) | (((int)value & 0xF) << 4));
     }
 
     // 37.00: the whole format, as Excel gives an overlay the main chart's area.

@@ -717,7 +717,7 @@ public class ExperimentTests
     public void ChartAreaFormat_Excel15DrawsEveryChartAreaWithoutAutomaticArea(string path)
     {
         // Excel 1.5 draws each main chart's chart area before it saves it, clearing the automatic-area bit of an area
-        // with no background pattern or with its two colours the same and giving it foreground colour 1 (spec §16.4).
+        // with no background pattern or with its two colours the same and giving it background colour 1 (spec §16.4).
         var area = ChartDocument.Load(SampleFile(path)).MainChart.ChartArea;
         if (!path.StartsWith("Excel 1.5/", StringComparison.Ordinal)
             || (area.BackgroundPattern != ChartPattern.None && area.ForegroundColor != area.BackgroundColor))
@@ -726,7 +726,7 @@ public class ExperimentTests
         }
 
         Assert.False(area.AutomaticArea);
-        Assert.Equal(ExcelColor.White, area.ForegroundColor);
+        Assert.Equal(ExcelColor.White, area.BackgroundColor);
     }
 
     [Theory]
@@ -2218,6 +2218,131 @@ public class ExperimentTests
 
         Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    // Excel 1.5's chart windows on the Mac II's 256-colour screen (tests/Data/Screens/charts-colour.txt), each with a
+    // data label's erased rectangle, which the renderer, drawing one bit, cannot draw (docs/Display.md).
+    public static TheoryData<string> ChartScreensColour() => new(File.ReadLines(ChartScreenIndexColour).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ChartScreenIndexColour => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-colour.txt");
+
+    // Excel 1.5's colours as the Mac II's standard 256-colour table shows them (no capture has magenta).
+    private static readonly Dictionary<ExcelColor, int> ScreenColours = new()
+    {
+        [ExcelColor.Black] = 0x000000, [ExcelColor.White] = 0xFFFFFF, [ExcelColor.Red] = 0xDD0000, [ExcelColor.Green] = 0x008800,
+        [ExcelColor.Blue] = 0x0000DD, [ExcelColor.Yellow] = 0xFFFF00, [ExcelColor.Cyan] = 0x0099FF,
+    };
+
+    [Theory]
+    [MemberData(nameof(ChartScreensColour))]
+    public void ChartTextColours_MatchExcel15sColourScreen(string name)
+    {
+        // Each label's line erases its rectangle in the background colour ChartTextColours gives, or, where it does
+        // not erase, leaves the area's pattern showing round the text (docs/Display.md).
+        var fields = File.ReadLines(ChartScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
+        var (left, top, right, bottom) = fields[2].Split(' ').Select(int.Parse).ToArray() is [var l, var t, var r, var b] ? (l, t, r, b) : default;
+        var chart = ChartDocument.Load(SamplePath(name)).MainChart;
+        var colours = ChartTextColours.OnColourScreen(chart.PointLabelTemplate, chart, meetsPlotArea: true);
+        var screen = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        int text = 0, background = 0, others = 0;
+        for (int y = top; y < bottom; y++)
+        {
+            for (int x = left; x < right; x++)
+            {
+                int pixel = screen.Pixels[y * screen.Width + x];
+                if (pixel == ScreenColours[colours.Text])
+                {
+                    text++;
+                }
+                else if (pixel == ScreenColours[colours.Background])
+                {
+                    background++;
+                }
+                else
+                {
+                    others++;
+                }
+            }
+        }
+
+        Assert.True(text > 0, $"{name}: no pixel of the text's colour");
+        if (colours.Erases)
+        {
+            Assert.Equal(0, others);
+        }
+        else
+        {
+            Assert.True(others > 0, $"{name}: the rectangle is erased");
+        }
+    }
+
+    [Fact]
+    public void ChartAreaFormat_PatternSetPixelsAreTheForegroundColour()
+    {
+        // Excel 1.5 draws an area's set pixels in its foreground colour (bits 3–0 of byte 4) and its clear pixels in its
+        // background colour (bits 7–4): a solid yellow-on-red plot area is yellow, a 25% grey one mostly red (spec §16.4).
+        foreach (var (name, most) in (ReadOnlySpan<(string, ExcelColor)>)[("Draw Colour Plot Solid Most 1.5", ExcelColor.Yellow), ("Draw Colour Plot Black 1.5", ExcelColor.Red)])
+        {
+            var area = ChartDocument.Load(SamplePath(name)).MainChart.PlotArea;
+            Assert.Equal((ExcelColor.Yellow, ExcelColor.Red), (area.ForegroundColor, area.BackgroundColor));
+            var screen = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+            int count = 0;
+            for (int y = 50; y < 90; y++)
+            {
+                for (int x = 180; x < 196; x++)
+                {
+                    count += screen.Pixels[y * screen.Width + x] == ScreenColours[most] ? 1 : 0;
+                }
+            }
+
+            Assert.True(count > 40 * 16 / 2, $"{name}: {count} of 640 pixels are {most}");
+        }
+    }
+
+    // An 8-bit indexed-colour PNG, as excel-test run writes a colour screen: each pixel as 0xRRGGBB.
+    private static (int Width, int Height, int[] Pixels) ReadColourPng(byte[] png)
+    {
+        int position = 8, width = 0, height = 0;
+        byte[] palette = [];
+        var data = new MemoryStream();
+        while (position < png.Length)
+        {
+            int length = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(position));
+            var type = png.AsSpan(position + 4, 4);
+            var chunk = png.AsSpan(position + 8, length);
+            if (type.SequenceEqual("IHDR"u8))
+            {
+                (width, height) = (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(chunk), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(chunk[4..]));
+                Assert.Equal((8, 3), (chunk[8], chunk[9]));
+            }
+            else if (type.SequenceEqual("PLTE"u8))
+            {
+                palette = chunk.ToArray();
+            }
+            else if (type.SequenceEqual("IDAT"u8))
+            {
+                data.Write(chunk);
+            }
+
+            position += 12 + length;
+        }
+
+        data.Position = 0;
+        using var zlib = new System.IO.Compression.ZLibStream(data, System.IO.Compression.CompressionMode.Decompress);
+        var rows = new byte[(width + 1) * height];
+        zlib.ReadExactly(rows);
+        var pixels = new int[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            Assert.Equal(0, rows[y * (width + 1)]);
+            for (int x = 0; x < width; x++)
+            {
+                int index = 3 * rows[y * (width + 1) + 1 + x];
+                pixels[y * width + x] = palette[index] << 16 | palette[index + 1] << 8 | palette[index + 2];
+            }
+        }
+
+        return (width, height, pixels);
     }
 
     private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() => LoadSystemFonts(Rendering.MacRom.Rom128K));

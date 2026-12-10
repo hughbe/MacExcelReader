@@ -1,0 +1,8 @@
+# Excel 1.5's chart windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the chart it drew), window title, and the rectangle (left, top, right, bottom, in the window) a data label's line erases, the "2" over the first series' second column (docs/Display.md).
+Draw Colour Plot Black 1.5	Colour Plot Black saved	224 96 232 109
+Draw Colour Plot Most 1.5	Colour Plot Most saved	224 96 232 109
+Draw Colour Plot Other 1.5	Colour Plot Other saved	224 96 232 109
+Draw Colour Plot White Out 1.5	Colour Plot White Out saved	224 96 232 109
+Draw Colour Plot Solid Most 1.5	Colour Plot Solid Most saved	224 96 232 109
+Draw Colour Chart Other 1.5	Colour Chart Other saved	224 96 232 109
+Draw Colour No Area White 1.5	Colour No Area White saved	224 96 232 109

@@ -228,6 +228,7 @@ release is given.
 * `31.07`, `38.02`: …only value Excel 1.00 draws or lays out
 * `0f.07` in 1.00, `10.07` in 1.5: …Every release sets it in a new format, and 1.00 to 1.04 never change it
 * `60.26` in 1.5: …Patterns dialog shows the area as Automatic
+* `3a.01`, `31.08` in 1.5 (the area drawer): …Foreground colour, of its set pixels
 * `31.07` in 1.5: …with no background pattern or with its two colours the same
 * `0f.07` in 1.00: …Set when Excel makes a format; no release reads it (area bit 13)
 * `0f.08` in 1.00: …Set when Excel makes a format; no release reads it (line bit 11)
