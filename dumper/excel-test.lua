@@ -1,6 +1,8 @@
 -- MAME autoboot script for `dumper excel-test run` (docs/Testing.md). The dumper puts a CONFIG table in front:
 --   application  the startup application's name (Excel)
 --   volume       the test disk's volume name
+--   finder       where the Finder shows Excel's icon, to open it from there: { window, h, v } (the 64K ROM's Mac)
+--   drive        the test disk's drive: 2, or 1 where it is also the startup disk (the 64K ROM's 400K disks)
 --   driver       Driver's file name
 --   timeout      seconds of emulated time before giving up
 --   auto_open    true when Excel runs Driver by itself as it opens it (Excel 1.5's Auto_Open)
@@ -28,6 +30,52 @@ local SysEvtMask, SysEvtBuf, EventQueue, SysEvtCnt = 0x144, 0x146, 0x14A, 0x154
 local Ticks, SFSaveDisk, VCBQHdr, ScrnBase, Mouse = 0x16A, 0x214, 0x356, 0x824, 0x830
 local CurApName, WindowList, DAStrings = 0x910, 0x9D6, 0xAA0
 local MTemp, RawMouse, CrsrNew, MBState = 0x828, 0x82C, 0x8CE, 0x172
+
+-- TTY printing (`run --tty`): Excel writes to the serial port itself, with CTS handshaking, and the Mac's serial
+-- driver sends nothing until an interrupt reports CTS changing. MAME's patch box on each port holds CTS deasserted
+-- until Excel's driver enables CTS interrupts on that channel (WR15 bit 5), and raises it half a second later; every
+-- byte written to the SCC's data registers goes to tty-printer.bin (channel B) or tty-modem.bin (channel A).
+if CONFIG.tty then
+  local ports = {
+    [0xBFFFF8] = { name = "printer", data = 0xBFFFFC },
+    [0xBFFFFA] = { name = "modem", data = 0xBFFFFE },
+  }
+  local byData = {}
+  for control, port in pairs(ports) do
+    port.cts = manager.machine.ioport.ports[":" .. port.name .. ":patch:CONF3"].fields["CTS Source (V.24 106)"]
+    port.cts.user_value = 14
+    port.pointer = 0
+    port.out = io.open("tty-" .. port.name .. ".bin", "wb")
+    byData[port.data] = port
+  end
+
+  TTY_TAP = mem:install_write_tap(0xA00000, 0xBFFFFF, "tty", function(offset, data, mask)
+    local byte = data & 0xFF
+    local port = ports[offset]
+    if port then
+      if port.pointer == 0 then
+        -- WR0: the register the next write goes to, 8–15 with the Point High command.
+        port.pointer = (byte & 0x07) + ((byte & 0x38) == 0x08 and 8 or 0)
+      else
+        if port.pointer == 15 and byte & 0x20 ~= 0 and not port.raiseAt then
+          port.raiseAt = manager.machine.time.seconds + 0.5
+        end
+        port.pointer = 0
+      end
+    elseif byData[offset] then
+      byData[offset].out:write(string.char(byte))
+      byData[offset].out:flush()
+    end
+  end)
+  TTY_CTS = emu.add_machine_frame_notifier(function()
+    for _, port in pairs(ports) do
+      if port.raiseAt and manager.machine.time.seconds >= port.raiseAt then
+        port.cts.user_value = 13
+        port.raiseAt = math.huge
+      end
+    end
+  end)
+end
 
 local function r8(a) return mem:read_u8(a) end
 local function r16(a) return mem:read_u16(a) end
@@ -516,6 +564,18 @@ end
 
 local function run()
   say("booting")
+  -- On the 64K ROM's Mac the System starts the Finder, since Excel's disk is not yet mounted: Excel's icon is
+  -- opened with a double click (this Finder's Open has no Command key). The Finder (4.1) draws an icon 8 pixels right of
+  -- and 32 below its location from the top left of the window's content region (contRgn's bounding box, global).
+  if CONFIG.finder then
+    local f = CONFIG.finder
+    local w = wait_for("the Finder's window " .. f.window, 300, function() return window_titled(f.window) end)
+    wait(3)
+    local content = r32(r32(w.address + 118) & 0xFFFFFF) & 0xFFFFFF
+    point(s16(content + 4) + f.h + 8 + 16, s16(content + 2) + f.v + 32 + 16)
+    click()
+    click()
+  end
   wait_for(CONFIG.application .. " to start", 300, function()
     return pstring(CurApName) == CONFIG.application and front() ~= nil
   end)
@@ -643,10 +703,19 @@ local function run()
     end
   end
 
-  -- Eject the test disk (Command-Shift-2), which flushes it, so the image holds every file Excel wrote.
+  -- Eject the test disk, which flushes it, so the image holds every file Excel wrote. On the Mac Plus, Command-Shift-2:
   -- GetNextEvent takes Command-Shift with a character code below 10 as the number of an FKEY (in the ROM's
-  -- GetNextEvent, after SystemEvent); FKEY 2 ejects drive 2.
-  key("2", CMD | SHIFT, "\002")
+  -- GetNextEvent, after SystemEvent); FKEY 2 ejects drive 2. The 64K ROM has no FKEYs, and there the test disk is the
+  -- startup disk in drive 1: the Open dialog's Eject button ejects it, as the volume the dialog shows.
+  if CONFIG.drive == 2 then
+    key("2", CMD | SHIFT, "\002")
+  else
+    mem:write_u16(SFSaveDisk, (-test.vrefnum) & 0xFFFF)
+    key("o", CMD)
+    local open = wait_for("the Open dialog", 30, function() local w = front() return w and w.kind == 2 and w end)
+    wait(2)
+    click_control(open.address, "Eject")
+  end
   wait_for("the test disk to eject", 60, function()
     local v = volume(CONFIG.volume)
     return v == nil or v.drive == 0

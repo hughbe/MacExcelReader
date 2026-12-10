@@ -360,5 +360,17 @@ Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11,
 `PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` takes its eighth argument for the Print
 Gridlines box and also stores it, as the text `TRUE` or `FALSE`, as the printer message, the set-up string Excel
 sends a TTY printer (spec §14): `PAGE.SETUP(,,,,,,1,0)` turns gridlines off and saves the message `FALSE`. With the
-eighth argument left out the message stays as it was. The code that hands a macro's arguments to Page Setup's dialog
-items (`51.04`, `51.09` in 1.00) has not been read for the cause. The runner does the same.
+eighth argument left out the message stays as it was. With a TTY printer chosen the eighth argument is the printer
+message itself (`51.05` in 1.00, `TTY Setup`; docs/Calculation.md): with a Macintosh printer Excel takes the same
+argument for the gridlines and still stores its text as the message. The runner does the same.
+
+## A printer message's line or page ending swallows the next code (Excel 1.00 to 1.5)
+
+Seen in Excel 1.00, 1.03 and 1.5 under MAME, December 2026 (`TTY Setup`).
+
+In a TTY printer message, `&l` or `&p` makes the text after it the ending of each line or page, up to the next `&l`
+or `&p` (docs/Display.md, "Printing to a TTY printer"). Excel reads that text by calling the same procedure again,
+which stops at the next `&l` or `&p` and returns past it (`6d.05` in 1.00), so the second code is lost: the message
+`&lZ&p]` makes every line end with `Z` and sends `]`, leaving pages ending with a form feed. The digits after `\h`
+are read the same way, but the first is taken as its character less `0` before it is checked as a hex digit, so `\hb`
+sends `2` (50) rather than 11. The printer does the same.

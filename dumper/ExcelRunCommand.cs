@@ -32,7 +32,7 @@ sealed class RunSettings : CommandSettings
     public string? Program { get; init; }
 
     [CommandOption("--rom <FILE>")]
-    [Description("The Mac Plus ROM (128K; checksum 4D1F8172). Defaults to $MACEXCEL_ROM.")]
+    [Description("The Mac Plus ROM (128K; checksum 4D1F8172), or the 512K Mac's 64K ROM (28BA4E50) to run on that. Defaults to $MACEXCEL_ROM.")]
     public string? Rom { get; init; }
 
     [CommandOption("--capture <TITLE>")]
@@ -72,6 +72,10 @@ sealed class RunSettings : CommandSettings
     [CommandOption("--screen <FILE>")]
     [Description("Also save the whole screen as a PNG at the end.")]
     public string? Screen { get; init; }
+
+    [CommandOption("--tty <FILE>")]
+    [Description("Capture what Excel prints to a TTY printer (PRINTER.SETUP(2,…)): the bytes sent out of the printer port go to FILE, and those out of the modem port to FILE.modem when there are any.")]
+    public string? Tty { get; init; }
 
     [CommandOption("--timeout <SECONDS>")]
     [Description("Give up after this many seconds of emulated time (default 3600). MAME runs the Mac Plus about 30 times faster than real time.")]
@@ -134,17 +138,29 @@ sealed class RunCommand : Command<RunSettings>
         bool keep = settings.Work is not null;
         try
         {
-            string application = WriteBootDisk(system, program, Path.Combine(work, "boot.img"));
-            WriteRoms(rom, Path.Combine(work, "roms", "macplus"));
+            var model = WriteRoms(rom, Path.Combine(work, "roms"));
             string disk = Path.Combine(work, "test.img");
             File.Copy(settings.Disk, disk, overwrite: true);
+            // The 64K ROM reads only 400K disks, too small for Excel and a System: the test files go on the startup
+            // disk, with the System, and the Program disk goes in the second drive.
+            string second = disk;
+            var (application, icon) = model.DiskK == SingleSidedDisk
+                ? WriteSingleSidedDisks(system, program, testVolume, testFiles, Path.Combine(work, "boot.img"), second = Path.Combine(work, "program.img"))
+                : (WriteBootDisk(system, program, Path.Combine(work, "boot.img")), null);
             // Each file to type into is open in a window titled with the volume and its saved name.
             var typing = testFiles.FirstOrDefault(f => f.Name == ExcelTest.TypingName) is { } list
                 ? ExcelTest.ReadTable(list.Data, 3).Select(p => (File: p[0], Window: testVolume + ":" + ExcelTest.SavedName(p[0]), Cell: p[1], Text: p[2])).ToList()
                 : [];
-            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, captures, drags, typing, settings));
+            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, captures, drags, typing, settings));
 
-            int exit = RunMame(settings, work, disk);
+            int exit = RunMame(settings, work, second, model.Machine);
+            if (model.DiskK == SingleSidedDisk && File.Exists(Path.Combine(work, "boot.img")))
+            {
+                // Excel's saves, from the startup disk back onto a test disk of their own.
+                var startup = MfsImage.Read(File.ReadAllBytes(Path.Combine(work, "boot.img"))).Files;
+                File.WriteAllBytes(disk, MfsImage.Write(testVolume, [.. startup.Where(f => f.Creator != "MACS" && f.Type is not ("PRES" or "PRER" or "PRDR"))], SingleSidedDisk));
+            }
+
             string log = Path.Combine(work, "result.txt");
             var results = File.Exists(log) ? File.ReadAllLines(log) : [];
             foreach (string line in results)
@@ -155,6 +171,12 @@ sealed class RunCommand : Command<RunSettings>
             if (settings.Screen is { } screen && File.Exists(Path.Combine(work, "screen.bin")))
             {
                 File.WriteAllBytes(screen, ReadScreen(Path.Combine(work, "screen.bin"), null).ToPng());
+            }
+
+            if (settings.Tty is { } tty)
+            {
+                CopyTty(Path.Combine(work, "tty-printer.bin"), tty);
+                CopyTty(Path.Combine(work, "tty-modem.bin"), tty + ".modem");
             }
 
             if (!results.Contains("done"))
@@ -361,38 +383,105 @@ sealed class RunCommand : Command<RunSettings>
         return excel.File.Name;
     }
 
-    // MAME's macplus set: the ROM's even and odd bytes, and the keyboard's microcontroller, which the run does
-    // not need (the script posts key events itself) but MAME will not start without. Its stand-in runs nothing,
-    // and MAME warns that its checksum is wrong.
-    private static void WriteRoms(string rom, string folder)
+    // The 400K disks of a Mac with the 64K ROM. The startup disk is a new one named for the test disk, holding the
+    // System disk's System, Finder and printer drivers and the test disk's files. The Program disk, an MFS one (1.00),
+    // goes in the second drive as it is, since Excel's copy protection checks it. The System cannot start Excel on a
+    // disk not yet mounted, so it starts the Finder, and the script opens Excel's icon in the Program disk's window:
+    // returned with Excel's name.
+    private static (string Application, FinderIcon Icon) WriteSingleSidedDisks(string? systemImage, string program, string testVolume, List<MfsFile> testFiles, string bootPath, string programPath)
     {
-        byte[] bytes = File.ReadAllBytes(rom);
-        if (bytes.Length < 0x20000 || bytes[0] != 0x4D || bytes[1] != 0x1F || bytes[2] != 0x81 || bytes[3] != 0x72)
+        byte[] programBytes = File.ReadAllBytes(program);
+        if (HfsImage.IsHfs(programBytes) || systemImage is null)
         {
-            throw new InvalidOperationException($"{rom} is not the Mac Plus ROM (128K, checksum 4D1F8172).");
+            throw new InvalidOperationException("The 64K ROM runs Excel 1.00 only: pass its MFS Program disk and, with --system, its Data disk.");
         }
 
+        var (programVolume, programFiles) = MfsImage.Read(programBytes);
+        var excel = programFiles.FirstOrDefault(f => f.Type == "APPL" && f.Creator == "XCEL")
+            ?? throw new InvalidOperationException($"No Excel application (type APPL, creator XCEL) on {program}.");
+        var (h, v) = MfsImage.IconLocation(programBytes, excel.Name);
+
+        byte[] systemBytes = File.ReadAllBytes(systemImage);
+        var systemFiles = MfsImage.Read(systemBytes).Files;
+        var startup = systemFiles.Where(f => (f.Type == "ZSYS" && f.Name == "System") || (f.Type == "FNDR" && f.Name == "Finder") || f.Type is "PRES" or "PRER" or "PRDR").ToList();
+        if (!startup.Any(f => f.Type == "ZSYS") || systemBytes[0] != 0x4C || systemBytes[1] != 0x4B)
+        {
+            throw new InvalidOperationException($"No System and boot blocks on {systemImage}.");
+        }
+
+        byte[] image = MfsImage.Write(testVolume, [.. startup, .. testFiles], SingleSidedDisk);
+        systemBytes.AsSpan(0, 1024).CopyTo(image);
+        File.WriteAllBytes(bootPath, image);
+        File.WriteAllBytes(programPath, programBytes);
+        return (excel.Name, new FinderIcon(programVolume, h, v));
+    }
+
+    // An icon for the script to open in the Finder: its window's title and its location there.
+    private sealed record FinderIcon(string Window, short H, short V);
+
+    // The bytes a run's serial port sent, written where asked when there are any.
+    private static void CopyTty(string captured, string destination)
+    {
+        if (File.Exists(captured) && new FileInfo(captured).Length > 0)
+        {
+            File.Copy(captured, destination, overwrite: true);
+            AnsiConsole.MarkupLine($"TTY output: {new FileInfo(captured).Length:N0} bytes to {Markup.Escape(destination)}");
+        }
+    }
+
+    // The Macs a run can boot, told apart by the ROM's checksum, its first long: MAME's set name, the ROM's size, the
+    // names of its even and odd bytes and of the keyboard's microcontroller, and the size of the disks its drives
+    // read, in K.
+    private sealed record MacModel(uint Checksum, string Machine, int RomSize, string Even, string Odd, string Keyboard, int DiskK);
+
+    private const int SingleSidedDisk = 400;
+
+    private static readonly MacModel[] Models =
+    [
+        new(0x4D1F8172, "macplus", 0x20000, "342-0341-c.u6d", "342-0342-b.u8d", "341-0332-a.bin", 800),
+        new(0x28BA4E50, "mac512k", 0x10000, "342-0220-b.u6d", "342-0221-b.u8d", "ip8021h_2173.bin", SingleSidedDisk),
+    ];
+
+    // MAME's set for the ROM's Mac, in a folder of its own under the folder given: the ROM's even and odd bytes, and
+    // the keyboard's microcontroller, which the run does not need (the script posts key events itself) but MAME will
+    // not start without. Its stand-in runs nothing, and MAME warns that its checksum is wrong. Returns the Mac.
+    private static MacModel WriteRoms(string rom, string roms)
+    {
+        byte[] bytes = File.ReadAllBytes(rom);
+        uint checksum = bytes.Length >= 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes) : 0;
+        var model = Array.Find(Models, m => m.Checksum == checksum && bytes.Length >= m.RomSize)
+            ?? throw new InvalidOperationException($"{rom} is not the Mac Plus ROM (128K, checksum 4D1F8172) or the 512K's (64K, 28BA4E50).");
+
+        string folder = Path.Combine(roms, model.Machine);
         Directory.CreateDirectory(folder);
-        var even = new byte[0x10000];
-        var odd = new byte[0x10000];
-        for (int i = 0; i < 0x10000; i++)
+        int half = model.RomSize / 2;
+        var even = new byte[half];
+        var odd = new byte[half];
+        for (int i = 0; i < half; i++)
         {
             even[i] = bytes[2 * i];
             odd[i] = bytes[2 * i + 1];
         }
 
-        File.WriteAllBytes(Path.Combine(folder, "342-0341-c.u6d"), even);
-        File.WriteAllBytes(Path.Combine(folder, "342-0342-b.u8d"), odd);
-        File.WriteAllBytes(Path.Combine(folder, "341-0332-a.bin"), new byte[1024]);
+        File.WriteAllBytes(Path.Combine(folder, model.Even), even);
+        File.WriteAllBytes(Path.Combine(folder, model.Odd), odd);
+        File.WriteAllBytes(Path.Combine(folder, model.Keyboard), new byte[1024]);
+        return model;
     }
 
-    private static string Script(string application, string volume, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
+    private static string Script(string application, string volume, int testDrive, FinderIcon? icon, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
     {
         static string Quote(string text) => "\"" + string.Concat(text.Select(c => c is '\\' or '"' || c < ' ' || c > '~' ? $"\\{(int)c:D3}" : c.ToString())) + "\"";
         var config = new StringBuilder();
         config.AppendLine("CONFIG = {");
         config.AppendLine($"  application = {Quote(application)},");
         config.AppendLine($"  volume = {Quote(volume)},");
+        config.AppendLine($"  drive = {testDrive.ToString(CultureInfo.InvariantCulture)},");
+        if (icon is not null)
+        {
+            config.AppendLine(CultureInfo.InvariantCulture, $"  finder = {{ window = {Quote(MacRoman(icon.Window))}, h = {icon.H}, v = {icon.V} }},");
+        }
+
         config.AppendLine($"  driver = {Quote(ExcelTest.DriverName)},");
         config.AppendLine($"  finished = {Quote(ExcelTest.FinishedAlert)},");
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
@@ -400,6 +489,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
+        config.AppendLine($"  tty = {(settings.Tty is null ? "false" : "true")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine($"  answers = {{ {string.Join(", ", settings.Answer.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");
@@ -430,7 +520,7 @@ sealed class RunCommand : Command<RunSettings>
         return string.Concat(encoding.GetBytes(text).Select(b => (char)b));
     }
 
-    private static int RunMame(RunSettings settings, string work, string disk)
+    private static int RunMame(RunSettings settings, string work, string disk, string machine)
     {
         var start = new ProcessStartInfo(settings.Mame)
         {
@@ -440,7 +530,7 @@ sealed class RunCommand : Command<RunSettings>
         };
         string[] arguments =
         [
-            "macplus", "-rompath", Path.Combine(work, "roms"),
+            machine, "-rompath", Path.Combine(work, "roms"),
             "-flop1", Path.Combine(work, "boot.img"), "-flop2", disk,
             "-autoboot_script", Path.Combine(work, "excel-test.lua"),
             "-skip_gameinfo", "-sound", "none", "-nvram_directory", Path.Combine(work, "nvram"),
@@ -450,6 +540,15 @@ sealed class RunCommand : Command<RunSettings>
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        // An RS-232 patch box on each serial port, whose CTS line the script drives (excel-test.lua).
+        if (settings.Tty is not null)
+        {
+            foreach (string argument in (string[])["-printer", "patch", "-modem", "patch"])
+            {
+                start.ArgumentList.Add(argument);
+            }
         }
 
         // Fully in the background: with -video none MAME's SDL layer still opens a blank window and registers as a

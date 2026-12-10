@@ -26,8 +26,8 @@ public enum ExcelCellType : byte
     /// <summary>A formula whose current value is text, a logical value or an error.</summary>
     Formula = 6,
 
-    /// <summary>A type not seen in any known file.</summary>
-    Unknown7 = 7,
+    /// <summary>Not used: no Excel code writes it, and Excel 1.00's code handles types 0–6 only (spec §9).</summary>
+    NotUsed = 7,
 }
 
 /// <summary>

@@ -395,8 +395,8 @@ internal static class NumberFormatCompiler
                     return;
             }
 
-            // The French 1.01's General and AM/PM begin with its letters s and a, so they are looked for first there
-            // **(assumed)**; elsewhere no letter begins them.
+            // The French 1.01's General and AM/PM begin with its letters s and a, and it looks for them first: `h a/p` is
+            // the hour and a or p (`French Formats`). Elsewhere no letter begins them.
             if (_yearLetter != 'y' && TryWord())
             {
                 return;

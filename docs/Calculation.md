@@ -380,8 +380,11 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
   time gets the built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` and
   `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
-  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. Empty text empties the
-  cell and keeps its formats (`Name Removal`).
+  typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. The later releases'
+  forms (above) take the same formats: `31 Jan 1984` d-mmm-yy, and from 1.03 a month and a day `Jan 31` d-mmm; two
+  numbers `1/31` are m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries 1.01`, `1.03`, `1.5` and the `Typed Formats` and
+  `Typed Entries 2` of each). The French 1.01 enters its own names for the logical values, `vrai` and `faux` in any
+  case, and keeps `true` as text. Empty text empties the cell and keeps its formats (`Name Removal`).
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
   formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves
   the name with no definition, so formulas using it are #NAME?, and gives TRUE for a name the document lacks. Text
@@ -639,10 +642,16 @@ macro sheet is in `tests/Data/format-commands.txt`):
   `=3+(D8+1)`), and the target's (`=1+1` with 5 added is `=(1+1)+5`). On an empty target the copied cell is pasted as
   with no operation (a stored 5 stays a stored number); an empty copied cell, text on either side, and TRUE, FALSE
   or an error landed on leave the target's value, and so does a copied TRUE, FALSE or error, while a copied formula
-  still combines (`=1>0` added to 5 is `=5+(1>0)`). Pasting everything takes the copied cells' formats, an empty
+  still combines (`=1>0` added to 5 is `=5+(1>0)`). Dividing by 0 enters #DIV/0! and overflowing #NUM!, and the
+  paste goes on to the next cell (`Array Editing` W22–W25: 1 divided by 0 is #DIV/0!, while `=A3` divided by 0 is
+  `=(A3)/0`). A combined formula too long to enter stops the paste with #VALUE!, the cells before it pasted and the
+  rest not (W26, W37, W38). Pasting everything takes the copied cells' formats, an empty
   one's included (`Edge Commands`, `Open Commands`, `Last Commands`). Excel 1.00 and 1.5 ignore a third argument on a worksheet (`3e.02`), so `PASTE.SPECIAL(3,1,TRUE)`
-  pastes blanks too. After `CUT`, pasting the values or formats leaves the cut cells as they were, as after `COPY`
-  (`Series Defaults`: `PASTE.SPECIAL(3)`); the runner does not paste formulas after `CUT`, which was not tried.
+  pastes blanks too. After `CUT` it pastes everything, the formulas, the values or the formats as after `COPY`: the
+  cut cells stay, the pasted formulas' relative references move as a copy's do and no reference to the cut cells
+  changes, and a paste area or overlap a copy would refuse gives #VALUE! (`Series Defaults`: `PASTE.SPECIAL(3)`;
+  `Array Editing` W01–W09: `=SUM(C3:C5)` cut from F3 and pasted at H7 is `=SUM(E7:E9)`). The cells stay cut, so a
+  `PASTE` after it moves them (W05).
   `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
@@ -1089,7 +1098,11 @@ case but for the printer driver's version in a new print record, docs/Display.md
   text is no header. A negative margin, margins that leave no room (left 8 inches on US Letter, or 4.3 each side), a
   margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
   document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
-  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15).
+  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15). With a TTY printer chosen it is
+  `PAGE.SETUP(header, footer, left, width, top, length, headings, message)` (`51.05`): the third to sixth arguments
+  set the print record's TTY left margin, print width, top margin and print length, numbers taken whole from −32767
+  to 32767, and the eighth the printer message, leaving the margins in inches and the gridlines as they were (`TTY
+  Setup`).
 * `PRINTER.SETUP(type, port, baud)` (`51.03`) chooses the printer: type 1 a Macintosh printer, 2 a TTY printer; port
   1 the printer port, 2 the modem port; baud 1 to 6 for 300, 600, 1200, 2400, 4800 and 9600, kept in the workspace
   (spec Appendix B) as each less 1. Each is a number taken whole (`"2"` and TRUE serve, 2.9 is 2), the one chosen
@@ -1103,7 +1116,9 @@ case but for the printer driver's version in a new print record, docs/Display.md
   range gives #VALUE!. Excel 1.5 (`58.07`) takes `PRINT(range, from, to, copies, draft, preview, what, color, feed)`:
   a logical fifth argument is passed over and a number there is the feed, as in 1.00; the preview and color are
   logical values, `what` is not looked at, and the ninth is the feed again. Printing gives a document without a print
-  record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`).
+  record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`). To a TTY printer it
+  gives none, printing with Excel's own TTY settings, and sends the printer message even when there are no pages
+  (docs/Display.md, "Printing to a TTY printer").
   * The arguments go into the print record's job (first and last page, copies, and feed 1 continuous or 2 cut sheets),
     and a feed left out is the last PRINT's. Excel prints every copy in turn, each the pages numbered from the first
     to the last asked for of those the sheet has (`51.18`, `51.1c`), and with cut sheets asks for each sheet before its
@@ -1161,6 +1176,12 @@ over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`
   paste landing on a table cell is refused, and so is one landing on any array cell when more than one cell was
   copied (R10); with one cell copied, the operation combines the array's formula where it lands on the array's first
   cell (R28, R30: 1 added to `{=A3:A5*2}` is `{=(A3:A5*2)+1}`) and leaves its other cells (R11). Refused, TRUE.
+  Copied array and table cells pasted with an operation are not arrays or tables where they land (W10–W20): a table
+  cell is its value, entered as typed (10 added to 1 is the integer 11; onto an empty cell the integer 10), and an
+  array cell is the array's formula moved to that cell as a copy moves it, an ordinary formula, or its value when
+  pasting values. So C5 of `{=A3:A5*2}` over C3:C5 is `=A5:A7*2` moved: copied with C3:C4 to F3:F5, where F3 holds
+  `=SUM(C3:C5)`, F4 nothing and F5 `=SUM(A3:A5)`, the operation 2 gives `=(SUM(C3:C5))+(D3:D5*2)`, `=D4:D6*2` and
+  `=(SUM(A3:A5))+(D5:D7*2)` (W14).
 * `FILL.DOWN` and `FILL.RIGHT` paste the first row (or column) into each of the others as `PASTE` does: from part of
   an array each gets an array of its own (R01: C5 of the array filled into C6:C7 gives `{=A6:A8*2}` and
   `{=A7:A9*2}`; R02: the whole array filled right is `{=B3:B5*2}` over D3:D5), and from a table its values (R03). The
@@ -1177,11 +1198,12 @@ over C10:D13 (`=B10*10` in D10, column input B10), each case on its own sheet (`
   its cells is recalculated (R04: the array moved from column C to A is `{=#REF!*2}` still showing 2, 4, 6; R05).
 * `DATA.SERIES` refuses a selection that splits an array or table, its lines taken as rows whichever way the series
   runs, and gives TRUE (`4c.14` in 1.00; R12, R23); a one-row array inside it is overwritten (R27).
-* `EXTRACT` empties an array reaching into the cells below the names, all of it (R14), and fills them as usual
-  (R13).
+* `EXTRACT` empties an array or table reaching into the cells below the names, all of it, and fills them as usual
+  (R13, R14, W28–W31, W39, W40: names over one results column of a two-column table empty both). A table's formula
+  row and input column are other cells: emptied only where they lie below the names, and a table whose input column
+  is emptied stays and works out from the empty cells (W28: 0 in each result).
 
-The runner does all of this. It does not carry out (`Run` returns false) an operation pasting copied cells of an
-array or table, nor `EXTRACT` reaching a table, which were not tried.
+The runner does all of this.
 
 Like Excel, the runner recalculates after each change only what the change touches ("What a change recalculates"
 below).
@@ -1328,7 +1350,9 @@ on opening, and `IS Functions`):
   the same way (`SEARCH("é","cafe")` is 4; `Text Accents`). Text compares as text even when it looks like a number
   (`"10"<"9"`).
   Numbers sort before text, and text before TRUE and FALSE (`1<"a"`, `"a"<TRUE`, `TRUE>1`).
-* TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`.
+* TRUE and FALSE are 1 and 0 in arithmetic; `"TRUE"` is TRUE in `AND` and `IF`. The French 1.01 reads its own
+  names instead, in any case: `AND("vrai")` is TRUE and `IF("faux",1,2)` 2, while `AND("TRUE")` is #VALUE! (`French
+  Formats`).
 * `AND` and `OR` convert a value given directly (a number is TRUE unless 0, `"TRUE"` is TRUE, other text #VALUE!), but
   take only TRUE and FALSE from a reference or an array, passing over numbers, text and empty cells. With no logical
   value to go by they are #VALUE!: `OR(E1:E3)` of numbers, `OR({1,2,3})`, `AND(F1:F3)` of empty cells. So

@@ -188,8 +188,11 @@ A format using only what earlier releases read saves as 17 (`Format Two Sections
 version-18 file among Microsoft's samples, has none of these: the released 1.5 opens it and saves it as version
 17 without the warning (`SIMUL EQUATIONS Saved`). The rule depends only on what the file keeps: Save checks
 the state of each window on the document, the same bytes it writes for that window, and every entry of the
-format list, all of which it writes. Its embedded code is the released 1.5's (§2.3), so it was saved by a build
-with that code but another version rule.
+format list, all of which it writes. A pre-release build saved it: its Finder dates show it last saved on 2 May
+1988, with ten other sampler files, all version 17, 17 days before the released application was built (19 May
+1988), and its embedded code is already the released 1.5's (§2.3). Its window is a new window's (no frozen panes,
+automatic gridlines), and of all the samples it alone has the user format `General;` (number 21), General with an
+empty negative section, which the released check passes: that build's check flagged it **(inferred)**.
 
 A version-17 document can also need a later release without changing its version, because it uses a function
 the reader lacks. The function count at the start of the data area (§5) records that, and Excel 1.5 warns
@@ -608,7 +611,9 @@ currency token after a space and a minus sign for negatives, and 10 and 18 are `
 currency token shows the System's symbol: `$` under an English System. From 1.01 the format compiler also takes the section separator and the format letters from a table
 of characters, so a translated Excel reads and shows its own
 letters for the same tokens: the French 1.01's `STR` 484 is `;#0.%,:/ -+()/\*amjhmsE/"` where its `STR` 485 has
-the English `…ymdhmsE…`, so `a` is its year and `j` its day, and its General is `Standard` (`STR#` 261). Excel 1.00's
+the English `…ymdhmsE…`, so `a` is its year and `j` its day, and its General is `Standard` (`STR#` 261). It reads
+`A/P` and `AM/PM` before its year letter: `h a/p` and `aa a/p` show the hour or year and `a` or `p`, while `a` alone
+is refused (`French Formats`). Excel 1.00's
 compiler takes as a literal only a separator (space, `(`, `)`, `+`, `,`, `-`, `/`, `:`) and refuses any other
 character outside quotes; Excel 1.01 and later take any character that is not part of a format as a literal (`0 kg`;
 `Text Formats Plain`).
@@ -1298,7 +1303,8 @@ is higher.
    (1.00) and 3 (1.5).
 
    How Excel prints with these settings, and its defaults for a document with no print record, are in
-   [Display](Display.md), "Printing and Print Preview".
+   [Display](Display.md), "Printing and Print Preview", and for a TTY printer, whose defaults with no record are a
+   left margin of 10 rather than 9, "Printing to a TTY printer".
 
 The file ends after this section.
 
@@ -1812,16 +1818,35 @@ Fonts, line formats and area formats appear in several chart records in the same
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used |
+| 0 | Excel 1.5's colour and background (below); 1.00 to 1.04 write 0 in a new descriptor |
 | 1 | Font |
 | 2 | Size |
 | 3 | Style (below) |
+
+Byte 0, in Excel 1.5:
+
+| Bits | Meaning |
+|-----:|---------|
+| 7–2 | Colour of the text (colour values below), when style bit 6 is clear |
+| 1–0 | Background (values below) |
+
+Background:
+
+| Value | Meaning |
+|---:|---|
+| 0 | Automatic |
+| 1 | Transparent |
+| 2 | White out |
+
+How Excel 1.5 draws each is in [Display](Display.md). New gives built-in text object −2 a white-out background
+(§16.5) and every other descriptor automatic.
 
 Style (byte 3):
 
 | Bits | Meaning |
 |-----:|---------|
-| 7–6 | Both set when Excel makes a descriptor (Geneva 9, plain), otherwise kept as the file has them; Excel never reads them |
+| 7 | Set when Excel makes a descriptor (Geneva 9, plain), otherwise kept as the file has it; Excel never reads it |
+| 6 | Automatic colour: Excel 1.5 draws the text in black rather than the colour in byte 0. Set when Excel makes a descriptor; 1.00 to 1.04 never read it |
 | 5 | Italic |
 | 4 | Bold |
 | 3–0 | Not used |
@@ -1848,7 +1873,7 @@ charts Excel makes with NEW save 1 and size 9 (the `Labels` samples), library ch
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used |
+| 0 | Excel 1.5's colour of the line (colour values below); 1.00 to 1.04 write 0 in a new format |
 | 1 | Pattern; **0 = line not shown** |
 | 2 | Word: weight and flags (below) |
 
@@ -1857,7 +1882,8 @@ Line format word at offset 2, and the area format's word at offset 2:
 | Bits | Meaning |
 |-----:|---------|
 | 15–12 | Weight (below) |
-| 11–10 | Both set in every format of a chart New makes; their meaning is **(unknown)**. Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear bit 10 of the gridlines they show (§16.10) |
+| 11 | Set when Excel makes a format; no release reads it |
+| 10 | Automatic line or border: Excel 1.5's Patterns dialog shows the line as Automatic, sets the bit when Automatic is chosen and clears it when anything else is. Set when Excel makes a format; Excel 1.5's Line formats 4–6 and Scatter formats 4 and 5 clear it in the gridlines they show (§16.10). Excel 1.00 reads it only in data-point formats (§16.8) |
 | 9–0 | Not used |
 
 Line weight:
@@ -1875,10 +1901,31 @@ Line weight:
 | 0 | Not used |
 | 1 | Border pattern (0 = none) |
 | 2 | Word: border weight and flags, as the line format's (above) |
-| 4 | Not used |
+| 4 | Excel 1.5's colours (below); 1.00 to 1.04 write 0 in a new format and keep what the file has |
 | 5 | Background pattern (0 = none) |
 | 6 | Word of flags (below) |
 | 8 | Four words: the box as top, left, height and width, in twips, worked out when the chart is drawn. The chart area's is (0, 0, height, width) of the drawing rectangle (§16.5); the plot area's is relative to it. `PROFIT CHART`'s chart area is (0, 0, 4784, 9075) and its plot area (996, 1336, 2824, 7213). |
+
+Area format byte 4, in Excel 1.5:
+
+| Bits | Meaning |
+|-----:|---------|
+| 7–4 | Foreground colour, of a pattern's set pixels (colour values below): white in a new format |
+| 3–0 | Background colour, of its clear pixels: black in a new format |
+
+Excel 1.5's colours, in area formats and font descriptors, are its eight colours in the order of the worksheet's
+(§7), from a table of QuickDraw colours in Excel's code:
+
+| Value | Colour |
+|---:|---|
+| 0 | Black |
+| 1 | White |
+| 2 | Red |
+| 3 | Green |
+| 4 | Blue |
+| 5 | Yellow |
+| 6 | Magenta |
+| 7 | Cyan |
 
 Area format word at offset 6:
 
@@ -1886,7 +1933,8 @@ Area format word at offset 6:
 |-----:|---------|
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
-| 13–12 | Both set in every area format of a chart New makes; their meaning is **(unknown)** |
+| 13 | Set when Excel makes a format; no release reads it |
+| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the foreground colour to white, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
 | 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
@@ -1921,7 +1969,7 @@ come from and go back to.
 | Offset | mem | Size | Meaning |
 |-------:|----:|-----:|---------|
 | 0 | 0 | 18 | Chart header (below) |
-| 18 | — | 6 | Built for the file: two words, (0, 0) for a lone chart, (1, 0) for the overlay and (0, 2) for a main chart that has an overlay (ignored on load); then a word whose bits 11–8 are the overlay option flags (below) |
+| 18 | — | 6 | Built for the file: two words, (0, 0) for a lone chart, (1, 0) for the overlay and (0, 2) for a main chart that has an overlay (ignored on load); then a word whose bits 11–8 are the overlay option flags (below), bits 15–12 0 and the low byte left over from memory |
 | 24 | 20 | 16 | **Chart area** format |
 | 40 | 36 | 24 | **Category axis** (axis record, below) |
 | 64 | 62 | 24 | **Value axis** (axis record) |
@@ -1951,7 +1999,8 @@ chart.
 | 8 | The same for the X axis |
 
 Showing an overlay axis with Chart > Axes sets that axis's line pattern (`Overlay Axis` sample), not these
-bits. The word's low byte is 0 from Excel 1.00 and 1.03 and `0x0F` in the 1.5 samples.
+bits. Excel builds the six bytes on its stack and never sets the word's low byte, which is left over from memory: 0
+from Excel 1.00 to 1.04, `0x3F` in a new chart and `0x0F` in the other samples from Excel 1.5.
 
 The two built-in text objects are addressed as indices −2 and −1 of the chart's text list and are formatted
 together with the axis labels by "apply to all". They are the templates for data labels: a new chart makes
@@ -1988,19 +2037,19 @@ left over from memory, and 360 holds the number of series.
 
 Later releases start from the same record (122 charts each from Excel 1.03, 1.04 and 1.5, the `Chart Commands`
 samples). From 1.03 on every font is Geneva 10, where 1.00 has Geneva 9: the saved sizes at 58–59 and 82–83 (`0C28`)
-and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, whose meaning is
-**(unknown)**:
+and the bytes at 167, 285 and 331 (`0A`) ([Display](Display.md)). Excel 1.5 also sets these bytes, the colours of
+each area format and the series labels' background (§16.4), and a byte left over from memory:
 
 | Offset | 1.00–1.04 | 1.5 | Field |
 |-------:|---|---|---|
-| 23 | `00` | `3F` | Overlay option word, low byte |
-| 28 | `00` | `10` | Chart area format, byte 4 |
-| 30 | `F0` | `E0` | Chart area flags: bit 12 clear |
-| 142 | `00` | `10` | Plot area format, byte 4 |
-| 164 | `00` | `10` | Legend area format, byte 4 |
-| 276 | `00` | `02` | Text object −2, byte 10 |
-| 290 | `00` | `10` | Text object −2's area format, byte 4 |
-| 336 | `00` | `10` | Text object −1's area format, byte 4 |
+| 23 | `00` | `3F` | Overlay option word, low byte, left over from memory (above) |
+| 28 | `00` | `10` | Chart area format: foreground colour white |
+| 30 | `F0` | `E0` | Chart area flags: automatic area clear, as Excel 1.5 draws the new chart before it saves it |
+| 142 | `00` | `10` | Plot area format: foreground colour white |
+| 164 | `00` | `10` | Legend area format: foreground colour white |
+| 276 | `00` | `02` | Text object −2's font descriptor, byte 0: background white out |
+| 290 | `00` | `10` | Text object −2's area format: foreground colour white |
+| 336 | `00` | `10` | Text object −1's area format: foreground colour white |
 
 Excel 1.5 also stores the category count as a word at 4–5 (below).
 
@@ -2169,14 +2218,17 @@ After the last chart:
 | word | 1 if a page setup follows, else 0 |
 | 62 bytes | First 62 bytes of the Page Setup record (§14), with byte 32 replaced by Fit to Page: 1 to print the chart as large as the page allows, 0 to print it at its window's size (Screen Size); docs/Display.md, "Printing a chart". |
 | 58 bytes | Zero |
-| 4 × 8 bytes | Margins as decimal numbers, in the order top, bottom, left, right |
+| 4 × 8 bytes | Decimal numbers, in inches: the top margin, the print height, the left margin and the print width. A chart's Page Setup shows Print Width and Print Height where a sheet's shows the right and bottom margins, the room the chart prints in from the left and top margins. |
 | 256 bytes | Header: a Pascal string in a fixed 256-byte field |
 | 256 bytes | Footer, likewise |
 
 Without a page setup the word is 0 and 664 zero bytes follow, so the page setup is always 666 bytes. No
 chart among Microsoft's samples has one; `PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8)` on a chart in Excel 1.00
-saves the word 1, a `TPrint` record, 58 zero bytes, the margins 0.7, 0.8, 0.5 and 0.6 (top, bottom, left,
-right, as the arguments left, right, top, bottom became), then `Top` and `Bottom` (`Chart Page Setup`).
+saves the word 1, a `TPrint` record, 58 zero bytes, 0.7, 0.8, 0.5 and 0.6 (top, height, left, width, from the
+arguments left, right, top and bottom, which a chart takes as left, width, top and height), then `Top` and
+`Bottom` (`Chart Page Setup`). A page setup Excel makes itself, when it first prints or copies a chart as printed,
+has Page Setup's defaults: margins of 1 inch top and 0.75 left, and the paper less those and the same again below
+and right to print in, 9 by 7 inches on US Letter (the `Copy Printed` samples); 6 by 6 with no printer chosen.
 
 ### 16.7 Text objects
 
@@ -2284,11 +2336,11 @@ record by its byte 6.
 
 | Offset | Meaning |
 |-------:|---------|
-| 0 | Not used (the line format's unused byte) |
+| 0 | Excel 1.5's colour of the line or border (§16.4) |
 | 1 | Line or border pattern |
 | 2 | Word: line weight and automatic line (below) |
 | 4 | Area pattern |
-| 5 | Not used |
+| 5 | Excel 1.5's background colour of the area (§16.4) |
 | 6 | Series number; in a chart with one series, the point (category) number, from 0 (the `Point Markers` sample's overrides are points 8 and 10) |
 | 7 | Marker (below) |
 | 8 | Word of flags (below) |
@@ -2299,7 +2351,9 @@ Point format word 2:
 | Bits | Meaning |
 |-----:|---------|
 | 15–12 | Line or border weight (line weight values, §16.4) |
+| 11 | Set when a format is made, never read |
 | 10 | Automatic line or border |
+| 9–0 | Not used |
 
 Point format word 8:
 
@@ -2312,10 +2366,12 @@ Point format word 8:
 | 11 | A data label for the series, made from built-in text object −2 (§16.5) |
 | 10 | A data label on each data point, made from built-in text object −1 |
 | 9 | The labels show percentages (for a pie the label code totals the series); Pie format 6 sets it with bit 10 |
-| 8–0 | Not used |
+| 8 | Not used |
+| 7–0 | Excel 1.5's foreground colour of the area (§16.4) |
 
-Excel 1.00 clears a point-format record when it makes one and never reads or writes bytes 0 and 5 or
-the unused bits of word 8, so they are 0.
+Excel clears a point-format record when it makes one, and Excel 1.00 to 1.04 never read or write bytes 0 and 5
+or bits 8–0 of word 8, so they are 0. Excel 1.5's Patterns dialog sets the three colours, which give way to its
+automatic colours while the line or area is automatic.
 
 Marker, in the order of the Marker Pattern dialog (`Point Markers` sample, Excel 1.00):
 
@@ -2349,13 +2405,36 @@ Each series is:
 | n × 8 bytes | Second array, decimal numbers; the strings follow it |
 | Pascal string | Series name |
 | 2 strings | Two label strings, each one length byte, the first part, `.`, and as much of the second part as fits in 255. For a series of its own with no second part, Excel 1.00 writes the series name and `.` in both (`Series 1.`). A series New makes from a sheet has the series name as the first part and `X` and `Y` as the second (`Sales.X`, `Sales.Y`; `.X` and `.Y` with no name). |
-| Pascal string | Source marker: empty (`00`) in every series of the charts Excel made itself in the samples (`PROFIT CHART`, `BREAK CHART`, the charts New made), with or without a source document. The library's charts have `1B 06` (the bytes `02 1B 06`), which Excel keeps when it saves them; what it means is **(unknown)**. |
+| Pascal string | Multiplan link: `1B 06` (the bytes `02 1B 06`) or empty (below) |
 | Pascal string | Name of the source document. Excel 1.x plots only data on a document: a series without one opens and draws in Excel 1.00, but its SERIES formula shows bytes left over from memory as the document name. |
 | Pascal string | Second reference, the values, **as formula text** in R1C1 form without `=` or the document (`R26C7:R37C7` in `PROFIT CHART`, whose document is `BREAKEVEN`). An empty reference gets a short string left over from memory when Excel saves (5 bytes in every chart Excel 1.00 re-saved in the experiments). |
 | Pascal string | First reference, the categories, likewise. Excel shows an empty one held as literal text (header word 14) as just the document name: `=SERIES("S1",Data!,Data!R2C1:R2C3,1)`. |
 | 4 bytes | Four empty strings |
 
 A zero word ends the series section.
+
+The **Multiplan link** is Microsoft Chart's mark for a series linked to a Multiplan document. Excel reads only
+whether the string is exactly `1B 06`, and writes `1B 06` for a series that has a source document and the mark,
+and an empty string otherwise. New marks a series when its source document was opened from a SYLK or Multiplan
+file, and drawing the chart drops the mark when the source document is open and was opened from anything else, an
+Excel file, text or WKS among them. Open keeps the mark. Every series of the charts Excel made itself in the
+samples is unmarked; the `Draw` charts, which the library built before it stopped writing the mark, have it.
+
+In a **Microsoft Chart file** (version bit 3 clear) Open ignores header words 14 and 16 and decides how each
+reference is held from the mark and the text:
+
+| Series | Source document | Reference | Held as (bits 15–14) |
+|---|---|---|---:|
+| Unmarked | None | Either | 1, the chart's own data |
+| Marked | Read | Empty | 1 |
+| Marked | Read | A cell or range in R1C1 form | 3, formula |
+| Marked | Read | Anything else | 2, literal text |
+
+A cell is `R`, digits, `C`, digits, `R` and `C` in either case. Excel 1.00 accepts a cell or two cells joined by
+`:` (`R1C1:R1C4`), and Multiplan's ranges written as one cell with `:` and digits after the row, the column or
+both (`R1:3C2`, `R2C1:3`, `R1:2C3:4`); no spaces.
+Excel 1.00–1.06 open versions 2 and 3 as version 12, and Excel 1.5 opens version 1 as Excel 1.5's own, so this
+applies to versions 0 and 4–7 only (`Chart Version`).
 
 **Series header** (98 bytes). Open uses only the fields marked †; the rest are constants Excel writes for
 Microsoft Chart.
@@ -2397,8 +2476,17 @@ Series words 14 and 16:
 
 | Bits | Meaning |
 |-----:|---------|
-| 15–14 | How the reference is held: 0 none (word 14 of a series New makes with no categories, the whole word 0), 2 literal text, 3 formula |
-| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ. |
+| 15–14 | How the reference is held (below) |
+| 13–8 | Excel number-format index of the array. New gives the format its cells share, a blank cell counting as General, or 63 when they differ, which labels each point in its own cell's format ([Display](Display.md)). |
+
+How the reference is held:
+
+| Value | Meaning |
+|---:|---|
+| 0 | None: word 14 of a series New makes with no categories, the whole word 0 |
+| 1 | The chart's own data, which the SERIES formula shows as an array constant (`{1,2,3}`): what Open gives a Microsoft Chart series with no document (above) |
+| 2 | Literal text |
+| 3 | Formula |
 
 Series type:
 
@@ -2490,8 +2578,8 @@ Every area format, and line formats 1–6, clear the crossing bit at 133; line f
 Excel 1.03, 1.04 and 1.5 make the same changes (`Chart Commands` in each release), from their own new chart (§16.5),
 but for two in 1.5: Line format 6 also shows the category axis's major gridlines in 50% grey, and Line formats 4–6
 and Scatter formats 4 and 5 clear bit 10 of the word of each gridline they show (§16.4), which a later format's reset
-leaves clear. Bit 12 of the plot area's flags (offset 144) is also clear in 1.5's saves of a pie chart with no
-overlay, and set in a main chart with an overlay; what clears and sets it is **(unknown)** (§18).
+leaves clear. Gallery formats leave the plot area's automatic-area bit (offset 144, bit 12) as it is: Excel 1.5
+clears it when it draws a pie (§16.4), so it is clear in a chart that is or has been a pie.
 
 **COMBINATION** resets the main chart as above, gives it the format's type, and replaces any overlay with a new
 one: a new chart's record (§16.5) of the format's overlay type with both axes' lines at pattern 0 and the four
@@ -2583,12 +2671,7 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 ## 18. Open questions
 
-None of these affects reading the samples or writing valid files.
-
-* What clears and sets bit 12 of the plot area's flags in Excel 1.5 (§16.10): it is clear in every chart saved as a
-  lone pie or as a pie overlay, or that had been a lone pie, and set in every main chart with an overlay; Gallery
-  formats do not reset it.
-* Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
+None.
 
 ---
 

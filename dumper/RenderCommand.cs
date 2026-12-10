@@ -44,9 +44,19 @@ sealed class RenderSettings : FileSettings
     [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
     public bool Pages { get; init; }
 
+    [CommandOption("--tty")]
+    [Description("Print the sheet as Excel does to a TTY printer, with --title as the title the header's &f prints: " +
+        "the lines on the console, or with -o the bytes Excel sends out of the serial port. With --pages, its pages.")]
+    public bool Tty { get; init; }
+
     [CommandOption("--excel <VERSION>")]
     [Description("Draw a sheet or chart as this release does: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
     public string Excel { get; init; } = "1.0";
+
+    [CommandOption("--rom <ROM>")]
+    [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
+        "(the Mac Plus's, the default) or 64K (the 512K Mac's).")]
+    public string Rom { get; init; } = "128K";
 
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
@@ -55,12 +65,72 @@ sealed class RenderSettings : FileSettings
 
 sealed class RenderCommand : Command<RenderSettings>
 {
+    static ExcelVersion Release(RenderSettings settings) => settings.Excel switch
+    {
+        "1.5" => ExcelVersion.Excel150,
+        "1.04" or "1.06" => ExcelVersion.Excel104,
+        "1.03" => ExcelVersion.Excel103,
+        "1.01" => ExcelVersion.Excel101,
+        _ => ExcelVersion.Excel100,
+    };
+
+    // The text a TTY printer gets: to a file as sent, or on the console a line at a time, its control characters shown.
+    static int PrintTty(RenderSettings settings)
+    {
+        byte[] text = ExcelTtyPrinter.Print(ExcelDocument.Load(settings.Input), new ExcelPrintPreviewOptions
+        {
+            Window = settings.Window,
+            Title = settings.Title ?? Path.GetFileName(settings.Input),
+            Version = Release(settings),
+        });
+
+        if (settings.Output is { } output)
+        {
+            File.WriteAllBytes(output, text);
+            AnsiConsole.MarkupLineInterpolated($"Wrote {output} ({text.Length:N0} bytes)");
+            return 0;
+        }
+
+        var line = new System.Text.StringBuilder();
+        foreach (byte b in text)
+        {
+            switch (b)
+            {
+                case (byte)'\n':
+                    Console.WriteLine(line.ToString());
+                    line.Clear();
+                    break;
+                case (byte)'\r':
+                    break;
+                case < 0x20 or 0x7F:
+                    line.Append($"<{b:X2}>");
+                    break;
+                default:
+                    line.Append((char)b);
+                    break;
+            }
+        }
+
+        if (line.Length > 0)
+        {
+            Console.WriteLine(line.ToString());
+        }
+
+        return 0;
+    }
+
     public override int Execute(CommandContext context, RenderSettings settings, CancellationToken cancellationToken)
     {
+        if (settings.Tty && !settings.Pages)
+        {
+            return PrintTty(settings);
+        }
+
         if (settings.Pages)
         {
             var sheet = ExcelDocument.Load(settings.Input);
-            foreach (var page in ExcelPrintPreview.GetPages(sheet, settings.Window))
+            var pages = settings.Tty ? ExcelTtyPrinter.GetPages(sheet, settings.Window) : ExcelPrintPreview.GetPages(sheet, settings.Window);
+            foreach (var page in pages)
             {
                 AnsiConsole.WriteLine($"Page {page.Number}: rows {page.FirstRow + 1}–{page.LastRow + 1}, columns {page.FirstColumn + 1}–{page.LastColumn + 1}");
             }
@@ -75,18 +145,21 @@ sealed class RenderCommand : Command<RenderSettings>
             return 1;
         }
 
-        var fonts = LoadFonts(system);
+        var fonts = LoadFonts(system, settings.Rom.Equals("64K", StringComparison.OrdinalIgnoreCase) ? MacRom.Rom64K : MacRom.Rom128K);
         MonoBitmap bitmap;
         if (Program.IsChart(settings.Input))
         {
             // A chart's window, at the size it was saved.
-            var release = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, "1.03" => ExcelVersion.Excel103, "1.01" => ExcelVersion.Excel101, _ => ExcelVersion.Excel100 };
+            var release = Release(settings);
             bitmap = MacExcelReader.Rendering.ChartRenderer.Render(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
                 !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input), release);
             return Write(bitmap, settings);
         }
 
+        // Measured with the fonts it is drawn with, as Excel measures with its System's: on the 64K ROM a scaled size's
+        // rows and widths differ from the metrics the library holds.
         var document = ExcelDocument.Load(settings.Input);
+        document.Fonts = fonts;
         if (settings.Preview is { } preview)
         {
             bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
@@ -134,7 +207,7 @@ sealed class RenderCommand : Command<RenderSettings>
     }
 
     // The fonts of a System file: from an MFS disk image's System file, or from a resource fork on its own.
-    internal static MacFontSet LoadFonts(string path)
+    internal static MacFontSet LoadFonts(string path, MacRom rom = MacRom.Rom128K)
     {
         byte[] bytes = File.ReadAllBytes(path);
         if (bytes.Length > 1026 && bytes[1024] == 0xD2 && bytes[1025] == 0xD7)
@@ -142,10 +215,10 @@ sealed class RenderCommand : Command<RenderSettings>
             var (_, files) = MfsImage.Read(bytes);
             var file = files.FirstOrDefault(f => f.Name == "System" && f.Resource.Length > 0)
                 ?? throw new InvalidOperationException($"{path} has no System file.");
-            return MacFontSet.FromResourceFork(file.Resource);
+            return MacFontSet.FromResourceFork(file.Resource, rom);
         }
 
-        return MacFontSet.FromResourceFork(bytes);
+        return MacFontSet.FromResourceFork(bytes, rom);
     }
 
     private static MonoBitmap Enlarge(MonoBitmap source, int scale)

@@ -48,6 +48,9 @@ public sealed class ChartText
         }
 
         Data = record;
+        ArrowLine = new(Data, 14);
+        Area = new(Data, 20);
+        Font = new(Data, 10);
         Text = text;
     }
 
@@ -106,21 +109,13 @@ public sealed class ChartText
     /// Gets an arrow's line: its pattern (memory offset 17), which is <see cref="ChartPattern.None"/> for text, and
     /// its shaft weight.
     /// </summary>
-    public ChartLineFormat ArrowLine => _arrowLine ??= new(Data, 14);
-
-
-    private ChartLineFormat? _arrowLine;
+    public ChartLineFormat ArrowLine { get; }
 
     /// <summary>Gets the text box's area format: border, background and the box Excel last drew it in.</summary>
-    public ChartAreaFormat Area => _area ??= new(Data, 20);
-
-
-    private ChartAreaFormat? _area;
+    public ChartAreaFormat Area { get; }
 
     /// <summary>Gets the text's font descriptor (spec §16.4).</summary>
-    public ChartFontDescriptor Font => _font ??= new(Data, 10);
-
-    private ChartFontDescriptor? _font;
+    public ChartFontDescriptor Font { get; }
 
     /// <summary>Gets or sets the text's Macintosh font number, which Excel saves at mem 20 (spec §16.7).</summary>
     public byte SavedFontNumber { get => Data[18]; set => Data[18] = value; }

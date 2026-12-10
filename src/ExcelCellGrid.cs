@@ -16,8 +16,13 @@ namespace MacExcelReader;
 /// <see cref="NonEmptyCells"/> only creates objects for cells that have values.
 /// </para>
 /// <para>
-/// Cells that are never accessed are written back by copying their bytes, so loading and saving an
-/// unchanged document does not decode its cells at all.
+/// Cells that are never changed are written back by copying their bytes, so loading and saving an
+/// unchanged document does not decode its cells at all, and reading cells leaves the file Save writes as it was.
+/// </para>
+/// <para>
+/// Reading is thread-safe: any number of threads may read the grid at once while none changes it. The cells and
+/// values a reader creates are published atomically, so all of them see the same <see cref="ExcelCell"/> for a
+/// position.
 /// </para>
 /// </remarks>
 public sealed class ExcelCellGrid
@@ -70,17 +75,29 @@ public sealed class ExcelCellGrid
     /// <summary>A count that moves on whenever any cell's content changes, so what is worked out from it knows to start again.</summary>
     internal int ContentVersion { get; private set; }
 
+    /// <summary>A count that moves on whenever a cell gains, loses or changes a formula.</summary>
+    internal int FormulaVersion { get; private set; }
+
+    // Whether any cell's content or formats changed since the grid was read: until then the file's cell table and
+    // data are what Save writes.
+    private bool _edited;
+
     // A cell's content is about to change; formula says whether it holds a formula before or after.
     internal void CellChanging(int key, ExcelCell cell, bool formula)
     {
+        _edited = true;
         ContentVersion++;
         if (formula)
         {
+            FormulaVersion++;
             FormulasChanged(key);
         }
 
         Journal?.Note(key, cell);
     }
+
+    // A cell's formats are about to change.
+    internal void CellFormatsChanging(int key) => _edited = true;
 
     private void FormulasChanged(int key)
     {
@@ -314,8 +331,8 @@ public sealed class ExcelCellGrid
 
     /// <summary>
     /// Gets the file's bytes from an unchanged cell's data record on (spec §12; a formula's record is §12.3), to
-    /// look at a record the library cannot decode. Returns false if the cell has been read as an object, changed
-    /// or created since the file was read, or has no data in the file.
+    /// look at a record the library cannot decode. Returns false if the cell has changed since the file was read, or
+    /// has no data in the file.
     /// </summary>
     /// <param name="row">The row, from 0.</param>
     /// <param name="column">The column, from 0.</param>
@@ -323,7 +340,7 @@ public sealed class ExcelCellGrid
     public bool TryGetRawData(int row, int column, out ReadOnlySpan<byte> data)
     {
         data = default;
-        if (_rows?[row]?[column] is not null || !IsSourcePosition(row, column)
+        if (CellEdited(row, column) || !IsSourcePosition(row, column)
             || GetCellType(row, column) is not (ExcelCellType.Number or ExcelCellType.Text or ExcelCellType.NumericFormula or ExcelCellType.Formula))
         {
             return false;
@@ -406,10 +423,12 @@ public sealed class ExcelCellGrid
         }
     }
 
+    // The cell at a position, created on first access. Readers on several threads may create one at once: each
+    // array and cell is published with a compare-and-swap, so they all keep the first.
     private ExcelCell GetCell(int row, int column)
     {
-        _rows ??= new ExcelCell?[]?[_rowCount];
-        var cells = _rows[row] ??= new ExcelCell?[ColumnCount];
+        var rows = _rows ?? Publish(ref _rows, new ExcelCell?[]?[_rowCount]);
+        var cells = rows[row] ?? Publish(ref rows[row], new ExcelCell?[ColumnCount]);
         if (cells[column] is { } cell)
         {
             return cell;
@@ -417,8 +436,15 @@ public sealed class ExcelCellGrid
 
         cell = CreateCell(row, column);
         cell.Attach(this, row, column);
-        return cells[column] = cell;
+        return Publish(ref cells[column], cell);
     }
+
+    private static T Publish<T>(ref T? field, T value)
+        where T : class
+        => Interlocked.CompareExchange(ref field, value, null) ?? value;
+
+    // Whether the cell at a position has been created and changed since.
+    private bool CellEdited(int row, int column) => _rows?[row]?[column] is { Edited: true };
 
     private ExcelCell CreateCell(int row, int column)
     {
@@ -467,8 +493,10 @@ public sealed class ExcelCellGrid
         }
 
         _rows = null;
+        _edited = false;
         _rowCount = rows;
         ContentVersion++;
+        FormulaVersion++;
 
         _source = source;
         _tableStart = tableStart;
@@ -478,37 +506,15 @@ public sealed class ExcelCellGrid
         ColumnCount = columns;
     }
 
-    /// <summary>Gets whether the grid is as it was read: no cell created and the size unchanged.</summary>
+    /// <summary>Gets whether the grid is as it was read: no cell changed and the size the same. Reading cells keeps it.</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, nameof(_source))]
-    internal bool IsUntouched
-    {
-        get
-        {
-            if (_source is null || _rowCount != _sourceRows || ColumnCount != _sourceColumns)
-            {
-                return false;
-            }
-
-            if (_rows is not null)
-            {
-                foreach (var row in _rows)
-                {
-                    if (row is not null)
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return true;
-        }
-    }
+    internal bool IsUntouched => _source is not null && !_edited && _rowCount == _sourceRows && ColumnCount == _sourceColumns;
 
     /// <summary>Records where the file's cell data ends (the windows' start), so it can be copied whole.</summary>
     internal void SetSourceDataEnd(int end) => _dataEnd = end;
 
     /// <summary>
-    /// Gets the file's whole cell table and cell data when no cell has been created since reading and the grid is the
+    /// Gets the file's whole cell table and cell data when no cell has changed since reading and the grid is the
     /// size it was read at, so the writer can copy them as they are: Excel's cell data can hold records no cell points
     /// at (spec §12), which writing cell by cell would drop.
     /// </summary>
@@ -526,15 +532,26 @@ public sealed class ExcelCellGrid
     }
 
     /// <summary>
-    /// Gets the file's table entries for a row none of whose cells has been created, so the writer can copy them in
+    /// Gets the file's table entries for a row none of whose cells has changed, so the writer can copy them in
     /// one piece, or returns false. The entries cover the file's columns, which may be fewer than the grid's.
     /// </summary>
     internal bool TryGetSourceRow(int row, out ReadOnlySpan<byte> entries)
     {
         entries = default;
-        if (_source is null || row >= _sourceRows || _rows?[row] is not null)
+        if (_source is null || row >= _sourceRows)
         {
             return false;
+        }
+
+        if (_edited && _rows?[row] is { } cells)
+        {
+            foreach (var cell in cells)
+            {
+                if (cell is { Edited: true })
+                {
+                    return false;
+                }
+            }
         }
 
         entries = _source.AsSpan(EntryOffset(row, 0), _sourceColumns * EntrySize);
@@ -557,14 +574,14 @@ public sealed class ExcelCellGrid
     }
 
     /// <summary>
-    /// Gets an untouched cell's raw table entry and cell data so the writer can copy them, or returns
-    /// false if the cell has been created (and may have changed) or is not from the file.
+    /// Gets an unchanged cell's raw table entry and cell data so the writer can copy them, or returns
+    /// false if the cell has changed or is not from the file.
     /// </summary>
     internal bool TryGetRawCell(int row, int column, out ushort word0, out ushort word1, out ushort word2, out ReadOnlySpan<byte> data)
     {
         word0 = word1 = word2 = 0;
         data = default;
-        if (_rows?[row]?[column] is not null || !IsSourcePosition(row, column))
+        if (CellEdited(row, column) || !IsSourcePosition(row, column))
         {
             return false;
         }

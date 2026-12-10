@@ -369,7 +369,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
         var value = e.ToValue(argument);
         return (type & ExcelValueTypes.Number) != 0 && e.TryNumber(value, out _, out _)
-            || (type & ExcelValueTypes.Logical) != 0 && FormulaEvaluator.TryBoolean(value, out _, out _);
+            || (type & ExcelValueTypes.Logical) != 0 && FormulaEvaluator.TryBoolean(value, e.Version, out _, out _);
     }
 
     private static CellArea Area(ExcelCellAddress cell, ExcelCalculator source) => new(cell.Row, cell.Row, cell.Column, cell.Column) { Source = source };
@@ -399,7 +399,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
 
     // A logical argument, or null when it is left out or not one.
     private static bool? Logical(FormulaEvaluator e, in Operand argument)
-        => argument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(argument), out bool value, out _) ? value : null;
+        => argument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(argument), e.Version, out bool value, out _) ? value : null;
 
     // The cells a format command (FORMAT.NUMBER, ALIGNMENT, STYLE, BORDER, CELL.PROTECTION) reaches.
     private IEnumerable<ExcelCell> SelectedCells(ExcelDocument document)

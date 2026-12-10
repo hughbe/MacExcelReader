@@ -156,7 +156,7 @@ internal sealed partial class CommandSession
     private static ExcelValue TypedValue(string text, ExcelVersion version, int year, out int format)
     {
         format = 0;
-        if (BooleanText.TryParse(text, out bool logical))
+        if (BooleanText.TryParse(text, version, out bool logical))
         {
             return logical;
         }

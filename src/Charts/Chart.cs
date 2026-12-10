@@ -127,6 +127,16 @@ public sealed class Chart
         }
 
         Data = record;
+        ChartArea = new(Data, 24);
+        PlotArea = new(Data, 138);
+        LegendArea = new(Data, 160);
+        DropLines = new(Data, 254);
+        HiLoLines = new(Data, 258);
+        DefaultSeriesFormat = new(Data, 366);
+        CategoryAxis = new(Data, CategoryAxisOffset);
+        ValueAxis = new(Data, ValueAxisOffset);
+        ValueScale = new(Data, ValueScaleOffset);
+        LegendFont = new(Data, 156);
     }
 
     /// <summary>Gets the raw 378-byte chart record.</summary>
@@ -136,22 +146,41 @@ public sealed class Chart
     public ReadOnlySpan<byte> Record => Data;
 
     /// <summary>Gets or sets the X-axis scale record of a scatter chart (44 bytes), or null.</summary>
-    internal byte[]? XAxisScale { get; set; }
+    internal byte[]? XAxisScale
+    {
+        get => _xAxisScale;
+        set
+        {
+            _xAxisScale = value;
+            XScale = value is null ? null : new ChartScale(value, 0);
+        }
+    }
+
+    private byte[]? _xAxisScale;
 
     /// <summary>Gets the text objects: titles first, then attached and free text.</summary>
     public List<ChartText> Texts { get; } = [];
 
     /// <summary>
     /// Gets a copy of built-in text object −2, the template for a series' data label (record offset 266, spec §16.5,
-    /// §16.8): its font, alignment and box. Changing the copy does not change the chart.
+    /// §16.8): its font, alignment and box; or sets the template to a copy of a text object's record. Changing the
+    /// copy changes the chart only once it is set back.
     /// </summary>
-    public ChartText SeriesLabelTemplate => new(Data.AsSpan(266, ChartText.RecordSize).ToArray());
+    public ChartText SeriesLabelTemplate
+    {
+        get => new(Data.AsSpan(SeriesLabelTemplateOffset, ChartText.RecordSize).ToArray());
+        set => value.Record.CopyTo(Data.AsSpan(SeriesLabelTemplateOffset, ChartText.RecordSize));
+    }
 
     /// <summary>
-    /// Gets a copy of built-in text object −1, the template for each data point's label (record offset 312).
-    /// Changing the copy does not change the chart.
+    /// Gets a copy of built-in text object −1, the template for each data point's label (record offset 312), or sets
+    /// it to a copy of a text object's record.
     /// </summary>
-    public ChartText PointLabelTemplate => new(Data.AsSpan(312, ChartText.RecordSize).ToArray());
+    public ChartText PointLabelTemplate
+    {
+        get => new(Data.AsSpan(PointLabelTemplateOffset, ChartText.RecordSize).ToArray());
+        set => value.Record.CopyTo(Data.AsSpan(PointLabelTemplateOffset, ChartText.RecordSize));
+    }
 
     /// <summary>Gets the per-series word list (ignored by Excel on load).</summary>
     public List<ushort> SeriesWords { get; } = [];
@@ -174,34 +203,19 @@ public sealed class Chart
     }
 
     /// <summary>Gets the chart area's format: border, background and the box Excel last drew it in.</summary>
-    public ChartAreaFormat ChartArea => _chartArea ??= new(Data, 24);
-
-
-    private ChartAreaFormat? _chartArea;
+    public ChartAreaFormat ChartArea { get; }
 
     /// <summary>Gets the plot area's format; its box is relative to the chart area.</summary>
-    public ChartAreaFormat PlotArea => _plotArea ??= new(Data, 138);
-
-
-    private ChartAreaFormat? _plotArea;
+    public ChartAreaFormat PlotArea { get; }
 
     /// <summary>Gets the legend's area format.</summary>
-    public ChartAreaFormat LegendArea => _legendArea ??= new(Data, 160);
-
-
-    private ChartAreaFormat? _legendArea;
+    public ChartAreaFormat LegendArea { get; }
 
     /// <summary>Gets the drop lines (line and area charts).</summary>
-    public ChartLineFormat DropLines => _dropLines ??= new(Data, 254);
-
-
-    private ChartLineFormat? _dropLines;
+    public ChartLineFormat DropLines { get; }
 
     /// <summary>Gets the hi-lo lines (line charts).</summary>
-    public ChartLineFormat HiLoLines => _hiLoLines ??= new(Data, 258);
-
-
-    private ChartLineFormat? _hiLoLines;
+    public ChartLineFormat HiLoLines { get; }
 
     /// <summary>
     /// Gets the number of categories, which Excel 1.00 and 1.03 work out when they draw the chart (header byte 4; 0 in
@@ -234,10 +248,7 @@ public sealed class Chart
     public bool SharesXAxisScale { get => (Data[22] & 0x01) != 0; set => Data[22] = (byte)(value ? Data[22] | 0x01 : Data[22] & ~0x01); }
 
     /// <summary>Gets the chart's default series format (the point-format record at offset 366).</summary>
-    public ChartPointFormat DefaultSeriesFormat => _defaultSeriesFormat ??= new(Data, 366);
-
-
-    private ChartPointFormat? _defaultSeriesFormat;
+    public ChartPointFormat DefaultSeriesFormat { get; }
 
     /// <summary>
     /// Adds a data-point format record for one series (or one point of a chart with one series), starting as a copy
@@ -311,22 +322,13 @@ public sealed class Chart
     public short FirstSliceAngle { get => unchecked((short)GetWord(12)); set => SetWord(12, unchecked((ushort)value)); }
 
     /// <summary>Gets a view of the category axis record.</summary>
-    public ChartAxis CategoryAxis => _categoryAxis ??= new(Data, CategoryAxisOffset);
-
-
-    private ChartAxis? _categoryAxis;
+    public ChartAxis CategoryAxis { get; }
 
     /// <summary>Gets a view of the value axis record.</summary>
-    public ChartAxis ValueAxis => _valueAxis ??= new(Data, ValueAxisOffset);
-
-
-    private ChartAxis? _valueAxis;
+    public ChartAxis ValueAxis { get; }
 
     /// <summary>Gets a view of the value-axis scale.</summary>
-    public ChartScale ValueScale => _valueScale ??= new(Data, ValueScaleOffset);
-
-
-    private ChartScale? _valueScale;
+    public ChartScale ValueScale { get; }
 
     /// <summary>
     /// Gives the chart an X-axis scale, as a scatter chart has, all automatic, unless it has one, and returns it.
@@ -348,11 +350,7 @@ public sealed class Chart
     public void RemoveXScale() => XAxisScale = null;
 
     /// <summary>Gets a view of the X-axis scale of a scatter chart, or null.</summary>
-    public ChartScale? XScale => XAxisScale is null ? null
-        : _xScale is { } scale && scale.IsOver(XAxisScale) ? scale : _xScale = new ChartScale(XAxisScale, 0);
-
-    // Kept while XAxisScale is the same array.
-    private ChartScale? _xScale;
+    public ChartScale? XScale { get; private set; }
 
     /// <summary>Gets or sets the category number the value axis crosses at.</summary>
     public byte ValueAxisCrossesAtCategory { get => Data[132]; set => Data[132] = value; }
@@ -403,9 +401,7 @@ public sealed class Chart
     public byte LegendSavedFontSize { get => Data[167]; set => Data[167] = value; }
 
     /// <summary>Gets the legend's font descriptor (spec §16.4).</summary>
-    public ChartFontDescriptor LegendFont => _legendFont ??= new(Data, 156);
-
-    private ChartFontDescriptor? _legendFont;
+    public ChartFontDescriptor LegendFont { get; }
 
     /// <summary>
     /// Gets the legend's font as Excel 1.00 opens it: the hidden number and size when the version has bit 2 set,
@@ -493,7 +489,7 @@ public sealed class Chart
 
     // A new chart's record in a release (`Chart Commands` in each release). Excel 1.03 gives a new font the default font
     // it reads from its resources, Geneva 10, where 1.00 sets Geneva 9 (docs/Display.md): the tick labels', the legend's
-    // and the two label templates' saved sizes. Excel 1.5 also sets bytes whose meaning is (unknown) (spec §16.5).
+    // and the two label templates' saved sizes. Excel 1.5 also sets its colours and a few bytes of its own (below).
     private static byte[] NewRecordFor(ExcelVersion version)
     {
         var chart = new Chart(Convert.FromHexString(NewRecord));
@@ -524,7 +520,7 @@ public sealed class Chart
 
     // The bytes Excel 1.5 sets in a new chart's record beyond 1.03's, the same in all 122 charts of `Chart Commands`:
     // the overlay-option word's low byte, byte 4 of the chart area's, plot area's and legend's area formats and of the
-    // label templates' (offset 24 within each), the chart area's flags without bit 12, and byte 10 of object −2.
+    // label templates' (their foreground colour 1), the chart area's automatic-area bit clear, and byte 10 of object −2.
     private static readonly (int Offset, byte Value)[] s_newRecord150 =
         [(23, 0x3F), (28, 0x10), (30, 0xE0), (142, 0x10), (164, 0x10), (276, 0x02), (290, 0x10), (336, 0x10)];
 
@@ -577,6 +573,10 @@ public sealed class ChartAxis
     {
         _data = data;
         _offset = offset;
+        Line = new(data, offset + 12);
+        MajorGridlines = new(data, offset + 16);
+        MinorGridlines = new(data, offset + 20);
+        Font = new(data, offset + 2);
     }
 
     private ushort Word => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset));
@@ -597,22 +597,13 @@ public sealed class ChartAxis
     public TickLabelPosition TickLabelPosition { get => (TickLabelPosition)((Word >> 4) & 0xF); set => SetField(4, (int)value); }
 
     /// <summary>Gets the axis line; <see cref="ChartPattern.None"/> hides the axis.</summary>
-    public ChartLineFormat Line => _line ??= new(_data, _offset + 12);
-
-
-    private ChartLineFormat? _line;
+    public ChartLineFormat Line { get; }
 
     /// <summary>Gets the major gridlines; <see cref="ChartPattern.None"/> hides them.</summary>
-    public ChartLineFormat MajorGridlines => _majorGridlines ??= new(_data, _offset + 16);
-
-
-    private ChartLineFormat? _majorGridlines;
+    public ChartLineFormat MajorGridlines { get; }
 
     /// <summary>Gets the minor gridlines; <see cref="ChartPattern.None"/> hides them.</summary>
-    public ChartLineFormat MinorGridlines => _minorGridlines ??= new(_data, _offset + 20);
-
-
-    private ChartLineFormat? _minorGridlines;
+    public ChartLineFormat MinorGridlines { get; }
 
     private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset));
 
@@ -632,9 +623,7 @@ public sealed class ChartAxis
     public short TickLength { get => unchecked((short)GetWord(6)); set => SetWord(6, unchecked((ushort)value)); }
 
     /// <summary>Gets the tick labels' font descriptor (spec §16.4).</summary>
-    public ChartFontDescriptor Font => _font ??= new(_data, _offset + 2);
-
-    private ChartFontDescriptor? _font;
+    public ChartFontDescriptor Font { get; }
 
     /// <summary>
     /// Gets or sets the tick labels' Macintosh font number that Excel hides in bits 9–2 of the axis line's word, and
@@ -686,6 +675,12 @@ public sealed class ChartLineFormat
         _offset = offset;
     }
 
+    /// <summary>
+    /// Gets or sets Excel 1.5's colour of the line (byte 0), which gives way to the automatic colour while the line is
+    /// <see cref="Automatic"/>. Excel 1.00 to 1.04 write 0 in a new format (spec §16.4).
+    /// </summary>
+    public ExcelColor Color { get => (ExcelColor)_data[_offset]; set => _data[_offset] = (byte)value; }
+
     /// <summary>Gets or sets the pattern; <see cref="ChartPattern.None"/> means the line is not drawn.</summary>
     public ChartPattern Pattern { get => (ChartPattern)_data[_offset + 1]; set => _data[_offset + 1] = (byte)value; }
 
@@ -701,20 +696,21 @@ public sealed class ChartLineFormat
     }
 
     /// <summary>
-    /// Gets or sets bit 10 of the word at offset 2 (spec §16.4), whose meaning is unknown: set in every line of a new
-    /// chart, and cleared by some of Excel 1.5's Gallery formats in the gridlines they show.
+    /// Gets or sets whether the line or border is automatic (bit 10 of the word at offset 2, spec §16.4): Excel 1.5's
+    /// Patterns dialog shows it as Automatic. Every release sets it when it makes a format; some of Excel 1.5's Gallery
+    /// formats clear it in the gridlines they show.
     /// </summary>
-    public bool Flag10
+    public bool Automatic
     {
-        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & Flag10Mask) != 0;
+        get => (BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2)) & AutomaticMask) != 0;
         set
         {
             ushort word = BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + 2));
-            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | Flag10Mask : word & ~Flag10Mask));
+            BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + 2), (ushort)(value ? word | AutomaticMask : word & ~AutomaticMask));
         }
     }
 
-    private const int Flag10Mask = 0x0400;
+    private const int AutomaticMask = 0x0400;
 }
 
 /// <summary>
@@ -729,6 +725,7 @@ public sealed class ChartAreaFormat
     {
         _data = data;
         _offset = offset;
+        Border = new(data, offset);
     }
 
     private ushort GetWord(int offset) => BinaryPrimitives.ReadUInt16BigEndian(_data.AsSpan(_offset + offset));
@@ -736,10 +733,7 @@ public sealed class ChartAreaFormat
     private void SetWord(int offset, ushort value) => BinaryPrimitives.WriteUInt16BigEndian(_data.AsSpan(_offset + offset), value);
 
     /// <summary>Gets the border: its pattern and weight.</summary>
-    public ChartLineFormat Border => _border ??= new(_data, _offset);
-
-
-    private ChartLineFormat? _border;
+    public ChartLineFormat Border { get; }
 
     /// <summary>Gets or sets the background pattern; <see cref="ChartPattern.None"/> means none.</summary>
     public ChartPattern BackgroundPattern { get => (ChartPattern)_data[_offset + 5]; set => _data[_offset + 5] = (byte)value; }
@@ -752,6 +746,33 @@ public sealed class ChartAreaFormat
 
     /// <summary>Gets or sets whether a text box sizes itself automatically (bit 14 of the word at offset 6).</summary>
     public bool AutomaticSize { get => (GetWord(6) & 0x4000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x4000 : GetWord(6) & ~0x4000)); }
+
+    /// <summary>
+    /// Gets or sets whether the area is automatic (bit 12 of the word at offset 6): Excel 1.5's Patterns dialog shows
+    /// Area as Automatic, and Excel gives it its automatic colours. A new format has it; Excel 1.5 clears it when it
+    /// draws an area with no pattern or with its two colours the same (spec §16.4).
+    /// </summary>
+    public bool AutomaticArea { get => (GetWord(6) & 0x1000) != 0; set => SetWord(6, (ushort)(value ? GetWord(6) | 0x1000 : GetWord(6) & ~0x1000)); }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's foreground colour for the area, the colour of a pattern's set pixels (bits 7–4 of byte
+    /// 4): <see cref="ExcelColor.White"/> in a new format. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
+    /// </summary>
+    public ExcelColor ForegroundColor
+    {
+        get => (ExcelColor)(_data[_offset + 4] >> 4);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0x0F) | (((int)value & 0xF) << 4));
+    }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's background colour for the area, the colour of a pattern's clear pixels (bits 3–0 of
+    /// byte 4): <see cref="ExcelColor.Black"/> in a new format.
+    /// </summary>
+    public ExcelColor BackgroundColor
+    {
+        get => (ExcelColor)(_data[_offset + 4] & 0x0F);
+        set => _data[_offset + 4] = (byte)((_data[_offset + 4] & 0xF0) | ((int)value & 0xF));
+    }
 
     // 37.00: the whole format, as Excel gives an overlay the main chart's area.
     internal void CopyFrom(ChartAreaFormat other) => other._data.AsSpan(other._offset, Size).CopyTo(_data.AsSpan(_offset, Size));
@@ -770,6 +791,20 @@ public sealed class ChartAreaFormat
             SetWord(14, unchecked((ushort)value.Width));
         }
     }
+}
+
+/// <summary>Excel 1.5's background for chart text (spec §16.4).</summary>
+public enum ChartTextBackground
+{
+    /// <summary>White out the text's box when Excel 1.5 draws on a black-and-white screen, or when the text's colour is
+    /// the colour of the area behind it.</summary>
+    Automatic = 0,
+
+    /// <summary>Draw the text over what is behind it.</summary>
+    Transparent = 1,
+
+    /// <summary>White out the text's box.</summary>
+    WhiteOut = 2,
 }
 
 /// <summary>
@@ -805,10 +840,33 @@ public sealed class ChartFontDescriptor
     public byte SizeIndex { get => _data[_offset + 2]; set => _data[_offset + 2] = value; }
 
     /// <summary>
-    /// Gets or sets the style byte: bit 4 bold and bit 5 italic. Excel sets bits 7–6 when it makes a descriptor and
-    /// never reads them.
+    /// Gets or sets Excel 1.5's colour for the text (bits 7–2 of byte 0), which it draws in when
+    /// <see cref="AutomaticColor"/> is clear. Excel 1.00 to 1.04 keep it as the file has it (spec §16.4).
+    /// </summary>
+    public ExcelColor Color
+    {
+        get => (ExcelColor)(_data[_offset] >> 2);
+        set => _data[_offset] = (byte)((_data[_offset] & 0x03) | (((int)value & 0x3F) << 2));
+    }
+
+    /// <summary>Gets or sets Excel 1.5's background for the text (bits 1–0 of byte 0).</summary>
+    public ChartTextBackground Background
+    {
+        get => (ChartTextBackground)(_data[_offset] & 0x03);
+        set => _data[_offset] = (byte)((_data[_offset] & 0xFC) | ((int)value & 0x03));
+    }
+
+    /// <summary>
+    /// Gets or sets the style byte: bit 4 bold, bit 5 italic and bit 6 Excel 1.5's automatic colour. Excel sets bits
+    /// 7–6 when it makes a descriptor.
     /// </summary>
     public byte Style { get => _data[_offset + 3]; set => _data[_offset + 3] = value; }
+
+    /// <summary>
+    /// Gets or sets whether Excel 1.5 draws the text in its automatic colour, black, rather than <see cref="Color"/>
+    /// (style bit 6).
+    /// </summary>
+    public bool AutomaticColor { get => (Style & 0x40) != 0; set => Style = (byte)(value ? Style | 0x40 : Style & ~0x40); }
 
     /// <summary>Gets or sets whether the text is bold (style bit 4).</summary>
     public bool IsBold { get => (Style & 0x10) != 0; set => Style = (byte)(value ? Style | 0x10 : Style & ~0x10); }
@@ -861,6 +919,7 @@ public sealed class ChartPointFormat
     {
         _data = data;
         _offset = offset;
+        Line = new(data, offset);
     }
 
     /// <summary>Creates a point format from its 12-byte record.</summary>
@@ -888,16 +947,22 @@ public sealed class ChartPointFormat
     }
 
     /// <summary>Gets the line or border: its pattern and weight.</summary>
-    public ChartLineFormat Line => _line ??= new(_data, _offset);
-
-
-    private ChartLineFormat? _line;
+    public ChartLineFormat Line { get; }
 
     /// <summary>Gets or sets whether the line or border is automatic.</summary>
     public bool AutomaticLine { get => (GetWord(2) & 0x0400) != 0; set => SetBit(2, 10, value); }
 
     /// <summary>Gets or sets the area pattern.</summary>
     public ChartPattern AreaPattern { get => (ChartPattern)_data[_offset + 4]; set => _data[_offset + 4] = (byte)value; }
+
+    /// <summary>
+    /// Gets or sets Excel 1.5's foreground colour of the area, the colour of its pattern's set pixels (byte 9, the low
+    /// byte of the flags word), which gives way to the automatic colours while the area is automatic (spec §16.8).
+    /// </summary>
+    public ExcelColor AreaForegroundColor { get => (ExcelColor)_data[_offset + 9]; set => _data[_offset + 9] = (byte)value; }
+
+    /// <summary>Gets or sets Excel 1.5's background colour of the area, the colour of its pattern's clear pixels (byte 5).</summary>
+    public ExcelColor AreaBackgroundColor { get => (ExcelColor)_data[_offset + 5]; set => _data[_offset + 5] = (byte)value; }
 
     /// <summary>
     /// Gets or sets which series the record applies to, or which point (category) in a chart with one series, such
@@ -944,8 +1009,6 @@ public sealed class ChartScale
         _data = data;
         _offset = offset;
     }
-
-    internal bool IsOver(byte[] data) => ReferenceEquals(_data, data);
 
     private double Get(int index) => MicrosoftDecimal.FromBytes(_data.AsSpan(_offset + 8 * index)).ToDouble();
 

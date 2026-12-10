@@ -82,8 +82,8 @@ internal sealed partial class CommandSession
 
     // OPEN(name, update links): the document of that name, from the runner's DocumentResolver, in front under the name
     // as given; one already open comes to the front. For a name the resolver does not know Excel puts up its Open
-    // dialog to find the file, and the runner, with no one to ask, answers Cancel: an error, not #N/A (`File
-    // Commands`; which error is (unknown), Excel 1.00 having no ERROR.TYPE).
+    // dialog to find the file, and the runner, with no one to ask, answers Cancel: #VALUE! (`Open Missing`, `Typed
+    // Entries Driver`).
     private Operand Open(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (nameArgument, _) = arguments;

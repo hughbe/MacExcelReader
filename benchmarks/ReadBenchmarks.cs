@@ -165,6 +165,14 @@ public class ReadBenchmarks
     public byte[] RoundTripExpenses() => ExcelDocument.Read(_expenses).ToArray();
 
     [Benchmark]
+    public byte[] EditAndSaveLarge()
+    {
+        var document = ExcelDocument.Read(_large);
+        document.Cells[5, 5].SetNumber(3.5);
+        return document.ToArray();
+    }
+
+    [Benchmark]
     public int FormatDbFormCells()
     {
         int length = 0;

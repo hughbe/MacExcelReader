@@ -167,7 +167,8 @@ internal sealed partial class CommandSession
     /// starting from Page Setup's defaults on a document with none, and the printable area the margins leave. #VALUE!,
     /// changing nothing, for a margin that is negative or not a number, margins that leave no room, or headings or
     /// gridlines that are not logical. Given gridlines also become the printer message, as the text TRUE or FALSE
-    /// (docs/ExcelBugs.md; `Print Commands` PS01–PS37).
+    /// (docs/ExcelBugs.md; `Print Commands` PS01–PS37). With a TTY printer chosen it is PAGE.SETUP(header, footer, left,
+    /// width, top, length, headings, message), the TTY settings in characters and lines (`TTY Setup`).
     /// </summary>
     private Operand PageSetup(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -185,6 +186,44 @@ internal sealed partial class CommandSession
             Footer = current.Footer,
             PrinterMessage = current.PrinterMessage,
         };
+
+        if (Runner.Printer.Type == ExcelPrinterType.Tty)
+        {
+            // With a TTY printer, the margins are the TTY left margin, print width, top margin and print length, whole
+            // numbers of characters and lines, and the eighth argument is the printer message (51.05).
+            var (messageArgument, ttyMessage) = (gridlinesArgument, (string?)null);
+            if (!TryText(headerArgument, out string? ttyHeader) || !TryText(footerArgument, out string? ttyFooter)
+                || !TryWord(e, leftArgument, (short)setup.TtyLeftMargin, -short.MaxValue, short.MaxValue, out int ttyLeft)
+                || !TryWord(e, rightArgument, (short)setup.TtyPrintWidth, -short.MaxValue, short.MaxValue, out int ttyWidth)
+                || !TryWord(e, topArgument, (short)setup.TtyTopMargin, -short.MaxValue, short.MaxValue, out int ttyTop)
+                || !TryWord(e, bottomArgument, (short)setup.TtyPrintLength, -short.MaxValue, short.MaxValue, out int ttyLength)
+                || !TryLogical(headingsArgument, setup.PrintHeadings, out bool ttyHeadings) || !TryText(messageArgument, out ttyMessage)
+                || !setup.UpdatePrintableArea())
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            (setup.TtyLeftMargin, setup.TtyPrintWidth, setup.TtyTopMargin, setup.TtyPrintLength) = ((ushort)ttyLeft, (ushort)ttyWidth, (ushort)ttyTop, (ushort)ttyLength);
+            setup.PrintHeadings = ttyHeadings;
+            if (headerArgument.IsGiven())
+            {
+                setup.Header = ttyHeader;
+            }
+
+            if (footerArgument.IsGiven())
+            {
+                setup.Footer = ttyFooter;
+            }
+
+            if (messageArgument.IsGiven())
+            {
+                setup.PrinterMessage = ttyMessage;
+            }
+
+            document.PrintSetup = setup;
+            Runner.Changed.Add(document);
+            return Operand.Of(true);
+        }
 
         if (!TryText(headerArgument, out string? header) || !TryText(footerArgument, out string? footer)
             || !TryMargin(leftArgument, setup.LeftMargin, out double left) || !TryMargin(rightArgument, setup.RightMargin, out double right)
@@ -246,7 +285,7 @@ internal sealed partial class CommandSession
         bool TryLogical(in Operand argument, bool now, out bool value)
         {
             value = now;
-            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), out value, out _);
+            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), e.Version, out value, out _);
         }
     }
 
@@ -353,7 +392,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), out bool previewing, out _) && previewing;
+        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), e.Version, out bool previewing, out _) && previewing;
         if (Runner.ActiveChart is { } chart)
         {
             // A chart prints on one page whatever the range, each copy its page 1 (51.34). Print Preview refuses a
@@ -374,6 +413,23 @@ internal sealed partial class CommandSession
         }
 
         var document = active.Document;
+        if (Runner.Printer.Type == ExcelPrinterType.Tty)
+        {
+            // A TTY printer prints from Excel's own settings when the document has no print record, and gives it none
+            // (6d.07). The printer message goes out even when there are no pages.
+            Runner.ManualFeed = feed == CutSheets;
+            if (Runner.Print is { } tty)
+            {
+                var layout = new Rendering.ExcelPrintLayout(document, 0, Runner.Version, tty: true);
+                var pages = layout.Paginate();
+                pages.RemoveAll(page => page.Number < from || page.Number > to);
+                string title = Runner.Windows.Count > 0 ? Runner.Windows[0] : document.Kind == ExcelDocumentKind.MacroSheet ? "Macro1" : "Worksheet1";
+                tty(new ExcelPrintJob(document, layout, pages, title, e.LocalNow, copies, Runner.ManualFeed, ExcelPrinterType.Tty));
+            }
+
+            return Operand.Of(true);
+        }
+
         if (document.PrintSetup is null)
         {
             var setup = ExcelPrintSetup.CreateDefault();

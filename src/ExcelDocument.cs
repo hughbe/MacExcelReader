@@ -92,6 +92,18 @@ public sealed class ExcelDocument
     /// <summary>Gets the sheet state block.</summary>
     public ExcelSheetState State { get; }
 
+    /// <summary>
+    /// Gets or sets the fonts of the System the document is shown under, which Excel measures its cells with
+    /// (docs/Display.md): how General fits a column, when a value becomes #s, where text runs, and the row height. Any
+    /// family the System has is measured exactly, and one it lacks as Geneva or Chicago, as the Font Manager
+    /// substitutes them. Null measures with the fonts of Excel 1.00's System, whose metrics the library holds, and a
+    /// family that System lacks as a cached digit width per character. Not saved in the file.
+    /// </summary>
+    public Rendering.MacFontSet? Fonts { get; set; }
+
+    // The metrics of the standard font, from Fonts or Excel 1.00's System; null for a family neither has.
+    internal MacFont? StandardFontMetrics => MacFont.Find(State.StandardFont, State.StandardFontSize, Fonts);
+
     /// <summary>Gets or sets whether this is a worksheet or a macro sheet. Charts are <see cref="Charts.ChartDocument"/>s.</summary>
     public ExcelDocumentKind Kind
     {
@@ -200,7 +212,7 @@ public sealed class ExcelDocument
     /// Gets the per-row size hints of the recalculation dependency index (spec §8). Excel rebuilds the
     /// index on open; zeros are always valid.
     /// </summary>
-    public List<ushort> RowIndex => _rowIndex ??= ReadRowIndex();
+    public List<ushort> RowIndex => _rowIndex ?? (Interlocked.CompareExchange(ref _rowIndex, ReadRowIndex(), null) ?? _rowIndex!);
 
     // Read from the file when first used: Excel ignores it, so most callers never do.
     private List<ushort>? _rowIndex;
@@ -1039,8 +1051,8 @@ public sealed class ExcelDocument
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
     public (int Rows, int Columns) GetReferencedExtent()
     {
-        // Kept until a cell or a name's definition changes, as saving and exporting ask again and again.
-        int version = Cells.ContentVersion;
+        // Kept until a formula or a name's definition changes, as saving and exporting ask again and again.
+        int version = Cells.FormulaVersion;
         ulong names = NamesFingerprint();
         if (_referencedExtent is { } kept && kept.Version == version && kept.Names == names)
         {
@@ -1049,11 +1061,15 @@ public sealed class ExcelDocument
 
         var extent = new ExtentVisitor();
         VisitReferences(ref extent);
-        _referencedExtent = (version, names, extent.Rows, extent.Columns);
+        _referencedExtent = new ReferencedExtent(version, names, extent.Rows, extent.Columns);
         return (extent.Rows, extent.Columns);
     }
 
-    private (int Version, ulong Names, int Rows, int Columns)? _referencedExtent;
+    // The last extent worked out, and what it was worked out from: one object, replaced whole, so a thread reading it
+    // while another replaces it sees one extent or the other.
+    private ReferencedExtent? _referencedExtent;
+
+    private sealed record ReferencedExtent(int Version, ulong Names, int Rows, int Columns);
 
     // A fingerprint of the names' definitions, in order, which the references formulas make through them follow.
     internal ulong NamesFingerprint()
@@ -1113,12 +1129,13 @@ public sealed class ExcelDocument
     internal void VisitReferences<TVisitor>(int row, int column, HashSet<int> following, ref TVisitor visitor) where TVisitor : struct, IReferenceVisitor
     {
         var at = (row, column);
-        if (Cells.TryGetRawData(row, column, out var record) && record.Length > 15 && 15 + record[14] <= record.Length
-            && !UsesName(record.Slice(15, record[14])))
+        if (Cells.TryGetRawData(row, column, out var record) && RawFixupsOffset(record) is > 0 and var fixups)
         {
-            if (!IsVolatile(record.Slice(15, record[14])))
+            // Read in place, as the file has it: the expression, then any text result, then the fix-up words.
+            var expression = record.Slice(FormulaExpressionOffset, record[FormulaLengthOffset]);
+            if (!IsVolatile(expression))
             {
-                AddReferences(record.Slice(15, record[14]), default, definition: false, at, following, ref visitor);
+                AddReferences(expression, record[fixups..], definition: false, at, following, ref visitor);
             }
         }
         else if (Cells.Find(row, column)?.Formula is { } formula && !IsVolatile(formula.Expression))
@@ -1177,23 +1194,31 @@ public sealed class ExcelDocument
 
     internal static bool IsVolatile(ReadOnlySpan<byte> expression) => expression.Length >= 2 && expression[0] == 0x19 && (expression[1] & 0x01) != 0;
 
-    private static bool UsesName(ReadOnlySpan<byte> expression)
+    // A formula record's expression length, and where its expression starts (spec §12.3).
+    private const int FormulaLengthOffset = 14, FormulaExpressionOffset = 15;
+
+    // Where a formula record's fix-up words start, after its expression and any text result; 0 when the record runs
+    // past the data.
+    private static int RawFixupsOffset(ReadOnlySpan<byte> record)
     {
-        try
+        if (record.Length <= FormulaExpressionOffset)
         {
-            foreach (var token in FormulaTokens.Enumerate(expression))
-            {
-                if (token.Code == FormulaTokens.Name)
-                {
-                    return true;
-                }
-            }
-        }
-        catch (ExcelFormatException)
-        {
+            return 0;
         }
 
-        return false;
+        int at = FormulaExpressionOffset + record[FormulaLengthOffset];
+        if (at > record.Length)
+        {
+            return 0;
+        }
+
+        // A text result (FF FF 00 in the value) follows the expression as a Pascal string.
+        if (record[0] == 0xFF && record[1] == 0xFF && record[2] == 0)
+        {
+            at = at < record.Length && at + 1 + record[at] <= record.Length ? at + 1 + record[at] : 0;
+        }
+
+        return at;
     }
 
     // Visits the cells an expression in the cell at `at` refers to. A definition's references are tokens 2C and 2D, laid
@@ -1342,7 +1367,10 @@ public sealed class ExcelDocument
     /// <summary>
     /// Serialises the document.
     /// </summary>
-    public byte[] ToArray() => Serialize(pooled: false).ToArray();
+    public byte[] ToArray()
+        // Untouched cells write back at the file's size, into a buffer of that size handed back as it is; once they
+        // have changed the size is unknown, so the bytes go into a pooled buffer and are copied out once.
+        => Serialize(pooled: !Cells.IsUntouched).ToArray();
 
     /// <summary>
     /// Finds a defined name as Excel matches names: ignoring case and accents, so that <c>Café</c> finds <c>CAFE</c>

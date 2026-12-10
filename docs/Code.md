@@ -226,7 +226,18 @@ release is given.
 
 * `37.03` in 1.00: …twips, worked out when the chart is drawn
 * `31.07`, `38.02`: …only value Excel 1.00 draws or lays out
-* `0f.10` in 1.00: …Both set when Excel makes a descriptor (Geneva 9, plain)
+* `0f.07` in 1.00, `10.07` in 1.5: …Every release sets it in a new format, and 1.00 to 1.04 never change it
+* `60.26` in 1.5: …Patterns dialog shows the area as Automatic
+* `31.07` in 1.5: …with no background pattern or with its two colours the same
+* `0f.07` in 1.00: …Set when Excel makes a format; no release reads it (area bit 13)
+* `0f.08` in 1.00: …Set when Excel makes a format; no release reads it (line bit 11)
+* `60.0b`–`60.29` in 1.5, `60.26` among them: …shows the line as Automatic, sets the bit when Automatic is chosen
+* `35.14`, `3c.03` in 1.00: …Excel 1.00 reads it only in data-point formats
+* Excel 1.5's colour table, eight QuickDraw colour numbers (33, 30, 205, 341, 409, 69, 137, 273) at `0xDF3A` in `PCOD` 2, before the 68000 routine that looks a colour up in it: …from a table of QuickDraw colours in Excel's code
+* `62.00`, `62.02` in 1.5 (the Font dialog), `33.1b` in 1.00, `33.1d` in 1.5 (the text drawer): …Colour of the text, when style bit 6 is clear; Background
+* `10.05` in 1.5: …New gives built-in text object −2 a white-out background
+* `60.21` (axis lines), `60.1c`, `60.1e` (arrows), `60.26`, `60.28` (data-point formats), `60.29` (areas) in 1.5, the Patterns dialogs: …Excel 1.5's colour of the line
+* `0f.10` in 1.00: …Set when Excel makes a descriptor (Geneva 9, plain)
 * `33.22` in 1.00, `33.24` in 1.5: …bit 4 of the style is bold and bit 5 italic; Excel never reads them
 * `5d.06` in 1.00: …the writer adds `0x80` for style bit 4 and `0x40` for bit 5
 * `5e.13` in 1.00: …the reader converts the codes back: font by range, size index 2 as 18
@@ -234,6 +245,7 @@ release is given.
 **16.5 Chart record (378 bytes)**
 
 * `0f.04` in 1.00: …hides the overlay's axes at the same time
+* `5d.05` in 1.00, `5c.05` in 1.03, `64.05` in 1.5: …never sets the word's low byte, which is left over from memory
 * `0f.06`: …No effect: a new chart's record clears them
 * `37.0a`: …the overlay plots against the main chart's axis
 * `37.34`: …out again each time it draws the chart
@@ -258,6 +270,8 @@ release is given.
 * `30.0f` in 1.00: …scroll bar, at 72 pixels to the inch
 * `31.00`: …pixels. Excel scales the chart's fonts from them
 * `30.22`, `51.16` in 1.00: …with byte 32 replaced by Fit to Page
+* `51.3d` in 1.00: …the room the chart prints in from the left and top margins
+* `51.16`, `51.17`, `51.3d` in 1.00: …9 by 7 inches on US Letter (the `Copy Printed` samples); 6 by 6 with no printer chosen
 
 **16.7 Text objects**
 
@@ -266,6 +280,7 @@ release is given.
 
 **16.8 Data-point formats and the series word list**
 
+* `60.26`, `60.28` in 1.5: …Excel 1.5's background colour of the area; foreground colour of the area
 * `37.13` in 1.00: …which the drawing code collects into a list
 * `3c.01` in 1.00: …record by its byte 6
 * `33.10`: …one series, the point (category) number, from 0
@@ -283,6 +298,15 @@ release is given.
 * `5d.0e` in 1.00: …Save gives words 2 and 4 the class and sub-code of the array's number format
 * `5e.15` in 1.00: …takes the format indices from words 14 and 16 when the version has bit 3, otherwise derives them
 * `5e.16` in 1.00: …format class and sub-code to an Excel format
+* `5e.00` in 1.00, `65.00` in 1.5: …Excel reads only whether the string is exactly `1B 06`
+* `5d.0d`, `5d.12` in 1.00, `5c.12` in 1.03, `64.12` in 1.5: …writes `1B 06` for a series that has a source document and the mark
+* `34.00` in 1.00: …New marks a series when its source document was opened from a SYLK or Multiplan file
+* `72.00` in 1.00: …(the type the document was opened as: 1 SYLK, 2 text, 3 WKS, 4 Multiplan, file type `BNMP`)
+* `37.36` in 1.00: …drawing the chart drops the mark when the source document is open
+* `5e.00` in 1.00: …Open ignores header words 14 and 16 and decides how each reference is held
+* `5e.20` in 1.00: …Excel 1.00 accepts a cell or two cells joined by `:`
+* `5e.1f`, `5e.21`, `5e.1e`, `5e.1d` in 1.00: …Multiplan's ranges written as one cell with `:` and digits
+* `34.0f`, `34.11`, `34.12` in 1.00: …which the SERIES formula shows as an array constant (`{1,2,3}`)
 * `37.35` in 1.00: …the first series' values format, which the value axis's labels take
 
 **Appendix B. Workspace files**

@@ -779,6 +779,7 @@ public static class ChartRenderer
                 recorder.TextSize(font.Size);
                 recorder.TextFace((bold ? 1 : 0) | (italic ? 2 : 0));
                 recorder.MoveTo(x, baseline);
+                recorder.TextMetrics(font.Ascent, font.Descent);
                 recorder.DrawText(text, width);
             }
 
@@ -844,7 +845,7 @@ public static class ChartRenderer
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
                         text.Area.Border.Pattern != ChartPattern.None ? PenSize(text.Area.Border.Weight).Width : 0,
-                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White), WrapRoom(text));
+                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White) && !IsTransparent(text), WrapRoom(text));
                 }
 
                 titled |= text.Kind == ChartTextKind.ChartTitle;
@@ -1437,7 +1438,7 @@ public static class ChartRenderer
             foreach (var (s, i, middle, end, below, centredLabel) in labels)
             {
                 var template = chart.PointLabelTemplate;
-                string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s]);
+                string text = ValueLabel(all[s].Values[i].ToDouble(), template, all[s], i);
                 int gap = 2 * ScreenPixel;
                 if (centredLabel)
                 {
@@ -1753,10 +1754,10 @@ public static class ChartRenderer
 
         // A point label's text: the value in its series' values format (`Draw Labels Format`), General in the room
         // of a long line when that is General (`Draw Labels General`).
-        private string ValueLabel(double value, ChartText template, ChartSeries series)
+        private string ValueLabel(double value, ChartText template, ChartSeries series, int point)
         {
             Span<char> number = stackalloc char[256];
-            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), series.GetValueFormat(document.OpenedVersion), number, document.NumberFormatSource, version);
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), _engine.LabelFormat(series, point, categories: false), number, document.NumberFormatSource, version);
             return number[..length].ToString();
         }
 
@@ -1831,8 +1832,12 @@ public static class ChartRenderer
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
             var (boxLeft, boxTop) = TextPoint(left, bottom + boxHeight);
-            DrawTextBox(text, box, style, template.HorizontalAlignment, wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
+            DrawTextBox(text, box, style, template.HorizontalAlignment, erase: !IsTransparent(template), wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
         }
+
+        // Excel 1.5 draws text of a transparent background without erasing behind it (33.1d in 1.5); 1.00 to 1.04
+        // never read the background (spec §16.4, `Draw Labels Plot Pattern Transparent`).
+        private bool IsTransparent(ChartText text) => version >= ExcelVersion.Excel150 && text.Font.Background == ChartTextBackground.Transparent;
 
         // 56.04: a slice's radii and edge. Each radius runs from the centre to the edge, both nudged by the pen
         // according to the radius's quadrant (56.05).
@@ -2066,7 +2071,7 @@ public static class ChartRenderer
                     for (int i = 0; i < count; i++)
                     {
                         int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
-                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series), x + 5 * ScreenPixel, LineValueAt(all, s, i, scatter), 1, 1);
+                        DrawLabel(chart.PointLabelTemplate, ValueLabel(values[i].ToDouble(), chart.PointLabelTemplate, series, i), x + 5 * ScreenPixel, LineValueAt(all, s, i, scatter), 1, 1);
                     }
 
                     ClipToWidenedPlotArea();

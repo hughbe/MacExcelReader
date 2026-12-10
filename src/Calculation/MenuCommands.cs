@@ -193,7 +193,7 @@ internal sealed partial class CommandSession
         switch (number)
         {
             case FunctionNumber.EnableCommand or FunctionNumber.CheckCommand:
-                if (!FormulaEvaluator.TryBoolean(e.ToValue(stateArgument), out bool on, out _))
+                if (!FormulaEvaluator.TryBoolean(e.ToValue(stateArgument), e.Version, out bool on, out _))
                 {
                     return Operand.Of(ExcelError.Value);
                 }

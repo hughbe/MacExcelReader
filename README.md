@@ -56,7 +56,7 @@ The library targets .NET 9 and has no dependencies.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
-  ROM stretches them. It matches 74 windows captured from Excel 1.00's screen pixel for pixel, 18 each from Excel 1.03 and 1.5, split windows, page breaks and 24 sheets of random values included, and draws a
+  ROM stretches them, or the 512K Mac's 64K ROM. It matches 76 windows captured from Excel 1.00's screen pixel for pixel, two of them on the 64K ROM, 18 each from Excel 1.03 and 1.5, split windows, page breaks and 24 sheets of random values included, and draws a
   window in about 0.2 ms whatever the sheet's size. `ChartRenderer` draws a chart's window the same way: axes,
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 114 chart windows
@@ -66,7 +66,9 @@ The library targets .NET 9 and has no dependencies.
   gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
   byte as the one Excel records, and the window matches 49 preview pages captured from Excel 1.00 and 41 each from
-  1.03 and 1.5 pixel for pixel.
+  1.03 and 1.5 pixel for pixel. `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
+  prints, the same byte for byte as six pages Excel 1.00 printed. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
+  for byte as Excel 1.00, 1.03 and 1.5 sent it in 13 prints.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
@@ -166,7 +168,8 @@ The [usage guide](https://github.com/hughbe/MacExcelReader/blob/main/docs/Usage.
 Reading is lazy:
 - `Read` builds no cell objects; the grid is attached to the file's cell table.
 - A cell is created when first accessed, and its text or formula is decoded when first read.
-- Saving copies untouched cells byte for byte.
+- Saving copies unchanged cells byte for byte, whether or not they were read.
+- Reading is thread-safe: many threads can read, format and render one document at once.
 
 Measured with BenchmarkDotNet (`benchmarks/`) on an Apple Silicon Mac with .NET 9. "Large" is a generated 2,000 × 20 sheet: 40,000 cells mixing integers, numbers, text and formulas.
 
@@ -180,7 +183,8 @@ Measured with BenchmarkDotNet (`benchmarks/`) on an Apple Silicon Mac with .NET 
 | Read large sheet and create every cell object (`GetCell`) | 1.4 ms | 2.7 MB |
 | Read and re-save Expenses unchanged | 11.3 µs | 32 KB |
 | Read Expenses with `copyData: false` and write it to a stream | 10.7 µs | 1.8 KB |
-| Read and re-save the large sheet unchanged | 626 µs | 1.7 MB |
+| Read and re-save the large sheet unchanged | 72 µs | 1.6 MB |
+| Read the large sheet, change one cell and re-save it | 1.06 ms | 1.6 MB |
 | Read DB.FORM and decompile all 275 formulas | 51 µs | 95 KB |
 | Format every DB.FORM cell for display, as strings | 11.6 µs | 20 KB |
 | Format every DB.FORM cell for display, into a span (`TryFormatCell`) | 14.8 µs | 0 B |
@@ -220,8 +224,9 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `export <file> [-o out.csv] [--tsv] [--formulas] [--raw] [-r range]` | The sheet as CSV or TSV: displayed values, raw values or formulas |
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
-| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
+| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or Excel 1.00's Print Preview window for page N, as a PNG |
+| `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |
 | `dump <file>` | Everything: header, settings, column widths, external references, names, windows, page breaks, print setup and cells |
 | `workspace <file>` | A workspace ("Resume Excel", type XLIN) file: settings and the windows it reopens |
 | `layout <file>` | Where each part of the file lies: header, code segments, state block and all eight sections |
@@ -255,11 +260,11 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 - **Display.** `ExcelValueFormatter.FormatCell(cell, document)` gives the text Excel turns a value into.
   `FormatCell(cell, document, column)`, `LayoutCell` and `GetRowMetrics` follow how Excel 1.00 and 1.5 draw it
   (pass `ExcelVersion.Excel103` for 1.03's one difference), in
-  pixels of the sheet's font at any size, for the font families in Excel 1.00's System (every sample uses Geneva
-  10). For other families they count every character as one digit width, so a value at the edge of its column
-  may differ. Colours are not applied, and format text uses the US letters and separators.
-- **Not thread-safe.** Reading a value can decode and cache it, and the grid creates cells on first access, so
-  share a document between threads only behind a lock, even for reading.
+  pixels of the sheet's font at any size, under Excel 1.00's System (every sample uses Geneva 10), where a family
+  the System lacks is measured in Geneva as Excel does, or under any System whose fonts you load
+  (`ExcelDocument.Fonts`). Colours are not applied, and format text uses the US letters and separators.
+- **One writer at a time.** Any number of threads can read a document at once, but none of them may change it
+  meanwhile, and saving a changed document counts as a change (it sorts the names and sizes the grid).
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.
   No released Excel reads them ([spec §4.1](https://github.com/hughbe/MacExcelReader/blob/main/docs/Spec.md)), so this only matters to a build with a
   different code signature reading the file through a link.

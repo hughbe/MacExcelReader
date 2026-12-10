@@ -26,6 +26,13 @@ public sealed class ExcelPrintJob
         Preview = preview;
     }
 
+    internal ExcelPrintJob(ExcelDocument document, ExcelPrintLayout layout, IReadOnlyList<ExcelPrintPage> pages, string title, DateTime time,
+        int copies, bool manualFeed, ExcelPrinterType printer)
+        : this(document, layout, pages, title, time, copies, manualFeed, preview: false)
+    {
+        Printer = printer;
+    }
+
     internal ExcelPrintJob(ChartDocument chart, string title, DateTime time, int copies, bool manualFeed)
     {
         Chart = chart;
@@ -52,6 +59,12 @@ public sealed class ExcelPrintJob
     /// </summary>
     public IReadOnlyList<ExcelPrintPage> Pages { get; }
 
+    /// <summary>
+    /// Gets the printer the job goes to, as Printer Setup chose it: a Macintosh printer prints each page's picture
+    /// (<see cref="GetPicture"/>), a TTY printer is sent text (<see cref="GetTtyOutput"/>).
+    /// </summary>
+    public ExcelPrinterType Printer { get; }
+
     /// <summary>Gets the window title the header and footer print for <c>&amp;f</c>.</summary>
     public string Title { get; }
 
@@ -74,14 +87,29 @@ public sealed class ExcelPrintJob
     public bool Preview { get; }
 
     /// <summary>
-    /// Gets a sheet's page as the QuickDraw picture (version 1, <c>PICT</c>) Excel draws it as, in the printer's dots,
-    /// framed by the print record's page rectangle: what <see cref="ExcelPrintPreview.GetPagePicture"/> gives with this
-    /// job's title and time.
+    /// Gets a sheet's page as a QuickDraw picture (version 1, <c>PICT</c>), in the printer's dots, framed by the print
+    /// record's page rectangle, with this job's title and time: the picture Print Preview shows when the job previews
+    /// (<see cref="ExcelPrintPreview.GetPagePicture"/>), or the one the ImageWriter driver spools when it prints
+    /// (<see cref="ExcelPrintPreview.GetPrintedPage"/>).
     /// </summary>
     /// <param name="page">One of <see cref="Pages"/>.</param>
-    /// <exception cref="InvalidOperationException">The job prints a chart, which <see cref="GetChartPicture"/> draws.</exception>
+    /// <exception cref="InvalidOperationException">The job prints a chart, which <see cref="GetChartPicture"/> draws, or
+    /// goes to a TTY printer, which <see cref="GetTtyOutput"/> gives.</exception>
     public byte[] GetPicture(ExcelPrintPage page)
-        => _layout is { } layout ? layout.Record(page, Title, Time) : throw new InvalidOperationException("A chart's page needs the System's fonts: use GetChartPicture.");
+        => Printer == ExcelPrinterType.Tty ? throw new InvalidOperationException("A TTY printer is sent text: use GetTtyOutput.")
+            : _layout is { } layout ? layout.Record(page, Title, Time, spooled: !Preview) : throw new InvalidOperationException("A chart's page needs the System's fonts: use GetChartPicture.");
+
+    /// <summary>
+    /// Gets what Excel sends a TTY printer for the job, the bytes in Mac Roman (docs/Display.md, "TTY printing"): the
+    /// page setup's printer message, then the pages in turn, all of them once for each copy. Each page is lines of
+    /// text, each ended with a line feed and a carriage return, and the page with a form feed and a carriage return,
+    /// unless the printer message chose others.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The job goes to a Macintosh printer.</exception>
+    public byte[] GetTtyOutput()
+        => Printer == ExcelPrinterType.Tty && _layout is { } layout
+            ? layout.PrintTty(Pages, Copies, Title, Time)
+            : throw new InvalidOperationException("The job goes to a Macintosh printer: use GetPicture.");
 
     /// <summary>
     /// Gets a chart's page as the QuickDraw picture Excel 1.00 prints, in the printer's dots, framed by the print

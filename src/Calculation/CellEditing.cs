@@ -14,6 +14,11 @@ internal enum EditOutcome
     /// <summary>Excel refused the edit with an alert but the command gave TRUE, nothing changed.</summary>
     Abandoned,
 
+    /// <summary>
+    /// Excel stopped the edit partway with an alert and the command gave #VALUE!; what it changed before stopping stays.
+    /// </summary>
+    Stopped,
+
     /// <summary>An edit the editor does not carry out.</summary>
     Unsupported,
 }
@@ -75,7 +80,8 @@ internal static class CellEditing
     /// invalid"; R24, R31, P18). Either refusal gives #VALUE! and changes nothing. Each copy is checked as it is pasted, and a refused
     /// one stops the paste, the copies before it staying and the command still giving TRUE: without an operation, one
     /// over part of an array formula or table (A12, P01, R07); with one, one landing on a table cell, or on any array
-    /// cell when more than one cell was copied (`2c.08` in 1.00; R10).
+    /// cell when more than one cell was copied (`2c.08` in 1.00; R10). A combined formula too long to enter stops the
+    /// paste with #VALUE!, the cells pasted before it staying (W26, W37, W38).
     /// </summary>
     private static EditOutcome Copy(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
     {
@@ -94,14 +100,13 @@ internal static class CellEditing
             return EditOutcome.Illegal;
         }
 
-        // A copied array or table cell combined with what it lands on is not something the editor does.
-        if (operation != PasteOperation.None && part != PastePart.Formats && HoldsShared(document, source))
-        {
-            return EditOutcome.Unsupported;
-        }
-
         var cells = Snapshot(document, source);
         var arrays = ArraysIn(document, source);
+        if (operation != PasteOperation.None && part != PastePart.Formats)
+        {
+            Unshare(document, source, cells, arrays);
+        }
+
         bool pasted = false;
         for (int i = 0; i < down; i++)
         {
@@ -124,7 +129,7 @@ internal static class CellEditing
 
                 if (!PasteOnce(document, source, cells, arrays, firstRow, firstColumn, part, operation, ref arithmetic))
                 {
-                    return EditOutcome.Unsupported;
+                    return EditOutcome.Stopped;
                 }
 
                 pasted = true;
@@ -132,6 +137,51 @@ internal static class CellEditing
         }
 
         return EditOutcome.Done;
+    }
+
+    // With an operation, copied array and table cells are combined as ordinary cells (`Array Editing` W10–W20): a
+    // table cell as its value, entered as typed; an array cell as the array's formula moved to the cell as a copy
+    // moves it, an ordinary formula (pasting values, its value). So {=A3:A5*2} over C3:C5, its C5 copied to F5, is
+    // =D5:D7*2 there, alone or combined with what F5 holds.
+    private static void Unshare(ExcelDocument document, ExcelRange source, ExcelCell?[,] cells, List<(SharedFormulas.Block Block, ExcelFormula Anchor)> arrays)
+    {
+        for (int r = 0; r < cells.GetLength(0); r++)
+        {
+            for (int c = 0; c < cells.GetLength(1); c++)
+            {
+                if (cells[r, c] is not { Formula: { } formula } cell)
+                {
+                    continue;
+                }
+
+                if (formula.IsTable)
+                {
+                    cell.SetValue(formula.Result);
+                }
+                else if (formula.IsArrayFormula && ArrayAt(arrays, source.FirstRow + r, source.FirstColumn + c) is var (block, anchor))
+                {
+                    // The array's formula as its first cell holds it, moved to this cell.
+                    var expression = new ExcelFormula(anchor.SharedExpression.ToArray(), anchor.SharedFixups.ToArray());
+                    var moved = ReferenceEditor.Copy(expression, source.FirstRow + r - block.Anchor.Row, source.FirstColumn + c - block.Anchor.Column)!;
+                    moved.SetResult(formula.Result);
+                    cell.SetFormula(moved);
+                }
+            }
+        }
+
+        static (SharedFormulas.Block, ExcelFormula)? ArrayAt(List<(SharedFormulas.Block Block, ExcelFormula Anchor)> arrays, int row, int column)
+        {
+            foreach (var (block, anchor) in arrays)
+            {
+                var range = block.Range;
+                if (row >= range.FirstRow && row <= range.LastRow && column >= range.FirstColumn && column <= range.LastColumn)
+                {
+                    return (block, anchor);
+                }
+            }
+
+            return null;
+        }
     }
 
     // Whether an operation's paste lands on a table cell, or (when more than one cell was copied) an array cell.
@@ -211,7 +261,7 @@ internal static class CellEditing
             }
         }
 
-        if (formulas)
+        if (formulas && operation == PasteOperation.None)
         {
             foreach (var (block, anchor) in arrays)
             {
@@ -472,13 +522,9 @@ internal static class CellEditing
                 PasteOperation.Multiply => arithmetic.Multiply(landed, copied.Number),
                 _ => arithmetic.Divide(landed, copied.Number),
             };
-            if (arithmetic.Failed)
-            {
-                arithmetic = default;
-                return false;
-            }
-
-            target.SetValue(result);
+            // Dividing by 0 or overflowing enters the error, #DIV/0! or #NUM!, and the paste goes on (`Array Editing`
+            // W22–W25).
+            target.SetValue(arithmetic.TakeError() is { } error ? ExcelValue.FromError(error) : result);
         }
 
         if (part == PastePart.All)
@@ -660,20 +706,6 @@ internal static class CellEditing
                 name.Definition = definition;
             }
         }
-    }
-
-    // Whether a cell of the range belongs to an array formula or table.
-    private static bool HoldsShared(ExcelDocument document, ExcelRange range)
-    {
-        foreach (var block in SharedFormulas.Blocks(document))
-        {
-            if (Overlaps(block.Range, range))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool Overlaps(ExcelRange a, ExcelRange b)

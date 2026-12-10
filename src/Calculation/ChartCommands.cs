@@ -243,21 +243,21 @@ internal sealed partial class CommandSession
         switch (type, format)
         {
             case (ChartType.Line, 4):
-                value.MajorGridlines.Flag10 = false;
+                value.MajorGridlines.Automatic = false;
                 break;
             case (ChartType.Line, 5):
-                category.MajorGridlines.Flag10 = value.MajorGridlines.Flag10 = false;
+                category.MajorGridlines.Automatic = value.MajorGridlines.Automatic = false;
                 break;
             case (ChartType.Line, 6):
                 category.MajorGridlines.Pattern = ChartPattern.Gray;
-                category.MajorGridlines.Flag10 = value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                category.MajorGridlines.Automatic = value.MajorGridlines.Automatic = value.MinorGridlines.Automatic = false;
                 break;
             case (ChartType.Scatter, 4):
-                value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                value.MajorGridlines.Automatic = value.MinorGridlines.Automatic = false;
                 break;
             case (ChartType.Scatter, 5):
-                category.MajorGridlines.Flag10 = category.MinorGridlines.Flag10 = false;
-                value.MajorGridlines.Flag10 = value.MinorGridlines.Flag10 = false;
+                category.MajorGridlines.Automatic = category.MinorGridlines.Automatic = false;
+                value.MajorGridlines.Automatic = value.MinorGridlines.Automatic = false;
                 break;
         }
     }
@@ -410,7 +410,7 @@ internal sealed partial class CommandSession
 
         var chart = document.MainChart;
         bool show = !chart.HasLegend;
-        if (showArgument.IsGiven() && !FormulaEvaluator.TryBoolean(e.ToValue(showArgument), out show, out _))
+        if (showArgument.IsGiven() && !FormulaEvaluator.TryBoolean(e.ToValue(showArgument), e.Version, out show, out _))
         {
             return Operand.Of(ExcelError.Value);
         }

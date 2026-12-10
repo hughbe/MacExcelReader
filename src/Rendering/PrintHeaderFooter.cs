@@ -21,6 +21,7 @@ internal sealed class PrintHeaderFooter(QdRect area, int ascent, int descent, in
     // foot of the header area, its text in up to three sections.
     public void Draw(PictureRecorder port, string? text, bool header, int pageNumber, string title, DateTime time)
     {
+        port.TextMetrics(ascent, descent);
         if (text is null)
         {
             return;

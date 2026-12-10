@@ -104,7 +104,6 @@ internal static class NewChart
         var series = ChartSeries.Create(name, numbers, sheetTitle, Reference(values), categories is { } c ? Reference(c) : null);
         series.FirstLabel = LabelText(name, FirstLabelPart);
         series.SecondLabel = LabelText(name, SecondLabelPart);
-        series.SourceMarker = string.Empty;
         series.SetValueFormat(Format(sheet, values));
         if (categories is not { } range)
         {

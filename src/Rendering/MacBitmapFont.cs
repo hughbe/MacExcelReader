@@ -142,15 +142,16 @@ public sealed class MacBitmapFont
     /// Manager's scale is numer ÷ 256 (<see cref="MacFontScale"/>), the ascent, descent and leading scale to the nearest
     /// pixel, widths add up at this size before they are scaled, and text is drawn at this size and stretched.
     /// </summary>
-    internal MacBitmapFont Scale(int size)
+    internal MacBitmapFont Scale(int size, MacRom rom = MacRom.Rom128K)
     {
-        int numer = MacFontScale.Numer(size, Size);
-        return new MacBitmapFont(Family, size, MacFontScale.Round(Ascent, numer), MacFontScale.Round(Descent, numer),
-            MacFontScale.Round(Leading, numer), Height, _rows, isReal: false)
+        int numer = MacFontScale.Numer(size, Size, rom);
+        return new MacBitmapFont(Family, size, MacFontScale.Metric(Ascent, numer, rom), MacFontScale.Metric(Descent, numer, rom),
+            MacFontScale.Metric(Leading, numer, rom), Height, _rows, isReal: false)
         {
-            WidMax = MacFontScale.Round(WidMax, numer),
+            WidMax = MacFontScale.Metric(WidMax, numer, rom),
             _source = this,
             _numer = numer,
+            _rom = rom,
         };
     }
 
@@ -158,10 +159,13 @@ public sealed class MacBitmapFont
     private MacBitmapFont? _source;
     private int _numer;
 
+    // The ROM whose DrText stretches a scaled size.
+    private MacRom _rom;
+
     // Draws text in a scaled size as QuickDraw's DrText does when the Font Manager asks for stretching.
     private int DrawScaled(MacBitmapFont source, MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic,
         int clipLeft, int clipTop, int clipRight, int clipBottom)
-        => source.DrawStretched(target, x, baseline, text, bold, italic, _numer, _numer, clipLeft, clipTop, clipRight, clipBottom);
+        => source.DrawStretched(target, x, baseline, text, bold, italic, _numer, _numer, clipLeft, clipTop, clipRight, clipBottom, _rom);
 
     /// <summary>
     /// Draws text in this font stretched by <paramref name="numerH"/> ÷ 256 across and <paramref name="numerV"/> ÷ 256
@@ -169,10 +173,11 @@ public sealed class MacBitmapFont
     /// QuickDraw source), and returns the pen's advance. DrText draws the text at this size, from the pen, into a buffer
     /// as tall as the font's rectangle and as wide as the text plus 32 pixels of slop for bold and italic; maps that
     /// rectangle to the new size with MapRect; and copies the buffer into the mapped rectangle with StretchBits, which
-    /// ORs together the source rows, and the source columns, that fall into one destination row or column.
+    /// ORs together the source rows, and the source columns, that fall into one destination row or column. The 64K ROM's
+    /// StretchBits steps across as it steps down (<paramref name="rom"/>).
     /// </summary>
     internal int DrawStretched(MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int numerH, int numerV,
-        int clipLeft, int clipTop, int clipRight, int clipBottom)
+        int clipLeft, int clipTop, int clipRight, int clipBottom, MacRom rom = MacRom.Rom128K)
     {
         // StdTxMeas: this font's widths, a pixel more each for bold, added up unscaled.
         int unscaled = MeasureText(text, bold);
@@ -218,74 +223,164 @@ public sealed class MacBitmapFont
             0x1000 => 16,
             _ => dstWidth % srcWidth == 0 && dstWidth / srcWidth % 8 == 0 ? dstWidth / srcWidth : 0,
         };
-        int Step(int i) => repeat > 0 ? i / repeat
+        int[]? columns = rom == MacRom.Rom64K ? ColumnsOf64KRom(srcWidth, dstWidth) : null;
+        int Step(int i) => columns is not null ? columns[i]
+            : repeat > 0 ? i / repeat
             : !shrinking && ratio == 0xAAAA ? i / 6 * 4 + (0b11_11_10_01_01_00 >> (i % 6 * 2) & 3)
             : (int)(((ratio >> 1) + (long)i * ratio) >> 16);
 
         // Vertically a DDA with an error term starting at minus half the source height: each destination row is the
-        // OR of the source rows read since the last, and is repeated while the error stays at or above zero.
-        var row = new bool[srcWidth];
-        var dstRow = new bool[dstWidth];
+        // OR of the source rows read since the last, and is repeated while the error stays at or above zero. Rows are
+        // packed bits, the leftmost pixel in a byte's top bit, as the bitmaps hold them.
+        int srcBytes = (srcWidth + 7) >> 3, dstBytes = (dstWidth + 7) >> 3;
+        byte[]? rented = srcBytes + dstBytes > 512 ? System.Buffers.ArrayPool<byte>.Shared.Rent(srcBytes + dstBytes) : null;
+        Span<byte> scratch = rented is null ? stackalloc byte[srcBytes + dstBytes] : rented.AsSpan(0, srcBytes + dstBytes);
+        Span<byte> row = scratch[..srcBytes], dstRow = scratch[srcBytes..];
+        var source = buffer.Bits.AsSpan();
+        int stride = buffer.Stride;
         int error = -(srcHeight >> 1), sourceRow = 0, vertical = dstTop;
-        while (sourceRow < srcHeight)
+        try
         {
-            Array.Clear(row);
-            do
+            while (sourceRow < srcHeight)
             {
-                for (int i = 0; i < srcWidth; i++)
+                row.Clear();
+                do
                 {
-                    row[i] |= buffer[margin + i, sourceRow];
-                }
-
-                sourceRow++;
-                error += dstHeight;
-            }
-            while (error <= 0 && sourceRow < srcHeight);
-
-            Array.Clear(dstRow);
-            if (shrinking)
-            {
-                for (int i = 0; i < srcWidth; i++)
-                {
-                    if (row[i])
+                    // The buffer's column `margin` is the pen, a whole number of bytes in.
+                    var bits = source.Slice(sourceRow * stride + (margin >> 3), srcBytes);
+                    for (int b = 0; b < srcBytes; b++)
                     {
-                        dstRow[Step(i)] = true;
+                        row[b] |= bits[b];
+                    }
+
+                    sourceRow++;
+                    error += dstHeight;
+                }
+                while (error <= 0 && sourceRow < srcHeight);
+
+                dstRow.Clear();
+                if (shrinking)
+                {
+                    for (int b = 0; b < srcBytes; b++)
+                    {
+                        for (int bits = row[b]; bits != 0; bits &= bits - 1)
+                        {
+                            int i = (b << 3) + 7 - System.Numerics.BitOperations.TrailingZeroCount(bits);
+                            if (i < srcWidth)
+                            {
+                                int column = Step(i);
+                                dstRow[column >> 3] |= (byte)(0x80 >> (column & 7));
+                            }
+                        }
                     }
                 }
-            }
-            else
-            {
-                for (int i = minLeft - dstLeft; i < minRight - dstLeft; i++)
+                else
                 {
-                    int column = Step(i);
-                    dstRow[i] = column < srcWidth && row[column];
-                }
-            }
-
-            do
-            {
-                if (vertical >= minTop)
-                {
-                    for (int px = minLeft; px < minRight; px++)
+                    for (int i = minLeft - dstLeft; i < minRight - dstLeft; i++)
                     {
-                        if (dstRow[px - dstLeft])
+                        int column = Step(i);
+                        if (column < srcWidth && (row[column >> 3] & (0x80 >> (column & 7))) != 0)
                         {
-                            target[px, vertical] = true;
+                            dstRow[i >> 3] |= (byte)(0x80 >> (i & 7));
                         }
                     }
                 }
 
-                if (++vertical >= minBottom)
+                do
                 {
-                    return advance;
-                }
+                    if (vertical >= minTop)
+                    {
+                        for (int start = minLeft - dstLeft; start < minRight - dstLeft; start += 64)
+                        {
+                            int count = Math.Min(64, minRight - dstLeft - start);
+                            target.OrBits(dstLeft + start, vertical, ReadBits(dstRow, start, count), count, minLeft, minRight);
+                        }
+                    }
 
-                error -= srcHeight;
+                    if (++vertical >= minBottom)
+                    {
+                        return advance;
+                    }
+
+                    error -= srcHeight;
+                }
+                while (error >= 0);
             }
-            while (error >= 0);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         return advance;
+    }
+
+    // How the 64K ROM's StretchBits maps columns across a row: for shrinking, the destination column of each source
+    // column; for stretching, the source column of each destination column. Equal widths copy, and a third ORs each
+    // three source columns; otherwise an error term starts at minus half the source width (rounded down) and each
+    // source column adds the destination width: columns are ORed while it is below 0, then a destination column is
+    // written, and written again while subtracting the source width leaves it above 0. A double gives the same.
+    private static int[] ColumnsOf64KRom(int srcWidth, int dstWidth)
+    {
+        bool shrinking = dstWidth < srcWidth;
+        var columns = new int[shrinking ? srcWidth : dstWidth];
+        if (dstWidth * 3 == srcWidth)
+        {
+            for (int i = 0; i < columns.Length; i++)
+            {
+                columns[i] = i / 3;
+            }
+
+            return columns;
+        }
+
+        int error = -(srcWidth >> 1), source = 0, destination = 0;
+        while (source < srcWidth && destination < dstWidth)
+        {
+            int first = source;
+            do
+            {
+                if (shrinking)
+                {
+                    columns[source] = destination;
+                }
+
+                source++;
+                error += dstWidth;
+            }
+            while (error < 0 && source < srcWidth);
+
+            do
+            {
+                if (!shrinking)
+                {
+                    columns[destination] = first;
+                }
+
+                destination++;
+                error -= srcWidth;
+            }
+            while (error > 0 && destination < dstWidth);
+        }
+
+        return columns;
+    }
+
+    // Up to 64 bits of a packed row from bit `start`, into the top bits of the result.
+    private static ulong ReadBits(ReadOnlySpan<byte> row, int start, int count)
+    {
+        ulong bits = 0;
+        int index = start >> 3, shift = start & 7;
+        for (int i = 0; i < 9 && index + i < row.Length; i++)
+        {
+            int at = 56 - 8 * i + shift;
+            bits |= at >= 0 ? (ulong)row[index + i] << at : (ulong)row[index + i] >> -at;
+        }
+
+        return count >= 64 ? bits : bits & (ulong.MaxValue << (64 - count));
     }
 
     /// <summary>
@@ -293,6 +388,12 @@ public sealed class MacBitmapFont
     /// in a scaled size the bitmap's widths add up before the total is scaled and rounded down.
     /// </summary>
     public int MeasureText(ReadOnlySpan<char> text, bool bold = false)
+        => MeasureTextCore(text, bold);
+
+    /// <summary>A character's advance width in whole pixels, as the font's width table has it.</summary>
+    internal int AdvanceWidth(byte c) => _advances[c] >> 16;
+
+    private int MeasureTextCore(ReadOnlySpan<char> text, bool bold)
     {
         if (_source is { } source)
         {

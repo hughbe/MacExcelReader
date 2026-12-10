@@ -157,7 +157,7 @@ public class ChartDocumentTests
     {
         var document = ChartDocument.Create(ChartType.ColumnOrBar);
         document.CodeSegment = new byte[] { 1, 2, 3 };
-        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, BottomMargin = 0.75, LeftMargin = 1, RightMargin = 1.25, Header = "&f", Footer = "Page &p", FitToPage = true };
+        document.PageSetup = new ChartPageSetup { TopMargin = 0.5, PrintHeight = 0.75, LeftMargin = 1, PrintWidth = 1.25, Header = "&f", Footer = "Page &p", FitToPage = true };
         document.PageSetup.SetPrintRecord(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i).ToArray());
         document.Charts.Insert(0, Chart.Create(ChartType.Line));
         document.MainChart.SeriesWords.AddRange([10, 20]);
@@ -177,7 +177,7 @@ public class ChartDocumentTests
             Assert.NotNull(reread.OverlayChart);
             Assert.Equal([1, 2, 3], reread.CodeSegment.ToArray());
             Assert.Equal(document.PageSetup.ToArray(), reread.PageSetup!.ToArray());
-            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.BottomMargin, reread.PageSetup.LeftMargin, reread.PageSetup.RightMargin));
+            Assert.Equal((0.5, 0.75, 1.0, 1.25), (reread.PageSetup.TopMargin, reread.PageSetup.PrintHeight, reread.PageSetup.LeftMargin, reread.PageSetup.PrintWidth));
             Assert.Equal(("&f", "Page &p", true), (reread.PageSetup.Header, reread.PageSetup.Footer, reread.PageSetup.FitToPage));
             Assert.Equal(Enumerable.Range(0, ChartPageSetup.PrintRecordSize).Select(i => (byte)i), reread.PageSetup.PrintRecord.ToArray());
             Assert.Equal([10, 20], reread.MainChart.SeriesWords);
@@ -465,5 +465,32 @@ public class ChartDocumentTests
         library.MainChart.ValueAxis.SavedFontNumber = 4;
         library.MainChart.ValueAxis.SavedFontSize = 10;
         Assert.Equal(new ChartFont(4, 10, false, false), library.GetLabelFont(library.MainChart.ValueAxis));
+    }
+
+    [Theory]
+    [InlineData("R1C1", ChartReferenceKind.Formula)]
+    [InlineData("r2c3:R4c5", ChartReferenceKind.Formula)]
+    [InlineData("R1:3C2", ChartReferenceKind.Formula)]
+    [InlineData("R2C1:3", ChartReferenceKind.Formula)]
+    [InlineData("R1:2C3:4", ChartReferenceKind.Formula)]
+    [InlineData("", ChartReferenceKind.ChartData)]
+    [InlineData("R1C1 ", ChartReferenceKind.Text)]
+    [InlineData("R1C1:", ChartReferenceKind.Text)]
+    [InlineData("A1", ChartReferenceKind.Text)]
+    [InlineData("RC1", ChartReferenceKind.Text)]
+    [InlineData("R1C1:R2", ChartReferenceKind.Text)]
+    [InlineData("Sales", ChartReferenceKind.Text)]
+    public void ChartSeries_AMicrosoftChartFileHoldsAMarkedReferenceByItsText(string reference, ChartReferenceKind kind)
+    {
+        // In a Microsoft Chart file a marked series' reference is a formula when it reads as R1C1 cells or Multiplan's
+        // ranges, the chart's own data when empty and literal text otherwise; an unmarked series has no document and
+        // holds both as the chart's own data (spec §16.9).
+        const int microsoftChart = 4;
+        var series = ChartSeries.Create("S", [1, 2, 3], "Data", "R9C9", reference);
+        Assert.Equal((ChartReferenceKind.ChartData, ChartReferenceKind.ChartData, string.Empty), (series.GetCategoriesHeldAs(microsoftChart), series.GetValuesHeldAs(microsoftChart), series.GetSourceDocument(microsoftChart)));
+
+        series.MultiplanLink = true;
+        Assert.Equal((kind, ChartReferenceKind.Formula, "Data"), (series.GetCategoriesHeldAs(microsoftChart), series.GetValuesHeldAs(microsoftChart), series.GetSourceDocument(microsoftChart)));
+        Assert.Equal((series.CategoriesHeldAs, series.ValuesHeldAs), (series.GetCategoriesHeldAs(ChartDocument.CurrentVersion), series.GetValuesHeldAs(ChartDocument.CurrentVersion)));
     }
 }

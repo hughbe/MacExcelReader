@@ -724,7 +724,7 @@ sealed class ChartCommand : Command<ChartSettings>
 
     internal static int Dump(ChartDocument document, MacExcelReader.Rendering.MacFontSet? fonts = null)
     {
-        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, bottom {setup.BottomMargin}, left {setup.LeftMargin}, right {setup.RightMargin})" : "no")}");
+        AnsiConsole.MarkupLine($"[bold]Chart file[/] version {document.Version}, signature 0x{document.Signature:X4}, {document.Charts.Count} chart(s), {document.Series.Count} series, page setup {(document.PageSetup is { } setup ? $"yes ({(setup.FitToPage ? "Fit to Page" : "Screen Size")}; margins top {setup.TopMargin}, left {setup.LeftMargin}; print width {setup.PrintWidth}, height {setup.PrintHeight})" : "no")}");
         AnsiConsole.MarkupLine($"[bold]Window[/] top {document.WindowTop}, left {document.WindowLeft}, height {document.WindowHeight}, width {document.WindowWidth}; drawing {document.ChartWidth} × {document.ChartHeight} twips");
         foreach (var chart in document.Charts)
         {
@@ -758,6 +758,7 @@ sealed class ChartCommand : Command<ChartSettings>
                 table.AddRow("First series", chart.FirstOverlaySeries.ToString(CultureInfo.InvariantCulture));
             }
 
+            table.AddRow("Areas", $"chart {Area(chart.ChartArea)}; plot {Area(chart.PlotArea)}; legend {Area(chart.LegendArea)}");
             var (top, left) = chart.DrawingMargins;
             table.AddRow("Layout (twips)", $"margins top {top}, left {left}; chart area {Box(chart.ChartArea.Box)}; plot area {Box(chart.PlotArea.Box)}, {chart.GapAbovePlot} below the title; tick length {chart.ValueAxis.TickLength}");
             if (fonts is not null && chart.Type != ChartType.Pie)
@@ -780,6 +781,7 @@ sealed class ChartCommand : Command<ChartSettings>
                 }
             }
 
+            table.AddRow("Label templates", $"series {TextColour(chart.SeriesLabelTemplate.Font)}; points {TextColour(chart.PointLabelTemplate.Font)}");
             table.AddRow("Default series format", PointFormat(chart.DefaultSeriesFormat));
             for (int i = 0; i < chart.PointFormats.Count; i++)
             {
@@ -806,7 +808,7 @@ sealed class ChartCommand : Command<ChartSettings>
                         text.IsArrow
                             ? $"pattern {text.ArrowLine.Pattern}, shaft {text.ArrowLine.Weight}, tip ({text.ArrowTip.X}, {text.ArrowTip.Y}), "
                               + (text.HeadStyle == ArrowHeadStyle.None ? "no head" : $"{text.HeadStyle.ToString().ToLowerInvariant()} head, {text.HeadWidth.ToString().ToLowerInvariant()} width, {text.HeadLength.ToString().ToLowerInvariant()} length")
-                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}");
+                            : $"{(text.IsVertical ? "vertical" : "horizontal")}, aligned {text.HorizontalAlignment.ToString().ToLowerInvariant()} {text.VerticalAlignment.ToString().ToLowerInvariant()}, show key {Program.YesNo(text.ShowKey)}, show value {Program.YesNo(text.ShowValue)}, {Font(text.GetFont())}, {TextColour(text.Font)}");
                 }
 
                 AnsiConsole.Write(texts);
@@ -825,19 +827,27 @@ sealed class ChartCommand : Command<ChartSettings>
                     i < series.Values.Count ? series.Values[i].ToString() : string.Empty);
             }
 
-            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)}{(series.SourceDocument.Length > 0 ? ", from " + Program.Escape(series.SourceDocument) : string.Empty)}");
+            table.Caption($"{series.SeriesType switch { ChartSeriesType.Dates => "dates", ChartSeriesType.Text => "text categories", _ => "numbers" }}, formats {series.GetCategoryFormat(document.OpenedVersion)} / {series.GetValueFormat(document.OpenedVersion)}, references {Program.Escape(series.CategoriesReference)} / {Program.Escape(series.ValuesReference)} held as {series.GetCategoriesHeldAs(document.OpenedVersion)} / {series.GetValuesHeldAs(document.OpenedVersion)}{(series.GetSourceDocument(document.OpenedVersion) is { Length: > 0 } source ? ", from " + Program.Escape(source) : string.Empty)}{(series.MultiplanLink ? ", marked as a Multiplan link" : string.Empty)}");
             AnsiConsole.Write(table);
         }
 
         return 0;
     }
 
+    private static string Area(ChartAreaFormat area)
+        => $"border {area.Border.Pattern}, fill {area.BackgroundPattern}{(area.HasShadow ? ", shadow" : "")}{(area.AutomaticArea ? ", automatic" : "")}, colours {area.ForegroundColor} on {area.BackgroundColor}, border {area.Border.Color}";
+
+    // Excel 1.5's colour and background for chart text (spec §16.4).
+    private static string TextColour(ChartFontDescriptor font)
+        => $"colour {(font.AutomaticColor ? "automatic" : font.Color.ToString())}, background {font.Background}";
+
     private static string Box(ChartBox box) => $"top {box.Top}, left {box.Left}, {box.Height} × {box.Width}";
 
     private static string PointFormat(ChartPointFormat format)
         => $"series or point {format.SeriesOrPoint}; line {format.Line.Pattern}{(format.AutomaticLine ? " (auto)" : string.Empty)} {format.Line.Weight}; area pattern {format.AreaPattern}{(format.AutomaticArea ? " (auto)" : string.Empty)}; marker {format.Marker}{(format.AutomaticMarker ? " (auto)" : string.Empty)}"
             + (format.SeriesLabel ? "; series label" : string.Empty) + (format.PointLabels ? "; point labels" : string.Empty) + (format.PercentLabels ? " (percentages)" : string.Empty)
-            + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty);
+            + (format.Explosion != 0 ? $"; pulled out {format.Explosion}%" : string.Empty)
+            + $"; colours line {format.Line.Color}, area {format.AreaForegroundColor} on {format.AreaBackgroundColor}";
 
     private static string Font(ChartFont font)
         => $"font {font.Family} size {font.Size}{(font.Bold ? " bold" : string.Empty)}{(font.Italic ? " italic" : string.Empty)}";

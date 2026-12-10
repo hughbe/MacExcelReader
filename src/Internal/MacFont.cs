@@ -53,7 +53,8 @@ internal sealed class MacFont
             "0606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606"),
     ];
 
-    private readonly string _widths;
+    // The advance width of each Mac Roman character, in whole pixels.
+    private readonly byte[] _widths;
 
     // A size the System has no bitmap for is drawn by QuickDraw from another size of the family, scaled by the Font
     // Manager's numer ÷ 256 (MacFontScale).
@@ -61,6 +62,11 @@ internal sealed class MacFont
     private readonly int _numer = MacFontScale.Denom;
 
     private MacFont(int number, int size, int ascent, int descent, int leading, string widths)
+        : this(number, size, ascent, descent, leading, Convert.FromHexString(widths))
+    {
+    }
+
+    private MacFont(int number, int size, int ascent, int descent, int leading, byte[] widths)
     {
         Number = number;
         Size = size;
@@ -70,18 +76,74 @@ internal sealed class MacFont
         _widths = widths;
     }
 
-    private MacFont(MacFont bitmap, int size)
+    /// <summary>
+    /// The metrics of a bitmap font of another System file (<see cref="Rendering.MacFontSet"/>), a size it has a
+    /// bitmap for.
+    /// </summary>
+    internal static MacFont FromBitmap(Rendering.MacBitmapFont bitmap)
+    {
+        var widths = new byte[256];
+        for (int c = 0; c < widths.Length; c++)
+        {
+            widths[c] = (byte)bitmap.AdvanceWidth((byte)c);
+        }
+
+        return new MacFont(bitmap.Family, bitmap.Size, bitmap.Ascent, bitmap.Descent, bitmap.Leading, widths);
+    }
+
+    /// <summary>A size scaled from this bitmap, as the ROM's Font Manager makes a size the System has no bitmap for.</summary>
+    internal MacFont ScaledTo(int size, Rendering.MacRom rom = Rendering.MacRom.Rom128K) => new(this, size, rom);
+
+    /// <summary>
+    /// These metrics standing in for a family the System lacks, as the Font Manager substitutes the application font:
+    /// measured alike, but not real (<c>RealFont</c> is false for a family with no fonts), so Excel adds its pixel to
+    /// the widths it divides by.
+    /// </summary>
+    internal MacFont SubstituteFor(int number) => new(this, number, substitute: true);
+
+    private MacFont(MacFont font, int number, bool substitute)
+    {
+        _bitmap = font._bitmap;
+        _widths = font._widths;
+        _numer = font._numer;
+        _rom = font._rom;
+        Number = number;
+        Size = font.Size;
+        Ascent = font.Ascent;
+        Descent = font.Descent;
+        Leading = font.Leading;
+        _substitute = substitute;
+    }
+
+    // Whether these are another family's metrics, standing in for one the System lacks.
+    private readonly bool _substitute;
+
+    /// <summary>The application font (Geneva), which the Font Manager substitutes for a family the System lacks.</summary>
+    internal const int ApplicationFont = 3;
+
+    /// <summary>
+    /// Finds the font Excel draws with under a System: from <paramref name="fonts"/> when given, which may hold any
+    /// family, and otherwise from Excel 1.00's System, whose metrics the library holds.
+    /// </summary>
+    public static MacFont? Find(int number, int size, Rendering.MacFontSet? fonts)
+        => fonts is null ? Find(number, size) : fonts.GetMetrics(number, size);
+
+    private MacFont(MacFont bitmap, int size, Rendering.MacRom rom)
     {
         _bitmap = bitmap;
         _widths = bitmap._widths;
         Number = bitmap.Number;
         Size = size;
-        _numer = MacFontScale.Numer(size, bitmap.Size);
-        // GetFontInfo scales the font's metrics to the nearest pixel.
-        Ascent = MacFontScale.Round(bitmap.Ascent, _numer);
-        Descent = MacFontScale.Round(bitmap.Descent, _numer);
-        Leading = MacFontScale.Round(bitmap.Leading, _numer);
+        _rom = rom;
+        _numer = MacFontScale.Numer(size, bitmap.Size, rom);
+        // GetFontInfo scales the font's metrics: to the nearest pixel, or on the 64K ROM rounded down.
+        Ascent = MacFontScale.Metric(bitmap.Ascent, _numer, rom);
+        Descent = MacFontScale.Metric(bitmap.Descent, _numer, rom);
+        Leading = MacFontScale.Metric(bitmap.Leading, _numer, rom);
     }
+
+    // The ROM whose GetFontInfo scales the metrics.
+    private readonly Rendering.MacRom _rom;
 
     /// <summary>The font number: 0 Chicago, 2 New York, 3 Geneva, 4 Monaco.</summary>
     public int Number { get; }
@@ -95,8 +157,8 @@ internal sealed class MacFont
 
     public int Leading { get; }
 
-    /// <summary>Whether the System has a bitmap of this size (QuickDraw's <c>RealFont</c>).</summary>
-    public bool IsReal => _bitmap is null;
+    /// <summary>Whether the System has a bitmap of this family and size (QuickDraw's <c>RealFont</c>).</summary>
+    public bool IsReal => _bitmap is null && !_substitute;
 
     /// <summary>The room Excel allows for the slant of italic text: half the ascent (spec §6, 0x248).</summary>
     public int ItalicExtra => Ascent / 2;
@@ -128,7 +190,7 @@ internal sealed class MacFont
                 widest = Math.Max(widest, BitmapWidth((byte)c));
             }
 
-            return MacFontScale.Round(widest + 1, _numer);
+            return MacFontScale.Metric(widest + 1, _numer, _rom);
         }
     }
 
@@ -169,15 +231,20 @@ internal sealed class MacFont
     }
 
     /// <summary>
-    /// Finds the font Excel 1.00 draws with, or null for a family its System lacks. A size with no bitmap is
-    /// scaled from the bitmap the Mac Plus ROM's Font Manager picks: twice the size (below 64), half of it (when even),
-    /// the next larger size, or the next smaller (docs/Display.md).
+    /// Finds the font Excel 1.00 measures with under its System. A size with no bitmap is scaled from the bitmap the
+    /// Mac Plus ROM's Font Manager picks: twice the size (below 64), half of it (when even), the next larger size, or
+    /// the next smaller; a family the System lacks is Geneva at the same size, not real (docs/Display.md).
     /// </summary>
     public static MacFont? Find(int number, int size)
     {
         if (size <= 0)
         {
             return null;
+        }
+
+        if (!HasFamily(number))
+        {
+            return number == ApplicationFont ? null : Find(ApplicationFont, size)?.SubstituteFor(number);
         }
 
         if (Bitmap(number, size) is { } exact)
@@ -196,7 +263,20 @@ internal sealed class MacFont
             bitmap = Bitmap(number, s);
         }
 
-        return bitmap is null ? null : new MacFont(bitmap, size);
+        return bitmap is null ? null : new MacFont(bitmap, size, Rendering.MacRom.Rom128K);
+    }
+
+    private static bool HasFamily(int number)
+    {
+        foreach (var font in s_fonts)
+        {
+            if (font.Number == number)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static MacFont? Bitmap(int number, int size)
@@ -230,9 +310,7 @@ internal sealed class MacFont
         return MacFontScale.Width(width + (bold ? text.Length : 0), _numer);
     }
 
-    private int BitmapWidth(byte c) => HexValue(_widths[2 * c]) * 16 + HexValue(_widths[2 * c + 1]);
-
-    private static int HexValue(char c) => c <= '9' ? c - '0' : c - 'A' + 10;
+    private int BitmapWidth(byte c) => _widths[c];
 }
 
 /// <summary>

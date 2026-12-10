@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader.Charts;
@@ -69,7 +70,6 @@ public sealed class ChartSeries
             Name = name,
             FirstLabel = name + ".",
             SecondLabel = name + ".",
-            SourceMarker = "\u001B\u0006",
             SourceDocument = document,
             CategoriesReference = categoriesReference ?? string.Empty,
             ValuesReference = valuesReference,
@@ -150,9 +150,159 @@ public sealed class ChartSeries
     public int GetValueFormat(int version) => (version & 8) != 0 ? ValueFormatIndex : FormatFromClass(ValueFormatClass, ValueFormatSubCode);
 
     /// <summary>
+    /// Gets the series' source document as Excel opens it: the stored name for a file from Excel (version bit 3), and
+    /// for a Microsoft Chart file only when the series is marked as a <see cref="MultiplanLink"/>, otherwise none
+    /// (spec §16.9).
+    /// </summary>
+    public string GetSourceDocument(int version) => IsFromExcel(version) || MultiplanLink ? SourceDocument : string.Empty;
+
+    /// <summary>
+    /// Gets how the categories' reference is held as Excel opens the series: as stored for a file from Excel (version
+    /// bit 3); for a Microsoft Chart file worked out from the reference text (spec §16.9).
+    /// </summary>
+    public ChartReferenceKind GetCategoriesHeldAs(int version) => IsFromExcel(version) ? CategoriesHeldAs : HeldAsInChartFile(CategoriesReference);
+
+    /// <summary>Gets how the values' reference is held as Excel opens the series (<see cref="GetCategoriesHeldAs"/>).</summary>
+    public ChartReferenceKind GetValuesHeldAs(int version) => IsFromExcel(version) ? ValuesHeldAs : HeldAsInChartFile(ValuesReference);
+
+    private static bool IsFromExcel(int version) => (version & 8) != 0;
+
+    // A Microsoft Chart file's reference is the chart's own data unless the series is a Multiplan link and the
+    // reference is there; then it is formula text when it reads as an R1C1 reference, otherwise literal text.
+    private ChartReferenceKind HeldAsInChartFile(string reference)
+        => !MultiplanLink || reference.Length == 0 ? ChartReferenceKind.ChartData
+            : IsReferenceText(reference) ? ChartReferenceKind.Formula
+            : ChartReferenceKind.Text;
+
+    // R1C1 or R1C1:R2C2, or Multiplan's ranges along a row or column (R1:3C2, R2C1:3, R1:2C3:4); R and C in either case.
+    private static bool IsReferenceText(ReadOnlySpan<char> text)
+    {
+        if (ReadCell(text, out int end))
+        {
+            if (end == text.Length)
+            {
+                return true;
+            }
+
+            if (text[end] == ':' && ReadCell(text[(end + 1)..], out int second) && end + 1 + second == text.Length)
+            {
+                return true;
+            }
+        }
+
+        // R, digits, an optional :digits, C, digits and an optional :digits.
+        int at = 0;
+        return Letter(text, ref at, 'R') && Digits(text, ref at) && Range(text, ref at)
+            && Letter(text, ref at, 'C') && Digits(text, ref at) && Range(text, ref at) && at == text.Length;
+
+        static bool ReadCell(ReadOnlySpan<char> text, out int end)
+        {
+            end = 0;
+            return Letter(text, ref end, 'R') && Digits(text, ref end) && Letter(text, ref end, 'C') && Digits(text, ref end);
+        }
+
+        static bool Range(ReadOnlySpan<char> text, ref int at)
+        {
+            if (at < text.Length && text[at] == ':')
+            {
+                at++;
+                return Digits(text, ref at);
+            }
+
+            return true;
+        }
+
+        static bool Letter(ReadOnlySpan<char> text, ref int at, char letter)
+        {
+            if (at < text.Length && char.ToUpperInvariant(text[at]) == letter)
+            {
+                at++;
+                return true;
+            }
+
+            return false;
+        }
+
+        static bool Digits(ReadOnlySpan<char> text, ref int at)
+        {
+            int start = at;
+            while (at < text.Length && char.IsAsciiDigit(text[at]))
+            {
+                at++;
+            }
+
+            return at > start;
+        }
+    }
+
+    /// <summary>
     /// Gets the format index Excel saves for a reference whose cells have different formats (header words 14 and 16).
+    /// Excel then labels each point in the format of its own cell while the source sheet is open (docs/Display.md).
     /// </summary>
     public const int MixedFormats = 63;
+
+    /// <summary>
+    /// Tries to read the values' reference as the cells it names: <c>R38C2:R38C3</c>, or a single cell.
+    /// </summary>
+    public bool TryGetValuesRange(out ExcelRange range) => TryParseReference(ValuesReference, out range);
+
+    /// <summary>
+    /// Tries to read the categories' reference as the cells it names: <c>R37C2:R37C3</c>, or a single cell.
+    /// </summary>
+    public bool TryGetCategoriesRange(out ExcelRange range) => TryParseReference(CategoriesReference, out range);
+
+    /// <summary>
+    /// Gets the cell a point's value or category comes from: the point's place in the reference, along its row or
+    /// column, or null when the reference is not a range or has no cell for the point.
+    /// </summary>
+    /// <param name="point">The point, from 0.</param>
+    /// <param name="categories">Whether to take the categories' reference rather than the values'.</param>
+    public ExcelCellAddress? GetPointCell(int point, bool categories = false)
+    {
+        if (point < 0 || !(categories ? TryGetCategoriesRange(out var range) : TryGetValuesRange(out range))
+            || point >= range.RowCount * range.ColumnCount)
+        {
+            return null;
+        }
+
+        return new ExcelCellAddress(range.FirstRow + point / range.ColumnCount, range.FirstColumn + point % range.ColumnCount);
+    }
+
+    // R<row>C<column>, optionally followed by :R<row>C<column>, rows and columns from 1.
+    private static bool TryParseReference(ReadOnlySpan<char> text, out ExcelRange range)
+    {
+        range = default;
+        int colon = text.IndexOf(':');
+        if (!TryParseCell(colon < 0 ? text : text[..colon], out var first))
+        {
+            return false;
+        }
+
+        var last = first;
+        if (colon >= 0 && (!TryParseCell(text[(colon + 1)..], out last) || last.Row < first.Row || last.Column < first.Column))
+        {
+            return false;
+        }
+
+        range = new ExcelRange(first, last);
+        return true;
+    }
+
+    private static bool TryParseCell(ReadOnlySpan<char> text, out ExcelCellAddress cell)
+    {
+        cell = default;
+        int c = text.IndexOfAny('C', 'c');
+        if (text.Length < 4 || (text[0] | 0x20) != 'r' || c < 2
+            || !int.TryParse(text[1..c], NumberStyles.None, CultureInfo.InvariantCulture, out int row)
+            || !int.TryParse(text[(c + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int column)
+            || row is < 1 or > ExcelCellGrid.MaxRows || column is < 1 or > ExcelCellGrid.MaxColumns)
+        {
+            return false;
+        }
+
+        cell = new ExcelCellAddress(row - 1, column - 1);
+        return true;
+    }
 
     /// <summary>
     /// Sets the categories' format as Excel saves it: the Excel format index, and Microsoft Chart's format class and
@@ -250,14 +400,22 @@ public sealed class ChartSeries
 
     private string _secondLabel = string.Empty;
 
-    /// <summary>Gets or sets the source-document marker string (empty, or the two bytes 0x1B 0x06).</summary>
-    public string SourceMarker
+    /// <summary>
+    /// Gets or sets whether the series is marked as linked to a Multiplan document: the marker string <c>1B 06</c>
+    /// that Microsoft Chart writes before the source document's name, which Excel writes when the source document
+    /// was opened from a SYLK or Multiplan file and the series has one. Excel reads the source document of a Microsoft
+    /// Chart file only when the mark is there (spec §16.9).
+    /// </summary>
+    public bool MultiplanLink
     {
-        get => _sourceMarker;
-        set => _sourceMarker = PascalText.Check(value, nameof(value));
+        get => SourceMarker == MultiplanMarker;
+        set => SourceMarker = value ? MultiplanMarker : string.Empty;
     }
 
-    private string _sourceMarker = string.Empty;
+    // The marker string as the file has it, written back as it was read; Excel reads only whether it is the mark.
+    internal string SourceMarker { get; set; } = string.Empty;
+
+    private const string MultiplanMarker = "\u001B\u0006";
 
     /// <summary>Gets or sets the name of the source document.</summary>
     public string SourceDocument
@@ -299,8 +457,11 @@ public enum ChartReferenceKind
     /// <summary>No reference: number categories are 1 to the point count.</summary>
     None = 0,
 
-    /// <summary>Not seen in any sample.</summary>
-    Unknown1 = 1,
+    /// <summary>
+    /// The data the chart holds, which the SERIES formula shows as an array constant: what Excel gives a series from
+    /// a Microsoft Chart file that has no reference to a document.
+    /// </summary>
+    ChartData = 1,
 
     /// <summary>Literal text.</summary>
     Text = 2,

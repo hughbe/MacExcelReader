@@ -569,6 +569,167 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("1.00", "Gallery Column 1", true, true)]
+    [InlineData("1.03", "Gallery Column 1", true, true)]
+    [InlineData("1.04", "Gallery Column 1", true, true)]
+    [InlineData("1.5", "Gallery Column 1", false, true)]
+    [InlineData("1.00", "Gallery Pie 1", true, true)]
+    [InlineData("1.03", "Gallery Pie 1", true, true)]
+    [InlineData("1.04", "Gallery Pie 1", true, true)]
+    [InlineData("1.5", "Gallery Pie 1", false, false)]
+    public void ChartAreaFormat_AutomaticAreaIsClearedOnlyByExcel15sDrawing(string release, string sample, bool chartArea, bool plotArea)
+    {
+        // Every release sets the automatic-area bit in a new chart's area formats and 1.00 to 1.04 never change it;
+        // Excel 1.5 clears it, with the foreground colour set to 1, when it draws an area with no background pattern:
+        // every main chart's chart area, and a pie's plot area (spec §16.4).
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/{sample}")).MainChart;
+        Assert.Equal((chartArea, plotArea, true), (chart.ChartArea.AutomaticArea, chart.PlotArea.AutomaticArea, chart.LegendArea.AutomaticArea));
+    }
+
+    [Theory]
+    [InlineData("1.00")]
+    [InlineData("1.03")]
+    [InlineData("1.04")]
+    [InlineData("1.5")]
+    public void NewChart_SetsTheFormatBitsNoReleaseReads(string release)
+    {
+        // Every release's New sets bit 13 of each area format's flag word and bits 11 and 10 of each line format's word
+        // (spec §16.4). No release reads bit 13 or bit 11; bit 10 is the automatic line, which Excel 1.5's Line 4 to 6
+        // and Scatter 4 and 5 clear in the gridlines they show.
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/Gallery Column 1")).MainChart;
+        var record = chart.Record;
+        foreach (int area in (ReadOnlySpan<int>)[24, 138, 160, 286, 332])
+        {
+            Assert.True((record[area + 6] & 0x20) != 0, $"area format at {area}");
+        }
+
+        foreach (int line in (ReadOnlySpan<int>)[254, 258])
+        {
+            Assert.Equal(0x0C, record[line + 2] & 0x0C);
+        }
+
+        Assert.True(chart.CategoryAxis.Line.Automatic && chart.ValueAxis.MajorGridlines.Automatic);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartSeries_AMultiplanLinkHasASourceDocument(string path)
+    {
+        // Excel writes the Multiplan mark only for a series with a source document, and writes nothing in its place
+        // otherwise (spec §16.9).
+        Assert.All(ChartDocument.Load(SampleFile(path)).Series, series => Assert.True(!series.MultiplanLink || series.SourceDocument.Length > 0));
+    }
+
+    [Theory]
+    [InlineData("1.00")]
+    [InlineData("1.03")]
+    [InlineData("1.04")]
+    [InlineData("1.5")]
+    public void NewChart_DoesNotMarkASeriesFromAWorksheetAsAMultiplanLink(string release)
+    {
+        // New marks a series only when its source document was opened from a SYLK or Multiplan file (spec §16.9).
+        foreach (var file in Directory.EnumerateFiles(SampleFile($"Excel {release}/Chart Commands")))
+        {
+            Assert.All(ChartDocument.Load(file).Series, series => Assert.False(series.MultiplanLink));
+        }
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/Draw Labels Transparent")]
+    [InlineData("Excel 1.00/Draw Labels Plot Pattern Transparent")]
+    [InlineData("Excel 1.00/Draw Labels Plot Pattern White Out")]
+    [InlineData("Excel 1.5/Draw Labels Transparent 1.5")]
+    [InlineData("Excel 1.5/Draw Labels Plot Pattern Transparent 1.5")]
+    [InlineData("Excel 1.5/Draw Labels Plot Pattern White Out 1.5")]
+    public void ChartText_ExcelKeepsTheLabelBackground(string path)
+    {
+        // The library set both label templates' backgrounds, and Excel 1.00 and 1.5 drew and saved the charts. Both keep
+        // the byte; only 1.5 draws by it, transparent labels erasing nothing behind them (spec §16.4, docs/Display.md).
+        var chart = ChartDocument.Load(SampleFile(path)).MainChart;
+        var expected = path.Contains("Transparent", StringComparison.Ordinal) ? ChartTextBackground.Transparent : ChartTextBackground.WhiteOut;
+        Assert.Equal((expected, expected), (chart.SeriesLabelTemplate.Font.Background, chart.PointLabelTemplate.Font.Background));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartColours_AreBlackWhereNoOneChoseAColour(string path)
+    {
+        // Excel 1.5's line and point-format colours (spec §16.4, §16.8): Excel writes 0 when it makes a format, and no
+        // sample was given a colour in Excel 1.5's Patterns dialogs, so every one is 0.
+        foreach (var chart in ChartDocument.Load(SampleFile(path)).Charts)
+        {
+            foreach (var format in chart.PointFormats.Prepend(chart.DefaultSeriesFormat))
+            {
+                Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (format.Line.Color, format.AreaForegroundColor, format.AreaBackgroundColor));
+            }
+
+            foreach (var axis in (ReadOnlySpan<ChartAxis>)[chart.CategoryAxis, chart.ValueAxis])
+            {
+                Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (axis.Line.Color, axis.MajorGridlines.Color, axis.MinorGridlines.Color));
+            }
+
+            Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (chart.ChartArea.Border.Color, chart.PlotArea.Border.Color, chart.LegendArea.Border.Color));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(16)]
+    [InlineData(28)]
+    public void ChartSeries_ExcelOpensAMicrosoftChartFilesReferencesByTheirText(int version)
+    {
+        // Library charts of each version, their series marked as Multiplan links with no categories reference, opened
+        // and saved by Excel 1.00 (`Chart Version` samples). For a version without bit 3, other than 2 and 3, Excel took
+        // the empty reference as the chart's own data and the values' R1C1 text as a formula, and saved those kinds;
+        // otherwise it kept the stored ones (spec §16.9).
+        var saved = ChartDocument.Load(SampleFile($"Excel 1.00/Chart Version {version:00}")).Series[0];
+        var built = ChartSeries.Create("S", [1, 2, 3, 4], "Data", "R1C1:R1C4");
+        built.MultiplanLink = true;
+        var opened = new ChartDocument { Version = (ushort)version }.OpenedVersion;
+        Assert.Equal((saved.CategoriesHeldAs, saved.ValuesHeldAs), (built.GetCategoriesHeldAs(opened), built.GetValuesHeldAs(opened)));
+        Assert.Equal("Data", built.GetSourceDocument(opened));
+    }
+
+    [Theory]
+    [InlineData("1.00", ChartTextBackground.Automatic)]
+    [InlineData("1.03", ChartTextBackground.Automatic)]
+    [InlineData("1.04", ChartTextBackground.Automatic)]
+    [InlineData("1.5", ChartTextBackground.WhiteOut)]
+    public void NewChart_Excel15WhitesOutTheSeriesLabels(string release, ChartTextBackground series)
+    {
+        // Excel 1.5's New gives built-in text object −2, the template for series data labels, a white-out background;
+        // every release gives both templates the automatic colour, which 1.00 to 1.04 never read (spec §16.4, §16.5).
+        var chart = ChartDocument.Load(SampleFile($"Excel {release}/Chart Commands/Gallery Column 1")).MainChart;
+        Assert.Equal((series, ChartTextBackground.Automatic), (chart.SeriesLabelTemplate.Font.Background, chart.PointLabelTemplate.Font.Background));
+        Assert.True(chart.SeriesLabelTemplate.Font.AutomaticColor && chart.PointLabelTemplate.Font.AutomaticColor);
+        Assert.Equal((ExcelColor.Black, ExcelColor.Black), (chart.SeriesLabelTemplate.Font.Color, chart.PointLabelTemplate.Font.Color));
+    }
+
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartAreaFormat_Excel15DrawsEveryChartAreaWithoutAutomaticArea(string path)
+    {
+        // Excel 1.5 draws each main chart's chart area before it saves it, clearing the automatic-area bit of an area
+        // with no background pattern or with its two colours the same and giving it foreground colour 1 (spec §16.4).
+        var area = ChartDocument.Load(SampleFile(path)).MainChart.ChartArea;
+        if (!path.StartsWith("Excel 1.5/", StringComparison.Ordinal)
+            || (area.BackgroundPattern != ChartPattern.None && area.ForegroundColor != area.BackgroundColor))
+        {
+            return;
+        }
+
+        Assert.False(area.AutomaticArea);
+        Assert.Equal(ExcelColor.White, area.ForegroundColor);
+    }
+
+    [Theory]
     [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
     public void ChartLayout_DrawingRectangleIsCentredInTheWindow(string path)
     {
@@ -1127,14 +1288,28 @@ public class ExperimentTests
             document.Windows.Select(w => ((int)w.Top, (int)w.Left, (int)w.Bottom, (int)w.Right)));
     }
 
+    [Theory]
+    [MemberData(nameof(TestData.AllCharts), MemberType = typeof(TestData))]
+    public void ChartPageSetup_ExcelsOwnPrintsInThePaperLessTheDefaultMargins(string path)
+    {
+        // A page setup Excel made itself, printing a chart or copying it as printed, has Page Setup's defaults: margins
+        // of 1 inch top and 0.75 left, and US Letter less those and the same again to print in, 9 inches high and 7
+        // wide (spec §16.6). Only `Chart Page Setup`, given its own by PAGE.SETUP, differs.
+        if (ChartDocument.Load(SampleFile(path)).PageSetup is { } setup && Path.GetFileName(path) != "Chart Page Setup")
+        {
+            Assert.Equal((1.0, 0.75, 7.0, 9.0), (setup.TopMargin, setup.LeftMargin, setup.PrintWidth, setup.PrintHeight));
+        }
+    }
+
     [Fact]
     public void ChartPageSetup_HoldsMarginsHeaderAndFooter()
     {
-        // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, right, top, bottom): the record stores the
-        // margins top, bottom, left, right as decimal numbers, then the header and footer (spec §16.6).
+        // PAGE.SETUP("Top","Bottom",0.5,0.6,0.7,0.8) on a chart (left, print width, top, print height): the record stores
+        // the top margin, print height, left margin and print width as decimal numbers, then the header and footer (spec
+        // §16.6).
         var chart = ChartDocument.Read(Sample("Chart Page Setup"));
         var setup = chart.PageSetup!;
-        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.BottomMargin, setup.LeftMargin, setup.RightMargin));
+        Assert.Equal((0.7, 0.8, 0.5, 0.6), (setup.TopMargin, setup.PrintHeight, setup.LeftMargin, setup.PrintWidth));
         Assert.Equal(("Top", "Bottom"), (setup.Header, setup.Footer));
     }
 
@@ -1533,6 +1708,34 @@ public class ExperimentTests
         }
 
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel's screen; {actual.Width} × {actual.Height} drawn, {expected.Width} × {expected.Height} captured");
+
+        // Measured with the System file's own fonts (ExcelDocument.Fonts) rather than the metrics the library holds for
+        // it, the cells come out the same: a family the System lacks (`Render Times 12`) is Geneva either way.
+        var measured = Load(name);
+        measured.Fonts = fonts;
+        var again = Rendering.ExcelRenderer.Render(measured, fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
+        Assert.Equal(actual.ToPng(), again.ToPng());
+    }
+
+    [Theory]
+    [InlineData("Render Times 12", 20, 12)]
+    [InlineData("Render Courier 10", 22, 10)]
+    [InlineData("Render Times 9", 20, 9)]
+    public void CachedFontMetrics_OfAFamilyTheSystemLacksAreGenevas(string name, int family, int size)
+    {
+        // Built with Times or Courier as the standard font and Geneva 12's metrics cached, then opened and saved by Excel
+        // 1.00, whose System has neither family: Excel works the metrics out again on opening, from Geneva at the same
+        // size, which the Font Manager substitutes, with the pixel it adds to the digit widths when RealFont is false
+        // (Times 12: a 0 of 9 pixels, Geneva 12's 8 and 1). The window draws in Geneva (Rendering_MatchesExcelsScreen).
+        var saved = Load(name).State;
+        Assert.Equal((family, size), ((int)saved.StandardFont, (int)saved.StandardFontSize));
+        var state = ExcelDocument.CreateWorksheet().State;
+        Assert.True(state.SetStandardFont(family, size));
+        Assert.Equal((saved.DigitWidth, saved.BoldDigitWidth, saved.CachedRowHeight, saved.CachedAscent, saved.HalfAscent, saved.MaxCharacterWidth),
+            (state.DigitWidth, state.BoldDigitWidth, state.CachedRowHeight, state.CachedAscent, state.HalfAscent, state.MaxCharacterWidth));
+        var geneva = ExcelDocument.CreateWorksheet().State;
+        Assert.True(geneva.SetStandardFont(3, size));
+        Assert.Equal(geneva.DigitWidth + 1, state.DigitWidth);
     }
 
     // Excel 1.00's Print Preview windows (tests/Data/Screens/preview.txt): each capture with the sample Excel saved, the
@@ -2017,7 +2220,12 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
-    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() =>
+    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() => LoadSystemFonts(Rendering.MacRom.Rom128K));
+
+    // The same System's fonts drawn by the 64K ROM's Font Manager and QuickDraw.
+    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts64K = new(() => LoadSystemFonts(Rendering.MacRom.Rom64K));
+
+    private static Rendering.MacFontSet? LoadSystemFonts(Rendering.MacRom rom)
     {
         string? path = Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -2027,9 +2235,44 @@ public class ExperimentTests
 
         byte[] bytes = File.ReadAllBytes(path);
         return bytes.Length > 1026 && bytes[1024] == 0xD2 && bytes[1025] == 0xD7
-            ? Rendering.MacFontSet.FromResourceFork(MfsImage.Read(bytes).Files.First(f => f.Name == "System").Resource)
-            : Rendering.MacFontSet.FromResourceFork(bytes);
-    });
+            ? Rendering.MacFontSet.FromResourceFork(MfsImage.Read(bytes).Files.First(f => f.Name == "System").Resource, rom)
+            : Rendering.MacFontSet.FromResourceFork(bytes, rom);
+    }
+
+    [Theory]
+    [InlineData("Render Geneva 11", "Render Geneva 11 64K", "Test:F Geneva 11 saved")]
+    [InlineData("Render Times 12", "Render Times 12 64K", "Test:F Times 12 saved")]
+    public void Rendering_MatchesThe64KRomsScreen(string sample, string screen, string title)
+    {
+        // Excel 1.00 on the 512K Mac's 64K ROM (excel-test run with that ROM): Geneva 11, a size the System has no
+        // bitmap for, is 240/256 of Geneva 12 with its ascent and descent rounded down, stretched by StretchBits'
+        // error term, while Times, which the System lacks, is Geneva 12 there as on the Mac Plus.
+        if (SystemFonts64K.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", screen + ".png")));
+        var document = Load(sample);
+        document.Fonts = fonts;
+        var actual = Rendering.ExcelRenderer.Render(document, fonts, new Rendering.ExcelRenderOptions { Title = title });
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected[x, y] != actual[x, y] ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(0, differ);
+
+        // GetFontInfo rounds Geneva 11's descent (3 × 240/256) down to 2, so its rows are 14 pixels, not the Mac Plus's 15.
+        var geneva11 = fonts.GetFont(3, 11)!;
+        Assert.Equal((11, 2, 0), (geneva11.Ascent, geneva11.Descent, geneva11.Leading));
+        Assert.Equal((11, 3, 1), (SystemFonts.Value!.GetFont(3, 11)!.Ascent, SystemFonts.Value.GetFont(3, 11)!.Descent, SystemFonts.Value.GetFont(3, 11)!.Leading));
+    }
 
     [Theory]
     [InlineData("Render Basics", 29, 0)]
@@ -3542,6 +3785,80 @@ public class ExperimentTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData("TTY Basic", "1.00")]
+    [InlineData("TTY Layout", "1.00")]
+    [InlineData("TTY Setup", "1.00")]
+    [InlineData("TTY Edges", "1.00")]
+    [InlineData("TTY Formulas", "1.00")]
+    [InlineData("TTY Run Back", "1.00")]
+    [InlineData("TTY Layout", "1.03")]
+    [InlineData("TTY Setup", "1.03")]
+    [InlineData("TTY Layout", "1.5")]
+    [InlineData("TTY Setup", "1.5")]
+    [InlineData("TTY Edges", "1.5")]
+    [InlineData("TTY Formulas", "1.5")]
+    [InlineData("TTY Run Back", "1.5")]
+    public void TtyPrinter_SendsWhatExcelSent(string name, string release)
+    {
+        // Each release printed each sheet to a TTY printer, PRINTER.SETUP(2,1,6) and PRINT(1,,,1,1), in MAME with CTS
+        // raised on the printer port once Excel opened it (excel-test run --tty); tests/Data/TTY holds every byte it sent
+        // out of the port. Basic and Layout have no print record (Excel's own settings: left margin 10, width 80, top
+        // margin 4, length 57): alignments, values fitted into a column less a character, #s, a Fill, accented letters,
+        // text running both ways and two bands of two pages. Setup has PAGE.SETUP's TTY settings, print titles and a
+        // printer message that changes the line ending; Edges runs Fills and text across bands and a hidden column,
+        // with no footer and no top margin; Formulas shows formulas in R1C1 style; Run Back has text from a later band
+        // running back. 1.03 prints as 1.00, &f without the volume; 1.5 keeps text from running left within a page or
+        // in from an earlier one. The printer sends the same.
+        var (sample, title, version) = release switch
+        {
+            "1.00" => ("Excel 1.00/TTY Printing/" + name, "Test:" + name, ExcelVersion.Excel100),
+            "1.03" => ($"Excel 1.03/{name} 1.03", name, ExcelVersion.Excel103),
+            _ => ($"Excel 1.5/{name} 1.5", name, ExcelVersion.Excel150),
+        };
+
+        byte[] expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "TTY", name + (release == "1.00" ? "" : " " + release) + ".tty"));
+        Assert.Equal(expected, ExcelTtyPrinter.Print(Load(sample), new ExcelPrintPreviewOptions { Title = title, Version = version }));
+    }
+
+    [Fact]
+    public void PageSetup_WithATtyPrinterSetsTheTtySettings()
+    {
+        // Excel 1.00 ran tests/Data/TTY/TTY Setup.commands on TTY Setup Input: with a TTY printer chosen, PAGE.SETUP's
+        // third to sixth arguments are the TTY left margin, print width, top margin and print length, and its eighth the
+        // printer message, leaving the margins in inches and the gridlines as they were. The runner sets the same and
+        // hands its host a TTY job that sends what Excel sent.
+        string folder = Path.Combine(AppContext.BaseDirectory, "Data", "TTY");
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] commands = File.ReadAllLines(Path.Combine(folder, "TTY Setup.commands"));
+        for (int i = 0; i < commands.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
+        }
+
+        macros.Cells[commands.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(folder, "TTY Setup Input")));
+        var jobs = new List<ExcelPrintJob>();
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, Print = jobs.Add };
+        runner.Windows.Add("Test:TTY Setup");
+        Assert.True(runner.Run("Go"));
+
+        var excel = Load("Excel 1.00/TTY Printing/TTY Setup").PrintSetup!;
+        var setup = sheet.PrintSetup!;
+        Assert.Equal((excel.Header, excel.Footer, excel.PrinterMessage, excel.PrintHeadings, excel.PrintGridlines),
+            (setup.Header, setup.Footer, setup.PrinterMessage, setup.PrintHeadings, setup.PrintGridlines));
+        Assert.Equal((excel.TtyLeftMargin, excel.TtyPrintWidth, excel.TtyTopMargin, excel.TtyPrintLength, excel.LeftMargin, excel.BottomMargin),
+            (setup.TtyLeftMargin, setup.TtyPrintWidth, setup.TtyTopMargin, setup.TtyPrintLength, setup.LeftMargin, setup.BottomMargin));
+        var job = Assert.Single(jobs);
+        Assert.Equal(ExcelPrinterType.Tty, job.Printer);
+        Assert.Throws<InvalidOperationException>(() => job.GetPicture(job.Pages[0]));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "TTY Setup.tty")), job.GetTtyOutput());
+    }
+
     [Fact]
     public void PrintMacro_HandsTheHostExcelsPages()
     {
@@ -3936,20 +4253,20 @@ public class ExperimentTests
     {
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        return document.Series.Count > 0 && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path);
+        return document.Series.Count > 0 && path.StartsWith("Excel 1.00", StringComparison.Ordinal) && !IsLayoutNotScreens(path)
+            && !s_layoutNeedsSource.Contains(Path.GetFileName(path));
     }));
 
     private static bool IsLayoutNotScreens(string path)
         => s_layoutNotScreens.Contains(Path.GetFileName(path)) || Path.GetFileName(path).StartsWith("Copy Printed", StringComparison.Ordinal);
 
-    // PROFIT CHART's labels take its source sheet's user format, which LayOut_UsesTheSourceSheetsUserFormat gives it.
-    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART"];
+    // Charts whose labels take formats from their source sheet: PROFIT CHART's user format, which
+    // LayOut_UsesTheSourceSheetsUserFormat gives it, and the cells' own formats of those whose values' formats differ
+    // (format 63), which LayOut_GivesMixedFormatsTheFirstPointsCellFormat gives them.
+    private static readonly HashSet<string> s_layoutNeedsSource = ["PROFIT CHART", "Value Formats", "Mixed Value Formats"];
 
-    // Charts whose saved layout is not the screen's the library lays out (docs/Display.md, open questions): the last
-    // drawn as printed, by COPY.CHART(2), and those whose values' formats differ (format 63), whose labels Excel draws
-    // wider than General's.
-    private static readonly HashSet<string> s_layoutNotScreens =
-        ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range", "Value Formats", "Mixed Value Formats"];
+    // Charts whose saved layout is not the screen's the library lays out: the last drawn as printed, by COPY.CHART(2).
+    private static readonly HashSet<string> s_layoutNotScreens = ["Copy Chart As Printed", "Select And Copy Chart", "Formats Out Of Range"];
 
     [Fact]
     public void CopyChartAsPrinted_LeavesThePrintedLayout()
@@ -3981,7 +4298,6 @@ public class ExperimentTests
 
         var document = ChartDocument.Load(SampleFile(path));
         var chart = document.MainChart;
-        document.PageSetup = null;
         var layout = document.LayOutAfterCopyAsPrinted(chart, fonts, ChartPrinting.Create(document, fonts));
         Assert.Equal(chart.ChartArea.Box, layout.ChartArea);
         Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
@@ -3995,8 +4311,8 @@ public class ExperimentTests
     {
         // Needs Excel's fonts. Drawn for the printer and laid out again after the copy, every chart Excel 1.00 saved
         // after COPY.CHART(2) comes out byte for byte as saved: the scales the second layout's labels decide, its boxes,
-        // and the title where the printed drawing put it. The charts had no page setup when copied (Page Setup's
-        // defaults), and keep the one Excel saved.
+        // and the title where the printed drawing put it. The charts had no page setup when copied, and Excel saved the
+        // one Page Setup's defaults give them, 7 by 9 inches to print in (spec §16.6).
         if (SystemFonts.Value is not { } fonts)
         {
             return;
@@ -4004,10 +4320,7 @@ public class ExperimentTests
 
         var saved = File.ReadAllBytes(SampleFile(path));
         var document = ChartDocument.Read(saved);
-        var setup = document.PageSetup;
-        document.PageSetup = null;
         var printing = ChartPrinting.Create(document, fonts);
-        document.PageSetup = setup;
         document.UpdateLayoutAfterCopyAsPrinted(fonts, printing);
         Assert.Equal(saved, document.ToArray());
     }
@@ -4026,7 +4339,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Copy Printed Title"));
-        document.PageSetup = null;
         var printing = ChartPrinting.Create(document, fonts);
         Assert.Equal(ChartPrinterKind.ImageWriter, printing.Printer);
         Assert.True(printing.FitToPage);
@@ -4074,7 +4386,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile($"Excel 1.00/Chart Print/{name}"));
-        document.PageSetup = null;
         var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", $"{name}.pict"));
         Assert.Equal(expected, ChartRenderer.GetPrintedPicture(document, fonts, ChartPrinting.Create(document, fonts)));
     }
@@ -4087,6 +4398,36 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Commands/Main Pie Of Three Series"));
         Assert.Equal(3, document.Series.Count);
         Assert.Equal([document.Series[0]], document.GetSeries(document.MainChart));
+    }
+
+    [Theory]
+    [InlineData("Print Basic", "Test:S", 1, "Print Basic Spooled")]
+    [InlineData("Print Header", "Test:S", 1, "Print Header Spooled")]
+    [InlineData("Print Spool/Spool Cut Text", "Test:S1", 1, "Spool Cut Text")]
+    [InlineData("Print Spool/Spool Cut Text Plain", "Test:S2", 1, "Spool Cut Text Plain")]
+    [InlineData("Print Spool/Spool Past The Page", "Test:S3", 1, "Spool Past The Page 1")]
+    [InlineData("Print Spool/Spool Past The Page", "Test:S3", 2, "Spool Past The Page 2")]
+    public void PrintedPage_IsWhatTheImageWriterSpooled(string sample, string title, int page, string picture)
+    {
+        // Each sheet printed with PRINT() in Excel 1.00, its pages as the ImageWriter driver spooled them, read from the
+        // Mac's memory: the page's clip first, then a clip only before a drawing it cuts differently from the clip
+        // the picture has, and no drawing the clip hides. Spool Cut Text has text cut off by its neighbours on the right,
+        // the left and both sides and text that fits or runs on; Plain the same with no headings or gridlines and a
+        // header and footer; Past The Page text in the last column running past the pane, cut alike by its row and
+        // the recorded pane, which records nothing, and on page 2 running in from the left, where the text from E,
+        // which ends before the page's first column, is left out (Print Preview draws it, below).
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", picture + ".pict"));
+        Assert.Equal(expected, ExcelPrintPreview.GetPrintedPage(Load("Excel 1.00/" + sample), page, new ExcelPrintPreviewOptions { Title = title }));
+    }
+
+    [Fact]
+    public void PagePicture_DrawsTextThePrinterLeavesOut()
+    {
+        // Print Preview's page 2 of the same sheet (PRINT?() with Preview ticked, read from the Mac's memory) draws the
+        // text from E that runs on over blank cells, though it ends before the page's first column, under the clip of
+        // its row: Excel draws it, and the ImageWriter driver leaves it out when spooling.
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Spool Past The Page Preview 2.pict"));
+        Assert.Equal(expected, ExcelPrintPreview.GetPagePicture(Load("Excel 1.00/Print Spool/Spool Past The Page"), 2, new ExcelPrintPreviewOptions { Title = "Test:S3" }));
     }
 
     [Fact]
@@ -4102,7 +4443,6 @@ public class ExperimentTests
         }
 
         var document = ChartDocument.Load(SampleFile("Excel 1.00/Chart Print/Print Chart"));
-        document.PageSetup = null;
         var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Print Chart.pict"));
         Assert.Equal(expected, ChartRenderer.GetPrintedPage(document, fonts, ChartPrinting.Create(document, fonts), "Test:Q3", default));
     }
@@ -4144,8 +4484,6 @@ public class ExperimentTests
 
         var saved = File.ReadAllBytes(SampleFile("Excel 1.00/Chart Print/Print Chart"));
         var document = ChartDocument.Read(saved);
-        var setup = document.PageSetup;
-        document.PageSetup = null;
         var printed = ChartDocument.Read(document.ToArray());
         printed.UpdateLayout(fonts, ChartPrinting.Create(document, fonts));
         document.UpdateLayout(fonts);
@@ -4153,7 +4491,6 @@ public class ExperimentTests
         var placed = printed.MainChart.Texts.Single(t => t.Kind == ChartTextKind.ChartTitle).Area.Box;
         Assert.Equal((2695, 2616), (title.Area.Box.Top, title.Area.Box.Left));
         title.Area.Box = title.Area.Box with { Top = placed.Top, Left = placed.Left };
-        document.PageSetup = setup;
         Assert.Equal(saved, document.ToArray());
     }
 
@@ -4230,6 +4567,35 @@ public class ExperimentTests
         Assert.Equal(996, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea.Left);
         document.NumberFormatSource = Load("BREAKEVEN");
         Assert.Equal(chart.PlotArea.Box, document.LayOut(chart, fonts, ExcelVersion.Excel150).PlotArea);
+    }
+
+    [Theory]
+    [InlineData("Value Formats", "New Charts Input", "B38", "$#,##0.00 ;($#,##0.00)", "C38", "0.00")]
+    [InlineData("Mixed Value Formats", "New Chart Types Input", "B24", "0.00", "D24", "0.00")]
+    public void LayOut_GivesMixedFormatsTheFirstPointsCellFormat(string sample, string input, string first, string firstFormat, string other, string otherFormat)
+    {
+        // Needs Excel's fonts (MACEXCEL_SYSTEM). A new chart of cells whose formats differ saves format 63, and Excel
+        // 1.00 labels each point in its own cell's format while the sheet is open (37.3d): the value axis in the first
+        // series' first cell's, "$2.00 " in `Value Formats` and "2.00" in `Mixed Value Formats`, whose C24 is blank.
+        // Without the sheet the labels are General and the plot area comes out wider than Excel saved it.
+        if (SystemFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var document = ChartDocument.Load(SamplePath(sample));
+        var chart = document.MainChart;
+        Assert.Equal(ChartSeries.MixedFormats, document.Series[0].GetValueFormat(document.OpenedVersion));
+        Assert.True(document.LayOut(chart, fonts).PlotArea.Width > chart.PlotArea.Box.Width);
+
+        // The sheet as the Driver left it when NEW(2) charted it (tests/Data/new-charts.txt, new-chart-types.txt).
+        var sheet = ExcelDocument.Load(Path.Combine(AppContext.BaseDirectory, "Data", input));
+        sheet.Cells[first].NumberFormat = sheet.AddNumberFormat(firstFormat);
+        sheet.Cells[other].NumberFormat = sheet.AddNumberFormat(otherFormat);
+        document.NumberFormatSource = sheet;
+        var layout = document.LayOut(chart, fonts);
+        Assert.Equal(chart.PlotArea.Box, layout.PlotArea);
+        Assert.Equal(chart.ValueAxis.TickLength, layout.TickLength);
     }
 
     [Theory]
@@ -4880,18 +5246,37 @@ public class ExperimentTests
         }
     }
 
-    [Theory]
-    [InlineData("Typed Formats", "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00")]
-    [InlineData("Typed Entries", "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23")]
-    [InlineData("Typed Entries 2", "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84")]
-    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string list)
+    // The texts Excel entered with FORMULA in the typed-entry experiments, by sheet.
+    private static readonly Dictionary<string, string> s_typedEntries = new()
     {
-        // Excel 1.00 entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands): Typed
-        // Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like. A date
-        // gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with it, a
-        // date with a time m/d/yy h:mm, a currency amount and a percentage their formats (docs/Calculation.md). The
-        // runner enters each the same.
-        string[] texts = list.Split('|');
+        ["Typed Formats"] = "1/31/84 12:00|12:00|12:00 PM|12:00:30|12:00:30 AM|1-Jan-84|1-Jan|Jan-84|1/31/84|1/31/84 12:00:30|1/31/84 3:00 PM|31-Jan-84 12:00",
+        ["Typed Entries"] = "Jan 31, 1984|January 31, 1984|Jan 31 1984|31 Jan 1984|Jan 31|Jan 1984|31-January-1984|1/31/1984|1/31|$5|$1,234.50|-$5|($5)|(5)|12%|12.5%|0.5%|1,234|1,234.5|1E3|1.5E+3|+5|5-|.5| 12 |3 PM|12:00:30.5|1/31/84 12:00 AM|true|#n/a|$12%|1,23",
+        ["Typed Entries 2"] = "$5.00|$5.5|$.5|$5.|12.0%|12.%|1.5E1%|$-5|-(5)|5%%|1,234%|$1,234|$1E3|Feb 29, 1984|Feb 30, 1984|Jan 31, 84|jan 31, 1984|Janu 31, 1984|Jax 1984|Jan, 1984|Dec 99|Jan 1|January 84|31 Jan|Jan 31,1984|Jan  31, 1984|1,234.|- 5|$ 5|5 %|1-1-84|Jan-31-84",
+    };
+
+    [Theory]
+    [InlineData("Typed Formats", "1.00")]
+    [InlineData("Typed Entries", "1.00")]
+    [InlineData("Typed Entries 2", "1.00")]
+    [InlineData("Typed Formats", "1.01")]
+    [InlineData("Typed Entries", "1.01")]
+    [InlineData("Typed Entries 2", "1.01")]
+    [InlineData("Typed Formats", "1.03")]
+    [InlineData("Typed Entries", "1.03")]
+    [InlineData("Typed Entries 2", "1.03")]
+    [InlineData("Typed Formats", "1.5")]
+    [InlineData("Typed Entries", "1.5")]
+    [InlineData("Typed Entries 2", "1.5")]
+    public void FormulaCommand_GivesTypedEntriesTheirFormats(string name, string release)
+    {
+        // Each release entered each text with FORMULA into column E of tests/Data/<name> Input (Open Commands in 1.00):
+        // Typed Formats dates and times, Typed Entries written dates, currency, percentages, commas, signs and the like.
+        // A date gets the built-in format of the form it was typed in, a time h:mm or h:mm:ss with AM/PM when typed with
+        // it, a date with a time m/d/yy h:mm, a currency amount and a percentage their formats; 1.03 gives two numbers
+        // m/d/yy and 1.5 d-mmm, and the French 1.01 keeps `true` as text (docs/Calculation.md). The runner enters each
+        // the same.
+        string[] texts = s_typedEntries[name].Split('|');
+        var version = release switch { "1.00" => ExcelVersion.Excel100, "1.01" => ExcelVersion.Excel101, "1.03" => ExcelVersion.Excel103, _ => ExcelVersion.Excel150 };
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
         var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
@@ -4905,11 +5290,11 @@ public class ExperimentTests
 
         macros.Cells[2 * texts.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", name + " Input")));
-        var excel = Load("Excel 1.00/Open Commands/" + name);
-        new ExcelCalculator(sheet).RecalculateOpened();
+        var excel = Load(release == "1.00" ? "Excel 1.00/Open Commands/" + name : $"Excel {release}/{name} {release}");
+        new ExcelCalculator(sheet, version).RecalculateOpened();
 
-        // Excel's clock read December 2026, the year `31 Jan` falls in (Typed Entries 2).
-        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
+        // Excel's clock read December 2026, the year `31 Jan` falls in.
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet, TimeProvider = new FixedClock(new DateTime(2026, 12, 3)) };
         Assert.True(runner.Run("Go"));
         AssertSameCells(excel, sheet);
     }
@@ -6162,8 +6547,8 @@ public class ExperimentTests
             var (s, t) = (excel.Series[i], ours.Series[i]);
             // Header bytes 22 to 25 are pointers left over from memory (spec §16.9).
             Assert.Equal(Convert.ToHexString(s.Header[..22]) + Convert.ToHexString(s.Header[26..]), Convert.ToHexString(t.Header[..22]) + Convert.ToHexString(t.Header[26..]));
-            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.SourceMarker, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
-                (t.Name, t.FirstLabel, t.SecondLabel, t.SourceMarker, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
+            Assert.Equal((s.Name, s.FirstLabel, s.SecondLabel, s.MultiplanLink, s.SourceDocument, s.CategoriesReference, s.ValuesReference),
+                (t.Name, t.FirstLabel, t.SecondLabel, t.MultiplanLink, t.SourceDocument, t.CategoriesReference, t.ValuesReference));
             Assert.Equal(s.CategoryTexts, t.CategoryTexts);
             Assert.Equal(s.CategoryValues.Select(v => v.ToDouble()), t.CategoryValues.Select(v => v.ToDouble()));
             Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));

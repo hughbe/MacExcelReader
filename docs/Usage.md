@@ -178,6 +178,14 @@ if (ExcelValueFormatter.LayoutCell(document, row: 0, column: 1) is { } display)
 }
 ```
 
+Cells are measured with the standard font of Excel 1.00's System, whose metrics the library holds; a family that
+System lacks is measured in Geneva at the same size, as Excel 1.00 does. To measure as Excel did under another System,
+give the document that System's fonts:
+
+```csharp
+document.Fonts = MacFontSet.Load("System 3.2.rsrc");   // MacExcelReader.Rendering; Times, Helvetica and so on exactly
+```
+
 ### Drawing a window
 
 `ExcelRenderer` draws one of a sheet's saved windows as Excel 1.00 shows it: headings, gridlines, every visible
@@ -194,7 +202,15 @@ File.WriteAllBytes("Expenses.png", picture.ToPng());
 
 Only the rows and columns that show are laid out, so a window takes the same time whatever the sheet's size:
 about 0.2 ms for `Expenses`, allocating little beyond the bitmap. Text in a size the System has no bitmap for
-(Geneva 11, say) is stretched from another size, which comes close to Excel but not pixel for pixel.
+(Geneva 11, say) is stretched from another size as the Mac Plus's ROM does it. Excel 1.00 also ran on the 512K Mac's
+64K ROM, which scales such a size differently (shorter rows in Geneva 11, for one): load the fonts for that ROM, and
+measure the sheet with them too, to draw what it showed.
+
+```csharp
+var fonts64K = MacFontSet.Load("System/..namedfork/rsrc", MacRom.Rom64K);
+document.Fonts = fonts64K;                                  // its rows and text widths
+MonoBitmap on512K = ExcelRenderer.Render(document, fonts64K);
+```
 
 `ChartRenderer` draws a chart's window the same way, at the size it was saved, laid out as Excel saved it:
 
@@ -203,8 +219,11 @@ var chart = ChartDocument.Load("Sales Chart");
 File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
 // As Excel 1.03 draws it under System 3.2: an automatic title in Geneva 10, and a zoom box.
 var as103 = ChartRenderer.Render(chart, fonts103, title: "Sales Chart", version: ExcelVersion.Excel103);
-// A series format of 19 or more is a user format of the sheet the series come from: give that sheet to format labels.
+// A series format of 19 or more is a user format of the sheet the series come from, and format 63
+// (ChartSeries.MixedFormats) each point's own cell's: give that sheet to format labels as Excel does while it is open.
 chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");
+ExcelCellAddress? cell = chart.Series[0].GetPointCell(point: 2);     // the cell point 2's value comes from
+bool found = chart.Series[0].TryGetCategoriesRange(out ExcelRange categories);   // R37C2:R37C3 as B37:C37
 ```
 
 `ExcelPrintPreview` splits a worksheet or macro sheet into printed pages and draws them as Excel 1.00's Print
@@ -219,16 +238,30 @@ foreach (ExcelPrintPage page in ExcelPrintPreview.GetPages(document))
 
 var options = new ExcelPrintPreviewOptions { Title = "Data:Expenses", Time = new DateTime(1986, 5, 1, 9, 30, 0) };
 byte[] pict = ExcelPrintPreview.GetPagePicture(document, page: 1, options);     // a version 1 QuickDraw picture
+byte[] printed = ExcelPrintPreview.GetPrintedPage(document, page: 1, options);   // as the ImageWriter spools it
 MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options); // the "Preview: Page 1" window
 ```
 
 `Title` is what the header and footer's `&f` prints (Excel puts the volume in front of a file on another disk) and
-`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it, in the printer's dots, the same
-byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
+`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it for Print Preview, in the
+printer's dots, the same byte for byte, and needs no fonts; `GetPrintedPage` gives it as the ImageWriter driver
+spools it when Excel prints, with fewer clips and nothing the clips hide. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
 the page shrunk onto its sheet of paper and the Next and Cancel buttons, or with `FullSizeAt` set to a point on the
 paper, the page full size as clicking it there shows it. The sheet's print area and print titles (the `Print_Area`
 and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
 borders into lines); render those with the System 3.2 fonts they ran under.
+
+`ExcelTtyPrinter` prints a sheet as Excel does to a TTY printer, a printer on a serial port that Excel sends plain
+text: the bytes, in Mac Roman, that go out of the port, with the print record's TTY margins, width, length and
+printer message, or Excel's own settings when the sheet has none (docs/Display.md, "Printing to a TTY printer"):
+
+```csharp
+IReadOnlyList<ExcelPrintPage> lines = ExcelTtyPrinter.GetPages(document);       // in characters and lines
+byte[] text = ExcelTtyPrinter.Print(document, options, copies: 1);               // the message, then every page
+```
+
+Lines end with a line feed and a carriage return and pages with a form feed and a carriage return, unless the printer
+message chose others. `Version` gives Excel 1.5's output, where text does not run left.
 
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 
@@ -441,10 +474,16 @@ runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;         
 runner.Printer = workspace.Printer;                        // PRINTER.SETUP's choice, from a workspace; Default otherwise
 runner.Print = job =>                                      // PRINT: the pages in range, each copy in turn
 {
+    if (job.Printer == ExcelPrinterType.Tty)               // a TTY printer chosen: the text for the serial port
+    {
+        Send(job.GetTtyOutput());                          // the message, then every page of every copy
+        return;
+    }
+
     for (int copy = 0; copy < job.Copies; copy++)
         foreach (ExcelPrintPage page in job.Pages)
             Send(job.Chart is null
-                ? job.GetPicture(page)                      // the page's QuickDraw picture, as Excel draws it
+                ? job.GetPicture(page)                      // the page as the ImageWriter spools it (previewed: as shown)
                 : job.GetChartPicture(fonts));              // a chart's one page, drawn in the System's fonts
 };                                                         // job.Preview: Excel 1.5's preview argument
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
@@ -505,6 +544,7 @@ state.SetColumnWidthInCharacters(1, 2, 2.5);              // as COLUMN.WIDTH doe
 state.StandardFont; state.StandardFontSize;
 state.DigitWidth; state.BoldDigitWidth; state.CachedRowHeight; state.MaxCharacterWidth;   // cached from the font
 state.SetStandardFont(4, 9);    // as FONT does: Monaco 9, its metrics cached and every column rescaled
+state.SetStandardFont(20, 12, document.Fonts);   // Times 12, measured with a System's fonts (Geneva without them)
 
 document.Protect("secret");     // as Protect Document does; the password is optional
 document.Unprotect("secret");   // false, leaving it protected, for a wrong password
@@ -690,11 +730,25 @@ foreach (var series in chart.Series)
 
 Arrows are text objects with `ArrowTip`, `HeadStyle`, `HeadWidth`, `HeadLength` and `ArrowLine`; a scatter chart's
 X scale is `XScale`, which `AddXScale` and `RemoveXScale` add and remove. The window (`WindowTop`, `WindowLeft`,
-`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: margins, header,
+`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: the left and top margins, `PrintWidth` and `PrintHeight`, header,
 footer) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
 
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.
+
+The chart area, plot area, legend and text boxes each have a `ChartAreaFormat` (`ChartArea`, `PlotArea`,
+`LegendArea`): its `Border`, `BackgroundPattern`, `HasShadow`, `AutomaticSize` and `Box`, and Excel 1.5's
+`AutomaticArea` (the Patterns dialog's Automatic), `ForegroundColor` and `BackgroundColor` (`ExcelColor`, the
+worksheet's eight colours). A line format's `Automatic` is the line's automatic setting and its `Color`
+Excel 1.5's colour, and a point format has `AreaForegroundColor` and `AreaBackgroundColor`. Excel 1.5 also gives text a
+colour and background in its `ChartFontDescriptor`: `AutomaticColor` (black), `Color` and `Background`
+(`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are copies of the
+two built-in text objects data labels are made from; set one back to change the chart. A series' `MultiplanLink` is
+Microsoft Chart's mark for a series linked to a Multiplan document, which Excel writes only for a source document
+opened from a SYLK or Multiplan file; `ChartSeries.Create` leaves it clear. Excel opens a Microsoft Chart file's
+references from that mark and their text rather than the stored kinds: `GetSourceDocument`, `GetCategoriesHeldAs`
+and `GetValuesHeldAs` take `OpenedVersion` and give the document and `ChartReferenceKind` Excel uses, `ChartData`
+for a series that shows its own data as an array constant.
 
 A chart file stores a copy of the plotted data, so the values are available without the worksheet. Numbers
 in chart files use Microsoft's 8-byte decimal format; `MicrosoftDecimal` converts them. `CategoryCount`,
@@ -713,7 +767,8 @@ Reading is lazy:
 - A **cell** is created the first time you access it; its **text or formula** is decoded the first time you
   read its value. Numbers are read straight from the buffer each time.
 - **`NonEmptyCells`** scans the cell table without creating anything.
-- **Saving** copies untouched cells byte-for-byte instead of re-encoding them.
+- **Saving** copies unchanged cells byte-for-byte instead of re-encoding them. Reading a cell does not count as a
+  change: a document read and saved without changes is written as it was read.
 - **Saving to a file or stream** (`Save`, `Write`, `ExportSylk`) builds the bytes in a buffer rented from the shared
   pool, so only `ToArray` allocates the file's size.
 - The **embedded code segments** (`CodeSegment1`, `CodeSegment2`) and **name definitions**
@@ -723,11 +778,21 @@ To get the most out of it: walk `NonEmptyCells` and read `Value` or `TryGetNumbe
 than calling `GetCell()`, and use `Read(bytes, copyData: false)` when you own the buffer. See [the README](../README.md#performance) for
 benchmark numbers.
 
+### Threads
+
+Reading is thread-safe. Any number of threads may read one document at once: its cells, values, formulas and
+names, `ExcelValueFormatter`, the renderers and the print layout, and saving it while it is unchanged since it was
+read. What reading creates (cell objects, decoded text and formulas, number-format tokens) is
+published atomically, so every thread sees the same `ExcelCell` and `ExcelFormula` for a cell. Changing a
+document (setting a cell, `SetResult`, the macro runner and calculator, saving once it has changed, which sorts the
+names and sizes the grid) needs the document to itself: no other thread may read or change it meanwhile.
+
 ## Errors
 
 Every problem with a file's contents is reported as `ExcelFormatException`: a wrong magic number or
 version, sections or records that run past the end of the file, unknown formula tokens, and so on. Because
-cells are decoded lazily, a damaged cell surfaces when you read it (or when you save), not from `Read`.
+cells are decoded lazily, a damaged cell surfaces when you read it (or when you save the document after changing
+it), not from `Read`; a document saved unchanged is written as it was read.
 Programming errors such as an out-of-range column, a text value over 255 characters or a number that is
 infinite or not a number throw the usual `ArgumentException` family, when the value is set rather than when the
 document is saved. The test suite corrupts the sample files at random and checks that nothing

@@ -55,7 +55,7 @@ internal static class ExcelNumberText
         return version switch
         {
             ExcelVersion.Excel100 => TryParseDateTime(span, year, out value, out format),
-            _ => TryParseDateTime101(span, year, version >= ExcelVersion.Excel103, out value, out format),
+            _ => TryParseDateTime101(span, year, version, out value, out format),
         };
     }
 
@@ -91,7 +91,7 @@ internal static class ExcelNumberText
     {
         var span = text.AsSpan().Trim(' ');
         serial = 0;
-        return !span.IsEmpty && TryParseDateTime101(span, year, dayInYear: true, out serial, out _);
+        return !span.IsEmpty && TryParseDateTime101(span, year, ExcelVersion.Excel150, out serial, out _);
     }
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
@@ -303,8 +303,9 @@ internal static class ExcelNumberText
     // space after it (`Jan 31,1984`, `Jan-31-84` are refused); a day and a month in the clock's year; a month and a
     // number, but for a comma between them, the year (`Dec 99`, `Jan 1984`). From 1.03 (dayInYear) two numbers are m/d
     // in the clock's year (`1/31`), and a month and a number that day in the clock's year when it is one (`Jan 31`,
-    // `Jan 1`). Their formats as Excel 1.00's, a month and a day d-mmm and two numbers m/d/yy **(assumed)**.
-    private static bool TryParseDateTime101(ReadOnlySpan<char> span, int defaultYear, bool dayInYear, out double value, out int format)
+    // `Jan 1`). FORMULA gives a month and a day d-mmm, and two numbers m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries
+    // 1.03`, `1.5`).
+    private static bool TryParseDateTime101(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, out double value, out int format)
     {
         Span<Part> parts = stackalloc Part[3];
         int count = 0, at = 0;
@@ -379,7 +380,7 @@ internal static class ExcelNumberText
                 continue;
             }
 
-            if (TryDate101(parts[..n], defaultYear, dayInYear, out value, out format))
+            if (TryDate101(parts[..n], defaultYear, version, out value, out format))
             {
                 if (end != span.Length)
                 {
@@ -400,8 +401,9 @@ internal static class ExcelNumberText
         return false;
     }
 
-    private static bool TryDate101(ReadOnlySpan<Part> parts, int defaultYear, bool dayInYear, out double serial, out int format)
+    private static bool TryDate101(ReadOnlySpan<Part> parts, int defaultYear, ExcelVersion version, out double serial, out int format)
     {
+        bool dayInYear = version >= ExcelVersion.Excel103;
         serial = 0;
         format = 0;
         var (first, second) = (parts[0], parts[1]);
@@ -429,7 +431,7 @@ internal static class ExcelNumberText
             switch (first.Kind, second.Kind)
             {
                 case (DatePart.Number, DatePart.Number) when dayInYear && first.Separator is '/' or '-':
-                    (month, day, format) = (first.Value, second.Value, MonthDayYear);
+                    (month, day, format) = (first.Value, second.Value, version >= ExcelVersion.Excel150 ? DayMonth : MonthDayYear);
                     break;
                 case (DatePart.Number, DatePart.Month) when first.Separator != ',':
                     (day, month, format) = (first.Value, second.Value, DayMonth);

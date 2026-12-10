@@ -406,19 +406,14 @@ internal sealed partial class CommandSession
             }
         }
 
-        // An array formula reaching into the cells emptied is emptied whole (`Array Editing` R13, R14); a table there is
-        // not something the runner tries.
+        // An array formula or table reaching into the cells emptied is emptied whole, a table's row of formulas and
+        // column of values staying outside them (`Array Editing` R13, R14, W28–W31, W39, W40).
         var emptied = new ExcelRange(names.FirstRow + 1, names.FirstColumn, ExcelCellGrid.MaxRows - 1, names.LastColumn);
         foreach (var block in SharedFormulas.Blocks(document))
         {
             var range = block.Range;
             if (range.FirstRow <= emptied.LastRow && range.LastRow >= emptied.FirstRow && range.FirstColumn <= emptied.LastColumn && range.LastColumn >= emptied.FirstColumn)
             {
-                if (block.Table)
-                {
-                    return Operand.Missing;
-                }
-
                 for (int row = range.FirstRow; row <= range.LastRow; row++)
                 {
                     for (int column = range.FirstColumn; column <= range.LastColumn; column++)

@@ -851,7 +851,7 @@ internal static partial class WorksheetFunctions
             return true;
         }
 
-        if (!FormulaEvaluator.TryBoolean(e.ToValue(style), out a1, out var code))
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(style), e.Version, out a1, out var code))
         {
             error = Operand.Of(code);
             return false;

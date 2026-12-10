@@ -100,7 +100,9 @@ but Excel shows nothing for it (`Format Missing`, `Format Missing 63`).
 **Coordinates.** Columns sit side by side from the left edge of column A, each as wide as its width in the
 state block (spec §6, `0x042`); a hidden column (width 0) takes no room and nothing in it is drawn. A column of width
 *w* whose left edge is *L* covers pixels *L* to *L* + *w* − 1, the last being its right gridline. Text is
-clipped so that it never covers that gridline.
+clipped so that it never covers that gridline. Its clip takes in the row's own gridline, though (`19.08` builds it
+from the cell's rectangle less 1 on the right only): only a size the 64K ROM scales has glyphs that reach that row
+(below).
 
 **Font.** Everything is measured with the sheet's standard font and size (`0x244`, `0x246`), Geneva 10 in every
 sample, with QuickDraw's `TextWidth`. `09.1c` caches its metrics (`0x248`–`0x254`). Bold, which QuickDraw draws by
@@ -139,6 +141,14 @@ for bold. The Data disk's System has no `FOND` resources, while System 3.2 (on E
 its Geneva `FOND` gives bold an extra width of 0 (the style table at offset 28 is all zeros, flags 0), so under it a
 scaled bold Geneva gets no extra pixel. Times and Helvetica's `FOND`s do have extra widths (Times bold 341/4096
 of the size). `excel-test files` lists and copies out a disk's files to look at them.
+
+**A family the System lacks.** A sheet can carry a standard font the System has no fonts of, saved under another
+System. Excel 1.00 works the font's metrics out again when it opens the sheet (`09.1c`), and the Font Manager gives it
+the application font, Geneva, at the same size; `RealFont` is false for the family, so Excel adds its pixel to the
+cached digit widths and to a `#` as for a scaled size. A Times 12 sheet opened under the Data disk's System caches a `0`
+of 9 pixels, Geneva 12's 8 and one, a row of 16 and an ascent of 12, and draws its cells in Geneva 12 (`Render Times
+12`, `Render Times 9`, `Render Courier 10`). Under another System the library measures with that System's fonts
+(`ExcelDocument.Fonts`), each family it has exactly.
 
 **Rows.** Every row has the same height, the font's ascent + descent + 1 (`09.1c`; 13 in Geneva 10, 15 in Geneva
 11), and its bottom pixel is its gridline. `09.1c` sets a floor of (the screen's width + 2) ÷ 64 pixels, 8 on the
@@ -203,7 +213,7 @@ times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one, `628` (21 
 cut off at the run's end. A fill never runs into a blank cell that is not Fill aligned.
 
 **Clearing under text.** Before drawing a cell's text Excel clears the stretch of the row the text covers within
-its clip, the row's height less its gridline, so text running into its neighbours covers the gridlines between
+its clip, down to the row's gridline, so text running into its neighbours covers the gridlines between
 them. It clears no further: centred text from a cell off the window's right that runs left into a blank cell does
 not wipe out text another cell ran into the same blank cell (`Render Random 11`).
 
@@ -232,8 +242,22 @@ the pen, *u* the text's width at the bitmap's size (bold included) and *n*/256 t
 4. The pen moves *u* × *n* ÷ 256, rounded down: the scaled `TextWidth`.
 
 Pixels kerned left of the pen are not copied. These rules reproduce Excel 1.00's Geneva 11 pixel for pixel. They
-are the Mac Plus ROM's, which the screens were captured under; Excel 1.00 also ran on the 64K ROM of the 512K Mac,
-whose text drawing is **(unknown)**.
+are the Mac Plus ROM's, which the screens were captured under.
+
+**On the 64K ROM** of the 512K Mac, which Excel 1.00 also ran on, `FMSwapFont` picks the same bitmap but rounds the
+scale to a sixteenth: it adds 8 to numer and clears its low 4 bits (64K ROM offset `0xB4E4`), so
+Geneva 11 is 240/256 of Geneva 12, not 234/256. `GetFontInfo` scales the ascent, descent, widest character and
+leading by multiplying by numer and dividing by denom (`0x6076`), rounding down: Geneva 11 has an ascent of 11, a
+descent of 2 and no leading, so its rows are 14 pixels to the Mac Plus's 15, and 18 show in a window that shows 16
+on the Mac Plus. `TextWidth` scales its total as the Mac Plus does. `DrText` maps the rectangle with `MapRect` as
+above, so a descender reaches one row below the rounded-down descent, onto the row's gridline, inside Excel's clip.
+Across, `StretchBits` (`0x9E2C`) uses the error term it uses down the rows (`0xA484`), not the Mac Plus's fraction: it
+starts at minus half the source width, rounded down, and each source column adds the destination width; columns are
+ORed while it is below 0, then a destination column is written, and written again while subtracting the source
+width leaves it above 0. Equal widths copy, a third ORs each 3 source columns and a double repeats each one. So the
+two columns of a bold stroke stay apart where the Mac Plus can merge them. A size the System has a bitmap for draws
+the same on both ROMs (`Render Times 12 64K`, Times being Geneva 12 there), and with these rules `ExcelRenderer`
+draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 64K`, with `MacRom.Rom64K`).
 
 ## Drawing the window
 
@@ -245,7 +269,8 @@ and matched pixel for pixel by `ExcelRenderer`; docs/Testing.md).
 a row of one row height across the top. Excel sets the strip's width from the standard font and the digits of
 the last row number showing, at least three, each time the window scrolls (`18.00` in 1.00), and saves it: 29 pixels
 in Geneva 10, 32 in Geneva 11 and 12, 26 in New York 10 and Monaco 9, and in Geneva 10 37 with rows past 999 showing
-and 45 past 9999 (`Window Commands`): the digits' width and 5 pixels more **(inferred)**. Each column letter and row number is in the standard font, bold, centred in
+and 45 past 9999 (`Window Commands`): the bold digit's width for each digit, and 5 pixels more, a pixel and two
+margins of two (`17.16` in 1.00). Each column letter and row number is in the standard font, bold, centred in
 its heading less the line at its right or bottom edge, but never starting left of the heading: in a column
 narrower than its letter, the letter starts at the column's left edge. The headings' lines are solid: one along the strip's right
 edge, one under the heading row, and one at each column's right edge and each row's bottom edge.
@@ -431,6 +456,35 @@ where the last line ended; text with a horizontal, vertical or both step from wh
 fits an unsigned byte; a frame of the last rectangle as "same". The System on Excel 1.00's Data disk patches
 `StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
 where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
+
+**What the printer gets.** Printing to the ImageWriter in Standard or High quality, the driver on Excel 1.00's Data
+disk (`Imagewriter`, its `PDEF 1`) spools each page as a picture framed by the print record's page: PrOpenPage
+(`PDEF 1` at `$0E9E`) opens the picture with the page as the port's clip, and the driver's bottleneck procs, which
+PrOpenDoc puts in the printing port (`$0B52`), pass each drawing to QuickDraw's own with a test round it (`$019A`,
+undone by `$0404`):
+
+* A drawing's bounds are a line's two points with the pen's size added below and right, a rectangle, oval, arc or
+  bitmap's own rectangle, a polygon or region's bounding box with the pen's size added, and for text
+  (`$0672`) the pen's h to h plus the width StdTxMeas gives, and its v less the font's ascent to v plus its descent,
+  scaled by the text ratio across; italic adds 8 dots on the right, outline or shadow 2 dots all round and shadow 2
+  more below and right, which underline adds again on the right. In High quality text reaches 2 dots further right.
+* A drawing whose bounds miss the page, or that the clip hides entirely, is not recorded: the driver clears the
+  port's `picSave` for it. So is an erase, with white as the background colour and pattern, of a part of the page
+  nothing has been drawn on yet.
+* When the clip the picture last recorded cuts the bounds to the same region as the port's clip, the driver sets that
+  clip in the port for the drawing, so QuickDraw sees no change and records no clip. Otherwise QuickDraw records the
+  port's clip, which becomes the picture's. Bounds whose right is left of their left, or bottom above their top, are
+  taken as the page's width or height, and always record the clip.
+
+So the picture starts with the page's clip, and a clip that cuts nothing the last one did not is never recorded. The
+first text also records a text ratio of the page's height and width over themselves. Six pages of five sheets printed
+with PRINT() in Excel 1.00 (`Print Basic`, `Print Header` and `Print Spool`: text cut off on either side, running on
+and past the pane, with and without headings and gridlines), read from the Mac's memory, are the library's byte for
+byte (`ExcelPrintPreview.GetPrintedPage`), and a macro's PRINT hands the host those pages (`ExcelPrintJob.GetPicture`).
+Text from a cell before the page that runs on over blank cells to the page but ends before its first column is in
+Print Preview's picture but not the printed page (`Spool Past The Page`, page 2). The quality is the low byte of the
+print record's `prStl.wDev`: bit 1 for Standard or High, bit 0 for High (the driver's job dialog, `PDEF 4`); Excel's
+PRINT() prints Standard (`02`). Draft prints through `PDEF 0` and spools nothing.
 
 **The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
 per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
@@ -748,6 +802,14 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   a pixel below its descent (`33.0a`), unless the text's box is filled solid black or white. So a marker, column or
   axis under a label is cut away only behind its lines (`Draw Log Point Below Axis`, `Draw Labels Column
   Negative`, the wrapped labels of `Draw Overlay Axis`). The text is clipped to its box.
+* **Excel 1.5's text colour and background** come from the text's font descriptor (spec §16.4; the text drawer,
+  `33.1b` in 1.00, `33.1d` in 1.5). Automatic colour is black; otherwise the text takes the colour in byte 0.
+  Transparent text erases nothing behind it: the labels of `Draw Labels Plot Pattern Transparent 1.5` vanish into
+  the black columns and grey plot area, where Excel 1.00, which never reads the background, erases behind them as
+  always. Automatic counts as white out on a screen of fewer than four bits a pixel (`09.1a` in 1.5 decides that
+  from the main screen's depth), and on the Mac Plus white out erases as Excel 1.00 does, over a grey plot area or
+  chart area too (`Draw Labels Plot Pattern`, `Draw Labels Plot Pattern White Out`, `Draw Labels Chart Pattern`).
+  On a colour screen the erasing depends on colours (`33.1c` in 1.5, below).
 * **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
   run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
@@ -879,7 +941,12 @@ section ends in a space, as `$#,##0 ` does, stands half a space right of the oth
 Currency`). Value labels are in the first series' values format and a scatter chart's X labels in its categories'
 (X values') format (`37.3d`; `Draw Labels Format Axis`), General with the room of the label's slot when that is
 General. A user format (19 or more) is looked up in the sheet the series come from (`37.35` makes its format table
-current), and is General when that sheet is not open. Value labels right-aligned a pixel inside the widest
+current), and is General when that sheet is not open. Format 63, which a new chart gives a series whose cells' formats
+differ ([Calculation](Calculation.md), "New charts"), stands for each point's own cell's format while that sheet is open
+(`37.3d`, `37.20`): the cell at the point's place along the series' reference, General when the reference has no
+cell there or the cell is blank. The axes' labels take the first series' first point's, so the value labels of `Value
+Formats` are `$0.00 ` to `$2.00 ` (its B38) and those of `Mixed Value Formats` `0.00` to `3.50` (its B24, where C24 is
+blank); a point's label and a category's label take their own cell's. With the sheet closed format 63 is General. Value labels right-aligned a pixel inside the widest
 label's box, which ends two tick lengths left of the plot area, each box a line and a pixel's margin high and
 centred on its tick; labels along the foot centred under their place, their box's top two tick lengths below the
 axis. A scatter chart's X labels stand at its X scale's major units, and a logarithmic scale's labels are the
@@ -933,6 +1000,92 @@ runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw La
 sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
 captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
 
+## Printing to a TTY printer
+
+With a TTY printer chosen (Printer Setup, or `PRINTER.SETUP(2, port, baud)`), Excel prints a sheet as plain text and
+sends it out of a serial port itself, with no printer driver (`51.07` in 1.00). `ExcelTtyPrinter` follows this
+section (`GetPages`, `Print`), and a runner's PRINT hands the host a job whose `GetTtyOutput` gives the same bytes;
+both match, byte for byte, everything Excel sent in five experiments (`TTY Printing`, docs/Testing.md).
+
+**The port.** Excel opens `.BOut` for the printer port or `.AOut` for the modem port, with their inputs (`6d.01`),
+resets it to the chosen baud rate with 8 data bits, no parity and 2 stop bits, turns on XON/XOFF and CTS handshaking,
+and writes the text with `_Write` (`6d.00`). The Mac's serial driver sends nothing until an interrupt reports CTS
+changing, so a printer that holds CTS steady from the start prints nothing; `excel-test run --tty` raises CTS once
+Excel has turned its interrupt on. Every line ends with a line feed and a carriage return (`0A 0D`) and every page
+with a form feed and a carriage return (`0C 0D`), unless the printer message changes them.
+
+**Settings.** The print record's TTY fields (spec §14) give the left margin and print width in characters and the
+top margin and print length in lines, with its headings flag, header, footer and printer message. A sheet with no
+record prints with Excel's own settings: left margin 10, width 80, top margin 4, length 57, headings, header `&f`,
+footer `Page &p` and no message (`6d.07`); Page Setup's defaults give a new record a left margin of 9. Printing does
+not give the sheet a record, as printing to a Macintosh printer does. With a TTY printer chosen, PAGE.SETUP sets the
+TTY fields (docs/Calculation.md).
+
+**The printer message** goes out once, before the first page, read as follows (`6d.05`, `6d.06`):
+
+| Text | Sends |
+|---|---|
+| `\` and up to four digits | The character with that code, its low byte. The digits are decimal, or after `\h` (or `\H`) hex and after `\o` (or `\O`) octal. 0 to 9 are digits in any of these, so `\o9` is 9; A to F, in either case, are hex digits after the first, and a first digit counts as its character less `0`, so `\hb` is 50, `2` |
+| `\` and another character | That character |
+| `^` and a character | Its code less 64: `^[` is escape, `^G` the bell |
+| `&l` and text | Nothing: the text, up to the next `&l` or `&p` or the end, ends each line from here on; that `&l` or `&p` is passed over (docs/ExcelBugs.md) |
+| `&p` and text | Nothing: the text ends each page from here on, as `&l` |
+| `&` and another character | Both |
+| Any other character | Itself |
+
+Each PRINT starts again from the line feed and form feed endings.
+
+**Pages.** Excel takes the pages in the same order as for a Macintosh printer ("Printing and Print Preview"), in
+characters and lines (`51.1a`, `51.1b`): a page holds the print length less the headings' line and the title rows,
+those the sheet state counts (spec §6); a band of columns ends where the row headings, the title columns (the
+width the sheet state holds, in characters if a TTY printer was chosen when Excel worked it out, docs/Calculation.md)
+and the columns, counted from −1, would pass the print width with the next column, so a band can be a character wider
+than the width. A column prints in ⌊(*w* + ⌊*d*/2⌋ − 5) / *d*⌋ + 1 characters for *w* pixels, *d* the digit width,
+twice its width in the formulas view, and a hidden column in none (`51.27`: 11 for 75 pixels in Geneva 10). The cells
+in use reach as far as text runs, counted in characters: the text's length, or for centred text half of that and its
+column's characters (`51.19`).
+
+**A page** (`6d.07`) is the top margin, with the header on the margin's last line but one when the margin has two
+lines or more and the header is not empty; the headings' line, the title rows and the page's rows; with a footer,
+blank lines until the print length and one more line have gone by since the margin, then the footer, without a line
+ending; then the page ending. With no footer the page ends after its last row.
+
+**The header and footer** (`51.2c`) take the left margin and the print width, and the codes of the printed header
+(`&l`, `&c`, `&r`, `&p`, `&f`, `&d`, `&t`, `&&`; `&b` and `&i` change nothing): each section goes at the left of the
+width, ⌊(width − length) / 2⌋ characters in, or at the right, a later section over an earlier, and a section stops
+growing once it is as long as the width. Their text is sent as it is.
+
+**Lines** (`6d.09`) hold the left margin, the row number at the left of the headings' width, the title columns and
+the page's columns, each line as long as those together, spaces where nothing prints. The headings' width is 3, and
+one more for each power of ten from 100 the sheet's rows reach once rounded up to whole pages (`6d.08`): 4 for a
+sheet of 70 rows at 56 to a page. On the headings' line each column's letters, or its number in R1C1 style, cut to
+a character less than the column, start ⌊(width − length − 1) / 2⌋ characters in (`6d.04`).
+
+**Cells** (`6d.02`, `6d.03`). A column's characters hold its cell's text in the column's first character on, ending a
+character before its end, or starting ⌊(width − length − 1) / 2⌋ in when centred:
+
+* Text prints as it is. It runs on over blank cells to the right as far as the next cell with a value, and when not
+  aligned left back over blank cells to the end of the last one; a later cell's text goes over an earlier one's run.
+  Text runs in from the nearest cell with a value before the page's first column, passing hidden columns, and back
+  from a cell after its last, up to 255 characters on.
+* Other values are fitted into the column less a character as on screen, counting characters: General's digits, a
+  format's text, or a row of `#`s in the middle when it does not fit. General puts numbers at the right and TRUE,
+  FALSE and errors in the middle. They stay within their column.
+* A Fill repeats over the blank Fill cells after it as many whole times as fit in its run less a character, at least
+  once.
+* A hidden column does not print, and text runs over it.
+* In the formulas view each cell shows its formula from the column's first character, cut off at its column.
+* Characters past 127 (accented letters, `•` and the like) print as spaces.
+
+PRINT's copies send every page once for each, and with cut sheets Excel asks for each sheet before its page
+(`51.1c`).
+
+**Excel 1.03 and 1.5.** Excel 1.03 sends the same bytes as 1.00, its `&f` without the volume as for a Macintosh
+printer. Excel 1.5 (`74.02` in 1.5) lays text out as it does other values, so text stays within its column on the
+left: it runs on to the right as before, but neither runs back over blank cells nor runs in from a column before the
+page's first, where only a Fill still runs in (`74.03` in 1.5). Text from a column after the page's last still runs
+back into it.
+
 ## Printing a chart
 
 Excel 1.00 prints a chart, and COPY.CHART(2) copies it as shown when printed, by drawing it once in the printer's
@@ -940,9 +1093,11 @@ dots (`30.21` from the print code `51.34`; `5a.0c`, which calls the print code i
 Preview refuses a chart with an alert (`0x1D2`, `0x1C7` in 1.5; `51.07` in 1.00), so a chart's printed drawing is
 seen only on paper or in COPY.CHART(2)'s picture (`Copy Printed Title`).
 
-**The page.** A chart's page setup (spec §16.6) gives the print record, the margins and Fit to Page. A chart without
-one prints with Page Setup's defaults (`51.16`): the ImageWriter, US Letter, margins of 0.75 inch left and right and
-1 inch top and bottom, and Fit to Page.
+**The page.** A chart's page setup (spec §16.6) gives the print record, the left and top margins, the print width and
+height and Fit to Page. The chart prints in the print width and height from the paper's corner less the left and top
+margins, each converted to dots as a sheet's margins are, within the page (`51.3d` in 1.00). A chart without one
+prints with Page Setup's defaults (`51.16`, `51.17`): the ImageWriter, US Letter, margins of 0.75 inch left and 1
+inch top, the paper less 0.75 inch each side and 1 inch above and below to print in, and Fit to Page.
 
 **The rectangle** (`30.22`, `30.0f`). The drawing keeps its twips, the chart's drawing width and height (spec
 §16.6), and is scaled into the space the page gives it: with Fit to Page the printable rectangle less the margins,
@@ -990,9 +1145,8 @@ labels, areas, a stacked area, line markers and a scatter chart come out as Exce
 header, then the chart in its rectangle, then the footer, each band drawn as a sheet's are ("Printing and Print
 Preview", above) but in the application font at its default size, Geneva 12, which Excel sets before each. Page
 Setup's defaults (`51.16`) give a chart the header `&f` and footer `Page &p`, and the page number is 1 on every copy.
-The ImageWriter driver spools the page as a picture framed by the print record's page, and in it the clip is the
-page throughout: none of the header's, labels' or footer's clips is recorded. The first text records a text ratio
-of the page's height and width over themselves. `Print Chart`'s page, printed with PRINT() and read from the Mac's
+The ImageWriter driver spools the page as it does a sheet's ("What the printer gets", above), so in `Print Chart`'s
+page the clip is the page throughout: none of the header's, labels' or footer's clips cuts what is drawn under it. `Print Chart`'s page, printed with PRINT() and read from the Mac's
 memory, is the library's byte for byte (`ChartRenderer.GetPrintedPage`); a macro's PRINT hands the host that page
 (`ExcelPrintJob.GetChartPicture`). Afterwards Excel lays the chart out again for its window, and saves that layout
 with the title left where the printed drawing placed it, only its size the window's (`Print Chart`).
@@ -1009,20 +1163,11 @@ Column`).
 
 ## Open questions
 
-* Which clips the ImageWriter driver records when it spools a sheet's page. Printed with PRINT(), `Print Basic`'s
-  page records the page's clip first, then the pane's, the frame's before the last frame and the footer band's, but
-  not the header band's, the first frame's, the row headings' or the columns' that Print Preview records; `Print
-  Header`'s records none after the page's. A chart's page records none, which the library follows. The runner hands
-  the host a sheet's pages as Print Preview records them.
-* Why a chart's page setup, once Excel has printed or copied the chart as printed without one, has margins of 1, 9,
-  0.75 and 7 inches (top, bottom, left, right): `51.16` gives a chart's right and bottom 6 only when no printer is
-  chosen. Taken as margins they leave a few dots to print in, so the tests lay the `Copy Printed` samples out with the
-  defaults the charts had before Excel copied them.
-* How Excel formats value labels in format 63, which a new chart gives series whose values' formats differ
-  (docs/Calculation.md, "New charts"): it draws them wider than General, the plot area 15 pixels narrower in `Value
-  Formats` (labels 0 to 2 by 0.2) and 6 in `Mixed Value Formats`; the library lays them out in General.
-
-* How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
-  MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
-* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
-  width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
+* How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,
+  `33.1b` in 1.5): text in a box with a pattern of its own erases nothing; otherwise the area behind it is the
+  plot area for a data label whose box meets the plot area's, else the chart area. Of that area's two colours the
+  one its pattern shows most of is the text's background colour, the other if that is the text's colour, and the
+  text erases with the area's pattern when its background is white out, when its colour is that most-shown
+  colour, or, for a pattern other than solid and white, when it is the other colour. With no patterned area
+  behind it, white-out text, and text the colour of the window's background, erases with white. How these
+  patterns and colours come out on screen is **(unknown)**: the Mac Plus captures erase white (above).
