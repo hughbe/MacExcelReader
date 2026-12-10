@@ -34,6 +34,28 @@ public sealed class MonoBitmap
     /// <summary>Gets the pixels, row by row, <see cref="Stride"/> bytes each; a set bit is black.</summary>
     public byte[] Bits { get; }
 
+    // On a colour screen, each pixel's colour, a byte each (an ExcelColor), as Color QuickDraw leaves it: every write
+    // gives the pixels it sets the foreground colour and those it clears the background colour. Null in black and
+    // white, where the bits are the picture.
+    internal byte[]? Colours { get; private set; }
+
+    internal ExcelColor ForeColour { get; set; } = ExcelColor.Black;
+
+    internal ExcelColor BackColour { get; set; } = ExcelColor.White;
+
+    // Starts keeping colours, the picture so far white where clear and black where set.
+    internal void KeepColours()
+    {
+        Colours = new byte[checked(Width * Height)];
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                Colours[y * Width + x] = (byte)(this[x, y] ? ExcelColor.Black : ExcelColor.White);
+            }
+        }
+    }
+
     /// <summary>Gets or sets whether a pixel is black. Pixels outside the picture read as white and ignore writes.</summary>
     public bool this[int x, int y]
     {
@@ -44,6 +66,10 @@ public sealed class MonoBitmap
             {
                 ref byte b = ref Bits[y * Stride + (x >> 3)];
                 b = value ? (byte)(b | (0x80 >> (x & 7))) : (byte)(b & ~(0x80 >> (x & 7)));
+                if (Colours is { } colours)
+                {
+                    colours[y * Width + x] = (byte)(value ? ForeColour : BackColour);
+                }
             }
         }
     }
@@ -80,6 +106,20 @@ public sealed class MonoBitmap
     internal void InvertRect(int left, int top, int right, int bottom)
     {
         ClipRect(ref left, ref top, ref right, ref bottom);
+        if (Colours is { } colours)
+        {
+            // Inverting an 8-bit pixel turns white to black and black to white (the standard table's first and last
+            // colours); the picture's other colours are not inverted here.
+            for (int y = top; y < bottom; y++)
+            {
+                for (int x = left; x < right; x++)
+                {
+                    ref byte c = ref colours[y * Width + x];
+                    c = c switch { (byte)ExcelColor.White => (byte)ExcelColor.Black, (byte)ExcelColor.Black => (byte)ExcelColor.White, _ => c };
+                }
+            }
+        }
+
         for (int y = top; y < bottom; y++)
         {
             var row = Bits.AsSpan(y * Stride, Stride);
@@ -106,6 +146,23 @@ public sealed class MonoBitmap
         if (left >= right)
         {
             return;
+        }
+
+        if (Colours is { } colours)
+        {
+            var line = colours.AsSpan(y * Width + left, right - left);
+            byte fore = (byte)ForeColour, back = (byte)BackColour;
+            if (pattern is 0 or 0xFF)
+            {
+                line.Fill(pattern == 0 ? back : fore);
+            }
+            else
+            {
+                for (int x = left; x < right; x++)
+                {
+                    line[x - left] = (pattern & (0x80 >> (x & 7))) != 0 ? fore : back;
+                }
+            }
         }
 
         var row = Bits.AsSpan(y * Stride, Stride);
@@ -166,6 +223,17 @@ public sealed class MonoBitmap
         }
 
         bits &= ulong.MaxValue << (64 - count);
+        if (Colours is { } colours)
+        {
+            var line = colours.AsSpan(y * Width + x, count);
+            for (ulong rest = bits; rest != 0;)
+            {
+                int i = System.Numerics.BitOperations.LeadingZeroCount(rest);
+                line[i] = (byte)ForeColour;
+                rest &= ~(0x8000000000000000UL >> i);
+            }
+        }
+
         var row = Bits.AsSpan(y * Stride, Stride);
         int index = x >> 3;
         int shift = x & 7;
@@ -270,7 +338,7 @@ public sealed class MonoBitmap
         return stream.ToArray();
     }
 
-    private static void WriteChunk(Stream stream, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    internal static void WriteChunk(Stream stream, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {
         Span<byte> word = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(word, data.Length);

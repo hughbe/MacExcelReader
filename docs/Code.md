@@ -281,7 +281,8 @@ release is given.
 
 **16.8 Data-point formats and the series word list**
 
-* `60.26`, `60.28` in 1.5: …Excel 1.5's background colour of the area; foreground colour of the area
+* `60.26`, `60.28` in 1.5: …Excel 1.5's foreground colour of the area; background colour of the area
+* `3c.03`, `3c.04` in 1.5: …and of the marker's; and behind the marker
 * `37.13` in 1.00: …which the drawing code collects into a list
 * `3c.01` in 1.00: …record by its byte 6
 * `33.10`: …one series, the point (category) number, from 0

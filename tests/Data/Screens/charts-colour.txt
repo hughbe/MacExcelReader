@@ -1,8 +1,18 @@
-# Excel 1.5's chart windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the chart it drew), window title, and the rectangle (left, top, right, bottom, in the window) a data label's line erases, the "2" over the first series' second column (docs/Display.md).
-Draw Colour Plot Black 1.5	Colour Plot Black saved	224 96 232 109
-Draw Colour Plot Most 1.5	Colour Plot Most saved	224 96 232 109
-Draw Colour Plot Other 1.5	Colour Plot Other saved	224 96 232 109
-Draw Colour Plot White Out 1.5	Colour Plot White Out saved	224 96 232 109
-Draw Colour Plot Solid Most 1.5	Colour Plot Solid Most saved	224 96 232 109
-Draw Colour Chart Other 1.5	Colour Chart Other saved	224 96 232 109
-Draw Colour No Area White 1.5	Colour No Area White saved	224 96 232 109
+# Excel 1.5's chart windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the chart it drew), window title, the pixels ChartRenderer.RenderColour draws differently, and the rectangle (left, top, right, bottom, in the window) the line of the "2" over the first series' second column erases, or - for a chart without labels (docs/Display.md).
+Draw Colour Plot Black 1.5	Colour Plot Black saved	0	224 96 232 109
+Draw Colour Plot Most 1.5	Colour Plot Most saved	0	224 96 232 109
+Draw Colour Plot Other 1.5	Colour Plot Other saved	0	224 96 232 109
+Draw Colour Plot White Out 1.5	Colour Plot White Out saved	0	224 96 232 109
+Draw Colour Plot Solid Most 1.5	Colour Plot Solid Most saved	0	224 96 232 109
+Draw Colour Chart Other 1.5	Colour Chart Other saved	0	224 96 232 109
+Draw Colour No Area White 1.5	Colour No Area White saved	0	224 96 232 109
+Draw Colour Series Explicit 1.5	Colour Series Explicit saved	0	-
+Draw Colour Series Nine 1.5	Colour Series Nine saved	0	-
+Draw Colour Area Drop Lines 1.5	Colour Area Drop Lines saved	0	-
+Draw Colour Gridlines 1.5	Colour Gridlines saved	0	-
+Draw Colour Legend Columns 1.5	Colour Legend Columns saved	0	-
+Draw Colour Legend Lines 1.5	Colour Legend Lines saved	0	-
+Draw Colour Pie 1.5	Colour Pie saved	0	-
+Draw Colour Scatter 1.5	Colour Scatter saved	0	-
+Draw Colour Lines No Markers 1.5	Colour Lines No Markers saved	8	-
+Draw Colour Scatter Nine 1.5	Colour Scatter Nine saved	0	-

@@ -24,7 +24,22 @@ public readonly record struct ChartTextColours(ExcelColor Text, ExcelColor Backg
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(chart);
-        var font = text.Font;
+        return Resolve(text.Font, text.Area, meetsPlotArea && text.Kind is ChartTextKind.DataLabel or ChartTextKind.FreeText ? chart.PlotArea : null, chart.ChartArea);
+    }
+
+    /// <summary>
+    /// Gets the colours Excel 1.5 draws text with no box of its own in on a colour screen, such as an axis's tick labels
+    /// in its <see cref="ChartAxis.Font"/>: the chart area is behind it.
+    /// </summary>
+    public static ChartTextColours OnColourScreen(ChartFontDescriptor font, Chart chart)
+    {
+        ArgumentNullException.ThrowIfNull(font);
+        ArgumentNullException.ThrowIfNull(chart);
+        return Resolve(font, null, null, chart.ChartArea);
+    }
+
+    private static ChartTextColours Resolve(ChartFontDescriptor font, ChartAreaFormat? box, ChartAreaFormat? plotArea, ChartAreaFormat chartArea)
+    {
         var colour = font.AutomaticColor ? ExcelColor.Black : font.Color;
         if (font.Background == ChartTextBackground.Transparent)
         {
@@ -32,17 +47,17 @@ public readonly record struct ChartTextColours(ExcelColor Text, ExcelColor Backg
         }
 
         bool whiteOut = font.Background == ChartTextBackground.WhiteOut;
-        if (Behind(text.Area, colour, whiteOut) is { } own)
+        if (box is not null && Behind(box, colour, whiteOut) is { } own)
         {
             return own;
         }
 
-        if (meetsPlotArea && text.Kind is ChartTextKind.DataLabel or ChartTextKind.FreeText && Behind(chart.PlotArea, colour, whiteOut) is { } plot)
+        if (plotArea is not null && Behind(plotArea, colour, whiteOut) is { } plot)
         {
             return plot;
         }
 
-        if (Behind(chart.ChartArea, colour, whiteOut) is { } area)
+        if (Behind(chartArea, colour, whiteOut) is { } area)
         {
             return area;
         }

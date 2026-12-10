@@ -655,7 +655,13 @@ public class ExperimentTests
     public void ChartColours_AreBlackWhereNoOneChoseAColour(string path)
     {
         // Excel 1.5's line and point-format colours (spec §16.4, §16.8): Excel writes 0 when it makes a format, and no
-        // sample was given a colour in Excel 1.5's Patterns dialogs, so every one is 0.
+        // sample was given a colour in Excel 1.5's Patterns dialogs, so every one is 0 but in the two the library
+        // coloured (below).
+        if (ColouredByTheLibrary.Any(path.EndsWith))
+        {
+            return;
+        }
+
         foreach (var chart in ChartDocument.Load(SampleFile(path)).Charts)
         {
             foreach (var format in chart.PointFormats.Prepend(chart.DefaultSeriesFormat))
@@ -670,6 +676,21 @@ public class ExperimentTests
 
             Assert.Equal((ExcelColor.Black, ExcelColor.Black, ExcelColor.Black), (chart.ChartArea.Border.Color, chart.PlotArea.Border.Color, chart.LegendArea.Border.Color));
         }
+    }
+
+    private static readonly string[] ColouredByTheLibrary = ["Draw Colour Series Explicit 1.5", "Draw Colour Gridlines 1.5"];
+
+    [Fact]
+    public void ChartColours_ExcelKeepsTheColoursChosen()
+    {
+        // The library coloured two series' areas and frames, and a chart's gridlines and axes; Excel 1.5 drew them in
+        // those colours on the Mac II and saved them as they were (docs/Display.md, "Excel 1.5 in colour").
+        var series = ChartDocument.Load(SampleFile("Excel 1.5/Draw Colour Series Explicit 1.5")).MainChart.PointFormats;
+        Assert.Equal(
+            [(ChartPattern.Gray, ExcelColor.Blue, ExcelColor.Yellow, ExcelColor.Red), (ChartPattern.LightGray, ExcelColor.Magenta, ExcelColor.Magenta, ExcelColor.Green)],
+            series.OrderBy(f => f.SeriesOrPoint).Select(f => (f.AreaPattern, f.AreaForegroundColor, f.AreaBackgroundColor, f.Line.Color)));
+        var chart = ChartDocument.Load(SampleFile("Excel 1.5/Draw Colour Gridlines 1.5")).MainChart;
+        Assert.Equal((ExcelColor.Red, ExcelColor.Blue, ExcelColor.Green), (chart.ValueAxis.MajorGridlines.Color, chart.ValueAxis.Line.Color, chart.CategoryAxis.Line.Color));
     }
 
     [Theory]
@@ -2226,13 +2247,6 @@ public class ExperimentTests
 
     private static string ChartScreenIndexColour => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "charts-colour.txt");
 
-    // Excel 1.5's colours as the Mac II's standard 256-colour table shows them (no capture has magenta).
-    private static readonly Dictionary<ExcelColor, int> ScreenColours = new()
-    {
-        [ExcelColor.Black] = 0x000000, [ExcelColor.White] = 0xFFFFFF, [ExcelColor.Red] = 0xDD0000, [ExcelColor.Green] = 0x008800,
-        [ExcelColor.Blue] = 0x0000DD, [ExcelColor.Yellow] = 0xFFFF00, [ExcelColor.Cyan] = 0x0099FF,
-    };
-
     [Theory]
     [MemberData(nameof(ChartScreensColour))]
     public void ChartTextColours_MatchExcel15sColourScreen(string name)
@@ -2240,7 +2254,12 @@ public class ExperimentTests
         // Each label's line erases its rectangle in the background colour ChartTextColours gives, or, where it does
         // not erase, leaves the area's pattern showing round the text (docs/Display.md).
         var fields = File.ReadLines(ChartScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
-        var (left, top, right, bottom) = fields[2].Split(' ').Select(int.Parse).ToArray() is [var l, var t, var r, var b] ? (l, t, r, b) : default;
+        if (fields[3] == "-")
+        {
+            return;
+        }
+
+        var (left, top, right, bottom) = fields[3].Split(' ').Select(int.Parse).ToArray() is [var l, var t, var r, var b] ? (l, t, r, b) : default;
         var chart = ChartDocument.Load(SamplePath(name)).MainChart;
         var colours = ChartTextColours.OnColourScreen(chart.PointLabelTemplate, chart, meetsPlotArea: true);
         var screen = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
@@ -2250,11 +2269,11 @@ public class ExperimentTests
             for (int x = left; x < right; x++)
             {
                 int pixel = screen.Pixels[y * screen.Width + x];
-                if (pixel == ScreenColours[colours.Text])
+                if (pixel == Rendering.ColourBitmap.ScreenRgb(colours.Text))
                 {
                     text++;
                 }
-                else if (pixel == ScreenColours[colours.Background])
+                else if (pixel == Rendering.ColourBitmap.ScreenRgb(colours.Background))
                 {
                     background++;
                 }
@@ -2276,6 +2295,32 @@ public class ExperimentTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(ChartScreensColour))]
+    public void ChartRendering_MatchesExcel15sColourScreen(string name)
+    {
+        // Drawn with System 3.2's fonts, which draw these windows as System 4.2's, the System they were captured under.
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(ChartScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ChartRenderer.RenderColour(ChartDocument.Load(SamplePath(name)), fonts, title: fields[1]);
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected.Pixels[y * expected.Width + x] != Rendering.ColourBitmap.ScreenRgb(actual[x, y]) ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
     [Fact]
     public void ChartAreaFormat_PatternSetPixelsAreTheForegroundColour()
     {
@@ -2291,7 +2336,7 @@ public class ExperimentTests
             {
                 for (int x = 180; x < 196; x++)
                 {
-                    count += screen.Pixels[y * screen.Width + x] == ScreenColours[most] ? 1 : 0;
+                    count += screen.Pixels[y * screen.Width + x] == Rendering.ColourBitmap.ScreenRgb(most) ? 1 : 0;
                 }
             }
 
@@ -4249,6 +4294,8 @@ public class ExperimentTests
         // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
         ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
         ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,
+        // A small window of nine series drawn on the Mac II (the library's own count agrees).
+        ["Draw Colour Lines No Markers 1.5"] = 8,
         ["Scale Window 70"] = 1,
         ["Scale Window 130"] = 2,
         ["Scale Window 160"] = 4,
