@@ -105,6 +105,22 @@ public class VersionTests
     }
 
     [Fact]
+    public void Version18SimulEquations_AloneHasAGeneralWithAnEmptyNegativeSection()
+    {
+        // A pre-release 1.5 saved SIMUL EQUATIONS as version 18 with nothing the released check flags (spec §2.1). Of
+        // every sample it alone has the user format General; (General with an empty negative section), which the
+        // released 1.5 keeps when it saves the file as version 17.
+        static bool HasGeneralWithEmptyNegative(ExcelDocument document)
+            => document.NumberFormats.Any(format => format.ToText() == "General;");
+
+        var withIt = TestData.AllSamples().Where(path => File.ReadAllBytes(TestData.SampleFile(path))[0] == 0x53).Where(path => HasGeneralWithEmptyNegative(ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile(path))))).ToArray();
+        Assert.Equal(["Excel 1.5/SIMUL EQUATIONS", "Excel 1.5/SIMUL EQUATIONS Saved"], withIt);
+        Assert.Equal(ExcelFormatVersion.Version18, Load("SIMUL EQUATIONS").Version);
+        Assert.Equal(ExcelFormatVersion.Version17, Load("SIMUL EQUATIONS Saved").Version);
+        Assert.All(Load("SIMUL EQUATIONS").NumberFormats, format => Assert.False(format.RequiresVersion18));
+    }
+
+    [Fact]
     public void ArrayFormulas_DecompileFromTheirAnchor()
     {
         var document = Load("SIMUL EQUATIONS");

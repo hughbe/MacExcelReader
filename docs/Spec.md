@@ -188,8 +188,11 @@ A format using only what earlier releases read saves as 17 (`Format Two Sections
 version-18 file among Microsoft's samples, has none of these: the released 1.5 opens it and saves it as version
 17 without the warning (`SIMUL EQUATIONS Saved`). The rule depends only on what the file keeps: Save checks
 the state of each window on the document, the same bytes it writes for that window, and every entry of the
-format list, all of which it writes. Its embedded code is the released 1.5's (§2.3), so it was saved by a build
-with that code but another version rule.
+format list, all of which it writes. A pre-release build saved it: its Finder dates show it last saved on 2 May
+1988, with ten other sampler files, all version 17, 17 days before the released application was built (19 May
+1988), and its embedded code is already the released 1.5's (§2.3). Its window is a new window's (no frozen panes,
+automatic gridlines), and of all the samples it alone has the user format `General;` (number 21), General with an
+empty negative section, which the released check passes: that build's check flagged it **(inferred)**.
 
 A version-17 document can also need a later release without changing its version, because it uses a function
 the reader lacks. The function count at the start of the data area (§5) records that, and Excel 1.5 warns
@@ -2668,9 +2671,7 @@ recalculate the sheet when it opens it (§6; five 1.00 samples and seven 1.5 sam
 
 ## 18. Open questions
 
-None of these affects reading the samples or writing valid files.
-
-* Which build saved Microsoft's version-18 `SIMUL EQUATIONS`, whose version rule differs from the released 1.5's (§2.1).
+None.
 
 ---
 
