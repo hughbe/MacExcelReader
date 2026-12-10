@@ -1048,5 +1048,11 @@ Column`).
   colour, or, for a pattern other than solid and white, when it is the other colour. With no patterned area
   behind it, white-out text, and text the colour of the window's background, erases with white. How these
   patterns and colours come out on screen is **(unknown)**: the Mac Plus captures erase white (above).
-* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, with the print record's TTY margins,
-  width and length, spec §14): none of the disks has a TTY driver, only the ImageWriter.
+* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, `6d.09`, with the print record's TTY
+  margins, width and length, spec §14). Excel drives the serial port itself, with no printer driver: it opens `.BOut`
+  for the printer port or `.AOut` for the modem port with their inputs (`6d.01` in 1.00), sets the baud rate, 8 data
+  bits, no parity and 2 stop bits, turns on XON/XOFF and CTS handshaking, and writes each line with `_Write` (`6d.00`). Run under
+  MAME (`PRINTER.SETUP(2,1,6)`, then `PRINT(1,,,1,1)`) with a null modem, a serial printer or a loopback plug on the
+  printer port, Excel set the port up, showed "Now printing page" and never wrote a byte to the SCC, though its CTS
+  read as asserted: the serial driver holds output, perhaps until an interrupt reports CTS changing, which MAME's
+  constant line never raises.
