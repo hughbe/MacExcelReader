@@ -62,8 +62,8 @@ The library targets .NET 9 and has no dependencies.
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 114 chart windows
   captured from Excel 1.00 pixel for pixel, and all those captured from the later releases: 5 from the French 1.01,
   108 from 1.03, 8 each from 1.04 and 1.06, and 112 from 1.5. `ChartRenderer.RenderColour` draws a chart as Excel 1.5 does on
-  a colour screen, its automatic series in Excel's colours in turn, and matches 16 of the 17 windows captured from
-  MAME's Mac II at 256 colours pixel for pixel (the other by all but 8 pixels). `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
+  a colour screen, its automatic series in Excel's colours in turn, and matches all 18 windows captured from MAME's
+  Mac II at 256 colours pixel for pixel. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
   does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
   gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for

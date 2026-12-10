@@ -1442,15 +1442,11 @@ public static class ChartRenderer
                 && document.GetSeries(owner).Count > 1)
             {
                 int index = AutomaticIndex(owner, series);
-                return ((ChartPattern)(index / AutomaticColours % LinePatternCount + 1), AutomaticColour(index, AvoidedColour(owner, index)));
+                return ((ChartPattern)(index / AutomaticColours % PatternCount + 1), AutomaticColour(index, AvoidedColour(owner, index)));
             }
 
             return (format.Line.Pattern, LineColour(format));
         }
-
-        // The line patterns automatic lines go through: solid, 75%, 50% and 25% grey (assumed; 3c.03 takes the count
-        // from a resource, and no capture has more than 14 series).
-        private const int LinePatternCount = 4;
 
         // The automatic colour of the series counted index (3c.08 in 1.5): Excel's colours in turn after white, the
         // colour it avoids left out.
@@ -1468,15 +1464,19 @@ public static class ChartRenderer
             return (ChartPattern)(pattern >= (int)ChartPattern.White ? pattern + 1 : pattern);
         }
 
-        // An automatic marker (3c.03): the markers in turn, series by series; on a colour screen each lasts for a round
-        // of colours.
+        // An automatic marker (3c.03): the markers in turn, series by series, the first eight in Excel 1.00 to 1.04 and
+        // all nine, the dash too, in Excel 1.5 (whose screen record counts them, g29ae); on a colour screen each lasts
+        // for a round of colours.
         private ChartMarker AutomaticMarker(Chart owner, int series)
         {
             int index = AutomaticIndex(owner, series);
-            return (ChartMarker)((canvas.Colour ? index / AutomaticColours : index) % MarkerCount + 1);
+            int markers = version >= ExcelVersion.Excel150 ? MarkerCount15 : MarkerCount;
+            return (ChartMarker)((canvas.Colour ? index / AutomaticColours : index) % markers + 1);
         }
 
         private const int MarkerCount = 8;
+
+        private const int MarkerCount15 = 9;
 
         // A marker's colours on a colour screen, of its set pixels and of its mask's (3c.03 in 1.5): a line chart's
         // automatic marker takes Excel's colours in turn after white, on white, a scatter chart's its series' area
@@ -1493,8 +1493,14 @@ public static class ChartRenderer
                 return AreaColours(owner, series, format);
             }
 
-            return format.AutomaticMarker ? (AutomaticColour(AutomaticIndex(owner, series), ExcelColor.White), ExcelColor.White)
-                : (format.AreaForegroundColor, format.AreaBackgroundColor);
+            if (format.AutomaticMarker)
+            {
+                return (AutomaticColour(AutomaticIndex(owner, series), ExcelColor.White), ExcelColor.White);
+            }
+
+            // Two colours the same leave the mask white, as for an area (`Draw Colour Markers 1.5`).
+            var fore = format.AreaForegroundColor;
+            return (fore, format.AreaBackgroundColor == fore ? ExcelColor.White : format.AreaBackgroundColor);
         }
 
         // A series' line colour: black while the line is automatic (3c.03 in 1.5), else its own.
@@ -1676,6 +1682,20 @@ public static class ChartRenderer
         }
 
         private void ClipToSeries() => canvas.Clip(SeriesClip());
+
+        // Excel 1.5 draws a line chart's lines clipped as its markers are, to the plot area widened by 4 pixels (5a.00 in
+        // 1.5), where 1.00 clips them to the series' clip.
+        private void ClipToLines()
+        {
+            if (version >= ExcelVersion.Excel150 && chart.Type == ChartType.Line)
+            {
+                ClipToWidenedPlotArea();
+            }
+            else
+            {
+                ClipToSeries();
+            }
+        }
 
         // An area's base at a category (55.02): the tops of the series below it when stacked; otherwise the category
         // axis's line, moved half a pen (10 twips) toward the area's top, so the area leaves the axis's line showing.
@@ -2220,7 +2240,7 @@ public static class ChartRenderer
 
             // 53.00: each series' lines, with a drop line from each point as it goes; then the hi-lo lines (53.01);
             // then every series' markers (53.03).
-            ClipToSeries();
+            ClipToLines();
             int categories = Math.Max(1, _engine.CategoryCount());
             var all = document.GetSeries(chart);
             bool single = all.Count == 1;
@@ -2362,7 +2382,7 @@ public static class ChartRenderer
             var (px, py) = LinePoint(x, y);
             canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);
             ResetPen();
-            ClipToSeries();
+            ClipToLines();
         }
 
         // Hi-lo lines (53.01): at each category, from half a pen off the lowest point up to the highest.
@@ -2409,9 +2429,10 @@ public static class ChartRenderer
             return plot.Left + (int)(plot.Width * (scale.ValuesInReverseOrder ? 1 - f : f));
         }
 
-        // Excel's marker bitmaps, eight rows of eight pixels each for the markers 1 to 8 (in its resources at 0x6428
-        // and 0x64b8 of 1.00): the mask is cleared, then the image drawn (53.08's CopyBits, srcBic then srcOr). The
-        // masks reach a pixel beyond the images, so lines stop short of the marker. The star has no mask.
+        // Excel's marker bitmaps, eight rows of eight pixels each for the markers 1 to 9 (in its resources at 0x6428
+        // and 0x64b8 of 1.00, 0x76c7 and 0x7767 of 1.5): the mask is cleared, then the image drawn (53.08's CopyBits,
+        // srcBic then srcOr). The masks reach a pixel beyond the images, so lines stop short of the marker. In 1.00 the
+        // star has no mask and there is no ninth marker; Excel 1.5 masks the star with a square of 7 and adds the dash.
         private static ReadOnlySpan<byte> MarkerMasks =>
         [
             0x18, 0x3C, 0x7E, 0xFF, 0xFF, 0x7E, 0x3C, 0x18,
@@ -2434,18 +2455,27 @@ public static class ChartRenderer
             0x00, 0x18, 0x18, 0x24, 0x24, 0x42, 0x7E, 0x00,
             0x00, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x00,
             0x00, 0x54, 0x38, 0x10, 0x38, 0x54, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x0F, 0x0F, 0x00, 0x00, 0x00,
         ];
+
+        // Excel 1.5's star mask and its dash's.
+        private static ReadOnlySpan<byte> StarMask15 => [0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0x00];
+
+        private static ReadOnlySpan<byte> DashMask15 => [0x00, 0x00, 0x00, 0x0F, 0x0F, 0x00, 0x00, 0x00];
 
         // A marker in the 8-pixel square from 4 left of and above the pen to 3 right of and below it.
         private void DrawMarker(int x, int y, ChartMarker marker)
         {
             int index = (int)marker - 1;
-            if ((uint)index >= 8)
+            bool excel15 = version >= ExcelVersion.Excel150;
+            if ((uint)index >= (uint)(excel15 ? MarkerCount15 : MarkerCount))
             {
                 return;
             }
 
-            canvas.CopyMarker(x - 4, y - 4, MarkerMasks.Slice(index * 8, 8), MarkerImages.Slice(index * 8, 8));
+            var mask = !excel15 ? MarkerMasks.Slice(index * 8, 8)
+                : marker switch { ChartMarker.Asterisk => StarMask15, ChartMarker.Dash => DashMask15, _ => MarkerMasks.Slice(index * 8, 8) };
+            canvas.CopyMarker(x - 4, y - 4, mask, MarkerImages.Slice(index * 8, 8));
         }
 
         // A chart point (twips) as a pixel, for a line of a one-pixel pen centred on it: the pen hangs half a pixel

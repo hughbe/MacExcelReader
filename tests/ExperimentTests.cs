@@ -4294,8 +4294,8 @@ public class ExperimentTests
         // The five smallest Geneva 9 windows captured on screen (SIZE heights 161 to 205; the library's own count agrees).
         ["Draw Geneva 9 Window 01"] = 6, ["Draw Geneva 9 Window 02"] = 6, ["Draw Geneva 9 Window 03"] = 7,
         ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,
-        // A small window of nine series drawn on the Mac II (the library's own count agrees).
-        ["Draw Colour Lines No Markers 1.5"] = 8,
+        // Small windows of nine or ten series (the library's own count agrees).
+        ["Draw Colour Lines No Markers 1.5"] = 8, ["Draw Colour Markers 1.5"] = 8, ["Draw Markers Ten 1.5"] = 8,
         ["Scale Window 70"] = 1,
         ["Scale Window 130"] = 2,
         ["Scale Window 160"] = 4,

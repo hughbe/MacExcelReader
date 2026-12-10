@@ -14,5 +14,6 @@ Draw Colour Legend Columns 1.5	Colour Legend Columns saved	0	-
 Draw Colour Legend Lines 1.5	Colour Legend Lines saved	0	-
 Draw Colour Pie 1.5	Colour Pie saved	0	-
 Draw Colour Scatter 1.5	Colour Scatter saved	0	-
-Draw Colour Lines No Markers 1.5	Colour Lines No Markers saved	8	-
+Draw Colour Lines No Markers 1.5	Colour Lines No Markers saved	0	-
 Draw Colour Scatter Nine 1.5	Colour Scatter Nine saved	0	-
+Draw Colour Markers 1.5	Colour Markers saved	0	-

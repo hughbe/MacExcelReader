@@ -838,7 +838,11 @@ right of and below it: Excel clears a mask a pixel larger than the marker, then 
 pixel short of it. Each is a CopyBits of a bitmap 8 rows of 2 bytes, the second 0, bounded at (0, 8, 8, 16): the mask
 in srcBic, then the marker in srcOr. The star has no mask. Automatic markers and patterns go through the
 markers and patterns in turn, series by series (`3c.03`), the overlay's series first: the main chart's count on
-from the overlay's.
+from the overlay's. Automatic markers go through the first eight markers, leaving out the dash. Excel 1.5 goes
+through all nine, the dash ninth: its screen's device record counts 9 markers and 15 line patterns (`g29ae`,
+`g29aa`, read by `3c.03` in 1.5), so a tenth series has the filled diamond again (`Draw Markers Ten 1.5`). Its dash
+is two rows of four pixels right of the point, the mask the same, and it masks the star with a square of 7 pixels
+(`Draw Colour Markers 1.5`).
 
 **Columns and bars** (`39.03`, `39.04`, `39.00`): each category's share of the plot area holds its series' columns.
 A column is 100 units wide, the next series' starts a column and the overlap further on, and half the gap between
@@ -1044,18 +1048,20 @@ draws the same shapes as on the Mac Plus (`ChartRenderer.RenderColour`).
   Colour Scatter 1.5`, `Draw Colour Scatter Nine 1.5`); other markers take their point format's.
 * A line chart of more than one series whose lines are automatic and which has no markers tells the series apart by
   their lines instead (`3c.03` in 1.5): each takes Excel's colours in turn, avoiding as an area does, and the lines
-  of the next round of seven the next line pattern, 75% grey (`Draw Colour Lines No Markers 1.5`). After 75% grey
-  come 50% and 25% grey and back to solid **(assumed)**: `3c.03` takes the number of patterns from a resource, and
-  no capture has more than 14 series.
+  of each round of seven the next of the 15 patterns, 75% grey for the second (`Draw Colour Lines No Markers 1.5`).
+* A marker whose two colours are the same clears its mask in white, as an area's background is white then (`Draw
+  Colour Markers 1.5`, markers 1 to 9 set in each series' format).
+* Excel 1.5 draws a line chart's lines clipped to the plot area widened by 4 pixels, as its markers are (`5a.00` in
+  1.5), not to the plot area as 1.00 does. So a line's first point on the value axis puts a pixel of the line's
+  colour over the axis, which on a black-and-white screen is black on black.
 * Text takes its colour, and erases in its background colour, as above (`33.1c` in 1.5, `ChartTextColours`); an
   axis's tick labels, which have no box, have the chart area behind them.
 
 The Mac II at 256 colours shows the eight colours as black `000000`, white `FFFFFF`, red `DD0000`, green `008800`,
 blue `0000DD`, yellow `FFFF00`, magenta `FF0099` and cyan `0099FF`: the entries of its standard colour table the
-Color Manager picks for the QuickDraw colours (`ColourBitmap.ScreenRgb`). Of the 17 `Draw Colour` windows
-(`tests/Data/Screens/charts-colour.txt`) 16 match `ChartRenderer.RenderColour` pixel for pixel, drawn with System
-3.2's fonts or System 4.2's; in `Draw Colour Lines No Markers 1.5` each line's first point, on the value axis, is
-a pixel in the line's colour on the axis's black line, which the renderer leaves black (8 pixels; open questions).
+Color Manager picks for the QuickDraw colours (`ColourBitmap.ScreenRgb`). All 18 `Draw Colour` windows
+(`tests/Data/Screens/charts-colour.txt`) match `ChartRenderer.RenderColour` pixel for pixel, drawn with System 3.2's
+fonts or System 4.2's.
 
 ## Printing to a TTY printer
 
@@ -1220,8 +1226,4 @@ Column`).
 
 ## Open questions
 
-* **A coloured pixel on the value axis.** In `Draw Colour Lines No Markers 1.5` each series' first point, where the
-  value axis crosses, shows a pixel in the line's colour on the axis. Drawn without the series' clip, the line
-  starts at that pixel, but Excel 1.5 draws the series clipped to the plot area (`31.06`, called from `31.03` in
-  1.5), which ends a pixel right of the axis, and then the axes (`3b.00`), which would cover it. What draws the
-  pixel, and when, is **(unknown)**; on a black-and-white screen it is black either way.
+None: every question so far is settled.
