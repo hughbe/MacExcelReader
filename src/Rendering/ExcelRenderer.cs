@@ -637,15 +637,17 @@ public static class ExcelRenderer
             {
                 _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
             }
+            // The text's clip takes in the row's gridline (19.08 in 1.00 takes 1 off the cell's right only), which only
+            // a size the 64K ROM scales reaches: its stretched descenders run one row below the descent.
             if (shown.TailStart >= 0)
             {
-                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text.AsSpan(0, shown.TailStart), bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text.AsSpan(0, shown.TailStart), bold, italic, clipLeft, top, clipRight, top + _rowHeight);
                 // The part after the fill is not clipped to the cell: an italic one slants over its right gridline.
-                _view.Text(_font, shown.TailX + offset, top + _ascent, shown.Text.AsSpan(shown.TailStart), bold, italic, clipLeft, top, _right, top + _rowHeight - 1);
+                _view.Text(_font, shown.TailX + offset, top + _ascent, shown.Text.AsSpan(shown.TailStart), bold, italic, clipLeft, top, _right, top + _rowHeight);
             }
             else
             {
-                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight - 1);
+                _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight);
             }
         }
 
@@ -661,7 +663,7 @@ public static class ExcelRenderer
             grid.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
             var cell = new ExcelCellRef(grid, row, column, word0, word1, word2);
             string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _options.Version);
-            _view.Text(_font, left + 2, top + _ascent, text, cell.Bold, cell.Italic, left, top, left + width - 1, top + _rowHeight - 1);
+            _view.Text(_font, left + 2, top + _ascent, text, cell.Bold, cell.Italic, left, top, left + width - 1, top + _rowHeight);
         }
 
         private void DrawBorders()

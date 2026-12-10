@@ -2220,7 +2220,12 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
-    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() =>
+    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts = new(() => LoadSystemFonts(Rendering.MacRom.Rom128K));
+
+    // The same System's fonts drawn by the 64K ROM's Font Manager and QuickDraw.
+    private static readonly Lazy<Rendering.MacFontSet?> SystemFonts64K = new(() => LoadSystemFonts(Rendering.MacRom.Rom64K));
+
+    private static Rendering.MacFontSet? LoadSystemFonts(Rendering.MacRom rom)
     {
         string? path = Environment.GetEnvironmentVariable("MACEXCEL_SYSTEM");
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -2230,9 +2235,44 @@ public class ExperimentTests
 
         byte[] bytes = File.ReadAllBytes(path);
         return bytes.Length > 1026 && bytes[1024] == 0xD2 && bytes[1025] == 0xD7
-            ? Rendering.MacFontSet.FromResourceFork(MfsImage.Read(bytes).Files.First(f => f.Name == "System").Resource)
-            : Rendering.MacFontSet.FromResourceFork(bytes);
-    });
+            ? Rendering.MacFontSet.FromResourceFork(MfsImage.Read(bytes).Files.First(f => f.Name == "System").Resource, rom)
+            : Rendering.MacFontSet.FromResourceFork(bytes, rom);
+    }
+
+    [Theory]
+    [InlineData("Render Geneva 11", "Render Geneva 11 64K", "Test:F Geneva 11 saved")]
+    [InlineData("Render Times 12", "Render Times 12 64K", "Test:F Times 12 saved")]
+    public void Rendering_MatchesThe64KRomsScreen(string sample, string screen, string title)
+    {
+        // Excel 1.00 on the 512K Mac's 64K ROM (excel-test run with that ROM): Geneva 11, a size the System has no
+        // bitmap for, is 240/256 of Geneva 12 with its ascent and descent rounded down, stretched by StretchBits'
+        // error term, while Times, which the System lacks, is Geneva 12 there as on the Mac Plus.
+        if (SystemFonts64K.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", screen + ".png")));
+        var document = Load(sample);
+        document.Fonts = fonts;
+        var actual = Rendering.ExcelRenderer.Render(document, fonts, new Rendering.ExcelRenderOptions { Title = title });
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected[x, y] != actual[x, y] ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(0, differ);
+
+        // GetFontInfo rounds Geneva 11's descent (3 × 240/256) down to 2, so its rows are 14 pixels, not the Mac Plus's 15.
+        var geneva11 = fonts.GetFont(3, 11)!;
+        Assert.Equal((11, 2, 0), (geneva11.Ascent, geneva11.Descent, geneva11.Leading));
+        Assert.Equal((11, 3, 1), (SystemFonts.Value!.GetFont(3, 11)!.Ascent, SystemFonts.Value.GetFont(3, 11)!.Descent, SystemFonts.Value.GetFont(3, 11)!.Leading));
+    }
 
     [Theory]
     [InlineData("Render Basics", 29, 0)]

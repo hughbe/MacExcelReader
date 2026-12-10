@@ -1,6 +1,8 @@
 -- MAME autoboot script for `dumper excel-test run` (docs/Testing.md). The dumper puts a CONFIG table in front:
 --   application  the startup application's name (Excel)
 --   volume       the test disk's volume name
+--   finder       where the Finder shows Excel's icon, to open it from there: { window, h, v } (the 64K ROM's Mac)
+--   drive        the test disk's drive: 2, or 1 where it is also the startup disk (the 64K ROM's 400K disks)
 --   driver       Driver's file name
 --   timeout      seconds of emulated time before giving up
 --   auto_open    true when Excel runs Driver by itself as it opens it (Excel 1.5's Auto_Open)
@@ -562,6 +564,18 @@ end
 
 local function run()
   say("booting")
+  -- On the 64K ROM's Mac the System starts the Finder, since Excel's disk is not yet mounted: Excel's icon is
+  -- opened with a double click (this Finder's Open has no Command key). The Finder (4.1) draws an icon 8 pixels right of
+  -- and 32 below its location from the top left of the window's content region (contRgn's bounding box, global).
+  if CONFIG.finder then
+    local f = CONFIG.finder
+    local w = wait_for("the Finder's window " .. f.window, 300, function() return window_titled(f.window) end)
+    wait(3)
+    local content = r32(r32(w.address + 118) & 0xFFFFFF) & 0xFFFFFF
+    point(s16(content + 4) + f.h + 8 + 16, s16(content + 2) + f.v + 32 + 16)
+    click()
+    click()
+  end
   wait_for(CONFIG.application .. " to start", 300, function()
     return pstring(CurApName) == CONFIG.application and front() ~= nil
   end)
@@ -689,10 +703,19 @@ local function run()
     end
   end
 
-  -- Eject the test disk (Command-Shift-2), which flushes it, so the image holds every file Excel wrote.
+  -- Eject the test disk, which flushes it, so the image holds every file Excel wrote. On the Mac Plus, Command-Shift-2:
   -- GetNextEvent takes Command-Shift with a character code below 10 as the number of an FKEY (in the ROM's
-  -- GetNextEvent, after SystemEvent); FKEY 2 ejects drive 2.
-  key("2", CMD | SHIFT, "\002")
+  -- GetNextEvent, after SystemEvent); FKEY 2 ejects drive 2. The 64K ROM has no FKEYs, and there the test disk is the
+  -- startup disk in drive 1: the Open dialog's Eject button ejects it, as the volume the dialog shows.
+  if CONFIG.drive == 2 then
+    key("2", CMD | SHIFT, "\002")
+  else
+    mem:write_u16(SFSaveDisk, (-test.vrefnum) & 0xFFFF)
+    key("o", CMD)
+    local open = wait_for("the Open dialog", 30, function() local w = front() return w and w.kind == 2 and w end)
+    wait(2)
+    click_control(open.address, "Eject")
+  end
   wait_for("the test disk to eject", 60, function()
     local v = volume(CONFIG.volume)
     return v == nil or v.drive == 0

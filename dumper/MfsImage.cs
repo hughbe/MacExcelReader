@@ -270,6 +270,31 @@ static class MfsImage
         return image;
     }
 
+    /// <summary>Gets where the Finder shows a file's icon in its disk's window: the location in its Finder information.</summary>
+    public static (short H, short V) IconLocation(byte[] image, string name)
+    {
+        var mdb = image.AsSpan(1024);
+        int directoryStart = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(14));
+        int directoryLength = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(16));
+        var directory = image.AsSpan(directoryStart * 512, directoryLength * 512);
+        for (int sector = 0; sector < directoryLength; sector++)
+        {
+            for (int p = sector * 512; p < (sector + 1) * 512 - 51 && (directory[p] & 0x80) != 0;)
+            {
+                if (s_macRoman.GetString(directory.Slice(p + 51, directory[p + 50])) == name)
+                {
+                    // The entry's Finder information starts at byte 2; its location (v, h) at byte 10 of it.
+                    return (BinaryPrimitives.ReadInt16BigEndian(directory.Slice(p + 14)), BinaryPrimitives.ReadInt16BigEndian(directory.Slice(p + 12)));
+                }
+
+                p += 51 + directory[p + 50];
+                p += p & 1;
+            }
+        }
+
+        throw new FileNotFoundException($"No file {name} on the disk.");
+    }
+
     public static (string Volume, List<MfsFile> Files) Read(byte[] image)
     {
         var mdb = image.AsSpan(1024);

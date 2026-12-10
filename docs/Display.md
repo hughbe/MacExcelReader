@@ -100,7 +100,9 @@ but Excel shows nothing for it (`Format Missing`, `Format Missing 63`).
 **Coordinates.** Columns sit side by side from the left edge of column A, each as wide as its width in the
 state block (spec §6, `0x042`); a hidden column (width 0) takes no room and nothing in it is drawn. A column of width
 *w* whose left edge is *L* covers pixels *L* to *L* + *w* − 1, the last being its right gridline. Text is
-clipped so that it never covers that gridline.
+clipped so that it never covers that gridline. Its clip takes in the row's own gridline, though (`19.08` builds it
+from the cell's rectangle less 1 on the right only): only a size the 64K ROM scales has glyphs that reach that row
+(below).
 
 **Font.** Everything is measured with the sheet's standard font and size (`0x244`, `0x246`), Geneva 10 in every
 sample, with QuickDraw's `TextWidth`. `09.1c` caches its metrics (`0x248`–`0x254`). Bold, which QuickDraw draws by
@@ -211,7 +213,7 @@ times over three 75-pixel columns, `1.50` (24 pixels) 3 times in one, `628` (21 
 cut off at the run's end. A fill never runs into a blank cell that is not Fill aligned.
 
 **Clearing under text.** Before drawing a cell's text Excel clears the stretch of the row the text covers within
-its clip, the row's height less its gridline, so text running into its neighbours covers the gridlines between
+its clip, down to the row's gridline, so text running into its neighbours covers the gridlines between
 them. It clears no further: centred text from a cell off the window's right that runs left into a blank cell does
 not wipe out text another cell ran into the same blank cell (`Render Random 11`).
 
@@ -240,8 +242,22 @@ the pen, *u* the text's width at the bitmap's size (bold included) and *n*/256 t
 4. The pen moves *u* × *n* ÷ 256, rounded down: the scaled `TextWidth`.
 
 Pixels kerned left of the pen are not copied. These rules reproduce Excel 1.00's Geneva 11 pixel for pixel. They
-are the Mac Plus ROM's, which the screens were captured under; Excel 1.00 also ran on the 64K ROM of the 512K Mac,
-whose text drawing is **(unknown)**.
+are the Mac Plus ROM's, which the screens were captured under.
+
+**On the 64K ROM** of the 512K Mac, which Excel 1.00 also ran on, `FMSwapFont` picks the same bitmap but rounds the
+scale to a sixteenth: it adds 8 to numer and clears its low 4 bits (64K ROM offset `0xB4E4`), so
+Geneva 11 is 240/256 of Geneva 12, not 234/256. `GetFontInfo` scales the ascent, descent, widest character and
+leading by multiplying by numer and dividing by denom (`0x6076`), rounding down: Geneva 11 has an ascent of 11, a
+descent of 2 and no leading, so its rows are 14 pixels to the Mac Plus's 15, and 18 show in a window that shows 16
+on the Mac Plus. `TextWidth` scales its total as the Mac Plus does. `DrText` maps the rectangle with `MapRect` as
+above, so a descender reaches one row below the rounded-down descent, onto the row's gridline, inside Excel's clip.
+Across, `StretchBits` (`0x9E2C`) uses the error term it uses down the rows (`0xA484`), not the Mac Plus's fraction: it
+starts at minus half the source width, rounded down, and each source column adds the destination width; columns are
+ORed while it is below 0, then a destination column is written, and written again while subtracting the source
+width leaves it above 0. Equal widths copy, a third ORs each 3 source columns and a double repeats each one. So the
+two columns of a bold stroke stay apart where the Mac Plus can merge them. A size the System has a bitmap for draws
+the same on both ROMs (`Render Times 12 64K`, Times being Geneva 12 there), and with these rules `ExcelRenderer`
+draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 64K`, with `MacRom.Rom64K`).
 
 ## Drawing the window
 
@@ -1147,8 +1163,6 @@ Column`).
 
 ## Open questions
 
-* How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
-  MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,
   `33.1b` in 1.5): text in a box with a pattern of its own erases nothing; otherwise the area behind it is the
   plot area for a data label whose box meets the plot area's, else the chart area. Of that area's two colours the

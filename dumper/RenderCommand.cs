@@ -53,6 +53,11 @@ sealed class RenderSettings : FileSettings
     [Description("Draw a sheet or chart as this release does: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
     public string Excel { get; init; } = "1.0";
 
+    [CommandOption("--rom <ROM>")]
+    [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
+        "(the Mac Plus's, the default) or 64K (the 512K Mac's).")]
+    public string Rom { get; init; } = "128K";
+
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
     public int Scale { get; init; } = 1;
@@ -140,7 +145,7 @@ sealed class RenderCommand : Command<RenderSettings>
             return 1;
         }
 
-        var fonts = LoadFonts(system);
+        var fonts = LoadFonts(system, settings.Rom.Equals("64K", StringComparison.OrdinalIgnoreCase) ? MacRom.Rom64K : MacRom.Rom128K);
         MonoBitmap bitmap;
         if (Program.IsChart(settings.Input))
         {
@@ -151,7 +156,10 @@ sealed class RenderCommand : Command<RenderSettings>
             return Write(bitmap, settings);
         }
 
+        // Measured with the fonts it is drawn with, as Excel measures with its System's: on the 64K ROM a scaled size's
+        // rows and widths differ from the metrics the library holds.
         var document = ExcelDocument.Load(settings.Input);
+        document.Fonts = fonts;
         if (settings.Preview is { } preview)
         {
             bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
@@ -199,7 +207,7 @@ sealed class RenderCommand : Command<RenderSettings>
     }
 
     // The fonts of a System file: from an MFS disk image's System file, or from a resource fork on its own.
-    internal static MacFontSet LoadFonts(string path)
+    internal static MacFontSet LoadFonts(string path, MacRom rom = MacRom.Rom128K)
     {
         byte[] bytes = File.ReadAllBytes(path);
         if (bytes.Length > 1026 && bytes[1024] == 0xD2 && bytes[1025] == 0xD7)
@@ -207,10 +215,10 @@ sealed class RenderCommand : Command<RenderSettings>
             var (_, files) = MfsImage.Read(bytes);
             var file = files.FirstOrDefault(f => f.Name == "System" && f.Resource.Length > 0)
                 ?? throw new InvalidOperationException($"{path} has no System file.");
-            return MacFontSet.FromResourceFork(file.Resource);
+            return MacFontSet.FromResourceFork(file.Resource, rom);
         }
 
-        return MacFontSet.FromResourceFork(bytes);
+        return MacFontSet.FromResourceFork(bytes, rom);
     }
 
     private static MonoBitmap Enlarge(MonoBitmap source, int scale)

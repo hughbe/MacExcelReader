@@ -202,7 +202,15 @@ File.WriteAllBytes("Expenses.png", picture.ToPng());
 
 Only the rows and columns that show are laid out, so a window takes the same time whatever the sheet's size:
 about 0.2 ms for `Expenses`, allocating little beyond the bitmap. Text in a size the System has no bitmap for
-(Geneva 11, say) is stretched from another size, which comes close to Excel but not pixel for pixel.
+(Geneva 11, say) is stretched from another size as the Mac Plus's ROM does it. Excel 1.00 also ran on the 512K Mac's
+64K ROM, which scales such a size differently (shorter rows in Geneva 11, for one): load the fonts for that ROM, and
+measure the sheet with them too, to draw what it showed.
+
+```csharp
+var fonts64K = MacFontSet.Load("System/..namedfork/rsrc", MacRom.Rom64K);
+document.Fonts = fonts64K;                                  // its rows and text widths
+MonoBitmap on512K = ExcelRenderer.Render(document, fonts64K);
+```
 
 `ChartRenderer` draws a chart's window the same way, at the size it was saved, laid out as Excel saved it:
 

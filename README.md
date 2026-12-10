@@ -56,7 +56,7 @@ The library targets .NET 9 and has no dependencies.
 - **Drawing.** `ExcelRenderer` draws a sheet's window as Excel 1.00 shows it, as a one-bit picture or PNG, with
   the bitmap fonts of a System file you supply: headings, gridlines, cells laid out as Excel lays them out,
   borders, manual page breaks, the selection, split panes and the scroll bars, and sizes the System has no bitmap for stretched as the Mac Plus
-  ROM stretches them. It matches 74 windows captured from Excel 1.00's screen pixel for pixel, 18 each from Excel 1.03 and 1.5, split windows, page breaks and 24 sheets of random values included, and draws a
+  ROM stretches them, or the 512K Mac's 64K ROM. It matches 76 windows captured from Excel 1.00's screen pixel for pixel, two of them on the 64K ROM, 18 each from Excel 1.03 and 1.5, split windows, page breaks and 24 sheets of random values included, and draws a
   window in about 0.2 ms whatever the sheet's size. `ChartRenderer` draws a chart's window the same way: axes,
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 114 chart windows
@@ -224,7 +224,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `export <file> [-o out.csv] [--tsv] [--formulas] [--raw] [-r range]` | The sheet as CSV or TSV: displayed values, raw values or formulas |
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
-| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
+| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or Excel 1.00's Print Preview window for page N, as a PNG |
 | `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |
 | `dump <file>` | Everything: header, settings, column widths, external references, names, windows, page breaks, print setup and cells |

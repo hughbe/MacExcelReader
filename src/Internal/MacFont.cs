@@ -91,8 +91,8 @@ internal sealed class MacFont
         return new MacFont(bitmap.Family, bitmap.Size, bitmap.Ascent, bitmap.Descent, bitmap.Leading, widths);
     }
 
-    /// <summary>A size scaled from this bitmap, as the Font Manager makes a size the System has no bitmap for.</summary>
-    internal MacFont ScaledTo(int size) => new(this, size);
+    /// <summary>A size scaled from this bitmap, as the ROM's Font Manager makes a size the System has no bitmap for.</summary>
+    internal MacFont ScaledTo(int size, Rendering.MacRom rom = Rendering.MacRom.Rom128K) => new(this, size, rom);
 
     /// <summary>
     /// These metrics standing in for a family the System lacks, as the Font Manager substitutes the application font:
@@ -106,6 +106,7 @@ internal sealed class MacFont
         _bitmap = font._bitmap;
         _widths = font._widths;
         _numer = font._numer;
+        _rom = font._rom;
         Number = number;
         Size = font.Size;
         Ascent = font.Ascent;
@@ -127,18 +128,22 @@ internal sealed class MacFont
     public static MacFont? Find(int number, int size, Rendering.MacFontSet? fonts)
         => fonts is null ? Find(number, size) : fonts.GetMetrics(number, size);
 
-    private MacFont(MacFont bitmap, int size)
+    private MacFont(MacFont bitmap, int size, Rendering.MacRom rom)
     {
         _bitmap = bitmap;
         _widths = bitmap._widths;
         Number = bitmap.Number;
         Size = size;
-        _numer = MacFontScale.Numer(size, bitmap.Size);
-        // GetFontInfo scales the font's metrics to the nearest pixel.
-        Ascent = MacFontScale.Round(bitmap.Ascent, _numer);
-        Descent = MacFontScale.Round(bitmap.Descent, _numer);
-        Leading = MacFontScale.Round(bitmap.Leading, _numer);
+        _rom = rom;
+        _numer = MacFontScale.Numer(size, bitmap.Size, rom);
+        // GetFontInfo scales the font's metrics: to the nearest pixel, or on the 64K ROM rounded down.
+        Ascent = MacFontScale.Metric(bitmap.Ascent, _numer, rom);
+        Descent = MacFontScale.Metric(bitmap.Descent, _numer, rom);
+        Leading = MacFontScale.Metric(bitmap.Leading, _numer, rom);
     }
+
+    // The ROM whose GetFontInfo scales the metrics.
+    private readonly Rendering.MacRom _rom;
 
     /// <summary>The font number: 0 Chicago, 2 New York, 3 Geneva, 4 Monaco.</summary>
     public int Number { get; }
@@ -185,7 +190,7 @@ internal sealed class MacFont
                 widest = Math.Max(widest, BitmapWidth((byte)c));
             }
 
-            return MacFontScale.Round(widest + 1, _numer);
+            return MacFontScale.Metric(widest + 1, _numer, _rom);
         }
     }
 
@@ -258,7 +263,7 @@ internal sealed class MacFont
             bitmap = Bitmap(number, s);
         }
 
-        return bitmap is null ? null : new MacFont(bitmap, size);
+        return bitmap is null ? null : new MacFont(bitmap, size, Rendering.MacRom.Rom128K);
     }
 
     private static bool HasFamily(int number)
