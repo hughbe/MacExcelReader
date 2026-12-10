@@ -131,3 +131,6 @@ iOSInjectionProject/
 
 .claude
 BenchmarkDotNet.Artifacts
+
+# MAME snapshots
+snap/
