@@ -73,6 +73,10 @@ sealed class RunSettings : CommandSettings
     [Description("Also save the whole screen as a PNG at the end.")]
     public string? Screen { get; init; }
 
+    [CommandOption("--tty <FILE>")]
+    [Description("Capture what Excel prints to a TTY printer (PRINTER.SETUP(2,…)): the bytes sent out of the printer port go to FILE, and those out of the modem port to FILE.modem when there are any.")]
+    public string? Tty { get; init; }
+
     [CommandOption("--timeout <SECONDS>")]
     [Description("Give up after this many seconds of emulated time (default 3600). MAME runs the Mac Plus about 30 times faster than real time.")]
     public int Timeout { get; init; } = 3600;
@@ -155,6 +159,12 @@ sealed class RunCommand : Command<RunSettings>
             if (settings.Screen is { } screen && File.Exists(Path.Combine(work, "screen.bin")))
             {
                 File.WriteAllBytes(screen, ReadScreen(Path.Combine(work, "screen.bin"), null).ToPng());
+            }
+
+            if (settings.Tty is { } tty)
+            {
+                CopyTty(Path.Combine(work, "tty-printer.bin"), tty);
+                CopyTty(Path.Combine(work, "tty-modem.bin"), tty + ".modem");
             }
 
             if (!results.Contains("done"))
@@ -361,6 +371,16 @@ sealed class RunCommand : Command<RunSettings>
         return excel.File.Name;
     }
 
+    // The bytes a run's serial port sent, written where asked when there are any.
+    private static void CopyTty(string captured, string destination)
+    {
+        if (File.Exists(captured) && new FileInfo(captured).Length > 0)
+        {
+            File.Copy(captured, destination, overwrite: true);
+            AnsiConsole.MarkupLine($"TTY output: {new FileInfo(captured).Length:N0} bytes to {Markup.Escape(destination)}");
+        }
+    }
+
     // MAME's macplus set: the ROM's even and odd bytes, and the keyboard's microcontroller, which the run does
     // not need (the script posts key events itself) but MAME will not start without. Its stand-in runs nothing,
     // and MAME warns that its checksum is wrong.
@@ -400,6 +420,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
+        config.AppendLine($"  tty = {(settings.Tty is null ? "false" : "true")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine($"  answers = {{ {string.Join(", ", settings.Answer.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine("  drags = {");
@@ -450,6 +471,15 @@ sealed class RunCommand : Command<RunSettings>
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        // An RS-232 patch box on each serial port, whose CTS line the script drives (excel-test.lua).
+        if (settings.Tty is not null)
+        {
+            foreach (string argument in (string[])["-printer", "patch", "-modem", "patch"])
+            {
+                start.ArgumentList.Add(argument);
+            }
         }
 
         // Fully in the background: with -video none MAME's SDL layer still opens a blank window and registers as a

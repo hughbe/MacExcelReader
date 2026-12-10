@@ -241,6 +241,18 @@ paper, the page full size as clicking it there shows it. The sheet's print area 
 and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
 borders into lines); render those with the System 3.2 fonts they ran under.
 
+`ExcelTtyPrinter` prints a sheet as Excel does to a TTY printer, a printer on a serial port that Excel sends plain
+text: the bytes, in Mac Roman, that go out of the port, with the print record's TTY margins, width, length and
+printer message, or Excel's own settings when the sheet has none (docs/Display.md, "Printing to a TTY printer"):
+
+```csharp
+IReadOnlyList<ExcelPrintPage> lines = ExcelTtyPrinter.GetPages(document);       // in characters and lines
+byte[] text = ExcelTtyPrinter.Print(document, options, copies: 1);               // the message, then every page
+```
+
+Lines end with a line feed and a carriage return and pages with a form feed and a carriage return, unless the printer
+message chose others. `Version` gives Excel 1.5's output, where text does not run left.
+
 Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 1904.
 
 ## Formulas
@@ -452,6 +464,12 @@ runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;         
 runner.Printer = workspace.Printer;                        // PRINTER.SETUP's choice, from a workspace; Default otherwise
 runner.Print = job =>                                      // PRINT: the pages in range, each copy in turn
 {
+    if (job.Printer == ExcelPrinterType.Tty)               // a TTY printer chosen: the text for the serial port
+    {
+        Send(job.GetTtyOutput());                          // the message, then every page of every copy
+        return;
+    }
+
     for (int copy = 0; copy < job.Copies; copy++)
         foreach (ExcelPrintPage page in job.Pages)
             Send(job.Chart is null

@@ -955,6 +955,92 @@ runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw La
 sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
 captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
 
+## Printing to a TTY printer
+
+With a TTY printer chosen (Printer Setup, or `PRINTER.SETUP(2, port, baud)`), Excel prints a sheet as plain text and
+sends it out of a serial port itself, with no printer driver (`51.07` in 1.00). `ExcelTtyPrinter` follows this
+section (`GetPages`, `Print`), and a runner's PRINT hands the host a job whose `GetTtyOutput` gives the same bytes;
+both match, byte for byte, everything Excel sent in five experiments (`TTY Printing`, docs/Testing.md).
+
+**The port.** Excel opens `.BOut` for the printer port or `.AOut` for the modem port, with their inputs (`6d.01`),
+resets it to the chosen baud rate with 8 data bits, no parity and 2 stop bits, turns on XON/XOFF and CTS handshaking,
+and writes the text with `_Write` (`6d.00`). The Mac's serial driver sends nothing until an interrupt reports CTS
+changing, so a printer that holds CTS steady from the start prints nothing; `excel-test run --tty` raises CTS once
+Excel has turned its interrupt on. Every line ends with a line feed and a carriage return (`0A 0D`) and every page
+with a form feed and a carriage return (`0C 0D`), unless the printer message changes them.
+
+**Settings.** The print record's TTY fields (spec §14) give the left margin and print width in characters and the
+top margin and print length in lines, with its headings flag, header, footer and printer message. A sheet with no
+record prints with Excel's own settings: left margin 10, width 80, top margin 4, length 57, headings, header `&f`,
+footer `Page &p` and no message (`6d.07`); Page Setup's defaults give a new record a left margin of 9. Printing does
+not give the sheet a record, as printing to a Macintosh printer does. With a TTY printer chosen, PAGE.SETUP sets the
+TTY fields (docs/Calculation.md).
+
+**The printer message** goes out once, before the first page, read as follows (`6d.05`, `6d.06`):
+
+| Text | Sends |
+|---|---|
+| `\` and up to four digits | The character with that code, its low byte. The digits are decimal, or after `\h` (or `\H`) hex and after `\o` (or `\O`) octal. 0 to 9 are digits in any of these, so `\o9` is 9; A to F, in either case, are hex digits after the first, and a first digit counts as its character less `0`, so `\hb` is 50, `2` |
+| `\` and another character | That character |
+| `^` and a character | Its code less 64: `^[` is escape, `^G` the bell |
+| `&l` and text | Nothing: the text, up to the next `&l` or `&p` or the end, ends each line from here on; that `&l` or `&p` is passed over (docs/ExcelBugs.md) |
+| `&p` and text | Nothing: the text ends each page from here on, as `&l` |
+| `&` and another character | Both |
+| Any other character | Itself |
+
+Each PRINT starts again from the line feed and form feed endings.
+
+**Pages.** Excel takes the pages in the same order as for a Macintosh printer ("Printing and Print Preview"), in
+characters and lines (`51.1a`, `51.1b`): a page holds the print length less the headings' line and the title rows,
+those the sheet state counts (spec §6); a band of columns ends where the row headings, the title columns (the
+width the sheet state holds, in characters if a TTY printer was chosen when Excel worked it out, docs/Calculation.md)
+and the columns, counted from −1, would pass the print width with the next column, so a band can be a character wider
+than the width. A column prints in ⌊(*w* + ⌊*d*/2⌋ − 5) / *d*⌋ + 1 characters for *w* pixels, *d* the digit width,
+twice its width in the formulas view, and a hidden column in none (`51.27`: 11 for 75 pixels in Geneva 10). The cells
+in use reach as far as text runs, counted in characters: the text's length, or for centred text half of that and its
+column's characters (`51.19`).
+
+**A page** (`6d.07`) is the top margin, with the header on the margin's last line but one when the margin has two
+lines or more and the header is not empty; the headings' line, the title rows and the page's rows; with a footer,
+blank lines until the print length and one more line have gone by since the margin, then the footer, without a line
+ending; then the page ending. With no footer the page ends after its last row.
+
+**The header and footer** (`51.2c`) take the left margin and the print width, and the codes of the printed header
+(`&l`, `&c`, `&r`, `&p`, `&f`, `&d`, `&t`, `&&`; `&b` and `&i` change nothing): each section goes at the left of the
+width, ⌊(width − length) / 2⌋ characters in, or at the right, a later section over an earlier, and a section stops
+growing once it is as long as the width. Their text is sent as it is.
+
+**Lines** (`6d.09`) hold the left margin, the row number at the left of the headings' width, the title columns and
+the page's columns, each line as long as those together, spaces where nothing prints. The headings' width is 3, and
+one more for each power of ten from 100 the sheet's rows reach once rounded up to whole pages (`6d.08`): 4 for a
+sheet of 70 rows at 56 to a page. On the headings' line each column's letters, or its number in R1C1 style, cut to
+a character less than the column, start ⌊(width − length − 1) / 2⌋ characters in (`6d.04`).
+
+**Cells** (`6d.02`, `6d.03`). A column's characters hold its cell's text in the column's first character on, ending a
+character before its end, or starting ⌊(width − length − 1) / 2⌋ in when centred:
+
+* Text prints as it is. It runs on over blank cells to the right as far as the next cell with a value, and when not
+  aligned left back over blank cells to the end of the last one; a later cell's text goes over an earlier one's run.
+  Text runs in from the nearest cell with a value before the page's first column, passing hidden columns, and back
+  from a cell after its last, up to 255 characters on.
+* Other values are fitted into the column less a character as on screen, counting characters: General's digits, a
+  format's text, or a row of `#`s in the middle when it does not fit. General puts numbers at the right and TRUE,
+  FALSE and errors in the middle. They stay within their column.
+* A Fill repeats over the blank Fill cells after it as many whole times as fit in its run less a character, at least
+  once.
+* A hidden column does not print, and text runs over it.
+* In the formulas view each cell shows its formula from the column's first character, cut off at its column.
+* Characters past 127 (accented letters, `•` and the like) print as spaces.
+
+PRINT's copies send every page once for each, and with cut sheets Excel asks for each sheet before its page
+(`51.1c`).
+
+**Excel 1.03 and 1.5.** Excel 1.03 sends the same bytes as 1.00, its `&f` without the volume as for a Macintosh
+printer. Excel 1.5 (`74.02` in 1.5) lays text out as it does other values, so text stays within its column on the
+left: it runs on to the right as before, but neither runs back over blank cells nor runs in from a column before the
+page's first, where only a Fill still runs in (`74.03` in 1.5). Text from a column after the page's last still runs
+back into it.
+
 ## Printing a chart
 
 Excel 1.00 prints a chart, and COPY.CHART(2) copies it as shown when printed, by drawing it once in the printer's
@@ -1048,11 +1134,3 @@ Column`).
   colour, or, for a pattern other than solid and white, when it is the other colour. With no patterned area
   behind it, white-out text, and text the colour of the window's background, erases with white. How these
   patterns and colours come out on screen is **(unknown)**: the Mac Plus captures erase white (above).
-* How Excel prints to a TTY printer, a page of text a line per row (`6d.07`, `6d.09`, with the print record's TTY
-  margins, width and length, spec §14). Excel drives the serial port itself, with no printer driver: it opens `.BOut`
-  for the printer port or `.AOut` for the modem port with their inputs (`6d.01` in 1.00), sets the baud rate, 8 data
-  bits, no parity and 2 stop bits, turns on XON/XOFF and CTS handshaking, and writes each line with `_Write` (`6d.00`). Run under
-  MAME (`PRINTER.SETUP(2,1,6)`, then `PRINT(1,,,1,1)`) with a null modem, a serial printer or a loopback plug on the
-  printer port, Excel set the port up, showed "Now printing page" and never wrote a byte to the SCC, though its CTS
-  read as asserted: the serial driver holds output, perhaps until an interrupt reports CTS changing, which MAME's
-  constant line never raises.

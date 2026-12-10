@@ -66,7 +66,8 @@ The library targets .NET 9 and has no dependencies.
   gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
   byte as the one Excel records, and the window matches 49 preview pages captured from Excel 1.00 and 41 each from
-  1.03 and 1.5 pixel for pixel.
+  1.03 and 1.5 pixel for pixel. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
+  for byte as Excel 1.00, 1.03 and 1.5 sent it in 13 prints.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
@@ -224,6 +225,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
 | `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N]` | The sheet's or chart's window drawn as Excel 1.00 shows it, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or Excel 1.00's Print Preview window for page N, as a PNG |
+| `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |
 | `dump <file>` | Everything: header, settings, column widths, external references, names, windows, page breaks, print setup and cells |
 | `workspace <file>` | A workspace ("Resume Excel", type XLIN) file: settings and the windows it reopens |
 | `layout <file>` | Where each part of the file lies: header, code segments, state block and all eight sections |

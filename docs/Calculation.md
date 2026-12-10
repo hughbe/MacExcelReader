@@ -1098,7 +1098,11 @@ case but for the printer driver's version in a new print record, docs/Display.md
   text is no header. A negative margin, margins that leave no room (left 8 inches on US Letter, or 4.3 each side), a
   margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
   document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
-  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15).
+  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15). With a TTY printer chosen it is
+  `PAGE.SETUP(header, footer, left, width, top, length, headings, message)` (`51.05`): the third to sixth arguments
+  set the print record's TTY left margin, print width, top margin and print length, numbers taken whole from −32767
+  to 32767, and the eighth the printer message, leaving the margins in inches and the gridlines as they were (`TTY
+  Setup`).
 * `PRINTER.SETUP(type, port, baud)` (`51.03`) chooses the printer: type 1 a Macintosh printer, 2 a TTY printer; port
   1 the printer port, 2 the modem port; baud 1 to 6 for 300, 600, 1200, 2400, 4800 and 9600, kept in the workspace
   (spec Appendix B) as each less 1. Each is a number taken whole (`"2"` and TRUE serve, 2.9 is 2), the one chosen
@@ -1112,7 +1116,9 @@ case but for the printer driver's version in a new print record, docs/Display.md
   range gives #VALUE!. Excel 1.5 (`58.07`) takes `PRINT(range, from, to, copies, draft, preview, what, color, feed)`:
   a logical fifth argument is passed over and a number there is the feed, as in 1.00; the preview and color are
   logical values, `what` is not looked at, and the ninth is the feed again. Printing gives a document without a print
-  record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`).
+  record Page Setup's defaults, the record PAGE.SETUP gives it, and TRUE (`Print Arguments`). To a TTY printer it
+  gives none, printing with Excel's own TTY settings, and sends the printer message even when there are no pages
+  (docs/Display.md, "Printing to a TTY printer").
   * The arguments go into the print record's job (first and last page, copies, and feed 1 continuous or 2 cut sheets),
     and a feed left out is the last PRINT's. Excel prints every copy in turn, each the pages numbered from the first
     to the last asked for of those the sheet has (`51.18`, `51.1c`), and with cut sheets asks for each sheet before its

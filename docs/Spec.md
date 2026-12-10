@@ -1300,7 +1300,8 @@ is higher.
    (1.00) and 3 (1.5).
 
    How Excel prints with these settings, and its defaults for a document with no print record, are in
-   [Display](Display.md), "Printing and Print Preview".
+   [Display](Display.md), "Printing and Print Preview", and for a TTY printer, whose defaults with no record are a
+   left margin of 10 rather than 9, "Printing to a TTY printer".
 
 The file ends after this section.
 

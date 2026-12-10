@@ -98,7 +98,7 @@ internal static class PrintNames
 
     // The characters a TTY printer gives a column of so many pixels (51.27 in 1.00): the pixels less the column's
     // padding, in the standard font's digits rounded to the nearest, and one more; none for a hidden column.
-    private static int TtyCharacters(int pixels, int digitWidth)
+    internal static int TtyCharacters(int pixels, int digitWidth)
         => pixels == 0 || digitWidth == 0 ? 0 : (pixels + digitWidth / 2 - ExcelSheetState.ColumnPadding) / digitWidth + 1;
 
     /// <summary>

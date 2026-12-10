@@ -44,6 +44,11 @@ sealed class RenderSettings : FileSettings
     [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
     public bool Pages { get; init; }
 
+    [CommandOption("--tty")]
+    [Description("Print the sheet as Excel does to a TTY printer, with --title as the title the header's &f prints: " +
+        "the lines on the console, or with -o the bytes Excel sends out of the serial port. With --pages, its pages.")]
+    public bool Tty { get; init; }
+
     [CommandOption("--excel <VERSION>")]
     [Description("Draw a sheet or chart as this release does: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
     public string Excel { get; init; } = "1.0";
@@ -55,12 +60,72 @@ sealed class RenderSettings : FileSettings
 
 sealed class RenderCommand : Command<RenderSettings>
 {
+    static ExcelVersion Release(RenderSettings settings) => settings.Excel switch
+    {
+        "1.5" => ExcelVersion.Excel150,
+        "1.04" or "1.06" => ExcelVersion.Excel104,
+        "1.03" => ExcelVersion.Excel103,
+        "1.01" => ExcelVersion.Excel101,
+        _ => ExcelVersion.Excel100,
+    };
+
+    // The text a TTY printer gets: to a file as sent, or on the console a line at a time, its control characters shown.
+    static int PrintTty(RenderSettings settings)
+    {
+        byte[] text = ExcelTtyPrinter.Print(ExcelDocument.Load(settings.Input), new ExcelPrintPreviewOptions
+        {
+            Window = settings.Window,
+            Title = settings.Title ?? Path.GetFileName(settings.Input),
+            Version = Release(settings),
+        });
+
+        if (settings.Output is { } output)
+        {
+            File.WriteAllBytes(output, text);
+            AnsiConsole.MarkupLineInterpolated($"Wrote {output} ({text.Length:N0} bytes)");
+            return 0;
+        }
+
+        var line = new System.Text.StringBuilder();
+        foreach (byte b in text)
+        {
+            switch (b)
+            {
+                case (byte)'\n':
+                    Console.WriteLine(line.ToString());
+                    line.Clear();
+                    break;
+                case (byte)'\r':
+                    break;
+                case < 0x20 or 0x7F:
+                    line.Append($"<{b:X2}>");
+                    break;
+                default:
+                    line.Append((char)b);
+                    break;
+            }
+        }
+
+        if (line.Length > 0)
+        {
+            Console.WriteLine(line.ToString());
+        }
+
+        return 0;
+    }
+
     public override int Execute(CommandContext context, RenderSettings settings, CancellationToken cancellationToken)
     {
+        if (settings.Tty && !settings.Pages)
+        {
+            return PrintTty(settings);
+        }
+
         if (settings.Pages)
         {
             var sheet = ExcelDocument.Load(settings.Input);
-            foreach (var page in ExcelPrintPreview.GetPages(sheet, settings.Window))
+            var pages = settings.Tty ? ExcelTtyPrinter.GetPages(sheet, settings.Window) : ExcelPrintPreview.GetPages(sheet, settings.Window);
+            foreach (var page in pages)
             {
                 AnsiConsole.WriteLine($"Page {page.Number}: rows {page.FirstRow + 1}–{page.LastRow + 1}, columns {page.FirstColumn + 1}–{page.LastColumn + 1}");
             }
@@ -80,7 +145,7 @@ sealed class RenderCommand : Command<RenderSettings>
         if (Program.IsChart(settings.Input))
         {
             // A chart's window, at the size it was saved.
-            var release = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, "1.03" => ExcelVersion.Excel103, "1.01" => ExcelVersion.Excel101, _ => ExcelVersion.Excel100 };
+            var release = Release(settings);
             bitmap = MacExcelReader.Rendering.ChartRenderer.Render(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
                 !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input), release);
             return Write(bitmap, settings);

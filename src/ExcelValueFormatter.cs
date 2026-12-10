@@ -780,6 +780,14 @@ public static class ExcelValueFormatter
 
         // The room is the column less 2 pixels each side and the italic allowance.
         int room = ColumnWidth(state, column) - 4 - italicExtra;
+        var (text, hashes, tail) = FitRoom(value, numberFormat, document, room, measure, version);
+        return (text, measure, italicExtra, hashes, tail);
+    }
+
+    // A value fitted into so much room measured so (19.0e): its text, whether it became a row of #s, and where a
+    // format's fill ends.
+    internal static (string Text, bool Hashes, int Tail) FitRoom(ExcelValue value, int numberFormat, ExcelDocument document, int room, TextMeasure measure, ExcelVersion version)
+    {
         switch (value.Kind)
         {
             case ExcelValueKind.Number:
@@ -804,26 +812,26 @@ public static class ExcelValueFormatter
                     text = format.Format(number, room, measure, out tail);
                     if (text.Length > 0 && !text.AsSpan().ContainsAnyExcept('#'))
                     {
-                        return (text, measure, italicExtra, true, -1);
+                        return (text, true, -1);
                     }
                 }
 
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
-                    : (text, measure, italicExtra, false, tail);
+                    ? (ExcelNumberFormat.Hashes(room, measure), true, -1)
+                    : (text, false, tail);
             }
 
             case ExcelValueKind.Text:
-                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, measure, italicExtra, false, -1);
+                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, false, -1);
             case ExcelValueKind.Empty:
-                return (string.Empty, measure, italicExtra, false, -1);
+                return (string.Empty, false, -1);
             default:
             {
                 // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e).
                 string text = value.ToString();
                 return measure.FitWidth(text) > room
-                    ? (ExcelNumberFormat.Hashes(room, measure), measure, italicExtra, true, -1)
-                    : (text, measure, italicExtra, false, -1);
+                    ? (ExcelNumberFormat.Hashes(room, measure), true, -1)
+                    : (text, false, -1);
             }
         }
     }

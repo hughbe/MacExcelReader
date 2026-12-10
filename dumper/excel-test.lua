@@ -29,6 +29,52 @@ local Ticks, SFSaveDisk, VCBQHdr, ScrnBase, Mouse = 0x16A, 0x214, 0x356, 0x824, 
 local CurApName, WindowList, DAStrings = 0x910, 0x9D6, 0xAA0
 local MTemp, RawMouse, CrsrNew, MBState = 0x828, 0x82C, 0x8CE, 0x172
 
+-- TTY printing (`run --tty`): Excel writes to the serial port itself, with CTS handshaking, and the Mac's serial
+-- driver sends nothing until an interrupt reports CTS changing. MAME's patch box on each port holds CTS deasserted
+-- until Excel's driver enables CTS interrupts on that channel (WR15 bit 5), and raises it half a second later; every
+-- byte written to the SCC's data registers goes to tty-printer.bin (channel B) or tty-modem.bin (channel A).
+if CONFIG.tty then
+  local ports = {
+    [0xBFFFF8] = { name = "printer", data = 0xBFFFFC },
+    [0xBFFFFA] = { name = "modem", data = 0xBFFFFE },
+  }
+  local byData = {}
+  for control, port in pairs(ports) do
+    port.cts = manager.machine.ioport.ports[":" .. port.name .. ":patch:CONF3"].fields["CTS Source (V.24 106)"]
+    port.cts.user_value = 14
+    port.pointer = 0
+    port.out = io.open("tty-" .. port.name .. ".bin", "wb")
+    byData[port.data] = port
+  end
+
+  TTY_TAP = mem:install_write_tap(0xA00000, 0xBFFFFF, "tty", function(offset, data, mask)
+    local byte = data & 0xFF
+    local port = ports[offset]
+    if port then
+      if port.pointer == 0 then
+        -- WR0: the register the next write goes to, 8–15 with the Point High command.
+        port.pointer = (byte & 0x07) + ((byte & 0x38) == 0x08 and 8 or 0)
+      else
+        if port.pointer == 15 and byte & 0x20 ~= 0 and not port.raiseAt then
+          port.raiseAt = manager.machine.time.seconds + 0.5
+        end
+        port.pointer = 0
+      end
+    elseif byData[offset] then
+      byData[offset].out:write(string.char(byte))
+      byData[offset].out:flush()
+    end
+  end)
+  TTY_CTS = emu.add_machine_frame_notifier(function()
+    for _, port in pairs(ports) do
+      if port.raiseAt and manager.machine.time.seconds >= port.raiseAt then
+        port.cts.user_value = 13
+        port.raiseAt = math.huge
+      end
+    end
+  end)
+end
+
 local function r8(a) return mem:read_u8(a) end
 local function r16(a) return mem:read_u16(a) end
 local function r32(a) return mem:read_u32(a) end

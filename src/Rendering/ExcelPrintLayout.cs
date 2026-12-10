@@ -10,7 +10,7 @@ namespace MacExcelReader.Rendering;
 /// "Printing and Print Preview"): the print settings with their defaults, the printable rectangle the margins leave, the pages in the
 /// order Excel prints them, and each page recorded as the QuickDraw picture Excel records for Print Preview.
 /// </summary>
-internal sealed class ExcelPrintLayout
+internal sealed partial class ExcelPrintLayout
 {
     private readonly ExcelDocument _document;
     private readonly ExcelWindow _window;
@@ -28,10 +28,11 @@ internal sealed class ExcelPrintLayout
     private readonly ExcelVersion _version;
     private readonly PrintHeaderFooter _headerFooter;
 
-    public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100)
+    public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100, bool tty = false)
     {
         _document = document;
         _version = version;
+        _tty = tty;
         if ((uint)window >= (uint)document.Windows.Count)
         {
             throw new InvalidOperationException($"The document has no window {window}.");
@@ -59,6 +60,15 @@ internal sealed class ExcelPrintLayout
         // The header and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page.
         HeaderArea = Paper.Inset(hRes * 3 / 4, vRes / 2).Intersect(Page);
         _headerFooter = new PrintHeaderFooter(HeaderArea, _ascent, _descent, state.StandardFontSize, TextWidth);
+
+        if (tty)
+        {
+            // A TTY printer's margins, width and length, in characters and lines; with no print record, Excel's own (6d.07).
+            (_ttyLeft, _ttyWidth, _ttyTop, _ttyLength) = document.PrintSetup is { } own
+                ? ((short)own.TtyLeftMargin, (short)own.TtyPrintWidth, (short)own.TtyTopMargin, (short)own.TtyPrintLength)
+                : (TtyDefaultLeftMargin, TtyDefaultWidth, TtyDefaultTopMargin, TtyDefaultLength);
+            _ttyMessage = document.PrintSetup?.PrinterMessage;
+        }
 
         _areas.AddRange(PrintNames.PrintAreaRanges(document) ?? []);
         foreach (var range in PrintNames.PrintTitleRanges(document) ?? [])
@@ -158,18 +168,28 @@ internal sealed class ExcelPrintLayout
         int widthLimit = Printable.Width;
         int titleWidth = TitleWidth();
         int titleRows = _titleRows is { } t ? t.Last - t.First + 1 : 0;
+        int headingWidth = _headingWidth, bandStart = 0;
+        if (_tty)
+        {
+            // A TTY printer counts characters and lines, takes the title columns' width and title rows the sheet
+            // state holds, and lets a band run one character past the width (51.1a, 51.1b).
+            (rowsPerPage, widthLimit) = (_ttyLength, _ttyWidth);
+            (titleWidth, titleRows) = (_document.State.PrintTitleColumnsWidth, _document.State.PrintTitleRowCount);
+            (headingWidth, bandStart) = (TtyHeadingWidth(), -1);
+        }
+
         var columnBreaks = new HashSet<int>(_document.ColumnPageBreaks.Select(b => (int)b));
         var rowBreaks = new HashSet<int>(_document.RowPageBreaks.Select(b => (int)b));
         foreach (var range in ranges)
         {
             // Across the columns: a band ends at a manual break, at the last column, or where the next column would
             // not fit.
-            int bandFirst = range.FirstColumn, used = 0;
+            int bandFirst = range.FirstColumn, used = bandStart;
             for (int c = range.FirstColumn; c <= range.LastColumn; c++)
             {
-                used += ColumnWidth(c);
-                int next = ColumnWidth(c + 1);
-                if (columnBreaks.Contains(c) || c == ExcelCellGrid.MaxColumns - 1 || _headingWidth + titleWidth + used + next > widthLimit || c == range.LastColumn)
+                used += PrintedWidth(c);
+                int next = PrintedWidth(c + 1);
+                if (columnBreaks.Contains(c) || c == ExcelCellGrid.MaxColumns - 1 || headingWidth + titleWidth + used + next > widthLimit || c == range.LastColumn)
                 {
                     // Down the rows: a page ends at a manual break, at the last row, or when the rows, the title rows
                     // and the headings' row fill the page.
@@ -185,7 +205,7 @@ internal sealed class ExcelPrintLayout
                     }
 
                     bandFirst = c + 1;
-                    used = 0;
+                    used = bandStart;
                 }
             }
         }
@@ -227,8 +247,9 @@ internal sealed class ExcelPrintLayout
             }
         }
 
-        // Text carries the columns on as far as it runs (51.19): unless it is right aligned, its width and 2 pixels,
-        // or for centred text half of that and its column's width, covered by the columns from its own on.
+        // Text carries the columns on as far as it runs (51.19): unless it is right aligned, its width and 2 pixels, or
+        // with a TTY printer its characters, or for centred text half of that and its column's width, covered by the
+        // columns from its own on.
         if (columns > 0 && !_formulas)
         {
             int left = 0;
@@ -245,17 +266,19 @@ internal sealed class ExcelPrintLayout
                         continue;
                     }
 
-                    int width = shown.Alignment == ExcelAlignment.Fill
+                    // With a TTY printer chosen, in characters: the text's own, with no margin.
+                    int width = _tty ? cell.Value.Text.Length
+                        : shown.Alignment == ExcelAlignment.Fill
                         ? TextWidth(cell.Value.Text, cell.Bold ? 1 : 0) + (cell.Italic ? _font?.ItalicExtra ?? 0 : 0)
                         : shown.Width;
-                    int run = width + 2;
+                    int run = _tty ? width : width + 2;
                     if (shown.Alignment == ExcelAlignment.Center)
                     {
-                        run = (run + ColumnWidth(c)) >> 1;
+                        run = (run + PrintedWidth(c)) >> 1;
                     }
 
                     int end = c;
-                    while ((run -= ColumnWidth(end)) > 0 && end < ExcelCellGrid.MaxColumns - 1)
+                    while ((run -= PrintedWidth(end)) > 0 && end < ExcelCellGrid.MaxColumns - 1)
                     {
                         end++;
                     }

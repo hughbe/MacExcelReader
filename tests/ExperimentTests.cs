@@ -3745,6 +3745,80 @@ public class ExperimentTests
         Assert.True(ran);
     }
 
+    [Theory]
+    [InlineData("TTY Basic", "1.00")]
+    [InlineData("TTY Layout", "1.00")]
+    [InlineData("TTY Setup", "1.00")]
+    [InlineData("TTY Edges", "1.00")]
+    [InlineData("TTY Formulas", "1.00")]
+    [InlineData("TTY Run Back", "1.00")]
+    [InlineData("TTY Layout", "1.03")]
+    [InlineData("TTY Setup", "1.03")]
+    [InlineData("TTY Layout", "1.5")]
+    [InlineData("TTY Setup", "1.5")]
+    [InlineData("TTY Edges", "1.5")]
+    [InlineData("TTY Formulas", "1.5")]
+    [InlineData("TTY Run Back", "1.5")]
+    public void TtyPrinter_SendsWhatExcelSent(string name, string release)
+    {
+        // Each release printed each sheet to a TTY printer, PRINTER.SETUP(2,1,6) and PRINT(1,,,1,1), in MAME with CTS
+        // raised on the printer port once Excel opened it (excel-test run --tty); tests/Data/TTY holds every byte it sent
+        // out of the port. Basic and Layout have no print record (Excel's own settings: left margin 10, width 80, top
+        // margin 4, length 57): alignments, values fitted into a column less a character, #s, a Fill, accented letters,
+        // text running both ways and two bands of two pages. Setup has PAGE.SETUP's TTY settings, print titles and a
+        // printer message that changes the line ending; Edges runs Fills and text across bands and a hidden column,
+        // with no footer and no top margin; Formulas shows formulas in R1C1 style; Run Back has text from a later band
+        // running back. 1.03 prints as 1.00, &f without the volume; 1.5 keeps text from running left within a page or
+        // in from an earlier one. The printer sends the same.
+        var (sample, title, version) = release switch
+        {
+            "1.00" => ("Excel 1.00/TTY Printing/" + name, "Test:" + name, ExcelVersion.Excel100),
+            "1.03" => ($"Excel 1.03/{name} 1.03", name, ExcelVersion.Excel103),
+            _ => ($"Excel 1.5/{name} 1.5", name, ExcelVersion.Excel150),
+        };
+
+        byte[] expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "TTY", name + (release == "1.00" ? "" : " " + release) + ".tty"));
+        Assert.Equal(expected, ExcelTtyPrinter.Print(Load(sample), new ExcelPrintPreviewOptions { Title = title, Version = version }));
+    }
+
+    [Fact]
+    public void PageSetup_WithATtyPrinterSetsTheTtySettings()
+    {
+        // Excel 1.00 ran tests/Data/TTY/TTY Setup.commands on TTY Setup Input: with a TTY printer chosen, PAGE.SETUP's
+        // third to sixth arguments are the TTY left margin, print width, top margin and print length, and its eighth the
+        // printer message, leaving the margins in inches and the gridlines as they were. The runner sets the same and
+        // hands its host a TTY job that sends what Excel sent.
+        string folder = Path.Combine(AppContext.BaseDirectory, "Data", "TTY");
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        string[] commands = File.ReadAllLines(Path.Combine(folder, "TTY Setup.commands"));
+        for (int i = 0; i < commands.Length; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
+        }
+
+        macros.Cells[commands.Length, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(folder, "TTY Setup Input")));
+        var jobs = new List<ExcelPrintJob>();
+        var runner = new ExcelMacroRunner(macros) { MacroError = TestData.Continue, ActiveDocument = sheet, Print = jobs.Add };
+        runner.Windows.Add("Test:TTY Setup");
+        Assert.True(runner.Run("Go"));
+
+        var excel = Load("Excel 1.00/TTY Printing/TTY Setup").PrintSetup!;
+        var setup = sheet.PrintSetup!;
+        Assert.Equal((excel.Header, excel.Footer, excel.PrinterMessage, excel.PrintHeadings, excel.PrintGridlines),
+            (setup.Header, setup.Footer, setup.PrinterMessage, setup.PrintHeadings, setup.PrintGridlines));
+        Assert.Equal((excel.TtyLeftMargin, excel.TtyPrintWidth, excel.TtyTopMargin, excel.TtyPrintLength, excel.LeftMargin, excel.BottomMargin),
+            (setup.TtyLeftMargin, setup.TtyPrintWidth, setup.TtyTopMargin, setup.TtyPrintLength, setup.LeftMargin, setup.BottomMargin));
+        var job = Assert.Single(jobs);
+        Assert.Equal(ExcelPrinterType.Tty, job.Printer);
+        Assert.Throws<InvalidOperationException>(() => job.GetPicture(job.Pages[0]));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(folder, "TTY Setup.tty")), job.GetTtyOutput());
+    }
+
     [Fact]
     public void PrintMacro_HandsTheHostExcelsPages()
     {

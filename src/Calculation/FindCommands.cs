@@ -1,3 +1,4 @@
+using System.Globalization;
 using MacExcelReader.Internal;
 
 namespace MacExcelReader;
@@ -415,7 +416,7 @@ internal sealed partial class CommandSession
 
         foreach (var part in a1.TrimStart('=').Replace("$", "", StringComparison.Ordinal).Split(','))
         {
-            if (!ExcelRange.TryParse(part, out var range))
+            if (!ExcelRange.TryParse(part, out var range) && !TryWholeRowsOrColumns(part, out range))
             {
                 areas.Clear();
                 return false;
@@ -425,6 +426,38 @@ internal sealed partial class CommandSession
         }
 
         return areas.Count == references;
+    }
+
+    // Whole rows ("1:3", from R1:R3) or whole columns ("A:C", from C1:C3) (`TTY Setup`: "R1,C1" selected row 1 and
+    // column A).
+    private static bool TryWholeRowsOrColumns(string text, out ExcelRange range)
+    {
+        range = default;
+        int colon = text.IndexOf(':');
+        if (colon <= 0)
+        {
+            return false;
+        }
+
+        string first = text[..colon], last = text[(colon + 1)..];
+        if (int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int top) && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int bottom))
+        {
+            if (top < 1 || top > bottom || bottom > ExcelCellGrid.MaxRows)
+            {
+                return false;
+            }
+
+            range = new ExcelRange(top - 1, 0, bottom - 1, ExcelCellGrid.MaxColumns - 1);
+            return true;
+        }
+
+        if (ExcelCellAddress.TryParse(first + "1", out var left) && ExcelCellAddress.TryParse(last + "1", out var right) && left.Column <= right.Column)
+        {
+            range = new ExcelRange(0, left.Column, ExcelCellGrid.MaxRows - 1, right.Column);
+            return true;
+        }
+
+        return false;
     }
 
     // Scrolls the window's active pane only as far as it must to show an area (WindowPane says which pane and how the
