@@ -779,6 +779,7 @@ public static class ChartRenderer
                 recorder.TextSize(font.Size);
                 recorder.TextFace((bold ? 1 : 0) | (italic ? 2 : 0));
                 recorder.MoveTo(x, baseline);
+                recorder.TextMetrics(font.Ascent, font.Descent);
                 recorder.DrawText(text, width);
             }
 

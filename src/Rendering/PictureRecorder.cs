@@ -43,30 +43,32 @@ internal sealed class PictureRecorder
     /// <summary>Moves what is drawn from now on by <paramref name="h"/> and <paramref name="v"/> in the picture.</summary>
     public void SetOrigin(int h, int v) => (_originH, _originV) = (h, v);
 
-    // A page the printer driver spools: its clip stays the page and its text has the page's scale (SpoolPage).
+    // A page the printer driver spools (SpoolPage): a clip goes in only where it changes what is drawn, and text has the
+    // page's scale.
     private (int V, int H)? _textRatio;
     private (int V, int H) _savedTextRatio = (1, 1);
-    private bool _clipFixed;
+    private bool _spooling;
+
+    // How far text reaches above and below its baseline, for what a clip cuts of it when spooling.
+    private int _textAscent, _textDescent;
 
     /// <summary>
-    /// Records the page as the ImageWriter driver spools a chart's printed page (docs/Display.md, "Printing a chart"):
-    /// the clip is the page throughout, and the first text records a text ratio of the page's height and width over
-    /// themselves.
+    /// Records the page as the ImageWriter driver spools a printed page (docs/Display.md, "Printing and Print Preview"):
+    /// the page's clip first, then a clip only before a drawing it cuts differently from the clip last recorded, and a
+    /// text ratio of the page's height and width over themselves with the first text.
     /// </summary>
     public void SpoolPage(QdRect page)
     {
         _clip = page;
-        _clipFixed = true;
+        _spooling = true;
         _textRatio = (page.Height, page.Width);
+        _ = RecordClip(page);
     }
 
-    public void ClipRect(QdRect r)
-    {
-        if (!_clipFixed)
-        {
-            _clip = r.Offset(_originH, _originV);
-        }
-    }
+    /// <summary>Sets how far the text drawn from now on reaches above and below its baseline.</summary>
+    public void TextMetrics(int ascent, int descent) => (_textAscent, _textDescent) = (ascent, descent);
+
+    public void ClipRect(QdRect r) => _clip = r.Offset(_originH, _originV);
 
     public QdRect Clip => _clip.Offset(-_originH, -_originV);
 
@@ -109,7 +111,12 @@ internal sealed class PictureRecorder
     {
         h += _originH;
         v += _originV;
-        RecordClip();
+        if (!RecordClip(new QdRect(Math.Min(v, _penV), Math.Min(h, _penH), Math.Max(v, _penV) + _penHeight, Math.Max(h, _penH) + _penWidth)))
+        {
+            (_penH, _penV) = (h, v);
+            return;
+        }
+
         RecordPen();
         int dh = h - _penH, dv = v - _penV;
         bool from = _penH == _lineEndH && _penV == _lineEndV;
@@ -140,7 +147,11 @@ internal sealed class PictureRecorder
     public void FrameRect(QdRect r)
     {
         r = r.Offset(_originH, _originV);
-        RecordClip();
+        if (!RecordClip(r))
+        {
+            return;
+        }
+
         RecordPen();
         if (r == _lastRect)
         {
@@ -157,7 +168,11 @@ internal sealed class PictureRecorder
     public void FillRect(QdRect r, ulong pattern)
     {
         r = r.Offset(_originH, _originV);
-        RecordClip();
+        if (!RecordClip(r))
+        {
+            return;
+        }
+
         RecordFillPattern(pattern);
 
         if (r == _lastRect)
@@ -176,7 +191,11 @@ internal sealed class PictureRecorder
     public void FrameArc(QdRect r, int startAngle, int arcAngle)
     {
         r = r.Offset(_originH, _originV);
-        RecordClip();
+        if (!RecordClip(r))
+        {
+            return;
+        }
+
         RecordPen();
         Arc(0x60, r, startAngle, arcAngle);
     }
@@ -185,7 +204,11 @@ internal sealed class PictureRecorder
     public void FillArc(QdRect r, int startAngle, int arcAngle, ulong pattern)
     {
         r = r.Offset(_originH, _originV);
-        RecordClip();
+        if (!RecordClip(r))
+        {
+            return;
+        }
+
         RecordFillPattern(pattern);
         Arc(0x64, r, startAngle, arcAngle);
     }
@@ -211,13 +234,18 @@ internal sealed class PictureRecorder
     // pixel past it) and its points, v before h.
     public void FillPoly(ReadOnlySpan<(int H, int V)> points, ulong pattern)
     {
-        RecordClip();
-        RecordFillPattern(pattern);
         int top = int.MaxValue, left = int.MaxValue, bottom = int.MinValue, right = int.MinValue;
         foreach (var (h, v) in points)
         {
             (top, left, bottom, right) = (Math.Min(top, v + _originV), Math.Min(left, h + _originH), Math.Max(bottom, v + _originV), Math.Max(right, h + _originH));
         }
+
+        if (!RecordClip(new QdRect(top, left, bottom, right)))
+        {
+            return;
+        }
+
+        RecordFillPattern(pattern);
 
         _data.Add(0x74);
         Word(10 + 4 * points.Length);
@@ -236,7 +264,11 @@ internal sealed class PictureRecorder
     /// </summary>
     public void CopyBits(ReadOnlySpan<byte> rows, QdRect destination, int mode)
     {
-        RecordClip();
+        if (!RecordClip(destination.Offset(_originH, _originV)))
+        {
+            return;
+        }
+
         _data.Add(0x90);
         Word(MarkerRowBytes);
         var bounds = new QdRect(0, MarkerLeft, rows.Length, MarkerLeft + 8);
@@ -276,7 +308,12 @@ internal sealed class PictureRecorder
             return;
         }
 
-        RecordClip();
+        if (!RecordClip(new QdRect(_penV - _textAscent, _penH, _penV + _textDescent, _penH + width)))
+        {
+            _penH += width;
+            return;
+        }
+
         if (_txFont != _savedFont)
         {
             _savedFont = _txFont;
@@ -363,18 +400,36 @@ internal sealed class PictureRecorder
         return picture;
     }
 
-    private void RecordClip()
+    // Records the clip before a drawing, and says whether to record the drawing. QuickDraw records the clip whenever it
+    // has changed and every drawing. The ImageWriter driver leaves out a drawing the clip hides entirely, and records
+    // the clip only when it cuts the drawing differently from the clip the picture already has (inferred from the
+    // pages it spooled).
+    private bool RecordClip(QdRect drawing)
     {
+        if (_spooling && Cut(drawing, _clip).IsEmpty)
+        {
+            return false;
+        }
+
         if (_savedClip == _clip)
         {
-            return;
+            return true;
+        }
+
+        if (_spooling && _savedClip is { } saved && Cut(drawing, _clip) == Cut(drawing, saved))
+        {
+            return true;
         }
 
         _savedClip = _clip;
         _data.Add(0x01);
         Word(10);
         Rect(_clip);
+        return true;
     }
+
+    // What of a drawing's bounds a clip leaves, any empty rest alike.
+    private static QdRect Cut(QdRect drawing, QdRect clip) => drawing.Intersect(clip) is { IsEmpty: false } left ? left : default;
 
     // The pen's settings a line or a frame uses: its size, mode and pattern.
     private void RecordPen()

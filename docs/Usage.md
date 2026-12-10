@@ -230,12 +230,14 @@ foreach (ExcelPrintPage page in ExcelPrintPreview.GetPages(document))
 
 var options = new ExcelPrintPreviewOptions { Title = "Data:Expenses", Time = new DateTime(1986, 5, 1, 9, 30, 0) };
 byte[] pict = ExcelPrintPreview.GetPagePicture(document, page: 1, options);     // a version 1 QuickDraw picture
+byte[] printed = ExcelPrintPreview.GetPrintedPage(document, page: 1, options);   // as the ImageWriter spools it
 MonoBitmap preview = ExcelPrintPreview.Render(document, fonts, page: 1, options); // the "Preview: Page 1" window
 ```
 
 `Title` is what the header and footer's `&f` prints (Excel puts the volume in front of a file on another disk) and
-`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it, in the printer's dots, the same
-byte for byte, and needs no fonts. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
+`Time` what `&d` and `&t` print. `GetPagePicture` gives the page as Excel records it for Print Preview, in the
+printer's dots, the same byte for byte, and needs no fonts; `GetPrintedPage` gives it as the ImageWriter driver
+spools it when Excel prints, with fewer clips and nothing the clips hide. `Render` draws the screen from the window's title bar down, 512 × 323 pixels:
 the page shrunk onto its sheet of paper and the Next and Cancel buttons, or with `FullSizeAt` set to a point on the
 paper, the page full size as clicking it there shows it. The sheet's print area and print titles (the `Print_Area`
 and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
@@ -473,7 +475,7 @@ runner.Print = job =>                                      // PRINT: the pages i
     for (int copy = 0; copy < job.Copies; copy++)
         foreach (ExcelPrintPage page in job.Pages)
             Send(job.Chart is null
-                ? job.GetPicture(page)                      // the page's QuickDraw picture, as Excel draws it
+                ? job.GetPicture(page)                      // the page as the ImageWriter spools it (previewed: as shown)
                 : job.GetChartPicture(fonts));              // a chart's one page, drawn in the System's fonts
 };                                                         // job.Preview: Excel 1.5's preview argument
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done

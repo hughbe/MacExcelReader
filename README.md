@@ -66,7 +66,8 @@ The library targets .NET 9 and has no dependencies.
   gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
   byte as the one Excel records, and the window matches 49 preview pages captured from Excel 1.00 and 41 each from
-  1.03 and 1.5 pixel for pixel. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
+  1.03 and 1.5 pixel for pixel. `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
+  prints, the same byte for byte as six pages Excel 1.00 printed. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
   for byte as Excel 1.00, 1.03 and 1.5 sent it in 13 prints.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,

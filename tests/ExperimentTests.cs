@@ -4360,6 +4360,36 @@ public class ExperimentTests
         Assert.Equal([document.Series[0]], document.GetSeries(document.MainChart));
     }
 
+    [Theory]
+    [InlineData("Print Basic", "Test:S", 1, "Print Basic Spooled")]
+    [InlineData("Print Header", "Test:S", 1, "Print Header Spooled")]
+    [InlineData("Print Spool/Spool Cut Text", "Test:S1", 1, "Spool Cut Text")]
+    [InlineData("Print Spool/Spool Cut Text Plain", "Test:S2", 1, "Spool Cut Text Plain")]
+    [InlineData("Print Spool/Spool Past The Page", "Test:S3", 1, "Spool Past The Page 1")]
+    [InlineData("Print Spool/Spool Past The Page", "Test:S3", 2, "Spool Past The Page 2")]
+    public void PrintedPage_IsWhatTheImageWriterSpooled(string sample, string title, int page, string picture)
+    {
+        // Each sheet printed with PRINT() in Excel 1.00, its pages as the ImageWriter driver spooled them, read from the
+        // Mac's memory: the page's clip first, then a clip only before a drawing it cuts differently from the clip
+        // the picture has, and no drawing the clip hides. Spool Cut Text has text cut off by its neighbours on the right,
+        // the left and both sides and text that fits or runs on; Plain the same with no headings or gridlines and a
+        // header and footer; Past The Page text in the last column running past the pane, cut alike by its row and
+        // the recorded pane, which records nothing, and on page 2 running in from the left, where the text from E,
+        // which ends before the page's first column, is left out (Print Preview draws it, below).
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", picture + ".pict"));
+        Assert.Equal(expected, ExcelPrintPreview.GetPrintedPage(Load("Excel 1.00/" + sample), page, new ExcelPrintPreviewOptions { Title = title }));
+    }
+
+    [Fact]
+    public void PagePicture_DrawsTextThePrinterLeavesOut()
+    {
+        // Print Preview's page 2 of the same sheet (PRINT?() with Preview ticked, read from the Mac's memory) draws the
+        // text from E that runs on over blank cells, though it ends before the page's first column, under the clip of
+        // its row: Excel draws it, and the ImageWriter driver leaves it out when spooling.
+        var expected = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", "Spool Past The Page Preview 2.pict"));
+        Assert.Equal(expected, ExcelPrintPreview.GetPagePicture(Load("Excel 1.00/Print Spool/Spool Past The Page"), 2, new ExcelPrintPreviewOptions { Title = "Test:S3" }));
+    }
+
     [Fact]
     public void PrintChart_SpoolsExcelsPage()
     {

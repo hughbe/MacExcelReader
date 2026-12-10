@@ -87,16 +87,17 @@ public sealed class ExcelPrintJob
     public bool Preview { get; }
 
     /// <summary>
-    /// Gets a sheet's page as the QuickDraw picture (version 1, <c>PICT</c>) Excel draws it as, in the printer's dots,
-    /// framed by the print record's page rectangle: what <see cref="ExcelPrintPreview.GetPagePicture"/> gives with this
-    /// job's title and time.
+    /// Gets a sheet's page as a QuickDraw picture (version 1, <c>PICT</c>), in the printer's dots, framed by the print
+    /// record's page rectangle, with this job's title and time: the picture Print Preview shows when the job previews
+    /// (<see cref="ExcelPrintPreview.GetPagePicture"/>), or the one the ImageWriter driver spools when it prints
+    /// (<see cref="ExcelPrintPreview.GetPrintedPage"/>).
     /// </summary>
     /// <param name="page">One of <see cref="Pages"/>.</param>
     /// <exception cref="InvalidOperationException">The job prints a chart, which <see cref="GetChartPicture"/> draws, or
     /// goes to a TTY printer, which <see cref="GetTtyOutput"/> gives.</exception>
     public byte[] GetPicture(ExcelPrintPage page)
         => Printer == ExcelPrinterType.Tty ? throw new InvalidOperationException("A TTY printer is sent text: use GetTtyOutput.")
-            : _layout is { } layout ? layout.Record(page, Title, Time) : throw new InvalidOperationException("A chart's page needs the System's fonts: use GetChartPicture.");
+            : _layout is { } layout ? layout.Record(page, Title, Time, spooled: !Preview) : throw new InvalidOperationException("A chart's page needs the System's fonts: use GetChartPicture.");
 
     /// <summary>
     /// Gets what Excel sends a TTY printer for the job, the bytes in Mac Roman (docs/Display.md, "TTY printing"): the

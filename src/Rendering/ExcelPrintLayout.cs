@@ -291,10 +291,18 @@ internal sealed partial class ExcelPrintLayout
         return (rows, columns);
     }
 
-    /// <summary>Records a page as Excel 1.00 draws it for printing (51.21).</summary>
-    public byte[] Record(ExcelPrintPage page, string title, DateTime time)
+    /// <summary>
+    /// Records a page as Excel 1.00 draws it for printing (51.21): as Print Preview records it, or with
+    /// <paramref name="spooled"/> as the ImageWriter driver spools it.
+    /// </summary>
+    public byte[] Record(ExcelPrintPage page, string title, DateTime time, bool spooled = false)
     {
         var port = new PictureRecorder();
+        if (spooled)
+        {
+            port.SpoolPage(Page);
+        }
+
         var state = _document.State;
 
         // The cells' rectangle: below and right of the printable rectangle's corner, as wide as the row headings, the
@@ -313,6 +321,7 @@ internal sealed partial class ExcelPrintLayout
         port.TextFont(state.StandardFont);
         port.TextSize(state.StandardFontSize);
         HeaderOrFooter(port, _header, true, page.Number, title, time);
+        port.TextMetrics(_ascent, _descent);
 
         // The frame round the cells, before and after them, when gridlines or headings print.
         var frame = pane with { Top = pane.Top - 1, Left = pane.Left - 1 };

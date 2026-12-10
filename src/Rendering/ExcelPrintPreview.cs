@@ -61,6 +61,28 @@ public static class ExcelPrintPreview
     }
 
     /// <summary>
+    /// Gets a page as the ImageWriter driver spools it when Excel 1.00 prints it: the picture
+    /// <see cref="GetPagePicture"/> gives, but with the page's clip first and a clip only before a drawing it cuts
+    /// differently from the clip the picture already has, and the text scaled by the page over itself. Excel's own
+    /// spooled pages, read from the Mac's memory, are the same byte for byte.
+    /// </summary>
+    /// <param name="document">The worksheet or macro sheet.</param>
+    /// <param name="page">The page's number, from 1.</param>
+    /// <param name="options">The title and time the header and footer print, and the window to print from.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The sheet has no such page.</exception>
+    public static byte[] GetPrintedPage(ExcelDocument document, int page, ExcelPrintPreviewOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        options ??= new ExcelPrintPreviewOptions();
+        var layout = new ExcelPrintLayout(document, options.Window, options.Version);
+        var pages = layout.Paginate();
+        ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(page, pages.Count);
+        string title = options.Title ?? (document.Kind == ExcelDocumentKind.MacroSheet ? "Macro1" : "Worksheet1");
+        return layout.Record(pages[page - 1], title, options.Time ?? DateTime.Now, spooled: true);
+    }
+
+    /// <summary>
     /// Draws the Print Preview window for a page as Excel 1.00 shows it on a Mac Plus screen: the screen from the
     /// window's title bar down, 512 × 323 pixels, with the page shrunk onto its sheet of paper and the Next and Cancel
     /// buttons beside it.

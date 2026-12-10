@@ -300,7 +300,7 @@ public class MacroRunnerTests
             [([2, 3], 2, true), ([1, 2, 3], 1, true), ([1, 2, 3], 1, false)],
             jobs.Select(job => (job.Pages.Select(page => page.Number).ToArray(), job.Copies, job.ManualFeed)));
         Assert.All(jobs, job => Assert.False(job.Preview));
-        Assert.Equal(Rendering.ExcelPrintPreview.GetPagePicture(sheet, 2, new() { Title = "Worksheet1", Time = jobs[0].Time }), jobs[0].GetPicture(jobs[0].Pages[0]));
+        Assert.Equal(Rendering.ExcelPrintPreview.GetPrintedPage(sheet, 2, new() { Title = "Worksheet1", Time = jobs[0].Time }), jobs[0].GetPicture(jobs[0].Pages[0]));
     }
 
     [Fact]

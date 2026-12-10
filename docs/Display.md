@@ -441,6 +441,20 @@ fits an unsigned byte; a frame of the last rectangle as "same". The System on Ex
 `StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
 where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
 
+**What the printer gets.** Printing to the ImageWriter, the driver spools each page as a picture framed by the print
+record's page, the same drawing calls as Print Preview's picture with three differences: the picture starts with the
+page as its clip; a drawing the clip hides entirely is left out; and the clip goes in only before a drawing it cuts
+differently from the clip the picture already has, measured on the drawing's bounds (a line's ends and its pen, a
+rectangle, text from its ascent above the pen to its descent below and as wide as it is), so a clip that cuts nothing
+the last one did not is never recorded. The first text also records a text ratio of the page's height and width
+over themselves. Six pages of five sheets printed with PRINT() in Excel 1.00 (`Print Basic`, `Print Header` and
+`Print Spool`: text cut off on either side, running on and past the pane, with and without headings and
+gridlines), read from the Mac's memory, are the library's byte for byte (`ExcelPrintPreview.GetPrintedPage`), and a
+macro's PRINT hands the host those pages (`ExcelPrintJob.GetPicture`). Where the rule comes from in the driver is
+**(inferred)**: its code has not been read. Text from a cell before the page that runs on over blank cells to the
+page but ends before its first column is drawn, and so is in Print Preview's picture, but is not printed (`Spool Past
+The Page`, page 2).
+
 **The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
 per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
 only the 50 percent reduction's. The window fills the screen below the menu bar, its contents at
@@ -1100,9 +1114,8 @@ labels, areas, a stacked area, line markers and a scatter chart come out as Exce
 header, then the chart in its rectangle, then the footer, each band drawn as a sheet's are ("Printing and Print
 Preview", above) but in the application font at its default size, Geneva 12, which Excel sets before each. Page
 Setup's defaults (`51.16`) give a chart the header `&f` and footer `Page &p`, and the page number is 1 on every copy.
-The ImageWriter driver spools the page as a picture framed by the print record's page, and in it the clip is the
-page throughout: none of the header's, labels' or footer's clips is recorded. The first text records a text ratio
-of the page's height and width over themselves. `Print Chart`'s page, printed with PRINT() and read from the Mac's
+The ImageWriter driver spools the page as it does a sheet's ("What the printer gets", above), so in `Print Chart`'s
+page the clip is the page throughout: none of the header's, labels' or footer's clips cuts what is drawn under it. `Print Chart`'s page, printed with PRINT() and read from the Mac's
 memory, is the library's byte for byte (`ChartRenderer.GetPrintedPage`); a macro's PRINT hands the host that page
 (`ExcelPrintJob.GetChartPicture`). Afterwards Excel lays the chart out again for its window, and saves that layout
 with the title left where the printed drawing placed it, only its size the window's (`Print Chart`).
@@ -1119,11 +1132,6 @@ Column`).
 
 ## Open questions
 
-* Which clips the ImageWriter driver records when it spools a sheet's page. Printed with PRINT(), `Print Basic`'s
-  page records the page's clip first, then the pane's, the frame's before the last frame and the footer band's, but
-  not the header band's, the first frame's, the row headings' or the columns' that Print Preview records; `Print
-  Header`'s records none after the page's. A chart's page records none, which the library follows. The runner hands
-  the host a sheet's pages as Print Preview records them.
 * How the 64K ROM that Excel 1.00 also ran on draws a font size with no bitmap. Running it needs the 64K ROM and
   MAME's `mac512k`, neither of which this project has, and a 400K boot disk, which the 64K ROM needs.
 * How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,
