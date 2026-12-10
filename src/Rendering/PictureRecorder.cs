@@ -48,6 +48,7 @@ internal sealed class PictureRecorder
     private (int V, int H)? _textRatio;
     private (int V, int H) _savedTextRatio = (1, 1);
     private bool _spooling;
+    private QdRect _page;
 
     // How far text reaches above and below its baseline, for what a clip cuts of it when spooling.
     private int _textAscent, _textDescent;
@@ -60,6 +61,7 @@ internal sealed class PictureRecorder
     public void SpoolPage(QdRect page)
     {
         _clip = page;
+        _page = page;
         _spooling = true;
         _textRatio = (page.Height, page.Width);
         _ = RecordClip(page);
@@ -240,7 +242,7 @@ internal sealed class PictureRecorder
             (top, left, bottom, right) = (Math.Min(top, v + _originV), Math.Min(left, h + _originH), Math.Max(bottom, v + _originV), Math.Max(right, h + _originH));
         }
 
-        if (!RecordClip(new QdRect(top, left, bottom, right)))
+        if (!RecordClip(new QdRect(top, left, bottom + _penHeight, right + _penWidth)))
         {
             return;
         }
@@ -308,7 +310,7 @@ internal sealed class PictureRecorder
             return;
         }
 
-        if (!RecordClip(new QdRect(_penV - _textAscent, _penH, _penV + _textDescent, _penH + width)))
+        if (!RecordClip(TextBounds(width)))
         {
             _penH += width;
             return;
@@ -401,14 +403,31 @@ internal sealed class PictureRecorder
     }
 
     // Records the clip before a drawing, and says whether to record the drawing. QuickDraw records the clip whenever it
-    // has changed and every drawing. The ImageWriter driver leaves out a drawing the clip hides entirely, and records
-    // the clip only when it cuts the drawing differently from the clip the picture already has (inferred from the
-    // pages it spooled).
+    // has changed and every drawing. The ImageWriter driver's bottleneck procs (PDEF 1) leave out a drawing whose bounds
+    // miss the page or the clip, and when the clip the picture already has cuts the bounds to the same region, put
+    // that clip back for the drawing, so QuickDraw records no change. Bounds that wrap round reach across the page and
+    // always record the clip.
     private bool RecordClip(QdRect drawing)
     {
-        if (_spooling && Cut(drawing, _clip).IsEmpty)
+        bool wrapped = false;
+        if (_spooling)
         {
-            return false;
+            if (drawing.Right < drawing.Left)
+            {
+                drawing = drawing with { Left = _page.Left, Right = _page.Right };
+                wrapped = true;
+            }
+
+            if (drawing.Bottom < drawing.Top)
+            {
+                drawing = drawing with { Top = _page.Top, Bottom = _page.Bottom };
+                wrapped = true;
+            }
+
+            if (drawing.Intersect(_page).IsEmpty || (!wrapped && Cut(drawing, _clip).IsEmpty))
+            {
+                return false;
+            }
         }
 
         if (_savedClip == _clip)
@@ -416,7 +435,7 @@ internal sealed class PictureRecorder
             return true;
         }
 
-        if (_spooling && _savedClip is { } saved && Cut(drawing, _clip) == Cut(drawing, saved))
+        if (_spooling && !wrapped && _savedClip is { } saved && Cut(drawing, _clip) == Cut(drawing, saved))
         {
             return true;
         }
@@ -426,6 +445,18 @@ internal sealed class PictureRecorder
         Word(10);
         Rect(_clip);
         return true;
+    }
+
+    // The box the driver gives text (PDEF 1's text bounds): from the ascent above the pen to the descent below it and as
+    // wide as the text, 8 dots more for italic, 2 round it for outline or shadow and 2 more below and right for shadow,
+    // which underline adds again on the right. The page's text ratio scales nothing.
+    private QdRect TextBounds(int width)
+    {
+        const int Italic = 2, Underline = 4, Outline = 8, Shadow = 16;
+        int around = (_txFace & (Outline | Shadow)) != 0 ? 2 : 0;
+        int beyond = around + ((_txFace & Shadow) != 0 ? 2 : 0);
+        int right = _penH + width + ((_txFace & Italic) != 0 ? 8 : 0) + beyond + ((_txFace & Underline) != 0 ? beyond : 0);
+        return new QdRect(_penV - _textAscent - around, _penH - around, _penV + _textDescent + beyond, right);
     }
 
     // What of a drawing's bounds a clip leaves, any empty rest alike.

@@ -441,19 +441,34 @@ fits an unsigned byte; a frame of the last rectangle as "same". The System on Ex
 `StdText`, and the patch draws text of more than 16 characters in pieces of 48 (16 from size 14 up), each from
 where the last ended, leaving out a piece wholly outside the clip, so a long text is recorded as two or more.
 
-**What the printer gets.** Printing to the ImageWriter, the driver spools each page as a picture framed by the print
-record's page, the same drawing calls as Print Preview's picture with three differences: the picture starts with the
-page as its clip; a drawing the clip hides entirely is left out; and the clip goes in only before a drawing it cuts
-differently from the clip the picture already has, measured on the drawing's bounds (a line's ends and its pen, a
-rectangle, text from its ascent above the pen to its descent below and as wide as it is), so a clip that cuts nothing
-the last one did not is never recorded. The first text also records a text ratio of the page's height and width
-over themselves. Six pages of five sheets printed with PRINT() in Excel 1.00 (`Print Basic`, `Print Header` and
-`Print Spool`: text cut off on either side, running on and past the pane, with and without headings and
-gridlines), read from the Mac's memory, are the library's byte for byte (`ExcelPrintPreview.GetPrintedPage`), and a
-macro's PRINT hands the host those pages (`ExcelPrintJob.GetPicture`). Where the rule comes from in the driver is
-**(inferred)**: its code has not been read. Text from a cell before the page that runs on over blank cells to the
-page but ends before its first column is drawn, and so is in Print Preview's picture, but is not printed (`Spool Past
-The Page`, page 2).
+**What the printer gets.** Printing to the ImageWriter in Standard or High quality, the driver on Excel 1.00's Data
+disk (`Imagewriter`, its `PDEF 1`) spools each page as a picture framed by the print record's page: PrOpenPage
+(`PDEF 1` at `$0E9E`) opens the picture with the page as the port's clip, and the driver's bottleneck procs, which
+PrOpenDoc puts in the printing port (`$0B52`), pass each drawing to QuickDraw's own with a test round it (`$019A`,
+undone by `$0404`):
+
+* A drawing's bounds are a line's two points with the pen's size added below and right, a rectangle, oval, arc or
+  bitmap's own rectangle, a polygon or region's bounding box with the pen's size added, and for text
+  (`$0672`) the pen's h to h plus the width StdTxMeas gives, and its v less the font's ascent to v plus its descent,
+  scaled by the text ratio across; italic adds 8 dots on the right, outline or shadow 2 dots all round and shadow 2
+  more below and right, which underline adds again on the right. In High quality text reaches 2 dots further right.
+* A drawing whose bounds miss the page, or that the clip hides entirely, is not recorded: the driver clears the
+  port's `picSave` for it. So is an erase, with white as the background colour and pattern, of a part of the page
+  nothing has been drawn on yet.
+* When the clip the picture last recorded cuts the bounds to the same region as the port's clip, the driver sets that
+  clip in the port for the drawing, so QuickDraw sees no change and records no clip. Otherwise QuickDraw records the
+  port's clip, which becomes the picture's. Bounds whose right is left of their left, or bottom above their top, are
+  taken as the page's width or height, and always record the clip.
+
+So the picture starts with the page's clip, and a clip that cuts nothing the last one did not is never recorded. The
+first text also records a text ratio of the page's height and width over themselves. Six pages of five sheets printed
+with PRINT() in Excel 1.00 (`Print Basic`, `Print Header` and `Print Spool`: text cut off on either side, running on
+and past the pane, with and without headings and gridlines), read from the Mac's memory, are the library's byte for
+byte (`ExcelPrintPreview.GetPrintedPage`), and a macro's PRINT hands the host those pages (`ExcelPrintJob.GetPicture`).
+Text from a cell before the page that runs on over blank cells to the page but ends before its first column is in
+Print Preview's picture but not the printed page (`Spool Past The Page`, page 2). The quality is the low byte of the
+print record's `prStl.wDev`: bit 1 for Standard or High, bit 0 for High (the driver's job dialog, `PDEF 4`); Excel's
+PRINT() prints Standard (`02`). Draft prints through `PDEF 0` and spools nothing.
 
 **The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
 per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes

@@ -8,7 +8,8 @@ specification it is built from. The library is unreleased, so its API can change
 - `src/`: the library. `dumper/`: the `dumper` command-line tool, including `sheet` (build test sheets) and
   `excel-test` (the harness for running files in a real Excel). `tests/`: xUnit tests over `tests/Samples`.
 - `tools/`: `pcode.py`, the p-code disassembler (`python3 -I tools/pcode.py EXCEL.rsrc 18.12` lists a procedure
-  from the application's resource fork), and `minivmac/` for running the harness by hand, the backup to
+  from the application's resource fork), `m68k-dasm.lua`, which lists 68000 code such as a printer driver's with
+  MAME's debugger (docs/Testing.md), and `minivmac/` for running the harness by hand, the backup to
   `excel-test run`, which runs it headless in MAME in every release from 1.00 to 1.5 (`--excel 1.03`).
 - `docs/Spec.md`: the format. `docs/Display.md`: how Excel formats values and draws cells and windows.
   `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`, `docs/Text.md`, `docs/Wks.md`: Excel's SYLK, text and WKS exports. `docs/ExcelBugs.md`: Excel's
