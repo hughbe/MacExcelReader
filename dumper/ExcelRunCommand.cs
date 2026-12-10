@@ -32,8 +32,12 @@ sealed class RunSettings : CommandSettings
     public string? Program { get; init; }
 
     [CommandOption("--rom <FILE>")]
-    [Description("The Mac Plus ROM (128K; checksum 4D1F8172), or the 512K Mac's 64K ROM (28BA4E50) to run on that. Defaults to $MACEXCEL_ROM.")]
+    [Description("The Mac Plus ROM (128K; checksum 4D1F8172), the 512K Mac's 64K ROM (28BA4E50), or the Mac II's (256K, 9779D2C4) to run on a colour screen, with its video card's ROM 3410868.bin and ADB ROM 342s0440-b.bin beside it. Defaults to $MACEXCEL_ROM.")]
     public string? Rom { get; init; }
+
+    [CommandOption("--depth <BITS>")]
+    [Description("On the Mac II, the screen's depth: 1, 2, 4 or 8 bits (the default, 256 colours), as the Monitors control panel sets it.")]
+    public int Depth { get; init; } = 8;
 
     [CommandOption("--capture <TITLE>")]
     [Description("After Driver has run, bring the window with this title to the front and save it as a PNG, like tests/Data/Screens. " +
@@ -124,6 +128,12 @@ sealed class RunCommand : Command<RunSettings>
             return 2;
         }
 
+        if (settings.Depth is not (1 or 2 or 4 or 8))
+        {
+            AnsiConsole.MarkupLine("[red]--depth must be 1, 2, 4 or 8.[/]");
+            return 2;
+        }
+
         var captures = settings.Capture.Concat(settings.CaptureModal).Select(ParseCapture).ToList();
         var drags = settings.Drag.Select(ParseDrag).ToList();
         var (testVolume, testFiles) = MfsImage.Read(File.ReadAllBytes(settings.Disk));
@@ -146,14 +156,21 @@ sealed class RunCommand : Command<RunSettings>
             string second = disk;
             var (application, icon) = model.DiskK == SingleSidedDisk
                 ? WriteSingleSidedDisks(system, program, testVolume, testFiles, Path.Combine(work, "boot.img"), second = Path.Combine(work, "program.img"))
-                : (WriteBootDisk(system, program, Path.Combine(work, "boot.img")), null);
+                : (WriteBootDisk(system, program, Path.Combine(work, "boot.img"), finder: !model.Colour), null);
+            if (model.Colour)
+            {
+                string pram = Path.Combine(work, "nvram", model.Machine);
+                Directory.CreateDirectory(pram);
+                File.WriteAllBytes(Path.Combine(pram, "rtc"), MacIIParameterRam(settings.Depth));
+            }
+
             // Each file to type into is open in a window titled with the volume and its saved name.
             var typing = testFiles.FirstOrDefault(f => f.Name == ExcelTest.TypingName) is { } list
                 ? ExcelTest.ReadTable(list.Data, 3).Select(p => (File: p[0], Window: testVolume + ":" + ExcelTest.SavedName(p[0]), Cell: p[1], Text: p[2])).ToList()
                 : [];
-            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, captures, drags, typing, settings));
+            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, model.Colour, captures, drags, typing, settings));
 
-            int exit = RunMame(settings, work, second, model.Machine);
+            int exit = RunMame(settings, work, second, model);
             if (model.DiskK == SingleSidedDisk && File.Exists(Path.Combine(work, "boot.img")))
             {
                 // Excel's saves, from the startup disk back onto a test disk of their own.
@@ -170,7 +187,7 @@ sealed class RunCommand : Command<RunSettings>
 
             if (settings.Screen is { } screen && File.Exists(Path.Combine(work, "screen.bin")))
             {
-                File.WriteAllBytes(screen, ReadScreen(Path.Combine(work, "screen.bin"), null).ToPng());
+                File.WriteAllBytes(screen, ReadScreen(Path.Combine(work, "screen.bin"), null));
             }
 
             if (settings.Tty is { } tty)
@@ -184,7 +201,7 @@ sealed class RunCommand : Command<RunSettings>
                 AnsiConsole.MarkupLine($"[red]The run did not finish (MAME exit code {exit}).[/] The disk is unchanged; MAME's files are in {Markup.Escape(work)}.");
                 if (settings.Screen is null && File.Exists(Path.Combine(work, "screen.bin")))
                 {
-                    File.WriteAllBytes(Path.Combine(work, "screen.png"), ReadScreen(Path.Combine(work, "screen.bin"), null).ToPng());
+                    File.WriteAllBytes(Path.Combine(work, "screen.png"), ReadScreen(Path.Combine(work, "screen.bin"), null));
                     AnsiConsole.MarkupLine($"The last screen is {Markup.Escape(Path.Combine(work, "screen.png"))}.");
                 }
 
@@ -216,7 +233,7 @@ sealed class RunCommand : Command<RunSettings>
                 }
 
                 string png = Path.Combine(settings.Output, captures[i].File);
-                File.WriteAllBytes(png, ReadScreen(raw, File.ReadAllText(raw + ".rect")).ToPng());
+                File.WriteAllBytes(png, ReadScreen(raw, File.ReadAllText(raw + ".rect")));
                 AnsiConsole.MarkupLine($"Captured \"{Markup.Escape(captures[i].Title)}\" as [bold]{Markup.Escape(png)}[/].");
                 if (settings.Memory && File.Exists(raw + ".ram"))
                 {
@@ -283,7 +300,7 @@ sealed class RunCommand : Command<RunSettings>
     // Later releases came on HFS disks, where the System looks for the startup application in the System Folder:
     // Excel is lifted off the disk (or out of a folder) with the System and Finder, from the disk's own System Folder if
     // it has one, onto a new 800K MFS disk, which is flat, with the boot blocks of the disk the System came from.
-    private static string WriteBootDisk(string? systemImage, string program, string path)
+    private static string WriteBootDisk(string? systemImage, string program, string path, bool finder = true)
     {
         List<(string Path, MfsFile File)> programFiles;
         byte[]? programBytes = null;
@@ -315,11 +332,11 @@ sealed class RunCommand : Command<RunSettings>
         static List<MfsFile> Printers(List<(string Path, MfsFile File)> files, (string Path, MfsFile File) system)
             => [.. files.Where(f => f.File.Type is "PRES" or "PRER" or "PRDR" && system.File is not null && Folder(f.Path) == Folder(system.Path)).Select(f => f.File)];
         var system = programFiles.FirstOrDefault(f => IsSystem(f.File));
-        var finder = programFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
+        var finderFile = programFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
         var printers = Printers(programFiles, system);
         bool hfs = programBytes is not null && HfsImage.IsHfs(programBytes);
         byte[] bootBlocks;
-        if (hfs && system.File is not null && finder.File is not null)
+        if (hfs && system.File is not null && finderFile.File is not null)
         {
             bootBlocks = programBytes![..1024];
         }
@@ -333,9 +350,9 @@ sealed class RunCommand : Command<RunSettings>
             byte[] systemBytes = File.ReadAllBytes(systemImage);
             var systemFiles = HfsImage.IsHfs(systemBytes) ? HfsImage.Read(systemBytes) : [.. MfsImage.Read(systemBytes).Files.Select(f => (f.Name, f))];
             system = systemFiles.FirstOrDefault(f => IsSystem(f.File));
-            finder = systemFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
+            finderFile = systemFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
             printers = Printers(systemFiles, system);
-            if (system.File is null || finder.File is null)
+            if (system.File is null || finderFile.File is null)
             {
                 throw new InvalidOperationException($"No System and Finder on {systemImage}.");
             }
@@ -356,7 +373,7 @@ sealed class RunCommand : Command<RunSettings>
                 throw new InvalidOperationException($"The startup application's name, {excel.File.Name}, is longer than {MaxStartupName} characters.");
             }
 
-            var add = new[] { system.File, finder.File }.Concat(printers).Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
+            var add = new[] { system.File, finderFile.File }.Concat(printers).Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
             image = MfsImage.AddFiles(programBytes, add, 800);
         }
         else
@@ -368,9 +385,13 @@ sealed class RunCommand : Command<RunSettings>
                 excel = (excel.Path, excel.File with { Name = "Microsoft Excel" });
             }
 
-            var files = new List<MfsFile> { system.File, finder.File, excel.File };
+            // Without the Finder (the Mac II's System 4.2 and Excel 1.5 fill the disk), Excel's help file stays off too.
+            var files = finder ? new List<MfsFile> { system.File, finderFile.File, excel.File } : [system.File, excel.File];
             files.AddRange(printers);
-            files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
+            if (finder)
+            {
+                files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
+            }
             image = MfsImage.Write("Excel", files, 800);
         }
 
@@ -429,47 +450,125 @@ sealed class RunCommand : Command<RunSettings>
         }
     }
 
-    // The Macs a run can boot, told apart by the ROM's checksum, its first long: MAME's set name, the ROM's size, the
-    // names of its even and odd bytes and of the keyboard's microcontroller, and the size of the disks its drives
-    // read, in K.
-    private sealed record MacModel(uint Checksum, string Machine, int RomSize, string Even, string Odd, string Keyboard, int DiskK);
+    // A file in MAME's set for a Mac: its folder (the machine's, or a device's such as the video card's), its name and
+    // size, and where its bytes come from.
+    private enum RomSource
+    {
+        // The ROM given, whole.
+        Whole,
+
+        // The ROM's even bytes, or its odd bytes, as the Mac Plus and 512K hold them in two chips.
+        Even,
+        Odd,
+
+        // A file found beside the ROM given (in its folder or one above), checked against its CRC-32.
+        Beside,
+
+        // Zeros: a part MAME will not start without but the run does not use, such as the keyboard's microcontroller
+        // (the script posts key events itself) or the Mac II's other ROM revision. MAME warns that its checksum is wrong.
+        StandIn,
+    }
+
+    private sealed record RomFile(string Folder, string Name, int Size, RomSource Source, uint Crc = 0);
+
+    // The Macs a run can boot, told apart by the ROM's checksum, its first long: MAME's set name, the ROM's size and
+    // MAME's files, the size of the disks its drives read in K, and whether it has a colour screen. The Mac II's
+    // video card (MAME's default, the Macintosh Display Card 8•24) and its ADB microcontroller need ROMs of their own.
+    private sealed record MacModel(uint Checksum, string Machine, int RomSize, RomFile[] Files, int DiskK, bool Colour = false, string[]? Options = null);
 
     private const int SingleSidedDisk = 400;
 
     private static readonly MacModel[] Models =
     [
-        new(0x4D1F8172, "macplus", 0x20000, "342-0341-c.u6d", "342-0342-b.u8d", "341-0332-a.bin", 800),
-        new(0x28BA4E50, "mac512k", 0x10000, "342-0220-b.u6d", "342-0221-b.u8d", "ip8021h_2173.bin", SingleSidedDisk),
+        new(0x4D1F8172, "macplus", 0x20000,
+            [new("macplus", "342-0341-c.u6d", 0x10000, RomSource.Even), new("macplus", "342-0342-b.u8d", 0x10000, RomSource.Odd),
+             new("macplus", "341-0332-a.bin", 1024, RomSource.StandIn)], 800),
+        new(0x28BA4E50, "mac512k", 0x10000,
+            [new("mac512k", "342-0220-b.u6d", 0x8000, RomSource.Even), new("mac512k", "342-0221-b.u8d", 0x8000, RomSource.Odd),
+             new("mac512k", "ip8021h_2173.bin", 1024, RomSource.StandIn)], SingleSidedDisk),
+        new(0x9779D2C4, "macii", 0x40000,
+            [new("macii", "9779d2c4.rom", 0x40000, RomSource.Whole), new("macii", "97851db6.rom", 0x40000, RomSource.StandIn),
+             new("nb_mdc824", "3410868.bin", 0x8000, RomSource.Beside, 0x57F925FA),
+             new("adbmodem", "342s0440-b.bin", 1024, RomSource.Beside, 0xCFFB33EB)], 800, Colour: true,
+            // MAME fits the Mac II with one floppy drive: the test disk goes in a second.
+            Options: ["-fdc:1", "35dd"]),
     ];
 
-    // MAME's set for the ROM's Mac, in a folder of its own under the folder given: the ROM's even and odd bytes, and
-    // the keyboard's microcontroller, which the run does not need (the script posts key events itself) but MAME will
-    // not start without. Its stand-in runs nothing, and MAME warns that its checksum is wrong. Returns the Mac.
+    // MAME's set for the ROM's Mac, in a folder of its own for each part under the folder given. Returns the Mac.
     private static MacModel WriteRoms(string rom, string roms)
     {
         byte[] bytes = File.ReadAllBytes(rom);
         uint checksum = bytes.Length >= 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes) : 0;
         var model = Array.Find(Models, m => m.Checksum == checksum && bytes.Length >= m.RomSize)
-            ?? throw new InvalidOperationException($"{rom} is not the Mac Plus ROM (128K, checksum 4D1F8172) or the 512K's (64K, 28BA4E50).");
+            ?? throw new InvalidOperationException($"{rom} is not the Mac Plus ROM (128K, checksum 4D1F8172), the 512K's (64K, 28BA4E50) or the Mac II's (256K, 9779D2C4).");
 
-        string folder = Path.Combine(roms, model.Machine);
-        Directory.CreateDirectory(folder);
-        int half = model.RomSize / 2;
-        var even = new byte[half];
-        var odd = new byte[half];
-        for (int i = 0; i < half; i++)
+        foreach (var file in model.Files)
         {
-            even[i] = bytes[2 * i];
-            odd[i] = bytes[2 * i + 1];
+            byte[] data = file.Source switch
+            {
+                RomSource.Whole => bytes[..model.RomSize],
+                RomSource.Even or RomSource.Odd => Interleaved(bytes, file.Size, file.Source == RomSource.Odd ? 1 : 0),
+                RomSource.Beside => Beside(rom, file),
+                _ => new byte[file.Size],
+            };
+            string folder = Path.Combine(roms, file.Folder);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, file.Name), data);
         }
 
-        File.WriteAllBytes(Path.Combine(folder, model.Even), even);
-        File.WriteAllBytes(Path.Combine(folder, model.Odd), odd);
-        File.WriteAllBytes(Path.Combine(folder, model.Keyboard), new byte[1024]);
         return model;
+
+        static byte[] Interleaved(byte[] bytes, int size, int phase)
+        {
+            var half = new byte[size];
+            for (int i = 0; i < size; i++)
+            {
+                half[i] = bytes[2 * i + phase];
+            }
+
+            return half;
+        }
     }
 
-    private static string Script(string application, string volume, int testDrive, FinderIcon? icon, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
+    // The Mac II's parameter RAM as its ROM leaves it after a first start (MAME's nvram/macii/rtc), with the video card's
+    // mode set. The card's slot record starts at 0x46: its board ID, 0x0027, then the mode it starts in, 0x80 for 1 bit
+    // per pixel up to 0x83 for 8, which the Monitors control panel saves.
+    private const int VideoCardMode = 0x48;
+
+    private static byte[] MacIIParameterRam(int depth)
+    {
+        var pram = new byte[256];
+        foreach (var (offset, bytes) in (ReadOnlySpan<(int, string)>)[(0x01, "804F48"), (0x08, "0388004C4E754D63A8"), (0x14, "CC0ACC0A"), (0x1D, "0263"), (0x47, "2780B6B600FF"), (0x77, "01FFFFFFDF")])
+        {
+            Convert.FromHexString(bytes).CopyTo(pram, offset);
+        }
+
+        pram[VideoCardMode] = (byte)(0x80 + System.Numerics.BitOperations.Log2((uint)depth));
+        return pram;
+    }
+
+    // A device's ROM, from the ROM's folder or the nearest folder above holding a file of its name.
+    private static byte[] Beside(string rom, RomFile file)
+    {
+        for (var folder = new FileInfo(rom).Directory; folder is not null; folder = folder.Parent)
+        {
+            string path = Path.Combine(folder.FullName, file.Name);
+            if (File.Exists(path))
+            {
+                byte[] data = File.ReadAllBytes(path);
+                if (data.Length != file.Size || Crc32.Compute(data) != file.Crc)
+                {
+                    throw new InvalidOperationException($"{path} is not MAME's {file.Folder} ROM ({file.Size:N0} bytes, CRC-32 {file.Crc:x8}).");
+                }
+
+                return data;
+            }
+        }
+
+        throw new InvalidOperationException($"The Mac II needs {file.Name} ({file.Folder}, {file.Size:N0} bytes, CRC-32 {file.Crc:x8}) in the ROM's folder or a folder above it.");
+    }
+
+    private static string Script(string application, string volume, int testDrive, FinderIcon? icon, bool colour, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
     {
         static string Quote(string text) => "\"" + string.Concat(text.Select(c => c is '\\' or '"' || c < ' ' || c > '~' ? $"\\{(int)c:D3}" : c.ToString())) + "\"";
         var config = new StringBuilder();
@@ -477,6 +576,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  application = {Quote(application)},");
         config.AppendLine($"  volume = {Quote(volume)},");
         config.AppendLine($"  drive = {testDrive.ToString(CultureInfo.InvariantCulture)},");
+        config.AppendLine($"  colour = {(colour ? "true" : "false")},");
         if (icon is not null)
         {
             config.AppendLine(CultureInfo.InvariantCulture, $"  finder = {{ window = {Quote(MacRoman(icon.Window))}, h = {icon.H}, v = {icon.V} }},");
@@ -520,7 +620,7 @@ sealed class RunCommand : Command<RunSettings>
         return string.Concat(encoding.GetBytes(text).Select(b => (char)b));
     }
 
-    private static int RunMame(RunSettings settings, string work, string disk, string machine)
+    private static int RunMame(RunSettings settings, string work, string disk, MacModel model)
     {
         var start = new ProcessStartInfo(settings.Mame)
         {
@@ -530,7 +630,8 @@ sealed class RunCommand : Command<RunSettings>
         };
         string[] arguments =
         [
-            machine, "-rompath", Path.Combine(work, "roms"),
+            // The machine, then its slot options, which must come before the media they add (-flop2 on the Mac II).
+            model.Machine, .. model.Options ?? [], "-rompath", Path.Combine(work, "roms"),
             "-flop1", Path.Combine(work, "boot.img"), "-flop2", disk,
             "-autoboot_script", Path.Combine(work, "excel-test.lua"),
             "-skip_gameinfo", "-sound", "none", "-nvram_directory", Path.Combine(work, "nvram"),
@@ -591,44 +692,65 @@ sealed class RunCommand : Command<RunSettings>
         return process.ExitCode;
     }
 
-    // The script writes the 512 × 342 screen buffer as it is in memory; a rectangle "left top right bottom" crops it
-    // to a window, title bar, frame and shadow included.
-    private static MonoBitmap ReadScreen(string path, string? rectangle)
+    // The screen as the script writes it (save_screen in excel-test.lua), as a PNG: one-bit greyscale for a 1-bit
+    // screen, indexed colour with the screen's colour table for a deeper one. A rectangle "left top right bottom" crops
+    // it to a window, title bar, frame and shadow included.
+    private static byte[] ReadScreen(string path, string? rectangle)
     {
-        const int Width = 512, Height = 342, Stride = Width / 8;
-        byte[] screen = File.ReadAllBytes(path);
-        int left = 0, top = 0, right = Width, bottom = Height;
+        byte[] dump = File.ReadAllBytes(path);
+        if (!dump.AsSpan(0, 4).SequenceEqual("SCRN"u8))
+        {
+            throw new InvalidDataException($"{path} is not a screen the script saved.");
+        }
+
+        int width = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(4));
+        int height = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(6));
+        int depth = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(8));
+        int stride = (width * depth + 7) / 8;
+        int Pixel(int x, int y)
+        {
+            int bit = x * depth;
+            return (dump[10 + y * stride + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
+        }
+
+        int left = 0, top = 0, right = width, bottom = height;
         bool topRight = false, bottomLeft = false;
         if (rectangle is not null)
         {
             var parts = rectangle.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(p => int.Parse(p, CultureInfo.InvariantCulture)).ToArray();
-            (left, top, right, bottom) = (Math.Max(parts[0], 0), Math.Max(parts[1], 0), Math.Min(parts[2], Width), Math.Min(parts[3], Height));
-            topRight = parts[1] >= 0 && parts[2] <= Width;
-            bottomLeft = parts[0] >= 0 && parts[3] <= Height;
-        }
-
-        var bitmap = new MonoBitmap(right - left, bottom - top);
-        for (int y = top; y < bottom; y++)
-        {
-            for (int x = left; x < right; x++)
-            {
-                bitmap[x - left, y - top] = (screen[y * Stride + (x >> 3)] & (0x80 >> (x & 7))) != 0;
-            }
+            (left, top, right, bottom) = (Math.Max(parts[0], 0), Math.Max(parts[1], 0), Math.Min(parts[2], width), Math.Min(parts[3], height));
+            topRight = parts[1] >= 0 && parts[2] <= width;
+            bottomLeft = parts[0] >= 0 && parts[3] <= height;
         }
 
         // The shadow is the frame moved 1 pixel right and down, so the top right and bottom left corners are the
-        // desktop's: white, as ExcelRenderer draws them. A window running off the screen, such as Print Preview's,
-        // which fills it, keeps what the screen has there.
-        if (topRight)
+        // desktop's: white (pixel value 0 in every standard table), as ExcelRenderer draws them. A window running off
+        // the screen, such as Print Preview's, which fills it, keeps what the screen has there.
+        int w = right - left, h = bottom - top;
+        bool Corner(int x, int y) => (topRight && x == w - 1 && y == 0) || (bottomLeft && x == 0 && y == h - 1);
+        if (depth == 1)
         {
-            bitmap[bitmap.Width - 1, 0] = false;
+            var bitmap = new MonoBitmap(w, h);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    bitmap[x, y] = !Corner(x, y) && Pixel(left + x, top + y) != 0;
+                }
+            }
+
+            return bitmap.ToPng();
         }
 
-        if (bottomLeft)
+        var pixels = new byte[w * h];
+        for (int y = 0; y < h; y++)
         {
-            bitmap[0, bitmap.Height - 1] = false;
+            for (int x = 0; x < w; x++)
+            {
+                pixels[y * w + x] = Corner(x, y) ? (byte)0 : (byte)Pixel(left + x, top + y);
+            }
         }
 
-        return bitmap;
+        return IndexedPng.Write(w, h, pixels, dump.AsSpan(10 + stride * height, 3 << depth));
     }
 }

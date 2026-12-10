@@ -241,7 +241,8 @@ of three 100-formula sheets takes about five seconds, in any release. It needs:
   printer drivers and the test disk's files, and the Program disk goes in the second drive unchanged. The System
   cannot start Excel on a disk not yet mounted, so it starts the Finder, and the script double-clicks Excel's icon
   in the Program disk's window; at the end it ejects the startup disk with the Open dialog's Eject button (the 64K
-  ROM has no FKEYs), and `run` copies Excel's saves off it onto the test disk;
+  ROM has no FKEYs), and `run` copies Excel's saves off it onto the test disk. Given the Mac II's ROM (256K,
+  checksum `9779D2C4`), `run` boots MAME's `macii`, for Excel 1.5 on a colour screen (below);
 - the release's disks, `--program` and `--system` or the variables in the table: the disk (or folder) with Excel
   on it, and a startup disk for its System and Finder where that disk has none.
 
@@ -256,6 +257,25 @@ of three 100-formula sheets takes about five seconds, in any release. It needs:
 
 The 1.03 and 1.04 disks both have System 3.2 and Finder 5.3, so every release after 1.00 runs under that System.
 The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
+
+**The Mac II.** To see Excel 1.5 draw in colour, `--rom` takes the Mac II's ROM (`9779D2C4`, the 800K revision B;
+MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
+Display Card 8•24 at 640 × 480 and an ADB keyboard and mouse, whose ROMs, `3410868.bin` (32K, CRC-32 `57f925fa`) and
+`342s0440-b.bin` (1K, `cffb33eb`), `run` looks for in the ROM's folder and the folders above it. The Mac II needs
+System 4.0 or later, so give `--system` a disk with one, such as System 5.0's System Tools disk, with System 4.2 (`run` reads the System from an HFS disk's System Folder). System 4.2 and
+Excel 1.5 fill an 800K disk on their own, so the boot disk has no Finder and no help file. `run` writes the Mac II's
+parameter RAM (MAME's `nvram/macii/rtc`) with the video card's mode at byte `0x48`, `0x80` plus log₂ of `--depth`
+(1, 2, 4 or 8 bits, default 8: 256 colours), as the Monitors control panel saves it. MAME adds the second floppy
+drive with `-fdc:1 35dd`. The script reads the screen from the main device's pixel map (`MainDevice`, `$8A4`): its
+base address is the card's in 24-bit mode, `$900A00` for slot 9, which the Mac II answers at `$F9000A00`. A window
+in a colour port takes its origin from its pixel map's bounds. A click moves the pointer there too, or a click on a
+control misses; Command-Shift-2 does not eject MAME's second drive, so the test disk comes out with the Open
+dialog's Eject button, as on the 64K ROM. Captures deeper than 1 bit are indexed-colour PNGs with the card's
+colour table as their palette. MAME runs the Mac II about 6 times faster than real time.
+
+```bash
+dotnet run --project dumper -- excel-test run Test.dsk --excel 1.5 --rom "MacII (800k v2).ROM" --system System5.dsk --capture "Test:Name saved"
+```
 
 How it works:
 
@@ -637,6 +657,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.00 | Three sheets printed with PRINT() and their spooled pages read from the Mac's memory (`Print Spool`: text cut off by its neighbours on the right, the left and both sides, with and without headings and gridlines, and text running past the pane and, on page 2, in from the left), `Print Basic` and `Print Header` again, and page 2's Print Preview picture | The driver records a clip only before a drawing it cuts differently from the clip the picture has, and leaves out a drawing the clip hides: text from E that ends before page 2's first column is in Print Preview's picture but not the printed page. All six spooled pages are the library's byte for byte; the driver's code (`PDEF 1`, disassembled with `tools/m68k.py` and `tools/m68k-dasm.lua`) has the same rule (docs/Display.md, "What the printer gets") |
 | Dec 2026 | 1.00 | Four sheets in Geneva 11, Times 12, Courier 10 and Times 9 (the `Render` samples) opened with `--keep-open` on the 512K Mac's 64K ROM (`excel-test run` with that ROM) and their windows captured; the 64K ROM's `FMSwapFont`, `GetFontInfo` and `StretchBits` disassembled with `tools/m68k.py --raw` | Times and Courier, which Excel 1.00's System lacks, draw as on the Mac Plus. Geneva 11 does not: the 64K ROM rounds the scale to sixteenths (240/256), rounds the ascent and descent down (rows of 14 pixels, not 15) and stretches across with an error term, which keeps bold strokes apart; a descender reaches the row's gridline, inside Excel's clip. `ExcelRenderer` with `MacRom.Rom64K` draws both captures pixel for pixel ([Display](Display.md); `Render Geneva 11 64K`, `Render Times 12 64K`) |
 | Dec 2026 | 1.00, 1.03, 1.5 | The same with CTS held low until Excel turned on CTS interrupts, then raised (`excel-test run --tty`): six sheets printed to a TTY printer, with no print record, with PAGE.SETUP's TTY settings, print titles and a printer message, and with Fills, hidden columns, the formulas view in R1C1 style and text running across bands (`TTY Basic`, `TTY Layout`, `TTY Setup`, `TTY Edges`, `TTY Formulas`, `TTY Run Back`; the bytes in `tests/Data/TTY`) | Excel sent every page as text, lines ending in line feed and carriage return and pages in form feed and carriage return, from its own settings (10, 80, 4, 57) with no record, which it does not add. PAGE.SETUP takes TTY margins, width, length and message; the message's `&l` changes the line ending and swallows the `&p` after it. 1.03 sends the same as 1.00 but for `&f`; 1.5 keeps text from running left. `ExcelTtyPrinter` and the runner send the same bytes for all 13 prints (docs/Display.md, "Printing to a TTY printer") |
+| Dec 2026 | 1.5 | Seven copies of `Draw Labels Plot Pattern 1.5` and `Draw Labels Chart Pattern 1.5` with coloured plot or chart areas (25% grey, solid, 75% grey, none) and labels black, of either area colour, white-out blue and white, drawn on MAME's Mac II at 256 colours under System 4.2 (`excel-test run --rom` with the Mac II's ROM) and captured (`Draw Colour` samples) | A label's line erases in a solid colour, not the area's pattern: of the area's two colours the one its pattern shows most, or the other where that is the text's, as `33.1c` and `33.1b` in 1.5 decide; black labels are not erased, and white ones with no area behind them erase black. The area's set pixels take the colour in bits 3–0 of byte 4 and its clear pixels bits 7–4, the other way round from what the spec had said; Excel's area drawer (`3a.01` in 1.5) sets the colours so. Display.md's last open question is settled (spec §16.4, [Display](Display.md), `ChartTextColours`) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

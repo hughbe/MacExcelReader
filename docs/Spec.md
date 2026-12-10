@@ -1910,8 +1910,8 @@ Area format byte 4, in Excel 1.5:
 
 | Bits | Meaning |
 |-----:|---------|
-| 7–4 | Foreground colour, of a pattern's set pixels (colour values below): white in a new format |
-| 3–0 | Background colour, of its clear pixels: black in a new format |
+| 7–4 | Background colour, of a pattern's clear pixels (colour values below): white in a new format |
+| 3–0 | Foreground colour, of its set pixels: black in a new format |
 
 Excel 1.5's colours, in area formats and font descriptors, are its eight colours in the order of the worksheet's
 (§7), from a table of QuickDraw colours in Excel's code:
@@ -1934,7 +1934,7 @@ Area format word at offset 6:
 | 15 | Set when a chart is loaded |
 | 14 | Automatic size (text boxes); also set on load |
 | 13 | Set when Excel makes a format; no release reads it |
-| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the foreground colour to white, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
+| 12 | Automatic area: Excel 1.5's Patterns dialog shows the area as Automatic, and Excel 1.5 draws it in automatic colours. Every release sets it in a new format, and 1.00 to 1.04 never change it. Excel 1.5 clears it, and sets the background colour to white, whenever it draws an area with no background pattern or with its two colours the same: the chart area of every main chart it draws, and the plot area of a pie |
 | 11–8 | Shadow: 4 for a drop shadow, which is the only value Excel 1.00 draws or lays out |
 | 7–0 | Not used, except the legend's, whose low byte holds its saved font size (§16.5) |
 
@@ -2043,13 +2043,13 @@ each area format and the series labels' background (§16.4), and a byte left ove
 | Offset | 1.00–1.04 | 1.5 | Field |
 |-------:|---|---|---|
 | 23 | `00` | `3F` | Overlay option word, low byte, left over from memory (above) |
-| 28 | `00` | `10` | Chart area format: foreground colour white |
+| 28 | `00` | `10` | Chart area format: background colour white |
 | 30 | `F0` | `E0` | Chart area flags: automatic area clear, as Excel 1.5 draws the new chart before it saves it |
-| 142 | `00` | `10` | Plot area format: foreground colour white |
-| 164 | `00` | `10` | Legend area format: foreground colour white |
+| 142 | `00` | `10` | Plot area format: background colour white |
+| 164 | `00` | `10` | Legend area format: background colour white |
 | 276 | `00` | `02` | Text object −2's font descriptor, byte 0: background white out |
-| 290 | `00` | `10` | Text object −2's area format: foreground colour white |
-| 336 | `00` | `10` | Text object −1's area format: foreground colour white |
+| 290 | `00` | `10` | Text object −2's area format: background colour white |
+| 336 | `00` | `10` | Text object −1's area format: background colour white |
 
 Excel 1.5 also stores the category count as a word at 4–5 (below).
 

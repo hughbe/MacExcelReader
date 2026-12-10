@@ -809,7 +809,23 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   always. Automatic counts as white out on a screen of fewer than four bits a pixel (`09.1a` in 1.5 decides that
   from the main screen's depth), and on the Mac Plus white out erases as Excel 1.00 does, over a grey plot area or
   chart area too (`Draw Labels Plot Pattern`, `Draw Labels Plot Pattern White Out`, `Draw Labels Chart Pattern`).
-  On a colour screen the erasing depends on colours (`33.1c` in 1.5, below).
+* **On a colour screen** (Excel 1.5, four bits a pixel or more) the erasing depends on colours (`33.1c` in 1.5,
+  `ChartTextColours`). The area behind the text is the first with a pattern of the text's own box, the plot area
+  (for a data label or free text whose box meets it) and the chart area. Of that area's two colours, the one its
+  pattern shows most of is the text's background colour, or the other one where that is the text's colour: the
+  foreground colour, of the set pixels, for solid, 75% grey and the two mostly black diagonals, and the background
+  colour, of the clear pixels, for the rest (`33.1b`, its mask `0x5006`). The text erases when it is white out,
+  when its colour is the most-shown one, or when it is the other colour and the pattern is neither solid nor white.
+  With no patterned area behind it the text erases when it is white out, in white, and text that is white erases
+  in black, the window's other colour. Each line erases as on the Mac Plus, but filled with the white pattern in
+  the background colour (`33.0a`), so in a solid colour, not the area's pattern. So over a plot area of 25% grey,
+  yellow on red, which shows mostly red: black labels are drawn over the pattern, red ones on a yellow rectangle,
+  yellow and white-out blue ones on red (`Draw Colour Plot Black 1.5`, `Draw Colour Plot Most 1.5`, `Draw Colour
+  Plot Other 1.5`, `Draw Colour Plot White Out 1.5`). Over a solid plot area, which shows its foreground colour, a
+  label of that colour erases in the background colour (`Draw Colour Plot Solid Most 1.5`); a green label over a
+  chart area of 75% grey, cyan on green, erases cyan (`Draw Colour Chart Other 1.5`); and white labels with no
+  area behind them come out white on black (`Draw Colour No Area White 1.5`). These are captured from MAME's Mac
+  II at 256 colours ([Testing](Testing.md#running-it-in-mame)).
 * **A line chart's series** (`53.03`) joins its points with segments that each start half a pen from one point and
   run for the distance to the next, its length truncated to pixels. A point is the category's middle (or its edge,
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
@@ -1163,11 +1179,4 @@ Column`).
 
 ## Open questions
 
-* How Excel 1.5 draws text on a colour screen, which the harness's Mac Plus does not have. By the code (`33.1c`,
-  `33.1b` in 1.5): text in a box with a pattern of its own erases nothing; otherwise the area behind it is the
-  plot area for a data label whose box meets the plot area's, else the chart area. Of that area's two colours the
-  one its pattern shows most of is the text's background colour, the other if that is the text's colour, and the
-  text erases with the area's pattern when its background is white out, when its colour is that most-shown
-  colour, or, for a pattern other than solid and white, when it is the other colour. With no patterned area
-  behind it, white-out text, and text the colour of the window's background, erases with white. How these
-  patterns and colours come out on screen is **(unknown)**: the Mac Plus captures erase white (above).
+None: every question so far is settled.

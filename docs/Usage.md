@@ -739,10 +739,12 @@ Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `Chart
 The chart area, plot area, legend and text boxes each have a `ChartAreaFormat` (`ChartArea`, `PlotArea`,
 `LegendArea`): its `Border`, `BackgroundPattern`, `HasShadow`, `AutomaticSize` and `Box`, and Excel 1.5's
 `AutomaticArea` (the Patterns dialog's Automatic), `ForegroundColor` and `BackgroundColor` (`ExcelColor`, the
-worksheet's eight colours). A line format's `Automatic` is the line's automatic setting and its `Color`
+worksheet's eight colours, of the pattern's set and clear pixels). A line format's `Automatic` is the line's automatic setting and its `Color`
 Excel 1.5's colour, and a point format has `AreaForegroundColor` and `AreaBackgroundColor`. Excel 1.5 also gives text a
 colour and background in its `ChartFontDescriptor`: `AutomaticColor` (black), `Color` and `Background`
-(`ChartTextBackground`: automatic, transparent or white out). `SeriesLabelTemplate` and `PointLabelTemplate` are copies of the
+(`ChartTextBackground`: automatic, transparent or white out). On a colour screen,
+`ChartTextColours.OnColourScreen(text, chart, meetsPlotArea)` gives the colour Excel 1.5 draws a text object in, the
+background colour each line erases with and whether it erases, from the areas behind it. `SeriesLabelTemplate` and `PointLabelTemplate` are copies of the
 two built-in text objects data labels are made from; set one back to change the chart. A series' `MultiplanLink` is
 Microsoft Chart's mark for a series linked to a Multiplan document, which Excel writes only for a source document
 opened from a SYLK or Multiplan file; `ChartSeries.Create` leaves it clear. Excel opens a Microsoft Chart file's
