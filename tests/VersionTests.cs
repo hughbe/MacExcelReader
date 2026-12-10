@@ -114,7 +114,7 @@ public class VersionTests
             => document.NumberFormats.Any(format => format.ToText() == "General;");
 
         var withIt = TestData.AllSamples().Where(path => File.ReadAllBytes(TestData.SampleFile(path))[0] == 0x53).Where(path => HasGeneralWithEmptyNegative(ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile(path))))).ToArray();
-        Assert.Equal(["Excel 1.5/SIMUL EQUATIONS", "Excel 1.5/SIMUL EQUATIONS Saved"], withIt);
+        Assert.Equal(["SIMUL EQUATIONS", "SIMUL EQUATIONS Saved"], withIt.Select(Path.GetFileName));
         Assert.Equal(ExcelFormatVersion.Version18, Load("SIMUL EQUATIONS").Version);
         Assert.Equal(ExcelFormatVersion.Version17, Load("SIMUL EQUATIONS Saved").Version);
         Assert.All(Load("SIMUL EQUATIONS").NumberFormats, format => Assert.False(format.RequiresVersion18));
