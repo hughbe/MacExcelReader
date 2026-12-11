@@ -2340,7 +2340,7 @@ record by its byte 6.
 | 1 | Line or border pattern |
 | 2 | Word: line weight and automatic line (below) |
 | 4 | Area pattern |
-| 5 | Excel 1.5's background colour of the area (§16.4) |
+| 5 | Excel 1.5's foreground colour of the area, of its pattern's set pixels (§16.4), and of the marker's |
 | 6 | Series number; in a chart with one series, the point (category) number, from 0 (the `Point Markers` sample's overrides are points 8 and 10) |
 | 7 | Marker (below) |
 | 8 | Word of flags (below) |
@@ -2367,7 +2367,7 @@ Point format word 8:
 | 10 | A data label on each data point, made from built-in text object −1 |
 | 9 | The labels show percentages (for a pie the label code totals the series); Pie format 6 sets it with bit 10 |
 | 8 | Not used |
-| 7–0 | Excel 1.5's foreground colour of the area (§16.4) |
+| 7–0 | Excel 1.5's background colour of the area, of its pattern's clear pixels (§16.4), and behind the marker |
 
 Excel clears a point-format record when it makes one, and Excel 1.00 to 1.04 never read or write bytes 0 and 5
 or bits 8–0 of word 8, so they are 0. Excel 1.5's Patterns dialog sets the three colours, which give way to its

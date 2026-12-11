@@ -116,3 +116,4 @@ Draw Labels Chart Pattern 1.5	B Chart saved	0
 Draw Labels Transparent 1.5	B Transparent saved	0
 Draw Labels Plot Pattern White Out 1.5	B Plot White Out saved	0
 Draw Labels Plot Pattern Transparent 1.5	C Plot Transparent saved	0
+Draw Markers Ten 1.5	Markers Ten saved	0

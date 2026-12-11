@@ -838,7 +838,11 @@ right of and below it: Excel clears a mask a pixel larger than the marker, then 
 pixel short of it. Each is a CopyBits of a bitmap 8 rows of 2 bytes, the second 0, bounded at (0, 8, 8, 16): the mask
 in srcBic, then the marker in srcOr. The star has no mask. Automatic markers and patterns go through the
 markers and patterns in turn, series by series (`3c.03`), the overlay's series first: the main chart's count on
-from the overlay's.
+from the overlay's. Automatic markers go through the first eight markers, leaving out the dash. Excel 1.5 goes
+through all nine, the dash ninth: its screen's device record counts 9 markers and 15 line patterns (`g29ae`,
+`g29aa`, read by `3c.03` in 1.5), so a tenth series has the filled diamond again (`Draw Markers Ten 1.5`). Its dash
+is two rows of four pixels right of the point, the mask the same, and it masks the star with a square of 7 pixels
+(`Draw Colour Markers 1.5`).
 
 **Columns and bars** (`39.03`, `39.04`, `39.00`): each category's share of the plot area holds its series' columns.
 A column is 100 units wide, the next series' starts a column and the overlap further on, and half the gap between
@@ -1015,6 +1019,49 @@ runs down (`Draw Labels Font Chicago 12 1.5`, `Geneva 24`, `Monaco 24`, `Draw La
 `PROFIT CHART`'s labels are `BREAKEVEN`'s `0.0%` (`ChartDocument.NumberFormatSource`). With these, every chart
 sample Excel 1.03 and 1.5 saved lays out as they saved it, and all 105 of the 1.00 `Draw` charts opened, saved and
 captured in Excel 1.5 (`tests/Data/Screens/charts-1.5.txt`) match pixel for pixel.
+
+**Excel 1.5 in colour.** On a colour screen Excel 1.5 sets QuickDraw's foreground and background colours before each
+part it draws (ForeColor and BackColor, `11.16` and `11.17` in 1.5, which do nothing on a black-and-white screen),
+so a pattern's or marker's set pixels take the foreground colour and its clear pixels the background colour; it
+draws the same shapes as on the Mac Plus (`ChartRenderer.RenderColour`).
+
+* An area (the chart area, plot area or a text's box; `3a.00`, `3a.01`, `31.07` in 1.5) takes the colours of its
+  format (spec §16.4); with no pattern, or its two colours the same, the background is white. Its border, the axes,
+  gridlines, drop lines and hi-lo lines take their line's colour (`38.00` in 1.5; `Draw Colour Gridlines 1.5`: red
+  gridlines, a blue value axis and a green category axis).
+* A series' columns, bars, areas and slices, and their legend keys (`3c.04` in 1.5), take the point format's colours
+  (spec §16.8), the background white where the two are the same; its frame or line takes its line's colour, black
+  while the line is automatic.
+* An automatic series takes Excel's colours in turn after white (`3c.03`, `3c.08` in 1.5). Series *n*, counting the
+  overlay's first from 0 (or a pie's slices, when it varies by category), takes colour (*n* + 1) mod 7 of black,
+  white, red, green, blue, yellow, magenta and cyan, one on if that is at or after the colour it avoids: red, green,
+  blue, yellow, magenta, cyan, black and round again. An area avoids the drop lines' colour for the first eight
+  series of a chart with drop lines, else the plot area's foreground colour when the plot area has the series'
+  pattern, else the chart area's on the same test, else white; its background is white, or black behind a white
+  series. Its pattern lasts for a round of seven series and skips white (`3c.09` in 1.5): the first seven series
+  are solid, the next seven 75% grey, and so on, where on the Mac Plus each series takes the next pattern (`Draw
+  Colour Series Nine 1.5`). Over a solid yellow plot area the first series is white and the second red (`Draw
+  Colour Plot Most 1.5`); slices go red, green, blue round the pie (`Draw Colour Pie 1.5`).
+* An automatic marker is the same for a round of seven series, the next marker for the next round (`3c.03` in 1.5).
+  A line chart's is in the series' colour avoiding white, on white, and the line stays black (`Draw Colour Legend
+  Lines 1.5`: red, green and blue diamonds on black lines); a scatter chart's takes the series' area colours (`Draw
+  Colour Scatter 1.5`, `Draw Colour Scatter Nine 1.5`); other markers take their point format's.
+* A line chart of more than one series whose lines are automatic and which has no markers tells the series apart by
+  their lines instead (`3c.03` in 1.5): each takes Excel's colours in turn, avoiding as an area does, and the lines
+  of each round of seven the next of the 15 patterns, 75% grey for the second (`Draw Colour Lines No Markers 1.5`).
+* A marker whose two colours are the same clears its mask in white, as an area's background is white then (`Draw
+  Colour Markers 1.5`, markers 1 to 9 set in each series' format).
+* Excel 1.5 draws a line chart's lines clipped to the plot area widened by 4 pixels, as its markers are (`5a.00` in
+  1.5), not to the plot area as 1.00 does. So a line's first point on the value axis puts a pixel of the line's
+  colour over the axis, which on a black-and-white screen is black on black.
+* Text takes its colour, and erases in its background colour, as above (`33.1c` in 1.5, `ChartTextColours`); an
+  axis's tick labels, which have no box, have the chart area behind them.
+
+The Mac II at 256 colours shows the eight colours as black `000000`, white `FFFFFF`, red `DD0000`, green `008800`,
+blue `0000DD`, yellow `FFFF00`, magenta `FF0099` and cyan `0099FF`: the entries of its standard colour table the
+Color Manager picks for the QuickDraw colours (`ColourBitmap.ScreenRgb`). All 18 `Draw Colour` windows
+(`tests/Data/Screens/charts-colour.txt`) match `ChartRenderer.RenderColour` pixel for pixel, drawn with System 3.2's
+fonts or System 4.2's.
 
 ## Printing to a TTY printer
 

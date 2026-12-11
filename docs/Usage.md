@@ -219,6 +219,12 @@ var chart = ChartDocument.Load("Sales Chart");
 File.WriteAllBytes("Sales Chart.png", ChartRenderer.Render(chart, fonts, title: "Sales Chart").ToPng());
 // As Excel 1.03 draws it under System 3.2: an automatic title in Geneva 10, and a zoom box.
 var as103 = ChartRenderer.Render(chart, fonts103, title: "Sales Chart", version: ExcelVersion.Excel103);
+// As Excel 1.5 draws it on a Mac II at 256 colours: areas, series, markers, lines and text in their colours, and
+// automatic series in Excel's colours in turn. Each pixel is one of the eight ExcelColor values.
+ColourBitmap coloured = ChartRenderer.RenderColour(chart, fonts, title: "Sales Chart");
+ExcelColor corner = coloured[10, 30];
+int rgb = ColourBitmap.ScreenRgb(ExcelColor.Red);                    // 0xDD0000, as the Mac II shows red
+File.WriteAllBytes("Sales Chart colour.png", coloured.ToPng());      // an indexed PNG of those eight colours
 // A series format of 19 or more is a user format of the sheet the series come from, and format 63
 // (ChartSeries.MixedFormats) each point's own cell's: give that sheet to format labels as Excel does while it is open.
 chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");

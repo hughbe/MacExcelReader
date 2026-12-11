@@ -22,12 +22,35 @@ public static class ChartRenderer
     /// <param name="version">The release that draws it: from 1.03 on, a chart titled automatically is titled in
     /// Geneva 10 rather than 1.00's Geneva 9, and the window has a zoom box (docs/Display.md).</param>
     public static MonoBitmap Render(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, ExcelVersion version = ExcelVersion.Excel100)
+        => Draw(document, fonts, frame, title, version, colour: false);
+
+    /// <summary>
+    /// Draws a chart's window as Excel 1.5 shows it on a colour screen of 256 colours (docs/Display.md, "Excel 1.5 in
+    /// colour"): areas and columns in their colours, automatic series in Excel's colours in turn, and text in its colour
+    /// on the background <see cref="ChartTextColours"/> gives it.
+    /// </summary>
+    /// <param name="document">The chart.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="frame">Whether to draw the window's frame and title bar.</param>
+    /// <param name="title">The window's title.</param>
+    public static ColourBitmap RenderColour(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null)
+    {
+        var bitmap = Draw(document, fonts, frame, title, ExcelVersion.Excel150, colour: true);
+        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!);
+    }
+
+    private static MonoBitmap Draw(ChartDocument document, MacFontSet fonts, bool frame, string? title, ExcelVersion version, bool colour)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
         var (width, height) = WindowSize(document);
         int x0 = frame ? 1 : 0, y0 = frame ? 19 : 0;
         var bitmap = new MonoBitmap(width + (frame ? 3 : 0), height + (frame ? 21 : 0));
+        if (colour)
+        {
+            bitmap.KeepColours();
+        }
+
         var canvas = new Canvas(bitmap, x0, y0, document, width, height);
         // The main chart, then the overlay over it.
         new ChartPainter(document, document.MainChart, fonts, canvas, version, ChartDevice.Screen).Paint();
@@ -180,6 +203,22 @@ public static class ChartRenderer
         }
 
         public MonoBitmap Bitmap => _bitmap;
+
+        /// <summary>Whether the canvas is a colour screen's, where drawing takes the port's colours.</summary>
+        public bool Colour => _bitmap.Colours is not null;
+
+        /// <summary>
+        /// Sets the port's foreground and background colours (ForeColor and BackColor, 11.16 and 11.17 in 1.5), which
+        /// set and cleared pixels take from here on; a black-and-white canvas ignores them.
+        /// </summary>
+        public void SetColours(ExcelColor fore, ExcelColor back)
+        {
+            _bitmap.ForeColour = fore;
+            _bitmap.BackColour = back;
+        }
+
+        /// <summary>Sets the port's colours back to black on white, as Excel 1.5 starts a chart (30.06).</summary>
+        public void ResetColours() => SetColours(ExcelColor.Black, ExcelColor.White);
 
         public int OriginX => _x;
 
@@ -842,10 +881,12 @@ public static class ChartRenderer
                     && !text.IsAutomaticText && text.Text is { Length: > 0 } content)
                 {
                     DrawArea(text.Area, text.Area.Box);
+                    bool erase = UseTextColours(text, text.Area.Box) ?? (text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White) && !IsTransparent(text));
                     DrawTextBox(content, text.Area.Box, _engine.TextFont(text), text.HorizontalAlignment, text.IsVertical,
                         text.Kind == ChartTextKind.FreeText ? text.VerticalAlignment : ChartVerticalAlignment.Top,
                         text.Area.Border.Pattern != ChartPattern.None ? PenSize(text.Area.Border.Weight).Width : 0,
-                        text.Area.BackgroundPattern is not (ChartPattern.Solid or ChartPattern.White) && !IsTransparent(text), WrapRoom(text));
+                        erase, WrapRoom(text));
+                    canvas.ResetColours();
                 }
 
                 titled |= text.Kind == ChartTextKind.ChartTitle;
@@ -915,12 +956,18 @@ public static class ChartRenderer
                 canvas.Pattern(left + offset, top + offset, right + offset, bottom + offset, Patterns[0]);
             }
 
+            // In colour the area's pattern takes its foreground colour for set pixels and its background colour for
+            // clear ones, the background white where the two are the same or there is no pattern (31.07, 3a.00, 3a.01).
+            var fore = format.ForegroundColor;
+            canvas.SetColours(fore, format.BackgroundPattern == ChartPattern.None || format.BackgroundColor == fore ? ExcelColor.White : format.BackgroundColor);
             if (shadow || format.BackgroundPattern != ChartPattern.None)
             {
                 var background = format.BackgroundPattern == ChartPattern.None ? ChartPattern.White : format.BackgroundPattern;
                 canvas.Pattern(left, top, right, bottom, Patterns[(int)background - 1]);
             }
 
+            // The border's pen takes its line's colour (38.00).
+            canvas.SetColours(format.Border.Color, ExcelColor.White);
             if (format.Border.Pattern != ChartPattern.None)
             {
                 // FrameRect with the border's pen (38.00): bands as wide and high as the pen, inside the box.
@@ -938,6 +985,8 @@ public static class ChartRenderer
                     canvas.Line(right - 1 - i, top, right - 1 - i, bottom - 1, pen);
                 }
             }
+
+            canvas.ResetColours();
         }
 
         // A box as a pixel rectangle (38.04): its lower left corner mapped, and its size and 19 twips more mapped as
@@ -1239,8 +1288,10 @@ public static class ChartRenderer
             var clip = AreaRectangle(box);
             canvas.Clip(clip);
             int inner = device.DotsAcross(boxWidth) - 2;
-            TextLine(style, left + 1 + (inner + 1 - trimmed - style.ItalicExtra) / 2, top + 1 + font.Ascent, label, clipRight: clip.Right);
+            bool erase = UseAxisColours(axis == ChartAxisKind.Value ? chart.ValueAxis : chart.CategoryAxis);
+            TextLine(style, left + 1 + (inner + 1 - trimmed - style.ItalicExtra) / 2, top + 1 + font.Ascent, label, erase, clip.Right);
             canvas.Clip(null);
+            canvas.ResetColours();
         }
 
         // A label along an axis across: its box (the text and a pixel's margin) centred on its place, the text a pixel
@@ -1268,14 +1319,16 @@ public static class ChartRenderer
             var clip = AreaRectangle(box);
             canvas.Clip(clip);
             int inner = device.DotsAcross(boxWidth) - 2;
+            bool erase = UseAxisColours(axis);
             for (int i = 0; i < count; i++)
             {
                 var line = label[lines[i]].TrimEnd(' ');
                 int lineWidth = ChartLayoutEngine.MeasureLine(line, style) + style.ItalicExtra;
-                TextLine(style, boxLeft + 1 + (inner - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, clipRight: clip.Right);
+                TextLine(style, boxLeft + 1 + (inner - lineWidth + 1) / 2, top + 1 + font.Ascent + i * lineHeight, line, erase, clip.Right);
             }
 
             canvas.Clip(null);
+            canvas.ResetColours();
         }
 
         // The middle of a category along the category axis: centred in its share when the value axis crosses between
@@ -1323,12 +1376,135 @@ public static class ChartRenderer
             => version < ExcelVersion.Excel150 && owner.Type is ChartType.ColumnOrBar or ChartType.Area && owner.DropLines.Pattern != ChartPattern.None
                 ? (owner.DropLines.Pattern == (ChartPattern)3 ? 4 : 2) : 0;
 
-        // An automatic area takes the patterns in turn, series by series (3c.03).
+        // An automatic area takes the patterns in turn, series by series (3c.03, 3c.09). On a colour screen a pattern
+        // lasts for as many series as there are colours less one, 7, and skips white: series 1 to 7 are solid.
         private ChartPattern AreaPattern(int series)
         {
             var format = SeriesFormat(series);
-            return format.AutomaticArea ? (ChartPattern)((PatternStart(chart) + AutomaticIndex(chart, series)) % 15 + 1) : format.AreaPattern;
+            if (!format.AutomaticArea)
+            {
+                return format.AreaPattern;
+            }
+
+            int index = AutomaticIndex(chart, series);
+            return canvas.Colour ? AutomaticPattern(index) : (ChartPattern)((PatternStart(chart) + index) % PatternCount + 1);
         }
+
+        // Excel 1.5's colours, and its patterns, which automatic formats go through.
+        private const int ExcelColours = 8;
+
+        private const int AutomaticColours = ExcelColours - 1;
+
+        private const int PatternCount = 15;
+
+        // A series' area colours on a colour screen, for its pattern's set and clear pixels (3c.04): its own, or for an
+        // automatic area Excel's colours in turn after white, skipping the colour of the drop lines (for the first eight
+        // series) or of a plot or chart area with the same pattern, else white itself (3c.03, 3c.08). The clear pixels
+        // are white, or black behind a white series. Two colours the same leave the clear pixels white.
+        private (ExcelColor Fore, ExcelColor Back) AreaColours(int series) => AreaColours(chart, series, SeriesFormat(series));
+
+        private (ExcelColor Fore, ExcelColor Back) AreaColours(Chart owner, int series, ChartPointFormat format)
+        {
+            if (!canvas.Colour)
+            {
+                return (ExcelColor.Black, ExcelColor.White);
+            }
+
+            if (!format.AutomaticArea)
+            {
+                var fore = format.AreaForegroundColor;
+                return (fore, format.AreaBackgroundColor == fore ? ExcelColor.White : format.AreaBackgroundColor);
+            }
+
+            int index = AutomaticIndex(owner, series);
+            var skip = index <= ExcelColours && owner.DropLines.Pattern != ChartPattern.None ? owner.DropLines.Color : AvoidedColour(owner, index);
+            var colour = AutomaticColour(index, skip);
+            return (colour, colour == ExcelColor.White ? ExcelColor.Black : ExcelColor.White);
+        }
+
+        // The colour an automatic series avoids (3c.08 in 1.5): the plot area's foreground colour when the plot area has
+        // the series' automatic pattern, else the chart area's on the same test, else white.
+        private static ExcelColor AvoidedColour(Chart owner, int index)
+        {
+            var pattern = AutomaticPattern(index);
+            return owner.PlotArea.BackgroundPattern == pattern ? owner.PlotArea.ForegroundColor
+                : owner.ChartArea.BackgroundPattern == pattern ? owner.ChartArea.ForegroundColor
+                : ExcelColor.White;
+        }
+
+        // A series' line, its pattern and colour (3c.03 in 1.5). On a colour screen a line chart of more than one series
+        // whose lines are automatic and which has no markers tells its series apart by their lines: each takes Excel's
+        // colours in turn, avoiding as an area does, and for each round of seven the next line pattern. Otherwise the
+        // line is its own, black while automatic.
+        private (ChartPattern Pattern, ExcelColor Colour) SeriesLine(Chart owner, int series, ChartPointFormat format)
+        {
+            if (canvas.Colour && owner.Type == ChartType.Line && format.AutomaticLine && !format.AutomaticMarker && format.Marker == ChartMarker.None
+                && document.GetSeries(owner).Count > 1)
+            {
+                int index = AutomaticIndex(owner, series);
+                return ((ChartPattern)(index / AutomaticColours % PatternCount + 1), AutomaticColour(index, AvoidedColour(owner, index)));
+            }
+
+            return (format.Line.Pattern, LineColour(format));
+        }
+
+        // The automatic colour of the series counted index (3c.08 in 1.5): Excel's colours in turn after white, the
+        // colour it avoids left out.
+        private static ExcelColor AutomaticColour(int index, ExcelColor skip)
+        {
+            int colour = (index + 1) % AutomaticColours;
+            return (ExcelColor)(colour >= (int)skip ? colour + 1 : colour);
+        }
+
+        // The automatic pattern on a colour screen (3c.09 in 1.5): each lasts for a round of colours, and white is left
+        // out.
+        private static ChartPattern AutomaticPattern(int index)
+        {
+            int pattern = index / AutomaticColours % (PatternCount - 1) + 1;
+            return (ChartPattern)(pattern >= (int)ChartPattern.White ? pattern + 1 : pattern);
+        }
+
+        // An automatic marker (3c.03): the markers in turn, series by series, the first eight in Excel 1.00 to 1.04 and
+        // all nine, the dash too, in Excel 1.5 (whose screen record counts them, g29ae); on a colour screen each lasts
+        // for a round of colours.
+        private ChartMarker AutomaticMarker(Chart owner, int series)
+        {
+            int index = AutomaticIndex(owner, series);
+            int markers = version >= ExcelVersion.Excel150 ? MarkerCount15 : MarkerCount;
+            return (ChartMarker)((canvas.Colour ? index / AutomaticColours : index) % markers + 1);
+        }
+
+        private const int MarkerCount = 8;
+
+        private const int MarkerCount15 = 9;
+
+        // A marker's colours on a colour screen, of its set pixels and of its mask's (3c.03 in 1.5): a line chart's
+        // automatic marker takes Excel's colours in turn after white, on white, a scatter chart's its series' area
+        // colours, and any other its point format's.
+        private (ExcelColor Fore, ExcelColor Back) MarkerColours(Chart owner, int series, ChartPointFormat format)
+        {
+            if (!canvas.Colour)
+            {
+                return (ExcelColor.Black, ExcelColor.White);
+            }
+
+            if (owner.Type == ChartType.Scatter)
+            {
+                return AreaColours(owner, series, format);
+            }
+
+            if (format.AutomaticMarker)
+            {
+                return (AutomaticColour(AutomaticIndex(owner, series), ExcelColor.White), ExcelColor.White);
+            }
+
+            // Two colours the same leave the mask white, as for an area (`Draw Colour Markers 1.5`).
+            var fore = format.AreaForegroundColor;
+            return (fore, format.AreaBackgroundColor == fore ? ExcelColor.White : format.AreaBackgroundColor);
+        }
+
+        // A series' line colour: black while the line is automatic (3c.03 in 1.5), else its own.
+        private static ExcelColor LineColour(ChartPointFormat format) => format.AutomaticLine ? ExcelColor.Black : format.Line.Color;
 
         // Column charts (39.03, 39.04, 39.00): each category's share of the plot area holds its series' columns, a
         // column 100 units wide, the next series' a column and the overlap further on, and half the gap between
@@ -1422,13 +1598,18 @@ public static class ChartRenderer
 
                     if (pattern != ChartPattern.None)
                     {
+                        var (fore, back) = AreaColours(s);
+                        canvas.SetColours(fore, back);
                         canvas.Pattern(x1, y1, x2, y2, Patterns[(int)pattern - 1]);
                     }
 
                     if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
                     {
+                        canvas.SetColours(format.Line.Color, ExcelColor.White);
                         canvas.Frame(x1, y1, x2, y2);
                     }
+
+                    canvas.ResetColours();
                 }
             }
 
@@ -1502,6 +1683,20 @@ public static class ChartRenderer
 
         private void ClipToSeries() => canvas.Clip(SeriesClip());
 
+        // Excel 1.5 draws a line chart's lines clipped as its markers are, to the plot area widened by 4 pixels (5a.00 in
+        // 1.5), where 1.00 clips them to the series' clip.
+        private void ClipToLines()
+        {
+            if (version >= ExcelVersion.Excel150 && chart.Type == ChartType.Line)
+            {
+                ClipToWidenedPlotArea();
+            }
+            else
+            {
+                ClipToSeries();
+            }
+        }
+
         // An area's base at a category (55.02): the tops of the series below it when stacked; otherwise the category
         // axis's line, moved half a pen (10 twips) toward the area's top, so the area leaves the axis's line showing.
         private int AreaBase(int series, int top, int? below)
@@ -1569,9 +1764,12 @@ public static class ChartRenderer
                 }
 
                 var pattern = AreaPattern(s);
+                var (fore, back) = AreaColours(s);
+                canvas.SetColours(fore, back);
                 canvas.FillPolygon(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points), pattern == ChartPattern.None ? null : Patterns[(int)pattern - 1]);
 
                 var format = SeriesFormat(s);
+                canvas.SetColours(LineColour(format), ExcelColor.White);
                 if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
                 {
                     // The border (55.01) runs along the tops, clipped short of the last point; down the right side a
@@ -1590,6 +1788,8 @@ public static class ChartRenderer
                     canvas.Line(points[0].X, points[0].Y, points[^1].X, points[^1].Y - 1);
                     ClipToSeries();
                 }
+
+                canvas.ResetColours();
 
                 if (chart.DefaultSeriesFormat.SeriesLabel && count > 0)
                 {
@@ -1726,8 +1926,9 @@ public static class ChartRenderer
 
                 start += chart.FirstSliceAngle;
                 var format = SeriesFormat(i);
-                // An automatic slice is filled only when the chart varies by category (3c.03).
-                var pattern = !format.AutomaticArea ? format.AreaPattern : chart.VaryByCategory ? (ChartPattern)(i % 15 + 1) : ChartPattern.None;
+                // An automatic slice is filled only when the chart varies by category (3c.03), counting the slices.
+                var pattern = !format.AutomaticArea ? format.AreaPattern : !chart.VaryByCategory ? ChartPattern.None
+                    : canvas.Colour ? AutomaticPattern(i) : (ChartPattern)(i % PatternCount + 1);
                 // A slice pulled out moves along its middle by its share of the radius (56.0d).
                 int dx = 0, dy = 0;
                 if (format.Explosion != 0)
@@ -1740,13 +1941,18 @@ public static class ChartRenderer
 
                 if (pattern != ChartPattern.None)
                 {
+                    var (fore, back) = AreaColours(chart, i, format);
+                    canvas.SetColours(fore, back);
                     canvas.Arc(x1 + dx, y1 + dy, x2 + dx, y2 + dy, start, arc, hollow: false, Patterns[(int)pattern - 1]);
                 }
 
                 if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
                 {
+                    canvas.SetColours(LineColour(format), ExcelColor.White);
                     DrawSlice(x1 + dx, y1 + dy, x2 + dx, y2 + dy, start, arc);
                 }
+
+                canvas.ResetColours();
             }
 
             DrawPieLabels(diameter, angles);
@@ -1832,7 +2038,41 @@ public static class ChartRenderer
             int bottom = vertical switch { 0 => y, 1 => y - (boxHeight >> 1), _ => y - boxHeight };
             var box = new ChartBox((short)bottom, (short)left, (short)boxHeight, (short)boxWidth);
             var (boxLeft, boxTop) = TextPoint(left, bottom + boxHeight);
-            DrawTextBox(text, box, style, template.HorizontalAlignment, erase: !IsTransparent(template), wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
+            bool erase = UseTextColours(template, box) ?? !IsTransparent(template);
+            DrawTextBox(text, box, style, template.HorizontalAlignment, erase: erase, wrapRoom: device.DotsAcross(chart.ChartArea.Box.Width / 5));
+            canvas.ResetColours();
+        }
+
+        // On a colour screen, sets the port to the colours of an axis's tick labels, which have the chart area behind them,
+        // and returns whether they erase; in black and white they always do.
+        private bool UseAxisColours(ChartAxis axis)
+        {
+            if (!canvas.Colour)
+            {
+                return true;
+            }
+
+            var colours = ChartTextColours.OnColourScreen(axis.Font, chart);
+            canvas.SetColours(colours.Text, colours.Background);
+            return colours.Erases;
+        }
+
+        // On a colour screen, sets the port to a text object's colours (33.1c, 33.1d in 1.5) and returns whether its lines
+        // erase, in the background colour; in black and white returns null. A data label or free text in a box that meets
+        // the plot area's has the plot area behind it.
+        private bool? UseTextColours(ChartText text, ChartBox box)
+        {
+            if (!canvas.Colour)
+            {
+                return null;
+            }
+
+            var (left, top, right, bottom) = AreaRectangle(box);
+            var plot = AreaRectangle(chart.PlotArea.Box);
+            bool meets = Math.Max(left, plot.Left) < Math.Min(right, plot.Right) && Math.Max(top, plot.Top) < Math.Min(bottom, plot.Bottom);
+            var colours = ChartTextColours.OnColourScreen(text, chart, meets);
+            canvas.SetColours(colours.Text, colours.Background);
+            return colours.Erases;
         }
 
         // Excel 1.5 draws text of a transparent background without erasing behind it (33.1d in 1.5); 1.00 to 1.04
@@ -1952,25 +2192,38 @@ public static class ChartRenderer
                     int y = baseline - ascent + ascent / 2;
                     if (owner.Type == ChartType.Line && (format.AutomaticLine || format.Line.Pattern != ChartPattern.None))
                     {
+                        canvas.SetColours(SeriesLine(owner, series, format).Colour, ExcelColor.White);
                         canvas.Line(left, y, left + width, y);
                     }
 
-                    var marker = format.AutomaticMarker ? (ChartMarker)(AutomaticIndex(owner, series) % 8 + 1) : format.Marker;
+                    var marker = format.AutomaticMarker ? AutomaticMarker(owner, series) : format.Marker;
+                    var (fore, back) = MarkerColours(owner, series, format);
+                    canvas.SetColours(fore, back);
                     DrawMarker(left + width / 2, y, marker);
+                    canvas.ResetColours();
                     break;
                 }
 
                 default:
                 {
+                    // A key by category counts the points, of a chart that varies by category.
+                    int counted = owner.Type == ChartType.Pie || categories ? (owner.VaryByCategory ? entry : 0) : series;
                     var pattern = owner.Type == ChartType.Pie || categories
-                        ? (!format.AutomaticArea ? format.AreaPattern : owner.VaryByCategory || owner.Type != ChartType.Pie ? (ChartPattern)((owner.VaryByCategory ? entry : 0) % 15 + 1) : ChartPattern.None)
-                        : (format.AutomaticArea ? (ChartPattern)((PatternStart(owner) + AutomaticIndex(owner, series)) % 15 + 1) : format.AreaPattern);
+                        ? (!format.AutomaticArea ? format.AreaPattern : !owner.VaryByCategory && owner.Type == ChartType.Pie ? ChartPattern.None
+                            : canvas.Colour ? AutomaticPattern(counted) : (ChartPattern)(counted % PatternCount + 1))
+                        : !format.AutomaticArea ? format.AreaPattern
+                        : canvas.Colour ? AutomaticPattern(AutomaticIndex(owner, series))
+                        : (ChartPattern)((PatternStart(owner) + AutomaticIndex(owner, series)) % PatternCount + 1);
                     if (pattern != ChartPattern.None)
                     {
+                        var (fore, back) = AreaColours(owner, counted, format);
+                        canvas.SetColours(fore, back);
                         canvas.Pattern(left, baseline - ascent, left + width, baseline, Patterns[(int)pattern - 1]);
                     }
 
+                    canvas.SetColours(LineColour(format), ExcelColor.White);
                     canvas.Frame(left, baseline - ascent, left + width, baseline);
+                    canvas.ResetColours();
                     break;
                 }
             }
@@ -1987,7 +2240,7 @@ public static class ChartRenderer
 
             // 53.00: each series' lines, with a drop line from each point as it goes; then the hi-lo lines (53.01);
             // then every series' markers (53.03).
-            ClipToSeries();
+            ClipToLines();
             int categories = Math.Max(1, _engine.CategoryCount());
             var all = document.GetSeries(chart);
             bool single = all.Count == 1;
@@ -2004,7 +2257,8 @@ public static class ChartRenderer
                     // The segment to a point takes that point's format (its own, with one series); a scatter chart
                     // draws lines only where the line is not automatic.
                     var format = SeriesFormat(single ? i : s);
-                    bool drawn = format.Line.Pattern != ChartPattern.None && (!scatter || !format.AutomaticLine);
+                    var (linePattern, lineColour) = SeriesLine(chart, s, format);
+                    bool drawn = linePattern != ChartPattern.None && (!scatter || !format.AutomaticLine);
                     if (previous is { } p)
                     {
                         // Each segment starts half a pen from its point and runs for its length in pixels (32.07). A
@@ -2022,7 +2276,9 @@ public static class ChartRenderer
                         int dx = canvas.Across(twips.X - p.X), dy = -canvas.Down(twips.Y - p.Y);
                         if (drawn)
                         {
-                            canvas.Line(start.X, start.Y, start.X + dx, start.Y + dy, Patterns[(int)format.Line.Pattern - 1]);
+                            canvas.SetColours(lineColour, ExcelColor.White);
+                            canvas.Line(start.X, start.Y, start.X + dx, start.Y + dy, Patterns[(int)linePattern - 1]);
+                            canvas.ResetColours();
                         }
                         else
                         {
@@ -2058,10 +2314,13 @@ public static class ChartRenderer
                 {
                     // A scatter chart's points stand at their X values; a line chart's at their categories.
                     var pointFormat = single ? SeriesFormat(i) : format;
-                    var marker = pointFormat.AutomaticMarker ? (ChartMarker)(AutomaticIndex(chart, s) % 8 + 1) : pointFormat.Marker;
+                    var marker = pointFormat.AutomaticMarker ? AutomaticMarker(chart, s) : pointFormat.Marker;
                     int x = scatter ? XAt(i < series.CategoryValues.Count ? series.CategoryValues[i].ToDouble() : i + 1) : CategoryAt(i, categories);
                     var (px, py) = TextPoint(x, LineValueAt(all, s, i, scatter));
+                    var (fore, back) = MarkerColours(chart, s, pointFormat);
+                    canvas.SetColours(fore, back);
                     DrawMarker(px, py, marker);
+                    canvas.ResetColours();
                 }
 
                 // Point labels (53.04) start 5 pixels right of their point, centred on it up and down.
@@ -2119,11 +2378,11 @@ public static class ChartRenderer
             var (left, top, right, bottom) = PlotRectangle();
             var (areaLeft, _, areaRight, _) = AreaRectangle(chart.ChartArea.Box);
             canvas.Clip((Math.Max(left - 4, areaLeft), top, Math.Min(right + 4, areaRight), bottom));
-            SetPen(line.Weight);
+            SetPen(line);
             var (px, py) = LinePoint(x, y);
             canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);
             ResetPen();
-            ClipToSeries();
+            ClipToLines();
         }
 
         // Hi-lo lines (53.01): at each category, from half a pen off the lowest point up to the highest.
@@ -2135,7 +2394,7 @@ public static class ChartRenderer
                 return;
             }
 
-            SetPen(line.Weight);
+            SetPen(line);
             for (int i = 0; i < categories; i++)
             {
                 int low = int.MaxValue, high = int.MinValue;
@@ -2170,9 +2429,10 @@ public static class ChartRenderer
             return plot.Left + (int)(plot.Width * (scale.ValuesInReverseOrder ? 1 - f : f));
         }
 
-        // Excel's marker bitmaps, eight rows of eight pixels each for the markers 1 to 8 (in its resources at 0x6428
-        // and 0x64b8 of 1.00): the mask is cleared, then the image drawn (53.08's CopyBits, srcBic then srcOr). The
-        // masks reach a pixel beyond the images, so lines stop short of the marker. The star has no mask.
+        // Excel's marker bitmaps, eight rows of eight pixels each for the markers 1 to 9 (in its resources at 0x6428
+        // and 0x64b8 of 1.00, 0x76c7 and 0x7767 of 1.5): the mask is cleared, then the image drawn (53.08's CopyBits,
+        // srcBic then srcOr). The masks reach a pixel beyond the images, so lines stop short of the marker. In 1.00 the
+        // star has no mask and there is no ninth marker; Excel 1.5 masks the star with a square of 7 and adds the dash.
         private static ReadOnlySpan<byte> MarkerMasks =>
         [
             0x18, 0x3C, 0x7E, 0xFF, 0xFF, 0x7E, 0x3C, 0x18,
@@ -2195,18 +2455,27 @@ public static class ChartRenderer
             0x00, 0x18, 0x18, 0x24, 0x24, 0x42, 0x7E, 0x00,
             0x00, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x00,
             0x00, 0x54, 0x38, 0x10, 0x38, 0x54, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x0F, 0x0F, 0x00, 0x00, 0x00,
         ];
+
+        // Excel 1.5's star mask and its dash's.
+        private static ReadOnlySpan<byte> StarMask15 => [0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0x00];
+
+        private static ReadOnlySpan<byte> DashMask15 => [0x00, 0x00, 0x00, 0x0F, 0x0F, 0x00, 0x00, 0x00];
 
         // A marker in the 8-pixel square from 4 left of and above the pen to 3 right of and below it.
         private void DrawMarker(int x, int y, ChartMarker marker)
         {
             int index = (int)marker - 1;
-            if ((uint)index >= 8)
+            bool excel15 = version >= ExcelVersion.Excel150;
+            if ((uint)index >= (uint)(excel15 ? MarkerCount15 : MarkerCount))
             {
                 return;
             }
 
-            canvas.CopyMarker(x - 4, y - 4, MarkerMasks.Slice(index * 8, 8), MarkerImages.Slice(index * 8, 8));
+            var mask = !excel15 ? MarkerMasks.Slice(index * 8, 8)
+                : marker switch { ChartMarker.Asterisk => StarMask15, ChartMarker.Dash => DashMask15, _ => MarkerMasks.Slice(index * 8, 8) };
+            canvas.CopyMarker(x - 4, y - 4, mask, MarkerImages.Slice(index * 8, 8));
         }
 
         // A chart point (twips) as a pixel, for a line of a one-pixel pen centred on it: the pen hangs half a pixel
@@ -2224,7 +2493,18 @@ public static class ChartRenderer
             canvas.PenSize = PenSize(weight);
         }
 
-        private void ResetPen() => SetPen(ChartLineWeight.Hairline);
+        // A line's pen, in its colour on a colour screen (38.00).
+        private void SetPen(ChartLineFormat line)
+        {
+            SetPen(line.Weight);
+            canvas.SetColours(line.Color, ExcelColor.White);
+        }
+
+        private void ResetPen()
+        {
+            SetPen(ChartLineWeight.Hairline);
+            canvas.ResetColours();
+        }
 
         // 38.00 for a line with no pattern: weight −1, a pen of no size, the pen's pattern left as it was.
         private void SetNoPen()
@@ -2252,7 +2532,7 @@ public static class ChartRenderer
             {
                 if (valueAxis.MinorGridlines.Pattern != ChartPattern.None)
                 {
-                    SetPen(valueAxis.MinorGridlines.Weight);
+                    SetPen(valueAxis.MinorGridlines);
                     var pen = Patterns[(int)valueAxis.MinorGridlines.Pattern - 1];
                     double range = scale.Maximum - scale.Minimum;
                     if (scale.IsLogarithmic)
@@ -2281,7 +2561,7 @@ public static class ChartRenderer
 
                 if (valueAxis.MajorGridlines.Pattern != ChartPattern.None)
                 {
-                    SetPen(valueAxis.MajorGridlines.Weight);
+                    SetPen(valueAxis.MajorGridlines);
                     var pen = Patterns[(int)valueAxis.MajorGridlines.Pattern - 1];
                     for (int i = 0; i <= count; i++)
                     {
@@ -2294,7 +2574,7 @@ public static class ChartRenderer
             int spans = TickCount(value: false);
             if (categoryAxis.MinorGridlines.Pattern != ChartPattern.None)
             {
-                SetPen(categoryAxis.MinorGridlines.Weight);
+                SetPen(categoryAxis.MinorGridlines);
                 var pen = Patterns[(int)categoryAxis.MinorGridlines.Pattern - 1];
                 for (int i = 0; i <= 2 * spans; i++)
                 {
@@ -2307,7 +2587,7 @@ public static class ChartRenderer
 
             if (categoryAxis.MajorGridlines.Pattern != ChartPattern.None)
             {
-                SetPen(categoryAxis.MajorGridlines.Weight);
+                SetPen(categoryAxis.MajorGridlines);
                 var pen = Patterns[(int)categoryAxis.MajorGridlines.Pattern - 1];
                 for (int i = 0; i <= spans; i++)
                 {
@@ -2374,7 +2654,7 @@ public static class ChartRenderer
             // Each line runs from its start, half a pen off, for its length in pixels (3a.03, 32.07).
             if (upright.Line.Pattern != ChartPattern.None)
             {
-                SetPen(upright.Line.Weight);
+                SetPen(upright.Line);
                 int x = upright.LineAt;
                 var (px, py) = LinePoint(x, bottom);
                 var pen = Patterns[(int)upright.Line.Pattern - 1];
@@ -2398,7 +2678,7 @@ public static class ChartRenderer
 
             if (across.Line.Pattern != ChartPattern.None)
             {
-                SetPen(across.Line.Weight);
+                SetPen(across.Line);
                 int y = across.LineAt;
                 var (px, py) = LinePoint(left, y);
                 var pen = Patterns[(int)across.Line.Pattern - 1];
