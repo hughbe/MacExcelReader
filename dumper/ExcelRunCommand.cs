@@ -170,7 +170,13 @@ sealed class RunCommand : Command<RunSettings>
                 : [];
             File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, model.Colour, captures, drags, typing, settings));
 
-            int exit = RunMame(settings, work, second, model);
+            // MAME gets the disks as flux, which it writes back as the Mac left it, and they are decoded here: from a
+            // raw image MAME itself would decode each track once round, losing a sector rewritten across the index.
+            string boot = Path.Combine(work, "boot.img");
+            string bootFlux = ToFlux(boot), secondFlux = ToFlux(second);
+            int exit = RunMame(settings, work, bootFlux, secondFlux, model);
+            FromFlux(bootFlux, boot);
+            FromFlux(secondFlux, second);
             if (model.DiskK == SingleSidedDisk && File.Exists(Path.Combine(work, "boot.img")))
             {
                 // Excel's saves, from the startup disk back onto a test disk of their own.
@@ -620,7 +626,37 @@ sealed class RunCommand : Command<RunSettings>
         return string.Concat(encoding.GetBytes(text).Select(b => (char)b));
     }
 
-    private static int RunMame(RunSettings settings, string work, string disk, MacModel model)
+    // A raw 400K or 800K disk as MAME's flux image beside it, or the disk itself if it is neither.
+    private static string ToFlux(string disk)
+    {
+        if (!MameFloppyImage.IsRawDisk(new FileInfo(disk).Length))
+        {
+            return disk;
+        }
+
+        string flux = Path.ChangeExtension(disk, ".mfi");
+        File.WriteAllBytes(flux, MameFloppyImage.FromRaw(File.ReadAllBytes(disk)));
+        return flux;
+    }
+
+    // The sectors MAME left in a flux image, back into the raw disk it was made from. A sector that cannot be read is
+    // left as zeros, as MAME would leave it, and named.
+    private static void FromFlux(string flux, string disk)
+    {
+        if (flux == disk)
+        {
+            return;
+        }
+
+        var (raw, unreadable, _) = MameFloppyImage.ToRaw(File.ReadAllBytes(flux));
+        File.WriteAllBytes(disk, raw);
+        foreach (var place in unreadable)
+        {
+            AnsiConsole.MarkupLine($"[yellow]Track {place.Track} side {place.Head} sector {place.Sector} of {Markup.Escape(Path.GetFileName(disk))} could not be read: it is left as zeros.[/]");
+        }
+    }
+
+    private static int RunMame(RunSettings settings, string work, string boot, string disk, MacModel model)
     {
         var start = new ProcessStartInfo(settings.Mame)
         {
@@ -632,7 +668,7 @@ sealed class RunCommand : Command<RunSettings>
         [
             // The machine, then its slot options, which must come before the media they add (-flop2 on the Mac II).
             model.Machine, .. model.Options ?? [], "-rompath", Path.Combine(work, "roms"),
-            "-flop1", Path.Combine(work, "boot.img"), "-flop2", disk,
+            "-flop1", boot, "-flop2", disk,
             "-autoboot_script", Path.Combine(work, "excel-test.lua"),
             "-skip_gameinfo", "-sound", "none", "-nvram_directory", Path.Combine(work, "nvram"),
             "-cfg_directory", Path.Combine(work, "cfg"), "-snapshot_directory", Path.Combine(work, "snap"),
