@@ -36,9 +36,13 @@ sealed class RenderSettings : FileSettings
     public string? Size { get; init; }
 
     [CommandOption("--preview <PAGE>")]
-    [Description("Draw Excel 1.00's Print Preview window for this page (from 1) instead of the sheet's window, " +
+    [Description("Draw the release's Print Preview window for this page (from 1) instead of the sheet's window, " +
         "with --title as the title the header's &f prints. --pages lists the pages.")]
     public int? Preview { get; init; }
+
+    [CommandOption("--screen <WIDTHxHEIGHT>")]
+    [Description("With --preview, the Mac's screen: 512x342 (a Mac Plus, the default) or 640x480 (a Mac II).")]
+    public string? Screen { get; init; }
 
     [CommandOption("--pages")]
     [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
@@ -179,10 +183,19 @@ sealed class RenderCommand : Command<RenderSettings>
         document.Fonts = fonts;
         if (settings.Preview is { } preview)
         {
+            var (screenWidth, screenHeight) = (ExcelPrintPreviewOptions.MacPlusScreenWidth, ExcelPrintPreviewOptions.MacPlusScreenHeight);
+            if (settings.Screen is { } screen && screen.Split('x', 'X') is [var across, var down])
+            {
+                (screenWidth, screenHeight) = (int.Parse(across), int.Parse(down));
+            }
+
             bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
             {
                 Window = settings.Window,
                 Title = settings.Title ?? Path.GetFileName(settings.Input),
+                Version = Release(settings),
+                ScreenWidth = screenWidth,
+                ScreenHeight = screenHeight,
             });
             return Write(bitmap, settings);
         }

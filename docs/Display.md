@@ -359,7 +359,8 @@ scrolled past the sheet's data shows its thumb at the end (`Render Row 200 1.5`,
 **Excel 1.5 in colour.** On a colour screen Excel 1.5 draws each value in the colour of its number format's section
 (spec §7): a number in the colour of the section it takes, so `[blue]#,##0;[red]-#,##0` shows 1234 blue and -1234
 red, and text in its own text section's colour. The colour covers a row of `#` too, and a white value is drawn
-white on white, so it does not show. A value whose section has no colour, and every value in General, is black.
+white on white, so it does not show; on a black-and-white screen too, where every other colour is black (`Render White
+1.5`). A value whose section has no colour, and every value in General, is black.
 The window's gridline colour (spec §13, offsets 127 and 128; `09.04` in 1.5), black when automatic, colours the
 gridlines, page breaks (whose clear pixels stay white), borders, the sheet's end lines, and the headings' text and
 the lines between them; white gridlines hide the headings altogether. Split bars, frozen panes' lines, the grey past
@@ -511,10 +512,11 @@ PRINT() prints Standard (`02`). Draft prints through `PDEF 0` and spools nothing
 **The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
 per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
 only the 50 percent reduction's. The window fills the screen below the menu bar, its contents at
-(0, 38)–(512, 342). Its scale is the smallest whole number from 2 that fits the paper, shrunk, in 512 × 306 pixels,
-at most 7: 3 for US Letter. The paper's top left corner is put at the window's local (0, 0) and the window's origin
-moved to centre it ((paper's width ÷ scale − 512) ÷ 2 across, (paper's height ÷ scale − 306) ÷ 2 down, each
-rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
+(0, 38)–(512, 342) on a Mac Plus and (0, 38)–(640, 480) on the Mac II. Its scale is the smallest whole number from 2
+that fits the paper, shrunk, in the screen's width × its height less 36 pixels (512 × 306, or 640 × 444), at most 7:
+3 for US Letter on a Mac Plus, 2 on the Mac II. The paper's top left corner is put at the window's local (0, 0) and
+the window's origin moved to centre it ((paper's width ÷ scale − the screen's width) ÷ 2 across, (paper's height ÷
+scale − the screen's height + 36) ÷ 2 down, each rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
 bigger all round, and its shadow; frames the paper, draws a two-pixel shadow along its right edge from 2 pixels
 below its top and along its foot from 2 pixels in, and whitens it inside. Next, the default button, is 50 × 20
 pixels, 15 to the right of the paper and its top 80 above the paper's foot, with the System's bold outline (a
@@ -552,6 +554,11 @@ of Geneva 12 scaled, as in its windows.
   every page. When the preview is shown another way (`58.34` sets a flag that `58.18`, the Print command's,
   clears), Excel instead moves Previous off the window and puts the outline round Cancel, which no capture shows.
   The Page Setup dialog's check box is called "Page Preview".
+* Excel 1.5 prints every value black, whatever its number format's colour, and leaves a white value out: the page's
+  picture has no colour in it, and where a value is white it has the clip and the rubbing out of gridlines under text
+  that runs on, but not the text. The picture is the same byte for byte on the Mac II's colour screen and the Mac
+  Plus (`Print Breaks Colour 1.5`, `Print Colours 1.5`, `Print White 1.5`, `tests/Data/Screens/preview-colour.txt`).
+  Its window on the Mac II is black and white, drawn as above on the larger screen.
 
 **Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
 rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
@@ -563,6 +570,9 @@ across, and splits long text as above. The Font Manager looks for the text size 
 for 3 and draws from Geneva 9. The scale it returns, across and down separately, is `FixMul`(`FixRatio`(numer,
 denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
 as for any scaled size (above), with each direction's own scale.
+
+On the Mac II, text shrunk by half comes out differently from this (see open questions); the rest of the window
+matches.
 
 ## Automatic axis scales
 
@@ -1248,4 +1258,10 @@ Column`).
 
 ## Open questions
 
-None: every question so far is settled.
+* **Text shrunk by half on the Mac II.** In the Mac II's Print Preview (scale 2), Excel's Geneva 10 text is drawn
+  thinner than the Mac Plus ROM's `DrText` and `StretchBits` give: 50 and 90 pixels differ in the two windows
+  captured (`preview-colour.txt`, whose counts also take in the pointer, which shows on the Mac II's screen). Text at
+  full size matches. Drawing from Geneva 10 is right (other sizes differ more), and ORing the source rows and columns
+  that fall into a pixel fits better than sampling them, from either end; starting either error term elsewhere, or
+  stretching each character on its own at its fractional pen position, fits worse. The Mac II ROM's `StretchBits`
+  is still to be read.

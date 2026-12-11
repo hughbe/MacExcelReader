@@ -197,6 +197,9 @@ public static class ExcelRenderer
         // The colour the next drawing sets its pixels in, on a colour screen.
         public ExcelColor Colour { get => Bitmap.ForeColour; set => Bitmap.ForeColour = value; }
 
+        // Whether the window is drawn on a colour screen.
+        public bool InColour => Bitmap.Colours is not null;
+
         public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int clipLeft, int clipTop, int clipRight, int clipBottom)
             => font.DrawText(Bitmap, X + x, Y + baseline, text, bold, italic, X + Math.Max(clipLeft, ClipLeft), Y + Math.Max(clipTop, ClipTop), X + Math.Min(clipRight, ClipRight), Y + Math.Min(clipBottom, ClipBottom));
     }
@@ -719,6 +722,13 @@ public static class ExcelRenderer
             {
                 _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
             }
+
+            // A white value is drawn white, on the white just filled: in black and white it leaves the window as it is.
+            if (shown.Color == ExcelColor.White && !_view.InColour)
+            {
+                return;
+            }
+
             _view.Colour = shown.Color ?? ExcelColor.Black;
 
             // The text's clip takes in the row's gridline (19.08 in 1.00 takes 1 off the cell's right only), which only

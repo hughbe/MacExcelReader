@@ -1783,7 +1783,9 @@ public class ExperimentTests
         var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
         var options = new Rendering.ExcelPrintPreviewOptions
         {
-            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
+            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" or "colour" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
+            ScreenWidth = release == "colour" ? MacIIScreenWidth : Rendering.ExcelPrintPreviewOptions.MacPlusScreenWidth,
+            ScreenHeight = release == "colour" ? MacIIScreenHeight : Rendering.ExcelPrintPreviewOptions.MacPlusScreenHeight,
             Title = fields[3],
             Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
             FullSizeAt = fields.Length > 5 && fields[5].Split(',') is [var x, var y]
@@ -1884,6 +1886,51 @@ public class ExperimentTests
         }
 
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
+    }
+
+    // The Mac II's screen, 640 × 480 on its Macintosh Display Card.
+    private const int MacIIScreenWidth = 640, MacIIScreenHeight = 480;
+
+    // Excel 1.5's Print Preview windows on the Mac II's colour screen (tests/Data/Screens/preview-colour.txt), each
+    // with the pixels the renderer still draws differently.
+    public static TheoryData<string> PreviewScreensColour() => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt"))
+        .Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensColour))]
+    public void PrintPreview_MatchesMacIIScreens(string name)
+    {
+        // The page's picture is the Mac Plus's: colours print black and a white value is left out on either screen.
+        var (document, page, options) = PreviewSample(name, "colour");
+        string mono = name.Contains("Colours") ? "Print Colours 1.5" : "Print Breaks Colour 1.5";
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", mono + ".pict")), Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+
+        // Excel 1.5 ran under System 4.2, whose fonts draw the window as System 3.2's do.
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
+        // The window is black and white on the colour screen: a pixel is black or white.
+        var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                int pixel = expected.Pixels[y * expected.Width + x];
+                Assert.True(pixel is 0 or 0xFFFFFF, $"({x}, {y}) is {pixel:X6}");
+                if ((pixel == 0) != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal(int.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
     [Theory]

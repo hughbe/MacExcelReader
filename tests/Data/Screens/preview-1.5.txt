@@ -1,6 +1,7 @@
 # Excel 1.5's Print Preview windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.5
-# --click "Page Preview" --capture-modal --memory`: capture, sample (Excel 1.5's save of the 1.00 sample of the same name),
-# page, the window title &f prints, the Mac's clock at the capture and, for a full-size view, the point clicked.
+# --click "Page Preview" --capture-modal --memory`: capture, sample (Excel 1.5's save of the 1.00 sample of the same
+# name, or a sample of 1.5's own), page, the window title &f prints, the Mac's clock at the capture and, for a full-size
+# view, the point clicked.
 # Print Geneva 14 is left out: System 3.2 has no Geneva 14, so the page's rows and widths follow its scaled font.
 Print Area Titles 1.5	Print Area Titles 1.5	1	Print Area Titles	2026-11-29T01:48:04
 Print Area 1.5	Print Area 1.5	1	Print Area	2026-11-29T01:46:03
@@ -41,3 +42,6 @@ Print Wide 3 1.5	Print Wide 1.5	3	Print Wide	2026-11-29T01:46:49
 Print Zoom Corner 1.5	Print Zoom Corner 1.5	1	Print Zoom Corner	2026-11-29T01:48:45	160,40
 Print Zoom 1.5	Print Zoom 1.5	1	Print Zoom	2026-11-29T01:48:22	250,150
 Print Borders 1.5	Print Borders 1.5	1	Print Borders	2026-11-29T01:48:23
+Print Breaks Colour 1.5	Render Sheet Breaks Colour 1.5	1	Breaks Colour	2026-12-11T08:06:25
+Print Colours 1.5	Render Sheet Colours 1.5	1	Colours	2026-12-11T08:06:37
+Print White 1.5	Render White 1.5	1	White	2026-12-11T08:07:18

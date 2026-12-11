@@ -820,8 +820,14 @@ internal sealed partial class ExcelPrintLayout
             cursor.X += ColumnWidth(cursor.Column);
         }
 
+        // Excel 1.5 prints every colour black but leaves a white value out, on any screen: the clip and the rubbing
+        // out are done, the text is not drawn (`Print White 1.5`).
         port.MoveTo(x, rowTop + _ascent);
-        DrawString(port, shown.Text, bold ? 1 : 0);
+        if (shown.Color != ExcelColor.White)
+        {
+            DrawString(port, shown.Text, bold ? 1 : 0);
+        }
+
         if (clipped)
         {
             port.ClipRect(pane);

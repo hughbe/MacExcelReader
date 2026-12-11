@@ -1,0 +1,9 @@
+# Excel 1.5's Print Preview windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by
+# `dumper excel-test run --excel 1.5 --click "Page Preview" --capture-modal --memory`, with the System's ImageWriter
+# beside it: capture, sample, page, the window title &f prints, the Mac's clock at the capture, the point clicked for a
+# full-size view or -, and the pixels ExcelPrintPreview.Render draws differently on the Mac II's 640 × 480 screen. The
+# page's pictures are the Mac Plus's byte for byte (Print Breaks Colour 1.5, Print Colours 1.5). What differs is text
+# shrunk by half, and the pointer, which shows on the Mac II's screen (docs/Display.md).
+Preview Colour Breaks 1.5	Render Sheet Breaks Colour 1.5	1	Breaks Colour	2026-12-11T08:03:50	-	87
+Preview Colour Breaks Zoom 1.5	Render Sheet Breaks Colour 1.5	1	Breaks Colour	2026-12-11T08:04:03	160,40	54
+Preview Colour Colours 1.5	Render Sheet Colours 1.5	1	Colours	2026-12-11T08:04:16	-	139

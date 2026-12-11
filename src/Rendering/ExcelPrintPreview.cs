@@ -11,7 +11,6 @@ namespace MacExcelReader.Rendering;
 public static class ExcelPrintPreview
 {
     // The Mac Plus screen, and the preview window, which fills it below the menu bar: its contents from y = 38 down.
-    internal const int ScreenWidth = 512, ScreenHeight = 342;
     private const int ContentTop = 38;
 
     // QuickDraw's gray pattern, a byte per row from the top, the top bit leftmost.
@@ -83,9 +82,10 @@ public static class ExcelPrintPreview
     }
 
     /// <summary>
-    /// Draws the Print Preview window for a page as Excel 1.00 shows it on a Mac Plus screen: the screen from the
-    /// window's title bar down, 512 × 323 pixels, with the page shrunk onto its sheet of paper and the Next and Cancel
-    /// buttons beside it.
+    /// Draws the Print Preview window for a page as Excel 1.00 shows it on a Mac Plus screen, or on the screen
+    /// <see cref="ExcelPrintPreviewOptions.ScreenWidth"/> and <see cref="ExcelPrintPreviewOptions.ScreenHeight"/> give:
+    /// the screen from the window's title bar down, 512 × 323 pixels on a Mac Plus, with the page shrunk onto its sheet
+    /// of paper and the Next and Cancel buttons beside it.
     /// </summary>
     /// <param name="document">The worksheet or macro sheet.</param>
     /// <param name="fonts">The System's fonts: Chicago 12 for the title and buttons, and the fonts the page uses.</param>
@@ -98,15 +98,19 @@ public static class ExcelPrintPreview
         ArgumentNullException.ThrowIfNull(fonts);
         var picture = GetPagePicture(document, page, options);
         var record = document.PrintSetup is { } setup ? setup.PrintRecord : DefaultPrintRecord;
-        return RenderWindow(picture, record, page, fonts, options?.FullSizeAt, options?.Version ?? ExcelVersion.Excel100);
+        options ??= new ExcelPrintPreviewOptions();
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.ScreenWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.ScreenHeight, ContentTop + 1);
+        return RenderWindow(picture, record, page, fonts, options.FullSizeAt, options.Version, options.ScreenWidth, options.ScreenHeight);
     }
 
     // The window's frame starts one pixel left of the screen, so the window's left edge and the right one fall off it.
     internal static MonoBitmap RenderWindow(ReadOnlySpan<byte> picture, ReadOnlySpan<byte> printRecord, int page, MacFontSet fonts, (int X, int Y)? click = null,
-        ExcelVersion version = ExcelVersion.Excel100)
+        ExcelVersion version = ExcelVersion.Excel100, int screenWidth = ExcelPrintPreviewOptions.MacPlusScreenWidth,
+        int screenHeight = ExcelPrintPreviewOptions.MacPlusScreenHeight)
     {
-        var screen = new MonoBitmap(ScreenWidth, ScreenHeight);
-        var geometry = PageGeometry.From(printRecord);
+        var screen = new MonoBitmap(screenWidth, screenHeight);
+        var geometry = PageGeometry.From(printRecord, screenWidth, screenHeight);
         bool fullSize = false;
         if (click is { } at && geometry.FullSizeAt(at.X, at.Y) is { } full)
         {
@@ -116,9 +120,9 @@ public static class ExcelPrintPreview
 
         // The frame and title bar, drawn as for any document window and moved so its contents start at (0, 38).
         var titleFont = fonts.GetFont(0, 12) ?? throw new InvalidOperationException("The fonts have no Chicago 12, the System font.");
-        int contentHeight = ScreenHeight - ContentTop;
-        var frame = new MonoBitmap(ScreenWidth + 3, contentHeight + 21);
-        ExcelRenderer.DrawWindowFrame(frame, ScreenWidth, contentHeight, $"Preview: Page {page}", titleFont);
+        int contentHeight = screenHeight - ContentTop;
+        var frame = new MonoBitmap(screenWidth + 3, contentHeight + 21);
+        ExcelRenderer.DrawWindowFrame(frame, screenWidth, contentHeight, $"Preview: Page {page}", titleFont);
 
         // Local coordinates: SetOrigin puts the paper's top left corner at (0, 0) and centres the paper in the window.
         int originH = geometry.OriginH, originV = geometry.OriginV;
@@ -128,7 +132,7 @@ public static class ExcelPrintPreview
         // The grey round the paper and its shadow: everything in the window but the two rectangles, which the paper and
         // its shadow then cover. Patterns line up with the window's local coordinates, which SetOrigin has moved with
         // the paper.
-        screen.FillPattern(0, ContentTop, ScreenWidth, ScreenHeight, Gray, -offsetX, -offsetY);
+        screen.FillPattern(0, ContentTop, screenWidth, screenHeight, Gray, -offsetX, -offsetY);
 
         // The paper: a one-pixel frame, a two-pixel shadow right and below, and white inside.
         Fill(screen, paper.Offset(offsetX, offsetY), true);
@@ -170,14 +174,14 @@ public static class ExcelPrintPreview
         // The title bar last: what Excel draws is clipped to the window's contents, which the full-size page overruns.
         for (int y = 0; y < 19; y++)
         {
-            for (int x = 0; x < ScreenWidth; x++)
+            for (int x = 0; x < screenWidth; x++)
             {
                 screen[x, ContentTop - 19 + y] = frame[x + 1, y];
             }
         }
 
         // The screen from the window's title bar down, as a capture of the window shows it.
-        var window = new MonoBitmap(ScreenWidth, ScreenHeight - (ContentTop - 19));
+        var window = new MonoBitmap(screenWidth, screenHeight - (ContentTop - 19));
         window.Draw(screen, 0, -(ContentTop - 19));
         return window;
     }
@@ -292,9 +296,9 @@ public static class ExcelPrintPreview
         ReadOnlySpan<int> widths = [5, 3, 2, 1, 1];
         for (int i = 0; i < widths.Length; i++)
         {
-            int y = ScreenHeight - 1 - i;
+            int y = screen.Height - 1 - i;
             screen.FillRect(0, y, widths[i], y + 1, true);
-            screen.FillRect(ScreenWidth - widths[i], y, ScreenWidth, y + 1, true);
+            screen.FillRect(screen.Width - widths[i], y, screen.Width, y + 1, true);
         }
     }
 
@@ -331,7 +335,7 @@ public static class ExcelPrintPreview
             };
         }
 
-        public static PageGeometry From(ReadOnlySpan<byte> record)
+        public static PageGeometry From(ReadOnlySpan<byte> record, int screenWidth, int screenHeight)
         {
             static short Word(ReadOnlySpan<byte> r, int offset) => BinaryPrimitives.ReadInt16BigEndian(r[offset..]);
             int vRes = Word(record, 4), hRes = Word(record, 6);
@@ -355,8 +359,8 @@ public static class ExcelPrintPreview
             do
             {
                 scale++;
-                originH = (paper.Width / scale - ScreenWidth) / 2;
-                originV = (paper.Height / scale - (ScreenHeight - 36)) / 2;
+                originH = (paper.Width / scale - screenWidth) / 2;
+                originV = (paper.Height / scale - (screenHeight - 36)) / 2;
             }
             while ((originH >= 0 || originV >= 0) && scale <= 6);
 
