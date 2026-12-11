@@ -60,11 +60,8 @@ public class ApiTests
     {
         // Reading values allocates only the strings of text cells, which this skips.
         var document = ExcelDocument.Read(Sample("Expenses"), copyData: false);
-        double total = Sum(document);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        total += Sum(document);
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        double total = 0;
+        Assert.Equal(0, LeastAllocated(() => total += Sum(document)));
         Assert.NotEqual(0, total);
         Assert.Equal(document.Cells.CountNonEmpty(), document.Cells.NonEmptyCells.Count());
 

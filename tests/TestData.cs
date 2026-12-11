@@ -92,6 +92,25 @@ internal static class TestData
     public static ExcelDocument Load(string name) => ExcelDocument.Load(SamplePath(name));
 
     /// <summary>
+    /// The fewest bytes <paramref name="action"/> allocates on this thread in any of several runs, after a first run
+    /// to warm it up. While the JIT is still recompiling hot methods it can allocate during a run, on Windows above
+    /// all, so a single run can count bytes the code itself never asked for.
+    /// </summary>
+    public static long LeastAllocated(Action action, int runs = 5)
+    {
+        action();
+        long least = long.MaxValue;
+        for (int i = 0; i < runs; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return least;
+    }
+
+    /// <summary>
     /// Writes a document and reads it back.
     /// </summary>
     public static ExcelDocument RoundTrip(ExcelDocument document) => ExcelDocument.Read(document.ToArray());
