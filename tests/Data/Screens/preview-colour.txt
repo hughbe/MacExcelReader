@@ -1,8 +1,9 @@
 # Excel 1.5's Print Preview windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by
 # `dumper excel-test run --excel 1.5 --click "Page Preview" --capture-modal --memory`, with the System's ImageWriter
-# beside it: capture, sample, page, the window title &f prints, the Mac's clock at the capture, the point clicked for a
-# full-size view or -, the pixels ExcelPrintPreview.Render draws differently on the Mac II's 640 × 480 screen with
-# fonts loaded for MacRom.MacII, the page's picture in tests/Data/Pictures, which is the Mac Plus's byte for byte, and
+# beside it, or with the LaserWriter chosen for the Laser captures (docs/Testing.md): capture, sample, page, the window
+# title &f prints, the Mac's clock at the capture, the point clicked for a full-size view or -, the pixels
+# ExcelPrintPreview.Render draws differently on the Mac II's 640 × 480 screen with fonts loaded for MacRom.MacII, the
+# page's picture in tests/Data/Pictures as Excel recorded it (with the ImageWriter, the Mac Plus's byte for byte), and
 # 4.2 where the window needs System 4.2's fonts (MACEXCEL_SYSTEM_MACII) rather than System 3.2's. What differs is only
 # the pointer, which shows on the Mac II's screen (docs/Display.md).
 Preview Colour Breaks 1.5	Render Sheet Breaks Colour 1.5	1	Breaks Colour	2026-12-11T08:03:50	-	37	Print Breaks Colour 1.5
@@ -12,3 +13,15 @@ Preview Colour Italic Geneva 10 1.5	Render Italic Geneva 10 1.5	1	Italic Geneva 
 Preview Colour Italic Geneva 10 Zoom 1.5	Render Italic Geneva 10 1.5	1	Italic Geneva 10	2026-12-11T15:53:35	200,90	54	Print Italic Geneva 10 1.5
 Preview Colour Italic New York 12 1.5	Render Italic New York 12 1.5	1	Italic New York 12	2026-12-11T15:41:59	-	37	Print Italic New York 12 1.5	4.2
 Preview Colour Italic New York 12 Zoom 1.5	Render Italic New York 12 1.5	1	Italic New York 12	2026-12-11T15:53:36	200,90	53	Print Italic New York 12 1.5	4.2
+Preview Laser Letter 1.5	Print Laser Letter 1.5	1	Laser Letter	2026-12-11T17:12:10	-	39	Print Laser Letter 1.5
+Preview Laser Letter Zoom 1.5	Print Laser Letter 1.5	1	Laser Letter	2026-12-11T17:12:22	200,90	47	Print Laser Letter 1.5
+Preview Laser A4 1.5	Print Laser A4 1.5	1	Laser A4	2026-12-11T17:12:12	-	58	Print Laser A4 1.5
+Preview Laser A4 Zoom 1.5	Print Laser A4 1.5	1	Laser A4	2026-12-11T17:12:25	200,90	53	Print Laser A4 1.5
+Preview Laser Legal 1.5	Print Laser Legal 1.5	1	Laser Legal	2026-12-11T17:12:12	-	58	Print Laser Legal 1.5
+Preview Laser Legal Zoom 1.5	Print Laser Legal 1.5	1	Laser Legal	2026-12-11T17:12:25	200,90	39	Print Laser Legal 1.5
+Preview Laser B5 1.5	Print Laser B5 1.5	1	Laser B5	2026-12-11T17:12:12	-	39	Print Laser B5 1.5
+Preview Laser B5 Zoom 1.5	Print Laser B5 1.5	1	Laser B5	2026-12-11T17:12:25	200,90	54	Print Laser B5 1.5
+Preview Laser Geneva 14 B5 1.5	Print Laser Geneva 14 B5 1.5	1	Laser B5G	2026-12-11T17:20:18	-	39	Print Laser Geneva 14 B5 1.5	4.2
+Preview Laser Geneva 14 B5 Zoom 1.5	Print Laser Geneva 14 B5 1.5	1	Laser B5G	2026-12-11T17:20:31	200,90	54	Print Laser Geneva 14 B5 1.5	4.2
+Preview Laser Geneva 14 Legal 1.5	Print Laser Geneva 14 Legal 1.5	1	Laser LegalG	2026-12-11T17:20:18	-	58	Print Laser Geneva 14 Legal 1.5	4.2
+Preview Laser Geneva 14 Legal Zoom 1.5	Print Laser Geneva 14 Legal 1.5	1	Laser LegalG	2026-12-11T17:20:31	200,90	39	Print Laser Geneva 14 Legal 1.5	4.2

@@ -264,7 +264,10 @@ two columns of a bold stroke stay apart where the Mac Plus can merge them. A siz
 the same on both ROMs (`Render Times 12 64K`, Times being Geneva 12 there), and with these rules `ExcelRenderer`
 draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 64K`, with `MacRom.Rom64K`).
 
-**On the Mac II**, whose 256K ROM has Color QuickDraw, `DrText` (Mac II ROM offset `0x19F28`) takes a smaller source
+**On the Mac II**, whose 256K ROM has Color QuickDraw, `FMSwapFont` rounds numer to the nearest 256th: it adds `0x80`
+to the `Fixed` scale before shifting it right 8 bits (Mac II ROM offset `0x18692`), so Geneva 11 is 235/256 of Geneva
+12 there, not 234/256, and with that `ExcelRenderer` draws Excel 1.5's Geneva 11 on the Mac II pixel for pixel
+(`Render Geneva 11 1.5`). `DrText` (Mac II ROM offset `0x19F28`) takes a smaller source
 rectangle in step 1: from *x* + the bitmap's kernMax to *x* + *u*, with no slop (`0x1A0FE`–`0x1A166`). Only where the
 Font Manager leaves italic to QuickDraw does it widen the rectangle, to hold its slant (above, "Italic and bold"): it
 reaches (ascent − 1) ÷ 2 further right and descent ÷ 2 further left, both rounded down (italic's 8/16 times the bitmap's ascent less 1 and its descent; bold adds
@@ -469,7 +472,10 @@ where its range starts, so the first page repeats the titles when they are the r
    gridline before the cells. The grey is the one Excel sets up for drawing in a pane on screen (`07.1f` in 1.00,
    `0d.25` in 1.5), rotated down by the upper left pane's pattern phase (spec §13), whichever pane is active: a
    window whose first pane has an odd phase, such as a new window in New York 12 (5), prints its dots where x + y
-   is odd. Scrolling the lower or right pane, or making it active, changes nothing (`Print Split` samples). A hidden first column moves their start back to the visible column before it, and a
+   is odd. Scrolling the lower or right pane, or making it active, changes nothing (`Print Split` samples). Printing on
+   a LaserWriter (the print record's device type, `wDev`'s high byte, is 3), and not previewing, Excel draws them in
+   another grey, two dots in 64, whose rows are `00 00 00 11 00 00 00 11` (`g08c0` in 1.00, `g0926` in 1.5, which only
+   the global data's initial values set; chosen in `09.03` in 1.00, `09.05` in 1.5). The preview never shows it. A hidden first column moves their start back to the visible column before it, and a
    hidden last column moves their end on to the one after it.
 5. Each cell's borders in black, a column at a time down the page: left, right, top and bottom, each through the
    gridline pixels as on screen.
@@ -591,8 +597,17 @@ for 3 and draws from Geneva 9. The scale it returns, across and down separately,
 denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
 as for any scaled size (above), with each direction's own scale.
 
-On the Mac II, `DrText` stretches only the text's own rectangle (above, "On the Mac II"); with that, the whole window
-matches.
+On the Mac II, `DrText` stretches only the text's own rectangle and `FMSwapFont` rounds the scale (above, "On the Mac
+II"); with those, the whole window matches.
+
+**On the LaserWriter.** With the LaserWriter chosen, Excel 1.5's Page Setup and preview use the LaserWriter's print
+record, which its driver makes from the ImageWriter's a sheet was saved with (spec §14): 72 dots per inch both ways,
+and for US Letter a page of (0, 0, 730, 552) on a paper of (−31, −30, 761, 582), so the printable rectangle with the
+default margins is (41, 24, 689, 528). Excel lays out, records and previews its pages as for the ImageWriter, and
+every page's picture and window matches: US Letter, A4, US Legal and B5, and Geneva 14 on B5 and US Legal
+(`Print Laser` samples, `tests/Data/Screens/preview-colour.txt`). On the Mac II's screen the scale is 2, or 3 for US
+Legal, and the shrunk text's scale is not a whole number of 256ths (B5's page is 465 dots wide and 236 pixels shrunk),
+so its rounding shows: Geneva 10 on B5 is 130/256, where truncating gives 129 and draws some text a pixel narrower.
 
 ## Automatic axis scales
 

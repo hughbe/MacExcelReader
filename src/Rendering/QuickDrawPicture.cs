@@ -421,10 +421,10 @@ internal sealed class QuickDrawPicture
         }
     }
 
-    // FMSwapFont for a scaled request (Mac Plus ROM): the size it looks for is the text size times numer.h ÷ denom.h,
+    // FMSwapFont for a scaled request: the size it looks for is the text size times numer.h ÷ denom.h,
     // rounded, and it draws from the bitmap MacFontSet.FindBitmap gives for that; the scale it returns down and across
     // is FixRatio(numer, denom) for that direction times FixRatio(text size, bitmap size), with FixMul's rounding, as a
-    // numerator over 256.
+    // numerator over 256 the way the ROM makes one (MacFontScale.Numer).
     private (MacBitmapFont? Font, int ScaleH, int ScaleV) SwapFont(int family, int size)
     {
         if (size <= 0)
@@ -442,7 +442,7 @@ internal sealed class QuickDrawPicture
         }
 
         long sizeRatio = MacFontScale.FixRatio(size, font.Size);
-        return (font, (int)(FixMul(ratioH, sizeRatio) >> 8), (int)(FixMul(ratioV, sizeRatio) >> 8));
+        return (font, MacFontScale.Numer(FixMul(ratioH, sizeRatio), _fonts.Rom), MacFontScale.Numer(FixMul(ratioV, sizeRatio), _fonts.Rom));
     }
 
     // The Toolbox's FixMul for positive numbers: the product rounded to the nearest 1/65536.

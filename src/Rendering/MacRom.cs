@@ -13,8 +13,9 @@ public enum MacRom
     Rom64K,
 
     /// <summary>
-    /// The Mac II's 256K ROM, with Color QuickDraw: as the Mac Plus's, except that DrText stretches only the text's own
-    /// rectangle, from the pen plus the font's kernMax to the pen plus the text's width.
+    /// The Mac II's 256K ROM, with Color QuickDraw: as the Mac Plus's, except that the scale is rounded to the nearest
+    /// 256th and DrText stretches only the text's own rectangle, from the pen plus the font's kernMax to the pen plus the
+    /// text's width.
     /// </summary>
     MacII,
 }
