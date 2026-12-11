@@ -1902,16 +1902,16 @@ public class ExperimentTests
     {
         // The page's picture is the Mac Plus's: colours print black and a white value is left out on either screen.
         var (document, page, options) = PreviewSample(name, "colour");
-        string mono = name.Contains("Colours") ? "Print Colours 1.5" : "Print Breaks Colour 1.5";
-        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", mono + ".pict")), Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", fields[7] + ".pict")), Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
 
-        // Excel 1.5 ran under System 4.2, whose fonts draw the window as System 3.2's do.
-        if (System15MacIIFonts.Value is not { } fonts)
+        // Excel 1.5 ran under System 4.2, whose fonts draw Geneva 9 to 12 as System 3.2's do; larger fonts and New
+        // York need System 4.2's own.
+        if ((fields is [.., "4.2"] ? System42MacIIFonts : System15MacIIFonts).Value is not { } fonts)
         {
             return;
         }
 
-        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
         // The window is black and white on the colour screen: a pixel is black or white.
         var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
         var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
@@ -1931,6 +1931,32 @@ public class ExperimentTests
         }
 
         Assert.Equal(int.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    [Theory]
+    [InlineData("Print Split Lower 1.5", "Split Lower", false)]
+    [InlineData("Print Split Open 1.5", "Split Open", false)]
+    [InlineData("Print Split Right 1.5", "Split Right", false)]
+    [InlineData("Print Split Top 1.5", "Split Top", true)]
+    [InlineData("Print Split Scrolled 1.5", "Split Scrolled", true)]
+    public void PrintedGridlines_FollowTheUpperLeftPanesPhase(string name, string title, bool odd)
+    {
+        // Each sheet was scrolled a row (13 pixels) or a column (75) in one pane by a macro, then previewed: Lower and
+        // Right scrolled the lower or right pane and left it active, Open is Lower saved and opened again, Top
+        // scrolled the upper pane and made the lower active, and Scrolled is unsplit. The gridlines' grey is rotated
+        // by the upper left pane's phase alone, so an odd phase there swaps its two rows.
+        var document = TestData.Load(name);
+        var window = document.Windows[0];
+        Assert.Equal(odd, (window.GetPatternPhase(0) & 1) != 0);
+        if (window.HorizontalSplit != 0 || window.VerticalSplit != 0)
+        {
+            // The active pane's phase would have printed the other grey.
+            Assert.NotEqual(odd, (window.GetPatternPhase(window.ActivePane) & 1) != 0);
+        }
+
+        var options = new Rendering.ExcelPrintPreviewOptions { Title = title, Version = ExcelVersion.Excel150 };
+        var picture = Rendering.ExcelPrintPreview.GetPagePicture(document, 1, options);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", name + ".pict")), picture);
     }
 
     [Theory]

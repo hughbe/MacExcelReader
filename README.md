@@ -67,11 +67,12 @@ The library targets .NET 9 and has no dependencies.
   depth: at 16 colours they match 8 windows in the 4-bit table's colours, and at 4 greys and in black and white 16
   more, which Excel draws in black and white. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
   does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
-  gridlines, manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
+  gridlines (their dots placed by the upper left pane's pattern phase), manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
   byte as the one Excel records, and the window matches 49 preview pages captured from Excel 1.00, 39 from 1.03 and
-  42 from 1.5 pixel for pixel (Excel 1.5 prints every colour black and leaves white values out, on the Mac II's colour
-  screen as on the Mac Plus, where the Mac II's ROM stretches shrunk text from its own width). `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
+  42 from 1.5 pixel for pixel, and 7 from 1.5 on the Mac II's colour screen (Excel 1.5 prints every colour black and
+  leaves white values out there as on the Mac Plus, and the Mac II's ROM stretches shrunk text, italic too, from its
+  own width). `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
   prints, the same byte for byte as six pages Excel 1.00 printed. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
   for byte as Excel 1.00, 1.03 and 1.5 sent it in 13 prints.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.

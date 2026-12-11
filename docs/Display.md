@@ -273,7 +273,8 @@ the pen as above (`0x1A1DC`, `MapPt` at `0x21188`), and `StretchBits` (`0x21E68`
 through) shrinks as the Mac Plus's does. So the ratio across is the text's own: shrunk by half, a word 23 pixels wide
 in a font whose kernMax is 0 maps to 12 pixels, 12/23, where the Mac Plus maps 55 pixels to 28.
 With this rectangle Print Preview's text on the Mac II matches pixel for pixel (`preview-colour.txt`, with
-`MacRom.MacII`).
+`MacRom.MacII`), italic too: shrunk, the widened rectangle maps through `MapRect` with the rest, and the slant and its
+shift left come out as Excel draws them (`Render Italic Geneva 10 1.5` and `New York 12`, shrunk and full size).
 
 ## Drawing the window
 
@@ -465,7 +466,10 @@ where its range starts, so the first page repeats the titles when they are the r
    column's letter centred in its column less its right gridline ((width − 1 − letter's width) ÷ 2 in), and a
    line down that gridline, the row's height − 2 long; then 4 to 6 in that pane.
 4. With gridlines, in grey (`patOr`): a line along each row's bottom and down each column's right edge, from the
-   gridline before the cells. A hidden first column moves their start back to the visible column before it, and a
+   gridline before the cells. The grey is the one Excel sets up for drawing in a pane on screen (`07.1f` in 1.00,
+   `0d.25` in 1.5), rotated down by the upper left pane's pattern phase (spec §13), whichever pane is active: a
+   window whose first pane has an odd phase, such as a new window in New York 12 (5), prints its dots where x + y
+   is odd. Scrolling the lower or right pane, or making it active, changes nothing (`Print Split` samples). A hidden first column moves their start back to the visible column before it, and a
    hidden last column moves their end on to the one after it.
 5. Each cell's borders in black, a column at a time down the page: left, right, top and bottom, each through the
    gridline pixels as on screen.
