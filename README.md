@@ -61,9 +61,11 @@ The library targets .NET 9 and has no dependencies.
   ticks, gridlines, labels, titles, legends, data labels, markers, columns, bars, areas, pies, overlays, drop and
   hi-lo lines, free text and arrows, with QuickDraw's lines, polygons and arcs. It matches all 114 chart windows
   captured from Excel 1.00 pixel for pixel, and all those captured from the later releases: 5 from the French 1.01,
-  108 from 1.03, 8 each from 1.04 and 1.06, and 112 from 1.5. `ChartRenderer.RenderColour` draws a chart as Excel 1.5 does on
+  108 from 1.03, 8 each from 1.04 and 1.06, and 119 from 1.5. `ChartRenderer.RenderColour` draws a chart as Excel 1.5 does on
   a colour screen, its automatic series in Excel's colours in turn, and matches all 18 windows captured from MAME's
-  Mac II at 256 colours pixel for pixel. `ExcelRenderer.RenderColour` draws a sheet's window in colour the same way, each value in its number format's colour and the gridlines and headings in the window's, and matches 17 windows captured from the Mac II pixel for pixel, italic in six fonts among them. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
+  Mac II at 256 colours pixel for pixel. `ExcelRenderer.RenderColour` draws a sheet's window in colour the same way, each value in its number format's colour and the gridlines and headings in the window's, and matches 17 windows captured from the Mac II pixel for pixel, italic in six fonts among them. Both take the screen's
+  depth: at 16 colours they match 8 windows in the 4-bit table's colours, and at 4 greys and in black and white 16
+  more, which Excel draws in black and white. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
   does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
   gridlines (their dots placed by the upper left pane's pattern phase), manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
   and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
@@ -228,7 +230,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `export <file> [-o out.csv] [--tsv] [--formulas] [--raw] [-r range]` | The sheet as CSV or TSV: displayed values, raw values or formulas |
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
-| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K\|MacII] [--colour]` | The sheet's or chart's window drawn as Excel 1.00 shows it, or with `--colour` as Excel 1.5 shows it on a colour screen, as a PNG, with the fonts of a System file (Excel 1.00's Data disk image or Excel 1.04's HFS disk works) |
+| `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K\|MacII] [--colour [--depth 1\|2\|4]]` | The sheet's or chart's window drawn as Excel 1.00 shows it, or with `--colour` as Excel 1.5 shows it on a colour screen (`--depth` its bits a pixel, 8 by default), as a PNG, with the fonts of a System file (Excel 1.00's Data disk image or Excel 1.04's HFS disk works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or the Print Preview window for page N, as a PNG (`--excel` for the release, `--screen 640x480` for a Mac II) |
 | `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |
 | `dump <file>` | Everything: header, settings, column widths, external references, names, windows, page breaks, print setup and cells |

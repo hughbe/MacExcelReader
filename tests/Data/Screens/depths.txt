@@ -1,0 +1,25 @@
+# Excel 1.5's windows on MAME's Mac II at 16 colours, 4 greys and black and white under System 4.2, captured by `dumper excel-test run --excel 1.5 --depth` (4, 2 and 1): sample (Excel 1.5's save of the window it drew; a Render sample is a sheet, a Draw sample a chart), window title, the screen's depth in bits a pixel, and the pixels ExcelRenderer.RenderColour or ChartRenderer.RenderColour draws differently at that depth (docs/Display.md, "Excel 1.5 in colour").
+Render Sheet Colours 1.5 Depth 4	Sheet Colours saved	4	0
+Render Sheet Gridlines Red 1.5 Depth 4	Sheet Gridlines Red saved	4	0
+Render Sheet Gridlines Frozen 1.5 Depth 4	Sheet Gridlines Frozen saved	4	0
+Draw Colour Plot Most 1.5 Depth 4	Colour Plot Most saved	4	0
+Draw Colour Plot Black 1.5 Depth 4	Colour Plot Black saved	4	0
+Draw Colour Series Nine 1.5 Depth 4	Colour Series Nine saved	4	0
+Draw Colour Pie 1.5 Depth 4	Colour Pie saved	4	0
+Draw Colour Lines No Markers 1.5 Depth 4	Colour Lines No Markers saved	4	0
+Render Sheet Colours 1.5 Depth 2	Sheet Colours saved	2	0
+Render Sheet Gridlines Red 1.5 Depth 2	Sheet Gridlines Red saved	2	0
+Render Sheet Gridlines Frozen 1.5 Depth 2	Sheet Gridlines Frozen saved	2	0
+Draw Colour Plot Most 1.5 Depth 2	Colour Plot Most saved	2	0
+Draw Colour Plot Black 1.5 Depth 2	Colour Plot Black saved	2	0
+Draw Colour Series Nine 1.5 Depth 2	Colour Series Nine saved	2	0
+Draw Colour Pie 1.5 Depth 2	Colour Pie saved	2	0
+Draw Colour Lines No Markers 1.5 Depth 2	Colour Lines No Markers saved	2	0
+Render Sheet Colours 1.5 Depth 1	Sheet Colours saved	1	0
+Render Sheet Gridlines Red 1.5 Depth 1	Sheet Gridlines Red saved	1	0
+Render Sheet Gridlines Frozen 1.5 Depth 1	Sheet Gridlines Frozen saved	1	0
+Draw Colour Plot Most 1.5 Depth 1	Colour Plot Most saved	1	0
+Draw Colour Plot Black 1.5 Depth 1	Colour Plot Black saved	1	0
+Draw Colour Series Nine 1.5 Depth 1	Colour Series Nine saved	1	0
+Draw Colour Pie 1.5 Depth 1	Colour Pie saved	1	0
+Draw Colour Lines No Markers 1.5 Depth 1	Colour Lines No Markers saved	1	0

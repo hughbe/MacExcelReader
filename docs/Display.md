@@ -384,7 +384,8 @@ the sheet and the scroll bars stay black. Inverting the selection swaps black an
 they are, so a red gridline or border stays red in a selected area. Eleven windows captured from MAME's Mac II at
 256 colours, with every colour in a number format and gridlines of six colours, split, frozen, scrolled to the
 sheet's end and with page breaks and borders, match `ExcelRenderer.RenderColour` pixel for pixel (the `Render
-Sheet` samples, `tests/Data/Screens/sheets-colour.txt`).
+Sheet` samples, `tests/Data/Screens/sheets-colour.txt`). Excel draws in colour at 16 colours too, and in black and
+white at 4 greys (below, "The screen's depth").
 
 Under System 3.2, the windows of Excel 1.03 and later have the zoom box described under charts below; their sheet
 windows otherwise draw as above, Excel 1.04 and 1.06 as 1.03. The French Excel 1.01 draws them as 1.00 does, with
@@ -1100,6 +1101,9 @@ draws the same shapes as on the Mac Plus (`ChartRenderer.RenderColour`).
 * A line chart of more than one series whose lines are automatic and which has no markers tells the series apart by
   their lines instead (`3c.03` in 1.5): each takes Excel's colours in turn, avoiding as an area does, and the lines
   of each round of seven the next of the 15 patterns, 75% grey for the second (`Draw Colour Lines No Markers 1.5`).
+  A round is one fewer series than the colours Excel counts, so in black and white, on the Mac Plus or a Mac II
+  screen of fewer than 4 bits, where it counts two, each series' line is black in the next pattern: solid, 75% grey,
+  50% grey, 25% grey, white and so on (`Draw Lines No Markers 1.5`, `Draw Colour Lines No Markers 1.5 Depth 1`).
 * A marker whose two colours are the same clears its mask in white, as an area's background is white then (`Draw
   Colour Markers 1.5`, markers 1 to 9 set in each series' format).
 * Excel 1.5 draws a line chart's lines clipped to the plot area widened by 4 pixels, as its markers are (`5a.00` in
@@ -1113,6 +1117,21 @@ blue `0000DD`, yellow `FFFF00`, magenta `FF0099` and cyan `0099FF`: the entries 
 Color Manager picks for the QuickDraw colours (`ColourBitmap.ScreenRgb`). All 18 `Draw Colour` windows
 (`tests/Data/Screens/charts-colour.txt`) match `ChartRenderer.RenderColour` pixel for pixel, drawn with System 3.2's
 fonts or System 4.2's.
+
+**The screen's depth.** Excel 1.5 reads the main screen's pixel size
+(`09.1a`, `09.1b` in 1.5; 1 without Color QuickDraw) and draws in colour from 3 bits a pixel up, so at 4 and 8 bits,
+counting eight colours; below that it counts two and draws as on the Mac Plus. In colour it takes each of the eight
+QuickDraw colours' index in the screen's colour table from the Color Manager (`09.1c`). At 16 colours the table is
+the Mac II's standard 4-bit one, whose entries for the eight are black, white, red `DD0806`, a dark green `006411`
+(its nearest to QuickDraw's green), blue `0000D4`, yellow `FCF305`, magenta `F20884` and cyan `02ABEA`
+(`ColourBitmap.ScreenRgb(colour, 4)`); every pixel is where it is at 256 colours, as Excel sets only those eight and
+QuickDraw dithers nothing. At 4 greys and in black and white the window is black and white: a value in a coloured
+section is black and a white one does not show, the gridlines and headings are black whatever their colour, areas and
+series take the Mac Plus's patterns, and automatic text counts as white out (above). Both windows are the same pixel
+for pixel at the two depths. Three sheet windows (every colour in a number format, red gridlines, frozen panes with
+green gridlines) and five charts (two coloured plot areas, nine automatic series, a pie and a line chart without
+markers), captured at each of the three depths, match `ExcelRenderer.RenderColour` and `ChartRenderer.RenderColour`
+with that depth pixel for pixel (`tests/Data/Screens/depths.txt`).
 
 ## Printing to a TTY printer
 

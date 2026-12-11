@@ -2451,6 +2451,89 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    // Excel 1.5's sheet and chart windows on the Mac II at 16 colours, 4 greys and black and white
+    // (tests/Data/Screens/depths.txt): a Render sample is a sheet, a Draw sample a chart.
+    public static TheoryData<string> ScreensAtDepths() => new(File.ReadLines(ScreenIndexDepths).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string ScreenIndexDepths => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "depths.txt");
+
+    [Theory]
+    [MemberData(nameof(ScreensAtDepths))]
+    public void Rendering_MatchesExcel15sScreenAtItsDepth(string name)
+    {
+        // At 4 bits a pixel Excel draws in colour, which the 16-colour table shows in colours of its own; at 2 and 1 it
+        // draws in black and white, as on the Mac Plus (docs/Display.md, "Excel 1.5 in colour").
+        if (System15MacIIFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var (title, depth, pixels) = File.ReadLines(ScreenIndexDepths).Select(l => l.Split('\t')).First(f => f[0] == name) switch
+        {
+            [_, var t, var d, var p] => (t, int.Parse(d, System.Globalization.CultureInfo.InvariantCulture), int.Parse(p, System.Globalization.CultureInfo.InvariantCulture)),
+            var f => throw new InvalidDataException($"{name}: {f.Length} fields"),
+        };
+        byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png"));
+        var expected = depth == 1 ? MonoAsRgb(RenderTests.ReadPng(png)) : ReadColourPng(png);
+        Rendering.ColourBitmap actual;
+        if (name.StartsWith("Draw ", StringComparison.Ordinal))
+        {
+            actual = Rendering.ChartRenderer.RenderColour(ChartDocument.Load(SamplePath(name)), fonts, title: title, depth: depth);
+        }
+        else
+        {
+            var document = Load(name);
+            document.Fonts = fonts;
+            actual = Rendering.ExcelRenderer.RenderColour(document, fonts, new Rendering.ExcelRenderOptions { Title = title }, depth);
+        }
+
+        Assert.Equal(depth, actual.Depth);
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected.Pixels[y * expected.Width + x] != Rendering.ColourBitmap.ScreenRgb(actual[x, y], depth) ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(pixels, differ);
+    }
+
+    // A one-bit PNG, as excel-test run writes a 1-bit screen: each pixel as 0xRRGGBB.
+    private static (int Width, int Height, int[] Pixels) MonoAsRgb(Rendering.MonoBitmap bitmap)
+    {
+        var pixels = new int[bitmap.Width * bitmap.Height];
+        for (int y = 0; y < bitmap.Height; y++)
+        {
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                pixels[y * bitmap.Width + x] = bitmap[x, y] ? 0x000000 : 0xFFFFFF;
+            }
+        }
+
+        return (bitmap.Width, bitmap.Height, pixels);
+    }
+
+    [Fact]
+    public void ScreenRgb_IsTheColourTableOfTheScreensDepth()
+    {
+        // The 16-colour table has colours of its own, such as a dark green for QuickDraw's green; the captures' palettes
+        // hold them. Below 4 bits Excel draws only black and white.
+        var screen = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "Render Sheet Colours 1.5 Depth 4.png")));
+        foreach (var colour in Enum.GetValues<ExcelColor>())
+        {
+            Assert.Contains(Rendering.ColourBitmap.ScreenRgb(colour, 4), screen.Pixels);
+            Assert.Equal(Rendering.ColourBitmap.ScreenRgb(colour), Rendering.ColourBitmap.ScreenRgb(colour, 8));
+        }
+
+        Assert.Equal(0x006411, Rendering.ColourBitmap.ScreenRgb(ExcelColor.Green, 4));
+        Assert.Equal((0x000000, 0xFFFFFF), (Rendering.ColourBitmap.ScreenRgb(ExcelColor.Black, 1), Rendering.ColourBitmap.ScreenRgb(ExcelColor.White, 2)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Rendering.ColourBitmap.ScreenRgb(ExcelColor.Red, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Rendering.ColourBitmap.ScreenRgb(ExcelColor.Red, 3));
+    }
+
     [Fact]
     public void NumberFormatColours_AreTheSectionsTheValueTakes()
     {
@@ -4442,6 +4525,8 @@ public class ExperimentTests
         ["Draw Geneva 9 Window 04"] = 8, ["Draw Geneva 9 Window 05"] = 9,
         // Small windows of nine or ten series (the library's own count agrees).
         ["Draw Colour Lines No Markers 1.5"] = 8, ["Draw Colour Markers 1.5"] = 8, ["Draw Markers Ten 1.5"] = 8,
+        ["Draw Colour Lines No Markers 1.5 Depth 4"] = 8, ["Draw Colour Lines No Markers 1.5 Depth 2"] = 8,
+        ["Draw Colour Lines No Markers 1.5 Depth 1"] = 8, ["Draw Lines No Markers 1.5"] = 8,
         ["Scale Window 70"] = 1,
         ["Scale Window 130"] = 2,
         ["Scale Window 160"] = 4,
