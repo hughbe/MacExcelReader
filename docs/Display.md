@@ -169,9 +169,10 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
   whatever its alignment, every General number drawn later in the same redraw divides by the bold width (8 in
   Geneva 10, not 7) and may show a digit fewer. Excel draws a window's cells a row at a time, left to right,
   including the nearest cell beyond each edge only where its text runs into view; text is laid out without the
-  global, so bold text does not do this (`Render Random` samples; see Excel bugs). Excel 1.03 fixed this: its
-  counterpart, `17.0e`, ends that path by putting the plain width back too (`bra $15FC` where 1.00's `19.0e`
-  branches past the restore), and `Render Random 02` and `08` match 1.03's screen without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
+  global, so bold text does not do this (`Render Random` samples; see Excel bugs). The French Excel
+  1.01 fixed this: its `19.0e` ends that path by putting the plain width back too (`bra $15FC`, where 1.00's
+  branches past the restore), as 1.03's `17.0e` does, and `Render Random 02` and `08` match the screens of 1.01,
+  1.03, 1.04, 1.06 and 1.5 without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
   writes the `-`, finds the digits gone and writes `0` over it. So −123 shows as `0` in a 12- or 15-pixel column
   (*W* = 0), where 123 shows as nothing (see Excel bugs), and a tiny negative number such as −0.0000478 shows as
   `0` with room for no digits at all, never in scientific form.
@@ -368,9 +369,11 @@ they are, so a red gridline or border stays red in a selected area. Eleven windo
 sheet's end and with page breaks and borders, match `ExcelRenderer.RenderColour` pixel for pixel (the `Render
 Sheet` samples, `tests/Data/Screens/sheets-colour.txt`).
 
-Under System 3.2, the windows of Excel 1.03 and 1.5 have the zoom box described under charts below; their sheet
-windows otherwise draw as above, and 18 captured from each release match (`tests/Data/Screens/sheets-1.03.txt`,
-`sheets-1.5.txt`).
+Under System 3.2, the windows of Excel 1.03 and later have the zoom box described under charts below; their sheet
+windows otherwise draw as above, Excel 1.04 and 1.06 as 1.03. The French Excel 1.01 draws them as 1.00 does, with
+the volume in the window's title (`Test:S01 saved`), TRUE and FALSE as VRAI and FAUX, and without 1.00's bold digit
+width carry-over (above). 18 windows captured from each of 1.01, 1.03, 1.04, 1.06 and 1.5 match
+(`tests/Data/Screens/sheets-1.01.txt`, `sheets-1.03.txt`, `sheets-1.04.txt`, `sheets-1.06.txt`, `sheets-1.5.txt`).
 
 ## Printing and Print Preview
 

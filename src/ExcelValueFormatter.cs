@@ -605,10 +605,11 @@ public static class ExcelValueFormatter
     }
 
     /// <summary>
-    /// Works out how Excel draws a cell (docs/Display.md), as 1.00 and 1.5 do, or 1.03 with
-    /// <see cref="ExcelVersion.Excel103"/>: the text it shows, where it starts and the stretch of the
-    /// row it is clipped to, in pixels from the left edge of column A. Returns null for a cell with no value, in a
-    /// hidden column or in the margin column past IV (column 256), which Excel never draws.
+    /// Works out how Excel draws a cell (docs/Display.md), as 1.00 and 1.5 do, the French 1.01 (VRAI and FAUX) with
+    /// <see cref="ExcelVersion.Excel101"/>, or 1.03 with <see cref="ExcelVersion.Excel103"/>: the text it shows, where
+    /// it starts and the stretch of the row it is clipped to, in pixels from the left edge of column A. Returns null
+    /// for a cell with no value, in a hidden column or in the margin column past IV (column 256), which Excel never
+    /// draws.
     /// </summary>
     public static ExcelCellDisplay? LayoutCell(ExcelDocument document, int row, int column, ExcelVersion version = ExcelVersion.Excel100)
     {
@@ -852,8 +853,9 @@ public static class ExcelValueFormatter
                 return (string.Empty, false, -1);
             default:
             {
-                // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e).
-                string text = value.ToString();
+                // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e): TRUE and
+                // FALSE by the release's names, VRAI and FAUX in the French 1.01 (`Render Basics 1.01`).
+                string text = value.Kind == ExcelValueKind.Boolean ? BooleanText.Of(value.Boolean, version) : value.ToString();
                 return measure.FitWidth(text) > room
                     ? (ExcelNumberFormat.Hashes(room, measure), true, -1)
                     : (text, false, -1);

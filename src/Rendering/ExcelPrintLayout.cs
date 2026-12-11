@@ -737,7 +737,7 @@ internal sealed partial class ExcelPrintLayout
             : ExcelValueFormatter.Layout(_document, row, column, lefts[column], _version, boldDigits);
 
         // Excel 1.00's digit width after a bold TRUE, FALSE or error (docs/Display.md).
-        if (bold && _version < ExcelVersion.Excel103 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
+        if (bold && _version < ExcelVersion.Excel101 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
         {
             boldDigits = true;
         }

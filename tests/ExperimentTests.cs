@@ -243,6 +243,17 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(ExcelVersion.Excel100, "TRUE")]
+    [InlineData(ExcelVersion.Excel101, "VRAI")]
+    [InlineData(ExcelVersion.Excel104, "TRUE")]
+    public void Layout_ShowsTrueByTheReleasesName(ExcelVersion version, string text)
+    {
+        // A10 of Random 02 holds TRUE, which the French 1.01's window shows as VRAI (`Render Random 02 1.01`).
+        var document = Load("Render Random 02 1.01");
+        Assert.Equal(text, ExcelValueFormatter.LayoutCell(document, 9, 0, version)!.Value.Text);
+    }
+
+    [Theory]
     [InlineData(ExcelVersion.Excel100, 2)]
     [InlineData(ExcelVersion.Excel104, 3)]
     [InlineData(ExcelVersion.Excel150, 3)]
@@ -1851,6 +1862,7 @@ public class ExperimentTests
     [MemberData(nameof(PreviewScreensLater))]
     public void PrintPreview_MatchesLaterReleasesScreens(string release, string name)
     {
+        // Every release but 1.03 ran under Excel 1.04's System 3.2.
         if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
         {
             return;
@@ -2120,7 +2132,7 @@ public class ExperimentTests
     public static TheoryData<string, string> SheetScreensLater()
     {
         var data = new TheoryData<string, string>();
-        foreach (string release in new[] { "1.03", "1.5" })
+        foreach (string release in new[] { "1.01", "1.03", "1.04", "1.06", "1.5" })
         {
             foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt")).Where(l => !l.StartsWith('#')))
             {
@@ -2143,7 +2155,13 @@ public class ExperimentTests
         string index = Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt");
         var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
         var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
-        var version = release == "1.03" ? ExcelVersion.Excel103 : ExcelVersion.Excel150;
+        var version = release switch
+        {
+            "1.01" => ExcelVersion.Excel101,
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" or "1.06" => ExcelVersion.Excel104,
+            _ => ExcelVersion.Excel150,
+        };
         var actual = Rendering.ExcelRenderer.Render(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1], Version = version });
         int differ = 0;
         for (int y = 0; y < expected.Height; y++)

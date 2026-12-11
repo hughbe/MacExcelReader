@@ -696,7 +696,7 @@ public static class ExcelRenderer
             // not for TRUE, FALSE and errors, so after a bold one of those the rest of the redraw divides by the bold
             // width (19.0e; docs/Display.md). Text is laid out without it.
             if (bold && (visible || clipLeft < clipRight) && CellWords.Type(word1) == ExcelCellType.BooleanOrError
-                && _options.Version < ExcelVersion.Excel103)
+                && _options.Version < ExcelVersion.Excel101)
             {
                 _digits.Bold = true;
             }
