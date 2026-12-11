@@ -64,8 +64,8 @@ sealed class RenderSettings : FileSettings
 
     [CommandOption("--rom <ROM>")]
     [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
-        "(the Mac Plus's, the default) or 64K (the 512K Mac's).")]
-    public string Rom { get; init; } = "128K";
+        "(the Mac Plus's, the default), 64K (the 512K Mac's) or MacII (the default with --colour or --screen 640x480).")]
+    public string? Rom { get; init; }
 
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
@@ -154,7 +154,21 @@ sealed class RenderCommand : Command<RenderSettings>
             return 1;
         }
 
-        var fonts = LoadFonts(system, settings.Rom.Equals("64K", StringComparison.OrdinalIgnoreCase) ? MacRom.Rom64K : MacRom.Rom128K);
+        var rom = settings.Rom?.ToUpperInvariant() switch
+        {
+            "64K" => MacRom.Rom64K,
+            "MACII" => MacRom.MacII,
+            "128K" => MacRom.Rom128K,
+            null => settings.Colour || settings.Screen == "640x480" ? MacRom.MacII : MacRom.Rom128K,
+            _ => (MacRom?)null,
+        };
+        if (rom is null)
+        {
+            AnsiConsole.MarkupLine("[red]--rom is 128K, 64K or MacII.[/]");
+            return 1;
+        }
+
+        var fonts = LoadFonts(system, rom.Value);
         MonoBitmap bitmap;
         if (settings.Colour && (settings.Scale > 1 || settings.Preview is not null || settings.Pages || settings.Tty))
         {

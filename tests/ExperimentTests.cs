@@ -1906,7 +1906,7 @@ public class ExperimentTests
         Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", mono + ".pict")), Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
 
         // Excel 1.5 ran under System 4.2, whose fonts draw the window as System 3.2's do.
-        if (System15Fonts.Value is not { } fonts)
+        if (System15MacIIFonts.Value is not { } fonts)
         {
             return;
         }
@@ -2230,6 +2230,9 @@ public class ExperimentTests
     // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
     private static readonly Lazy<Rendering.MacFontSet?> System15Fonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5"));
 
+    // The same fonts drawn by the Mac II's ROM, for the windows captured on its colour screen.
+    private static readonly Lazy<Rendering.MacFontSet?> System15MacIIFonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5", Rendering.MacRom.MacII));
+
     // Where a sample came from: the 1.00 sample it is a later release's save of ("Draw Clock 1.04", or itself), the
     // release that saved it, as the library lays it out, and whether it was drawn under System 3.2 (every later
     // release's save of a 1.00 sample, the French 1.01's included, which ran under Excel 1.04's System).
@@ -2260,7 +2263,7 @@ public class ExperimentTests
             && File.Exists(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel 1.00", file[..^suffix.Length]));
     }
 
-    private static Rendering.MacFontSet? HfsSystemFonts(string variable)
+    private static Rendering.MacFontSet? HfsSystemFonts(string variable, Rendering.MacRom rom = Rendering.MacRom.Rom128K)
     {
         string? path = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -2269,7 +2272,7 @@ public class ExperimentTests
         }
 
         var system = HfsImage.Read(File.ReadAllBytes(path)).FirstOrDefault(f => f.File.Type == "ZSYS" && f.File.Name == "System");
-        return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource);
+        return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource, rom);
     }
 
     // Excel 1.5's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.5.txt), with the pixels the
@@ -2365,7 +2368,7 @@ public class ExperimentTests
     public void ChartRendering_MatchesExcel15sColourScreen(string name)
     {
         // Drawn with System 3.2's fonts, which draw these windows as System 4.2's, the System they were captured under.
-        if (System15Fonts.Value is not { } fonts)
+        if (System15MacIIFonts.Value is not { } fonts)
         {
             return;
         }
@@ -2395,7 +2398,7 @@ public class ExperimentTests
     [MemberData(nameof(SheetScreensColour))]
     public void SheetRendering_MatchesExcel15sColourScreen(string name)
     {
-        if (System15Fonts.Value is not { } fonts)
+        if (System15MacIIFonts.Value is not { } fonts)
         {
             return;
         }

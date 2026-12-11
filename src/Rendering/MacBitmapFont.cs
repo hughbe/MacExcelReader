@@ -54,6 +54,9 @@ public sealed class MacBitmapFont
     // Rows in each glyph's image: the font rectangle's height.
     private int Height { get; }
 
+    // The font's kernMax: how far left of the pen its glyphs reach, at most 0.
+    private int KernMax { get; init; }
+
     /// <summary>
     /// Reads a <c>FONT</c> or <c>NFNT</c> resource.
     /// </summary>
@@ -86,7 +89,7 @@ public sealed class MacBitmapFont
             throw new ExcelFormatException("A FONT resource's tables run past its end.");
         }
 
-        var font = new MacBitmapFont(family, size, ascent, descent, leading, rectHeight, new ulong[256 * rectHeight], isReal: true) { WidMax = widMax };
+        var font = new MacBitmapFont(family, size, ascent, descent, leading, rectHeight, new ulong[256 * rectHeight], isReal: true) { WidMax = widMax, KernMax = kernMax };
         var strike = resource.Slice(strikeOffset, rowBytes * rectHeight);
         int missing = glyphs - 1;
         for (int c = 0; c < 256; c++)
@@ -174,7 +177,8 @@ public sealed class MacBitmapFont
     /// as tall as the font's rectangle and as wide as the text plus 32 pixels of slop for bold and italic; maps that
     /// rectangle to the new size with MapRect; and copies the buffer into the mapped rectangle with StretchBits, which
     /// ORs together the source rows, and the source columns, that fall into one destination row or column. The 64K ROM's
-    /// StretchBits steps across as it steps down (<paramref name="rom"/>).
+    /// StretchBits steps across as it steps down; the Mac II's DrText stretches only the text's own rectangle, from
+    /// kernMax left of the pen to its width right of it (<paramref name="rom"/>).
     /// </summary>
     internal int DrawStretched(MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int numerH, int numerV,
         int clipLeft, int clipTop, int clipRight, int clipBottom, MacRom rom = MacRom.Rom128K)
@@ -182,11 +186,19 @@ public sealed class MacBitmapFont
         // StdTxMeas: this font's widths, a pixel more each for bold, added up unscaled.
         int unscaled = MeasureText(text, bold);
         int advance = MacFontScale.Width(unscaled, numerH);
-        int srcWidth = unscaled + 32, srcHeight = Height;
+        // The source rectangle, from the pen: the Mac II's DrText takes the text's own, widened for italic's slant
+        // ((ascent − 1) ÷ 2 right of the width, descent ÷ 2 further left); the others take the width and 32 pixels.
+        int srcLeft = 0, srcWidth = unscaled + 32, srcHeight = Height;
+        if (rom == MacRom.MacII)
+        {
+            srcLeft = KernMax - (italic ? Descent >> 1 : 0);
+            srcWidth = unscaled + (italic ? (Ascent - 1) >> 1 : 0) - srcLeft;
+        }
+
         int srcTop = baseline - Ascent;
 
         // MapRect moves each edge's distance from the pen by numer ÷ 256, rounded to the nearest pixel.
-        int dstLeft = x, dstRight = x + MacFontScale.Round(srcWidth, numerH);
+        int dstLeft = x + MacFontScale.Round(srcLeft, numerH), dstRight = x + MacFontScale.Round(srcLeft + srcWidth, numerH);
         int dstTop = baseline + MacFontScale.Round(srcTop - baseline, numerV);
         int dstBottom = baseline + MacFontScale.Round(srcTop + srcHeight - baseline, numerV);
         int dstWidth = dstRight - dstLeft, dstHeight = dstBottom - dstTop;
@@ -202,7 +214,7 @@ public sealed class MacBitmapFont
         // The buffer, with column 0 at the pen: pixels kerned left of the pen are not copied.
         const int margin = 64;
         var buffer = new MonoBitmap(srcWidth + margin, srcHeight);
-        DrawText(buffer, margin, Ascent, text, bold, italic);
+        DrawText(buffer, margin - srcLeft, Ascent, text, bold, italic);
 
         // Horizontally StretchBits picks a routine from FixRatio's fraction of the smaller width over the larger
         // (SetupStretch). The general ones step a 16-bit error term, starting at half the fraction, by the fraction:

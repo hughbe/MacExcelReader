@@ -260,6 +260,17 @@ two columns of a bold stroke stay apart where the Mac Plus can merge them. A siz
 the same on both ROMs (`Render Times 12 64K`, Times being Geneva 12 there), and with these rules `ExcelRenderer`
 draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 64K`, with `MacRom.Rom64K`).
 
+**On the Mac II**, whose 256K ROM has Color QuickDraw, `DrText` (Mac II ROM offset `0x19F28`) takes a smaller source
+rectangle in step 1: from *x* + the bitmap's kernMax to *x* + *u*, with no slop (`0x1A0FE`–`0x1A166`). Only where the
+Font Manager leaves italic to QuickDraw does it widen the rectangle: it reaches (ascent − 1) ÷ 2 further right and
+descent ÷ 2 further left, both rounded down (italic's 8/16 times the bitmap's ascent less 1 and its descent; bold adds
+its pixel and takes away the pixel of extra width it brought, so it widens nothing). `MapRect` maps the rectangle from
+the pen as above (`0x1A1DC`, `MapPt` at `0x21188`), and `StretchBits` (`0x21E68`, which System 4.2's patch passes
+through) shrinks as the Mac Plus's does. So the ratio across is the text's own: shrunk by half, a word 23 pixels wide
+in a font whose kernMax is 0 maps to 12 pixels, 12/23, where the Mac Plus maps 55 pixels to 28.
+With this rectangle Print Preview's text on the Mac II matches pixel for pixel (`preview-colour.txt`, with
+`MacRom.MacII`).
+
 ## Drawing the window
 
 Excel draws the rest of a worksheet or macro sheet's window round the cells, all in window coordinates from the
@@ -571,7 +582,7 @@ for 3 and draws from Geneva 9. The scale it returns, across and down separately,
 denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
 as for any scaled size (above), with each direction's own scale.
 
-On the Mac II, text shrunk by half comes out differently from this (see open questions); the rest of the window
+On the Mac II, `DrText` stretches only the text's own rectangle (above, "On the Mac II"); with that, the whole window
 matches.
 
 ## Automatic axis scales
@@ -1258,10 +1269,7 @@ Column`).
 
 ## Open questions
 
-* **Text shrunk by half on the Mac II.** In the Mac II's Print Preview (scale 2), Excel's Geneva 10 text is drawn
-  thinner than the Mac Plus ROM's `DrText` and `StretchBits` give: 50 and 90 pixels differ in the two windows
-  captured (`preview-colour.txt`, whose counts also take in the pointer, which shows on the Mac II's screen). Text at
-  full size matches. Drawing from Geneva 10 is right (other sizes differ more), and ORing the source rows and columns
-  that fall into a pixel fits better than sampling them, from either end; starting either error term elsewhere, or
-  stretching each character on its own at its fractional pen position, fits worse. The Mac II ROM's `StretchBits`
-  is still to be read.
+* **Italic on the Mac II.** The Mac II's `DrText` slants italic rows in a loop of its own (Mac II ROM `0x1A92A`),
+  which moves a row ⌊(*k* + 1) ÷ 2⌋ pixels right, *k* rows above the font rectangle's bottom **(inferred)**, where
+  the Mac Plus moves it ⌊*k* ÷ 2⌋. No capture from the Mac II has italic text to settle it; the library slants as the Mac Plus
+  does on every ROM.

@@ -268,7 +268,8 @@ paper, the page full size as clicking it there shows it. The sheet's print area 
 and `Print_Titles` names) apply. `Version` draws Excel 1.03's or 1.5's preview instead (1.5's has four buttons and gathers
 borders into lines, and prints every colour black but leaves white values out); render those with the System 3.2
 fonts they ran under. `ScreenWidth` and `ScreenHeight` draw the window on another screen than the Mac Plus's 512 × 342,
-such as the Mac II's 640 × 480, where the paper is shrunk less.
+such as the Mac II's 640 × 480, where the paper is shrunk less; load the fonts with `MacRom.MacII` there, whose ROM
+stretches shrunk text from its own width.
 
 `ExcelTtyPrinter` prints a sheet as Excel does to a TTY printer, a printer on a serial port that Excel sends plain
 text: the bytes, in Mac Roman, that go out of the port, with the print record's TTY margins, width, length and
