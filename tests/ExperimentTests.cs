@@ -2321,6 +2321,52 @@ public class ExperimentTests
         Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
+    // Excel 1.5's sheet windows on the Mac II's 256-colour screen (tests/Data/Screens/sheets-colour.txt).
+    public static TheoryData<string> SheetScreensColour() => new(File.ReadLines(SheetScreenIndexColour).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    private static string SheetScreenIndexColour => Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "sheets-colour.txt");
+
+    [Theory]
+    [MemberData(nameof(SheetScreensColour))]
+    public void SheetRendering_MatchesExcel15sColourScreen(string name)
+    {
+        if (System15Fonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(SheetScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
+        var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelRenderer.RenderColour(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                differ += expected.Pixels[y * expected.Width + x] != Rendering.ColourBitmap.ScreenRgb(actual[x, y]) ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), differ);
+    }
+
+    [Fact]
+    public void NumberFormatColours_AreTheSectionsTheValueTakes()
+    {
+        // Excel 1.5 draws a number in the colour of the section it takes and text in its text section's (docs/Display.md).
+        var document = Load("Render Sheet Colours 1.5");
+        ExcelColor? Colour(int row, int column) => ExcelValueFormatter.LayoutCell(document, row, column, ExcelVersion.Excel150)?.Color;
+        Assert.Equal([ExcelColor.Black, ExcelColor.White, ExcelColor.Red, ExcelColor.Green, ExcelColor.Blue, ExcelColor.Yellow, ExcelColor.Magenta, ExcelColor.Cyan],
+            Enumerable.Range(0, 8).Select(row => Colour(row, 1)));
+        Assert.Equal([ExcelColor.Blue, ExcelColor.Red, ExcelColor.Green, ExcelColor.Magenta, ExcelColor.Red, null],
+            Enumerable.Range(0, 6).Select(row => Colour(row, 2)));
+        Assert.Null(Colour(0, 0));
+
+        // Releases before 1.5 have no colours.
+        Assert.Null(ExcelValueFormatter.LayoutCell(document, 0, 1, ExcelVersion.Excel103)?.Color);
+    }
+
     [Fact]
     public void ChartAreaFormat_PatternSetPixelsAreTheForegroundColour()
     {

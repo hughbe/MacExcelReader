@@ -91,10 +91,33 @@ public static class ExcelRenderer
     /// <exception cref="InvalidOperationException">The document has no such window, or the fonts have neither the
     /// sheet's standard font family nor Geneva nor Chicago.</exception>
     public static MonoBitmap Render(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options = null)
+        => Draw(document, fonts, options, colour: false);
+
+    /// <summary>
+    /// Draws a window of a worksheet or macro sheet as Excel 1.5 shows it on a colour screen (docs/Display.md): each
+    /// value in its number format's colour, and the gridlines and headings in the window's gridline colour. The
+    /// options' version is taken as Excel 1.5 whatever it says.
+    /// </summary>
+    public static ColourBitmap RenderColour(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options = null)
+    {
+        var bitmap = Draw(document, fonts, options, colour: true);
+        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!);
+    }
+
+    private static MonoBitmap Draw(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options, bool colour)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
         options ??= new ExcelRenderOptions();
+        if (colour && options.Version != ExcelVersion.Excel150)
+        {
+            options = new ExcelRenderOptions
+            {
+                Window = options.Window, Frame = options.Frame, Title = options.Title, Width = options.Width, Height = options.Height,
+                Selection = options.Selection, Version = ExcelVersion.Excel150,
+            };
+        }
+
         if ((uint)options.Window >= (uint)document.Windows.Count)
         {
             throw new InvalidOperationException($"The document has no window {options.Window}.");
@@ -118,6 +141,11 @@ public static class ExcelRenderer
         // The frame: a line round the contents, 18 pixels of title bar above, and a one-pixel shadow right and below.
         int x0 = options.Frame ? 1 : 0, y0 = options.Frame ? 19 : 0;
         var bitmap = new MonoBitmap(width + (options.Frame ? 3 : 0), height + (options.Frame ? 21 : 0));
+        if (colour)
+        {
+            bitmap.KeepColours();
+        }
+
         var view = new View(bitmap, x0, y0, width, height);
         DrawWindow(document, window, font, view, options);
         if (options.Frame)
@@ -166,6 +194,9 @@ public static class ExcelRenderer
             }
         }
 
+        // The colour the next drawing sets its pixels in, on a colour screen.
+        public ExcelColor Colour { get => Bitmap.ForeColour; set => Bitmap.ForeColour = value; }
+
         public int Text(MacBitmapFont font, int x, int baseline, ReadOnlySpan<char> text, bool bold, bool italic, int clipLeft, int clipTop, int clipRight, int clipBottom)
             => font.DrawText(Bitmap, X + x, Y + baseline, text, bold, italic, X + Math.Max(clipLeft, ClipLeft), Y + Math.Max(clipTop, ClipTop), X + Math.Min(clipRight, ClipRight), Y + Math.Min(clipBottom, ClipBottom));
     }
@@ -179,6 +210,11 @@ public static class ExcelRenderer
         int w = view.Width, h = view.Height;
         int across = window.HorizontalSplit, down = window.VerticalSplit;
         bool splitAcross = across > 0 && across + 4 < h - 15, splitDown = down > 0 && down + 4 < w - 15;
+
+        // Excel 1.5's frozen panes are parted by a single line at the split, the lower or right panes starting just
+        // after it, instead of a bar (docs/Display.md).
+        bool frozen = window.PanesFrozen && options.Version >= ExcelVersion.Excel150;
+        int gap = frozen ? 1 : 4;
         view.Fill(0, 0, w, h, false);
         var lefts = SheetLefts(document.State);
         var digits = new DigitState();
@@ -190,33 +226,46 @@ public static class ExcelRenderer
                 continue;
             }
 
-            int top = lower ? across + 4 : 0, bottom = splitAcross && !lower ? across : h - 15;
-            int left = right ? down + 4 : 0, end = splitDown && !right ? down : w - 15;
+            int top = lower ? across + gap : 0, bottom = splitAcross && !lower ? across : h - 15;
+            int left = right ? down + gap : 0, end = splitDown && !right ? down : w - 15;
             new PaneLayout(document, window, font, view.Clip(left, top, end, bottom), options, lefts,
                 left, top, end, bottom,
                 lower ? window.TopRowLowerPanes : window.TopRow, right ? window.LeftColumnRightPanes : window.LeftColumn,
                 columnHeadings: !lower, rowHeadings: !right, phase: window.GetPatternPhase(pane), digits).Draw();
         }
 
+        if (frozen)
+        {
+            if (splitAcross)
+            {
+                view.Fill(0, across, w, across + 1, true);
+            }
+
+            if (splitDown)
+            {
+                view.Fill(down, 0, down + 1, h, true);
+            }
+        }
+
         // The bars between the panes: two lines each, cleared between them over the cells.
-        if (splitAcross)
+        else if (splitAcross)
         {
             view.Fill(0, across, w, across + 1, true);
             view.Fill(0, across + 3, w, across + 4, true);
         }
 
-        if (splitDown)
+        if (splitDown && !frozen)
         {
             view.Fill(down, 0, down + 1, h, true);
             view.Fill(down + 3, 0, down + 4, h, true);
         }
 
-        if (splitAcross)
+        if (splitAcross && !frozen)
         {
             view.Fill(0, across + 1, w - 15, across + 3, false);
         }
 
-        if (splitDown)
+        if (splitDown && !frozen)
         {
             view.Fill(down + 1, 0, down + 3, h - 15, false);
         }
@@ -229,11 +278,22 @@ public static class ExcelRenderer
         if (options.Version >= ExcelVersion.Excel150)
         {
             var state = document.State;
-            rowThumb = (row, travel) => UsedThumbOffset(row, Math.Max(state.GridRows - 1, 19), travel);
-            columnThumb = (column, travel) => UsedThumbOffset(column, Math.Max(state.GridColumns - 1, 7), travel);
+            // Frozen panes have one scroll bar each way, for the lower or right panes, running from the frozen row or
+            // column to at least the one after it (0f.11 in 1.5).
+            int firstRow = frozen && splitAcross ? window.FrozenRow ?? 0 : 0;
+            int firstColumn = frozen && splitDown ? window.FrozenColumn ?? 0 : 0;
+            rowThumb = (row, travel) => UsedThumbOffset(row - firstRow, Math.Max(Math.Max(state.GridRows - 1, 19), firstRow + 1) - firstRow, travel);
+            columnThumb = (column, travel) => UsedThumbOffset(column - firstColumn, Math.Max(Math.Max(state.GridColumns - 1, 7), firstColumn + 1) - firstColumn, travel);
         }
 
-        DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0, rowThumb, columnThumb);
+        if (frozen)
+        {
+            DrawFrozenScrollBars(window, view, splitAcross, splitDown, rowThumb, columnThumb);
+        }
+        else
+        {
+            DrawScrollBars(window, view, splitAcross ? across : 0, splitDown ? down : 0, rowThumb, columnThumb);
+        }
     }
 
     // Whether a redraw has gone over to the bold digit width (19.0e): Excel 1.00 starts each redraw with the plain one.
@@ -282,6 +342,18 @@ public static class ExcelRenderer
             HorizontalBar(view, 4, w - 14, window.LeftColumn, columnThumb);
         }
 
+        view.Art(s_growBox, w - 15, h - 15);
+    }
+
+    // Frozen panes' scroll bars: one each way, from the window's edge with no split box, scrolling the lower or
+    // right panes where the panes are frozen that way.
+    private static void DrawFrozenScrollBars(ExcelWindow window, View view, bool across, bool down, Func<int, int, int> rowThumb, Func<int, int, int> columnThumb)
+    {
+        int w = view.Width, h = view.Height;
+        view.Fill(w - 15, -1, w + 1, h - 14, true);
+        VerticalBar(view, 0, h - 14, across ? window.TopRowLowerPanes : window.TopRow, rowThumb);
+        view.Fill(-1, h - 15, w - 14, h + 1, true);
+        HorizontalBar(view, 0, w - 14, down ? window.LeftColumnRightPanes : window.LeftColumn, columnThumb);
         view.Art(s_growBox, w - 15, h - 15);
     }
 
@@ -337,6 +409,11 @@ public static class ExcelRenderer
         // rows before drawing in the pane.
         private readonly int _phase;
 
+        // Excel 1.5 draws the gridlines, page breaks, borders, the sheet's end lines and the headings, their text
+        // and the lines between them, in the window's gridline colour (09.04 in 1.5). The grey past the sheet stays
+        // black.
+        private readonly ExcelColor _gridColour;
+
         // The pane, its headings included, and its cell area: right of the row headings, below the column headings,
         // and left of and above the scroll bars or the split.
         private readonly int _paneLeft, _paneTop;
@@ -362,6 +439,7 @@ public static class ExcelRenderer
             _formulas = window.DisplayFormulas;
             _phase = phase;
             _digits = digits;
+            _gridColour = window.GridlineColor ?? ExcelColor.Black;
             var metrics = document.StandardFontMetrics;
             _rowHeight = metrics?.RowHeight ?? Math.Max(1, (int)_state.CachedRowHeight);
             _ascent = metrics?.Ascent ?? font.Ascent;
@@ -398,6 +476,7 @@ public static class ExcelRenderer
 
         public void Draw()
         {
+            _view.Colour = _gridColour;
             if (_window.DisplayGridlines)
             {
                 DrawGridlines();
@@ -405,11 +484,14 @@ public static class ExcelRenderer
 
             // Page breaks show whether or not the gridlines do.
             DrawPageBreaks();
+            _view.Colour = ExcelColor.Black;
 
             DrawCells();
+            _view.Colour = _gridColour;
             DrawBorders();
             DrawSheetEdges();
             DrawHeadings();
+            _view.Colour = ExcelColor.Black;
 
             if (_options.Selection)
             {
@@ -637,6 +719,8 @@ public static class ExcelRenderer
             {
                 _view.Fill(clipLeft, top, clipRight, top + _rowHeight - 1, false);
             }
+            _view.Colour = shown.Color ?? ExcelColor.Black;
+
             // The text's clip takes in the row's gridline (19.08 in 1.00 takes 1 off the cell's right only), which only
             // a size the 64K ROM scales reaches: its stretched descenders run one row below the descent.
             if (shown.TailStart >= 0)
@@ -649,6 +733,8 @@ public static class ExcelRenderer
             {
                 _view.Text(_font, shown.X + offset, top + _ascent, shown.Text, bold, italic, clipLeft, top, clipRight, top + _rowHeight);
             }
+
+            _view.Colour = ExcelColor.Black;
         }
 
         // With formulas shown, every cell shows what was typed into it, from the left of its own cell.

@@ -318,6 +318,11 @@ the window to the bottom; where the bars cross, each bar's white is drawn over t
 an unsplit window does, from its own top row (offset 3 or 5), left column (11 or 12) and pattern phase, clipped to
 the pane, and the headings belong to the upper and left panes (`Render Split` samples, matched pixel for pixel).
 
+**Frozen panes** (Excel 1.5, spec §13, offset 121). Frozen at a split, the panes are parted by one black line at *S*,
+across or down the whole window, and the lower or right panes start at *S* + 1. There is one scroll bar each way,
+from the window's edge with no split box, scrolling the lower or right panes where the panes are frozen that way
+(`Render Sheet Gridlines Frozen 1.5`).
+
 **Scroll bars.** The System's scroll bars sit on the content area's right and bottom edges, 16 pixels wide, with
 the grow box in the corner. Excel draws a black split box, 4 pixels long, before each bar's first arrow; dragging it
 splits the window. A split bar has no split box and is in two parts, each a scroll bar of its own with an arrow at
@@ -346,8 +351,22 @@ Excel 1.5 runs the bars only over the part of the sheet in use. Each bar's value
 column (`18.01` in 1.5 reads them from window record offsets 186 + 2 × pane and 194 + pane), and `18.0c` in 1.5
 sets the vertical bar's maximum to the larger of the last row in use (state word `0x014` − 1) and 19, and the
 horizontal bar's to the larger of the last column in use (`0x274` − 1) and 7, with the frozen row or column as the
-minimum when the panes are frozen. The Control Manager holds a value past the maximum at the maximum, so a window
+minimum when the panes are frozen with a split that way (`0f.11` in 1.5), and the maximum then at least one more than
+it. The Control Manager holds a value past the maximum at the maximum, so a window
 scrolled past the sheet's data shows its thumb at the end (`Render Row 200 1.5`, `Render Scrolled Data 1.5`).
+
+**Excel 1.5 in colour.** On a colour screen Excel 1.5 draws each value in the colour of its number format's section
+(spec §7): a number in the colour of the section it takes, so `[blue]#,##0;[red]-#,##0` shows 1234 blue and -1234
+red, and text in its own text section's colour. The colour covers a row of `#` too, and a white value is drawn
+white on white, so it does not show. A value whose section has no colour, and every value in General, is black.
+The window's gridline colour (spec §13, offsets 127 and 128; `09.04` in 1.5), black when automatic, colours the
+gridlines, page breaks (whose clear pixels stay white), borders, the sheet's end lines, and the headings' text and
+the lines between them; white gridlines hide the headings altogether. Split bars, frozen panes' lines, the grey past
+the sheet and the scroll bars stay black. Inverting the selection swaps black and white and leaves other colours as
+they are, so a red gridline or border stays red in a selected area. Eleven windows captured from MAME's Mac II at
+256 colours, with every colour in a number format and gridlines of six colours, split, frozen, scrolled to the
+sheet's end and with page breaks and borders, match `ExcelRenderer.RenderColour` pixel for pixel (the `Render
+Sheet` samples, `tests/Data/Screens/sheets-colour.txt`).
 
 Under System 3.2, the windows of Excel 1.03 and 1.5 have the zoom box described under charts below; their sheet
 windows otherwise draw as above, and 18 captured from each release match (`tests/Data/Screens/sheets-1.03.txt`,
