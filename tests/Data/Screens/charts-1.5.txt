@@ -1,4 +1,4 @@
-# Excel 1.5's chart windows, captured from MAME's Mac Plus under System 3.2 (Excel 1.04's disk) by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the 1.00 sample of the same name), window title, and the pixels the renderer draws differently with that System's fonts (docs/Display.md).
+# Excel 1.5's chart windows, captured from MAME's Mac Plus under System 3.2 (Excel 1.04's disk) by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the 1.00 sample of the same name, or of a 1.5 sample), window title, and the pixels the renderer draws differently with that System's fonts (docs/Display.md).
 Draw Library Line 1.5	K001 saved	0
 Draw Library Column 1.5	K002 saved	0
 Draw Library Scatter 1.5	K003 saved	0
@@ -117,3 +117,4 @@ Draw Labels Transparent 1.5	B Transparent saved	0
 Draw Labels Plot Pattern White Out 1.5	B Plot White Out saved	0
 Draw Labels Plot Pattern Transparent 1.5	C Plot Transparent saved	0
 Draw Markers Ten 1.5	Markers Ten saved	0
+Draw Lines No Markers 1.5	Lines No Markers saved	0
