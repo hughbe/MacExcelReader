@@ -63,7 +63,8 @@ public sealed class MacBitmapFont
     /// <param name="family">The family number (the resource ID ÷ 128 for a <c>FONT</c>).</param>
     /// <param name="size">The size (the resource ID mod 128 for a <c>FONT</c>).</param>
     /// <param name="resource">The resource's data.</param>
-    public static MacBitmapFont Read(int family, int size, ReadOnlySpan<byte> resource)
+    /// <param name="rom">The ROM whose QuickDraw draws the font: the Mac II's slants italic from further left.</param>
+    public static MacBitmapFont Read(int family, int size, ReadOnlySpan<byte> resource, MacRom rom = MacRom.Rom128K)
     {
         if (resource.Length < 26)
         {
@@ -89,7 +90,7 @@ public sealed class MacBitmapFont
             throw new ExcelFormatException("A FONT resource's tables run past its end.");
         }
 
-        var font = new MacBitmapFont(family, size, ascent, descent, leading, rectHeight, new ulong[256 * rectHeight], isReal: true) { WidMax = widMax, KernMax = kernMax };
+        var font = new MacBitmapFont(family, size, ascent, descent, leading, rectHeight, new ulong[256 * rectHeight], isReal: true) { WidMax = widMax, KernMax = kernMax, _rom = rom };
         var strike = resource.Slice(strikeOffset, rowBytes * rectHeight);
         int missing = glyphs - 1;
         for (int c = 0; c < 256; c++)
@@ -162,7 +163,7 @@ public sealed class MacBitmapFont
     private MacBitmapFont? _source;
     private int _numer;
 
-    // The ROM whose DrText stretches a scaled size.
+    // The ROM whose DrText draws the font: how it slants italic, and how it stretches a scaled size.
     private MacRom _rom;
 
     // Draws text in a scaled size as QuickDraw's DrText does when the Font Manager asks for stretching.
@@ -426,7 +427,7 @@ public sealed class MacBitmapFont
     /// Draws text with its baseline at <paramref name="baseline"/>, starting at <paramref name="x"/>, and returns the
     /// width it advanced. Pixels outside the clip rectangle (left and top inclusive, right and bottom exclusive) stay
     /// as they were. Bold smears each glyph a pixel to the right and widens it by one; italic slants each row right
-    /// by half its height above the baseline.
+    /// by half its height above the bottom of the font's rectangle (on the Mac II, less half the descent).
     /// </summary>
     public int DrawText(MonoBitmap target, int x, int baseline, ReadOnlySpan<char> text, bool bold = false, bool italic = false)
         => DrawText(target, x, baseline, text, bold, italic, 0, 0, target.Width, target.Height);
@@ -466,8 +467,9 @@ public sealed class MacBitmapFont
                 }
 
                 // QuickDraw's italic: a row moves right by half its distance from the bottom row of the font's
-                // rectangle, rounded down.
-                int slant = italic ? (Height - 1 - row) >> 1 : 0;
+                // rectangle, rounded down. The Mac II's DrText starts the text half the descent, rounded down, further
+                // left, so the descent's rows lean left of the pen.
+                int slant = italic ? ((Height - 1 - row) >> 1) - (_rom == MacRom.MacII ? Descent >> 1 : 0) : 0;
                 target.OrBits(glyphX + slant, top + row, bits, Math.Min(64, count), clipLeft, clipRight);
             }
 

@@ -220,8 +220,12 @@ not wipe out text another cell ran into the same blank cell (`Render Random 11`)
 
 **Italic and bold.** QuickDraw slants italic text by moving each row of a glyph right by half its distance from
 the bottom row of the font's rectangle (ascent + descent), rounded down: in Geneva 10 the row just above the
-baseline moves 1 pixel and the top of a capital 4; in Geneva 12, with a descent of 3, 2 and 5. Bold ORs each
-glyph with itself a pixel to the right.
+baseline moves 1 pixel and the top of a capital 4; in Geneva 12, with a descent of 3, 2 and 5. The Mac II's `DrText`
+(below, "On the Mac II") starts italic text half the descent, rounded down, further left, so each row moves that much
+less and the descent's rows lean left of the pen: in Geneva 10 the row above the baseline stays put and the top of a
+capital moves 3 pixels, in New York 24, with a descent of 5, every row 2 pixels less (the `Render Italic` samples,
+Geneva 10, 12 and 24 and New York 12, 18 and 24, plain, bold and running on, captured on the Mac II at 256 colours).
+Bold ORs each glyph with itself a pixel to the right.
 
 **A size with no bitmap** is drawn at the bitmap's size and stretched, by QuickDraw's `DrText` and `StretchBits`
 (the Mac Plus ROM's, which match `DrawText.a` and `Stretch.a` in Apple's 1985 QuickDraw source). With *x* and *y*
@@ -262,8 +266,8 @@ draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 6
 
 **On the Mac II**, whose 256K ROM has Color QuickDraw, `DrText` (Mac II ROM offset `0x19F28`) takes a smaller source
 rectangle in step 1: from *x* + the bitmap's kernMax to *x* + *u*, with no slop (`0x1A0FE`–`0x1A166`). Only where the
-Font Manager leaves italic to QuickDraw does it widen the rectangle: it reaches (ascent − 1) ÷ 2 further right and
-descent ÷ 2 further left, both rounded down (italic's 8/16 times the bitmap's ascent less 1 and its descent; bold adds
+Font Manager leaves italic to QuickDraw does it widen the rectangle, to hold its slant (above, "Italic and bold"): it
+reaches (ascent − 1) ÷ 2 further right and descent ÷ 2 further left, both rounded down (italic's 8/16 times the bitmap's ascent less 1 and its descent; bold adds
 its pixel and takes away the pixel of extra width it brought, so it widens nothing). `MapRect` maps the rectangle from
 the pen as above (`0x1A1DC`, `MapPt` at `0x21188`), and `StretchBits` (`0x21E68`, which System 4.2's patch passes
 through) shrinks as the Mac Plus's does. So the ratio across is the text's own: shrunk by half, a word 23 pixels wide
@@ -1269,7 +1273,4 @@ Column`).
 
 ## Open questions
 
-* **Italic on the Mac II.** The Mac II's `DrText` slants italic rows in a loop of its own (Mac II ROM `0x1A92A`),
-  which moves a row ⌊(*k* + 1) ÷ 2⌋ pixels right, *k* rows above the font rectangle's bottom **(inferred)**, where
-  the Mac Plus moves it ⌊*k* ÷ 2⌋. No capture from the Mac II has italic text to settle it; the library slants as the Mac Plus
-  does on every ROM.
+None.

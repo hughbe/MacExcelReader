@@ -1,4 +1,4 @@
-# Excel 1.5's sheet windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the sheet it drew), window title, and the pixels ExcelRenderer.RenderColour draws differently.
+# Excel 1.5's sheet windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the sheet it drew), window title, the pixels ExcelRenderer.RenderColour draws differently, and 4.2 where the window needs System 4.2's fonts (Geneva above 12 and New York, which System 3.2 lacks; MACEXCEL_SYSTEM_MACII).
 Render Sheet Colours 1.5	Sheet Colours saved	0
 Render Sheet Gridlines Red 1.5	Sheet Gridlines Red saved	0
 Render Sheet Gridlines Blue 1.5	Sheet Gridlines Blue saved	0
@@ -10,3 +10,9 @@ Render Sheet Frozen Rows 1.5	Sheet Frozen Rows saved	0
 Render Sheet Split Colour 1.5	Sheet Split Colour saved	0
 Render Sheet Breaks No Gridlines 1.5	Sheet Breaks No Gridlines saved	0
 Render Sheet End Colour 1.5	Sheet End Colour saved	0
+Render Italic Geneva 10 1.5	Italic Geneva 10 saved	0
+Render Italic Geneva 12 1.5	Italic Geneva 12 saved	0
+Render Italic Geneva 24 1.5	Italic Geneva 24 saved	0	4.2
+Render Italic New York 12 1.5	Italic New York 12 saved	0	4.2
+Render Italic New York 18 1.5	Italic New York 18 saved	0	4.2
+Render Italic New York 24 1.5	Italic New York 24 saved	0	4.2

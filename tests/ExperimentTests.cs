@@ -2233,6 +2233,10 @@ public class ExperimentTests
     // The same fonts drawn by the Mac II's ROM, for the windows captured on its colour screen.
     private static readonly Lazy<Rendering.MacFontSet?> System15MacIIFonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5", Rendering.MacRom.MacII));
 
+    // The System the Mac II captures were made under, System 4.2 (System 5.0's System Tools disk), for the fonts System
+    // 3.2 lacks: Geneva above 12 and New York.
+    private static readonly Lazy<Rendering.MacFontSet?> System42MacIIFonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_MACII", Rendering.MacRom.MacII));
+
     // Where a sample came from: the 1.00 sample it is a later release's save of ("Draw Clock 1.04", or itself), the
     // release that saved it, as the library lays it out, and whether it was drawn under System 3.2 (every later
     // release's save of a 1.00 sample, the French 1.01's included, which ran under Excel 1.04's System).
@@ -2398,14 +2402,16 @@ public class ExperimentTests
     [MemberData(nameof(SheetScreensColour))]
     public void SheetRendering_MatchesExcel15sColourScreen(string name)
     {
-        if (System15MacIIFonts.Value is not { } fonts)
+        var fields = File.ReadLines(SheetScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
+        if ((fields is [.., "4.2"] ? System42MacIIFonts : System15MacIIFonts).Value is not { } fonts)
         {
             return;
         }
 
-        var fields = File.ReadLines(SheetScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
         var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
-        var actual = Rendering.ExcelRenderer.RenderColour(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
+        var document = Load(name);
+        document.Fonts = fonts;
+        var actual = Rendering.ExcelRenderer.RenderColour(document, fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
         Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
         int differ = 0;
         for (int y = 0; y < expected.Height; y++)
@@ -5271,6 +5277,18 @@ public class ExperimentTests
         {
             Assert.Equal((3, 99), ((int)saved.StandardFont, (int)saved.StandardFontSize));
             return;
+        }
+
+        // Saved on the Mac II under System 4.2, whose New York 18 is not 1.00's System's: measured with System 4.2's fonts.
+        if (path == "Excel 1.5/Render Italic New York 18 1.5")
+        {
+            if (System42MacIIFonts.Value is not { } fonts)
+            {
+                return;
+            }
+
+            state = ExcelDocument.Read(bytes).State;
+            Assert.True(state.SetStandardFont(saved.StandardFont, saved.StandardFontSize, fonts));
         }
 
         Assert.Equal(Convert.ToHexString(saved.RawData[0x248..0x256]), Convert.ToHexString(state.RawData[0x248..0x256]));

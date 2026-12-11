@@ -45,7 +45,7 @@ public sealed class MacFontSet
             int family = id / 128, size = id % 128;
             if (id >= 0 && size > 0)
             {
-                set._fonts[(family, size)] = MacBitmapFont.Read(family, size, data);
+                set._fonts[(family, size)] = MacBitmapFont.Read(family, size, data, rom);
             }
         });
 
