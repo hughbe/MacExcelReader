@@ -36,9 +36,13 @@ sealed class RenderSettings : FileSettings
     public string? Size { get; init; }
 
     [CommandOption("--preview <PAGE>")]
-    [Description("Draw Excel 1.00's Print Preview window for this page (from 1) instead of the sheet's window, " +
+    [Description("Draw the release's Print Preview window for this page (from 1) instead of the sheet's window, " +
         "with --title as the title the header's &f prints. --pages lists the pages.")]
     public int? Preview { get; init; }
+
+    [CommandOption("--screen <WIDTHxHEIGHT>")]
+    [Description("With --preview, the Mac's screen: 512x342 (a Mac Plus, the default) or 640x480 (a Mac II).")]
+    public string? Screen { get; init; }
 
     [CommandOption("--pages")]
     [Description("List the pages the sheet prints on, in the order Excel prints them, and draw nothing.")]
@@ -60,8 +64,8 @@ sealed class RenderSettings : FileSettings
 
     [CommandOption("--rom <ROM>")]
     [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
-        "(the Mac Plus's, the default) or 64K (the 512K Mac's).")]
-    public string Rom { get; init; } = "128K";
+        "(the Mac Plus's, the default), 64K (the 512K Mac's) or MacII (the default with --colour or --screen 640x480).")]
+    public string? Rom { get; init; }
 
     [CommandOption("--scale <N>")]
     [Description("Enlarge each pixel to N × N in the PNG (default 1).")]
@@ -150,7 +154,21 @@ sealed class RenderCommand : Command<RenderSettings>
             return 1;
         }
 
-        var fonts = LoadFonts(system, settings.Rom.Equals("64K", StringComparison.OrdinalIgnoreCase) ? MacRom.Rom64K : MacRom.Rom128K);
+        var rom = settings.Rom?.ToUpperInvariant() switch
+        {
+            "64K" => MacRom.Rom64K,
+            "MACII" => MacRom.MacII,
+            "128K" => MacRom.Rom128K,
+            null => settings.Colour || settings.Screen == "640x480" ? MacRom.MacII : MacRom.Rom128K,
+            _ => (MacRom?)null,
+        };
+        if (rom is null)
+        {
+            AnsiConsole.MarkupLine("[red]--rom is 128K, 64K or MacII.[/]");
+            return 1;
+        }
+
+        var fonts = LoadFonts(system, rom.Value);
         MonoBitmap bitmap;
         if (settings.Colour && (settings.Scale > 1 || settings.Preview is not null || settings.Pages || settings.Tty))
         {
@@ -179,10 +197,19 @@ sealed class RenderCommand : Command<RenderSettings>
         document.Fonts = fonts;
         if (settings.Preview is { } preview)
         {
+            var (screenWidth, screenHeight) = (ExcelPrintPreviewOptions.MacPlusScreenWidth, ExcelPrintPreviewOptions.MacPlusScreenHeight);
+            if (settings.Screen is { } screen && screen.Split('x', 'X') is [var across, var down])
+            {
+                (screenWidth, screenHeight) = (int.Parse(across), int.Parse(down));
+            }
+
             bitmap = ExcelPrintPreview.Render(document, fonts, preview, new ExcelPrintPreviewOptions
             {
                 Window = settings.Window,
                 Title = settings.Title ?? Path.GetFileName(settings.Input),
+                Version = Release(settings),
+                ScreenWidth = screenWidth,
+                ScreenHeight = screenHeight,
             });
             return Write(bitmap, settings);
         }

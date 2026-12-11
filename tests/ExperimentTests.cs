@@ -243,6 +243,17 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData(ExcelVersion.Excel100, "TRUE")]
+    [InlineData(ExcelVersion.Excel101, "VRAI")]
+    [InlineData(ExcelVersion.Excel104, "TRUE")]
+    public void Layout_ShowsTrueByTheReleasesName(ExcelVersion version, string text)
+    {
+        // A10 of Random 02 holds TRUE, which the French 1.01's window shows as VRAI (`Render Random 02 1.01`).
+        var document = Load("Render Random 02 1.01");
+        Assert.Equal(text, ExcelValueFormatter.LayoutCell(document, 9, 0, version)!.Value.Text);
+    }
+
+    [Theory]
     [InlineData(ExcelVersion.Excel100, 2)]
     [InlineData(ExcelVersion.Excel104, 3)]
     [InlineData(ExcelVersion.Excel150, 3)]
@@ -1772,7 +1783,9 @@ public class ExperimentTests
         var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
         var options = new Rendering.ExcelPrintPreviewOptions
         {
-            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
+            Version = release switch { "1.03" => ExcelVersion.Excel103, "1.5" or "colour" => ExcelVersion.Excel150, _ => ExcelVersion.Excel100 },
+            ScreenWidth = release == "colour" ? MacIIScreenWidth : Rendering.ExcelPrintPreviewOptions.MacPlusScreenWidth,
+            ScreenHeight = release == "colour" ? MacIIScreenHeight : Rendering.ExcelPrintPreviewOptions.MacPlusScreenHeight,
             Title = fields[3],
             Time = DateTime.Parse(fields[4], System.Globalization.CultureInfo.InvariantCulture),
             FullSizeAt = fields.Length > 5 && fields[5].Split(',') is [var x, var y]
@@ -1851,6 +1864,7 @@ public class ExperimentTests
     [MemberData(nameof(PreviewScreensLater))]
     public void PrintPreview_MatchesLaterReleasesScreens(string release, string name)
     {
+        // Every release but 1.03 ran under Excel 1.04's System 3.2.
         if ((release == "1.03" ? System103Fonts : System15Fonts).Value is not { } fonts)
         {
             return;
@@ -1872,6 +1886,51 @@ public class ExperimentTests
         }
 
         Assert.True(differ == 0 && (expected.Width, expected.Height) == (actual.Width, actual.Height), $"{differ} pixels differ from Excel {release}'s screen");
+    }
+
+    // The Mac II's screen, 640 × 480 on its Macintosh Display Card.
+    private const int MacIIScreenWidth = 640, MacIIScreenHeight = 480;
+
+    // Excel 1.5's Print Preview windows on the Mac II's colour screen (tests/Data/Screens/preview-colour.txt), each
+    // with the pixels the renderer still draws differently.
+    public static TheoryData<string> PreviewScreensColour() => new(File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt"))
+        .Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')[0]));
+
+    [Theory]
+    [MemberData(nameof(PreviewScreensColour))]
+    public void PrintPreview_MatchesMacIIScreens(string name)
+    {
+        // The page's picture is the Mac Plus's: colours print black and a white value is left out on either screen.
+        var (document, page, options) = PreviewSample(name, "colour");
+        string mono = name.Contains("Colours") ? "Print Colours 1.5" : "Print Breaks Colour 1.5";
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Pictures", mono + ".pict")), Rendering.ExcelPrintPreview.GetPagePicture(document, page, options));
+
+        // Excel 1.5 ran under System 4.2, whose fonts draw the window as System 3.2's do.
+        if (System15MacIIFonts.Value is not { } fonts)
+        {
+            return;
+        }
+
+        var fields = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", "preview-colour.txt")).First(l => l.Split('\t')[0] == name).Split('\t');
+        // The window is black and white on the colour screen: a pixel is black or white.
+        var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
+        var actual = Rendering.ExcelPrintPreview.Render(document, fonts, page, options);
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        int differ = 0;
+        for (int y = 0; y < expected.Height; y++)
+        {
+            for (int x = 0; x < expected.Width; x++)
+            {
+                int pixel = expected.Pixels[y * expected.Width + x];
+                Assert.True(pixel is 0 or 0xFFFFFF, $"({x}, {y}) is {pixel:X6}");
+                if ((pixel == 0) != actual[x, y])
+                {
+                    differ++;
+                }
+            }
+        }
+
+        Assert.Equal(int.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture), differ);
     }
 
     [Theory]
@@ -2120,7 +2179,7 @@ public class ExperimentTests
     public static TheoryData<string, string> SheetScreensLater()
     {
         var data = new TheoryData<string, string>();
-        foreach (string release in new[] { "1.03", "1.5" })
+        foreach (string release in new[] { "1.01", "1.03", "1.04", "1.06", "1.5" })
         {
             foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt")).Where(l => !l.StartsWith('#')))
             {
@@ -2143,7 +2202,13 @@ public class ExperimentTests
         string index = Path.Combine(AppContext.BaseDirectory, "Data", "Screens", $"sheets-{release}.txt");
         var fields = File.ReadLines(index).First(l => l.Split('\t')[0] == name).Split('\t');
         var expected = RenderTests.ReadPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
-        var version = release == "1.03" ? ExcelVersion.Excel103 : ExcelVersion.Excel150;
+        var version = release switch
+        {
+            "1.01" => ExcelVersion.Excel101,
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" or "1.06" => ExcelVersion.Excel104,
+            _ => ExcelVersion.Excel150,
+        };
         var actual = Rendering.ExcelRenderer.Render(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1], Version = version });
         int differ = 0;
         for (int y = 0; y < expected.Height; y++)
@@ -2164,6 +2229,13 @@ public class ExperimentTests
 
     // Excel 1.5 runs under the System on MACEXCEL_SYSTEM_1_5, Excel 1.04's disk (System 3.2).
     private static readonly Lazy<Rendering.MacFontSet?> System15Fonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5"));
+
+    // The same fonts drawn by the Mac II's ROM, for the windows captured on its colour screen.
+    private static readonly Lazy<Rendering.MacFontSet?> System15MacIIFonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_1_5", Rendering.MacRom.MacII));
+
+    // The System the Mac II captures were made under, System 4.2 (System 5.0's System Tools disk), for the fonts System
+    // 3.2 lacks: Geneva above 12 and New York.
+    private static readonly Lazy<Rendering.MacFontSet?> System42MacIIFonts = new(() => HfsSystemFonts("MACEXCEL_SYSTEM_MACII", Rendering.MacRom.MacII));
 
     // Where a sample came from: the 1.00 sample it is a later release's save of ("Draw Clock 1.04", or itself), the
     // release that saved it, as the library lays it out, and whether it was drawn under System 3.2 (every later
@@ -2195,7 +2267,7 @@ public class ExperimentTests
             && File.Exists(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel 1.00", file[..^suffix.Length]));
     }
 
-    private static Rendering.MacFontSet? HfsSystemFonts(string variable)
+    private static Rendering.MacFontSet? HfsSystemFonts(string variable, Rendering.MacRom rom = Rendering.MacRom.Rom128K)
     {
         string? path = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -2204,7 +2276,7 @@ public class ExperimentTests
         }
 
         var system = HfsImage.Read(File.ReadAllBytes(path)).FirstOrDefault(f => f.File.Type == "ZSYS" && f.File.Name == "System");
-        return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource);
+        return system.File is null ? null : Rendering.MacFontSet.FromResourceFork(system.File.Resource, rom);
     }
 
     // Excel 1.5's chart windows captured under System 3.2 (tests/Data/Screens/charts-1.5.txt), with the pixels the
@@ -2300,7 +2372,7 @@ public class ExperimentTests
     public void ChartRendering_MatchesExcel15sColourScreen(string name)
     {
         // Drawn with System 3.2's fonts, which draw these windows as System 4.2's, the System they were captured under.
-        if (System15Fonts.Value is not { } fonts)
+        if (System15MacIIFonts.Value is not { } fonts)
         {
             return;
         }
@@ -2330,14 +2402,16 @@ public class ExperimentTests
     [MemberData(nameof(SheetScreensColour))]
     public void SheetRendering_MatchesExcel15sColourScreen(string name)
     {
-        if (System15Fonts.Value is not { } fonts)
+        var fields = File.ReadLines(SheetScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
+        if ((fields is [.., "4.2"] ? System42MacIIFonts : System15MacIIFonts).Value is not { } fonts)
         {
             return;
         }
 
-        var fields = File.ReadLines(SheetScreenIndexColour).First(l => l.Split('\t')[0] == name).Split('\t');
         var expected = ReadColourPng(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Screens", name + ".png")));
-        var actual = Rendering.ExcelRenderer.RenderColour(Load(name), fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
+        var document = Load(name);
+        document.Fonts = fonts;
+        var actual = Rendering.ExcelRenderer.RenderColour(document, fonts, new Rendering.ExcelRenderOptions { Title = fields[1] });
         Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
         int differ = 0;
         for (int y = 0; y < expected.Height; y++)
@@ -5203,6 +5277,18 @@ public class ExperimentTests
         {
             Assert.Equal((3, 99), ((int)saved.StandardFont, (int)saved.StandardFontSize));
             return;
+        }
+
+        // Saved on the Mac II under System 4.2, whose New York 18 is not 1.00's System's: measured with System 4.2's fonts.
+        if (path == "Excel 1.5/Render Italic New York 18 1.5")
+        {
+            if (System42MacIIFonts.Value is not { } fonts)
+            {
+                return;
+            }
+
+            state = ExcelDocument.Read(bytes).State;
+            Assert.True(state.SetStandardFont(saved.StandardFont, saved.StandardFontSize, fonts));
         }
 
         Assert.Equal(Convert.ToHexString(saved.RawData[0x248..0x256]), Convert.ToHexString(state.RawData[0x248..0x256]));

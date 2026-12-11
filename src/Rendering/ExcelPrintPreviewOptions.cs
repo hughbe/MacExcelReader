@@ -37,4 +37,22 @@ public sealed record ExcelPrintPreviewOptions
     /// (docs/Display.md). Defaults to Excel 1.00.
     /// </summary>
     public ExcelVersion Version { get; init; } = ExcelVersion.Excel100;
+
+    /// <summary>
+    /// Gets the width of the Mac's screen in pixels, which the window fills and the paper is shrunk to fit:
+    /// <see cref="MacPlusScreenWidth"/>, the default, or 640 for the Mac II's screen.
+    /// </summary>
+    public int ScreenWidth { get; init; } = MacPlusScreenWidth;
+
+    /// <summary>
+    /// Gets the height of the Mac's screen in pixels, its menu bar included: <see cref="MacPlusScreenHeight"/>, the
+    /// default, or 480 for the Mac II's screen.
+    /// </summary>
+    public int ScreenHeight { get; init; } = MacPlusScreenHeight;
+
+    /// <summary>The width of the Mac Plus's screen in pixels.</summary>
+    public const int MacPlusScreenWidth = 512;
+
+    /// <summary>The height of the Mac Plus's screen in pixels.</summary>
+    public const int MacPlusScreenHeight = 342;
 }

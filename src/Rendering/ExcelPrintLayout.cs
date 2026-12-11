@@ -737,7 +737,7 @@ internal sealed partial class ExcelPrintLayout
             : ExcelValueFormatter.Layout(_document, row, column, lefts[column], _version, boldDigits);
 
         // Excel 1.00's digit width after a bold TRUE, FALSE or error (docs/Display.md).
-        if (bold && _version < ExcelVersion.Excel103 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
+        if (bold && _version < ExcelVersion.Excel101 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
         {
             boldDigits = true;
         }
@@ -820,8 +820,14 @@ internal sealed partial class ExcelPrintLayout
             cursor.X += ColumnWidth(cursor.Column);
         }
 
+        // Excel 1.5 prints every colour black but leaves a white value out, on any screen: the clip and the rubbing
+        // out are done, the text is not drawn (`Print White 1.5`).
         port.MoveTo(x, rowTop + _ascent);
-        DrawString(port, shown.Text, bold ? 1 : 0);
+        if (shown.Color != ExcelColor.White)
+        {
+            DrawString(port, shown.Text, bold ? 1 : 0);
+        }
+
         if (clipped)
         {
             port.ClipRect(pane);

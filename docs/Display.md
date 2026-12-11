@@ -169,9 +169,10 @@ an italic cell, to fit in (`19.0a`): 71 pixels in a default 75-pixel column.
   whatever its alignment, every General number drawn later in the same redraw divides by the bold width (8 in
   Geneva 10, not 7) and may show a digit fewer. Excel draws a window's cells a row at a time, left to right,
   including the nearest cell beyond each edge only where its text runs into view; text is laid out without the
-  global, so bold text does not do this (`Render Random` samples; see Excel bugs). Excel 1.03 fixed this: its
-  counterpart, `17.0e`, ends that path by putting the plain width back too (`bra $15FC` where 1.00's `19.0e`
-  branches past the restore), and `Render Random 02` and `08` match 1.03's screen without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
+  global, so bold text does not do this (`Render Random` samples; see Excel bugs). The French Excel
+  1.01 fixed this: its `19.0e` ends that path by putting the plain width back too (`bra $15FC`, where 1.00's
+  branches past the restore), as 1.03's `17.0e` does, and `Render Random 02` and `08` match the screens of 1.01,
+  1.03, 1.04, 1.06 and 1.5 without the carry-over. A negative number that rounds to nothing there loses its sign: Excel
   writes the `-`, finds the digits gone and writes `0` over it. So −123 shows as `0` in a 12- or 15-pixel column
   (*W* = 0), where 123 shows as nothing (see Excel bugs), and a tiny negative number such as −0.0000478 shows as
   `0` with room for no digits at all, never in scientific form.
@@ -219,8 +220,12 @@ not wipe out text another cell ran into the same blank cell (`Render Random 11`)
 
 **Italic and bold.** QuickDraw slants italic text by moving each row of a glyph right by half its distance from
 the bottom row of the font's rectangle (ascent + descent), rounded down: in Geneva 10 the row just above the
-baseline moves 1 pixel and the top of a capital 4; in Geneva 12, with a descent of 3, 2 and 5. Bold ORs each
-glyph with itself a pixel to the right.
+baseline moves 1 pixel and the top of a capital 4; in Geneva 12, with a descent of 3, 2 and 5. The Mac II's `DrText`
+(below, "On the Mac II") starts italic text half the descent, rounded down, further left, so each row moves that much
+less and the descent's rows lean left of the pen: in Geneva 10 the row above the baseline stays put and the top of a
+capital moves 3 pixels, in New York 24, with a descent of 5, every row 2 pixels less (the `Render Italic` samples,
+Geneva 10, 12 and 24 and New York 12, 18 and 24, plain, bold and running on, captured on the Mac II at 256 colours).
+Bold ORs each glyph with itself a pixel to the right.
 
 **A size with no bitmap** is drawn at the bitmap's size and stretched, by QuickDraw's `DrText` and `StretchBits`
 (the Mac Plus ROM's, which match `DrawText.a` and `Stretch.a` in Apple's 1985 QuickDraw source). With *x* and *y*
@@ -258,6 +263,17 @@ width leaves it above 0. Equal widths copy, a third ORs each 3 source columns an
 two columns of a bold stroke stay apart where the Mac Plus can merge them. A size the System has a bitmap for draws
 the same on both ROMs (`Render Times 12 64K`, Times being Geneva 12 there), and with these rules `ExcelRenderer`
 draws Excel 1.00's Geneva 11 on the 64K ROM pixel for pixel (`Render Geneva 11 64K`, with `MacRom.Rom64K`).
+
+**On the Mac II**, whose 256K ROM has Color QuickDraw, `DrText` (Mac II ROM offset `0x19F28`) takes a smaller source
+rectangle in step 1: from *x* + the bitmap's kernMax to *x* + *u*, with no slop (`0x1A0FE`–`0x1A166`). Only where the
+Font Manager leaves italic to QuickDraw does it widen the rectangle, to hold its slant (above, "Italic and bold"): it
+reaches (ascent − 1) ÷ 2 further right and descent ÷ 2 further left, both rounded down (italic's 8/16 times the bitmap's ascent less 1 and its descent; bold adds
+its pixel and takes away the pixel of extra width it brought, so it widens nothing). `MapRect` maps the rectangle from
+the pen as above (`0x1A1DC`, `MapPt` at `0x21188`), and `StretchBits` (`0x21E68`, which System 4.2's patch passes
+through) shrinks as the Mac Plus's does. So the ratio across is the text's own: shrunk by half, a word 23 pixels wide
+in a font whose kernMax is 0 maps to 12 pixels, 12/23, where the Mac Plus maps 55 pixels to 28.
+With this rectangle Print Preview's text on the Mac II matches pixel for pixel (`preview-colour.txt`, with
+`MacRom.MacII`).
 
 ## Drawing the window
 
@@ -358,7 +374,8 @@ scrolled past the sheet's data shows its thumb at the end (`Render Row 200 1.5`,
 **Excel 1.5 in colour.** On a colour screen Excel 1.5 draws each value in the colour of its number format's section
 (spec §7): a number in the colour of the section it takes, so `[blue]#,##0;[red]-#,##0` shows 1234 blue and -1234
 red, and text in its own text section's colour. The colour covers a row of `#` too, and a white value is drawn
-white on white, so it does not show. A value whose section has no colour, and every value in General, is black.
+white on white, so it does not show; on a black-and-white screen too, where every other colour is black (`Render White
+1.5`). A value whose section has no colour, and every value in General, is black.
 The window's gridline colour (spec §13, offsets 127 and 128; `09.04` in 1.5), black when automatic, colours the
 gridlines, page breaks (whose clear pixels stay white), borders, the sheet's end lines, and the headings' text and
 the lines between them; white gridlines hide the headings altogether. Split bars, frozen panes' lines, the grey past
@@ -368,9 +385,11 @@ they are, so a red gridline or border stays red in a selected area. Eleven windo
 sheet's end and with page breaks and borders, match `ExcelRenderer.RenderColour` pixel for pixel (the `Render
 Sheet` samples, `tests/Data/Screens/sheets-colour.txt`).
 
-Under System 3.2, the windows of Excel 1.03 and 1.5 have the zoom box described under charts below; their sheet
-windows otherwise draw as above, and 18 captured from each release match (`tests/Data/Screens/sheets-1.03.txt`,
-`sheets-1.5.txt`).
+Under System 3.2, the windows of Excel 1.03 and later have the zoom box described under charts below; their sheet
+windows otherwise draw as above, Excel 1.04 and 1.06 as 1.03. The French Excel 1.01 draws them as 1.00 does, with
+the volume in the window's title (`Test:S01 saved`), TRUE and FALSE as VRAI and FAUX, and without 1.00's bold digit
+width carry-over (above). 18 windows captured from each of 1.01, 1.03, 1.04, 1.06 and 1.5 match
+(`tests/Data/Screens/sheets-1.01.txt`, `sheets-1.03.txt`, `sheets-1.04.txt`, `sheets-1.06.txt`, `sheets-1.5.txt`).
 
 ## Printing and Print Preview
 
@@ -508,10 +527,11 @@ PRINT() prints Standard (`02`). Draft prints through `PDEF 0` and spools nothing
 **The Preview window** (`51.3b`, `51.25`). The page and paper rectangles are first converted from the paper's dots
 per inch to the printer's (`51.3e`: each coordinate × the printer's ÷ the paper's, rounded toward 0), which changes
 only the 50 percent reduction's. The window fills the screen below the menu bar, its contents at
-(0, 38)–(512, 342). Its scale is the smallest whole number from 2 that fits the paper, shrunk, in 512 × 306 pixels,
-at most 7: 3 for US Letter. The paper's top left corner is put at the window's local (0, 0) and the window's origin
-moved to centre it ((paper's width ÷ scale − 512) ÷ 2 across, (paper's height ÷ scale − 306) ÷ 2 down, each
-rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
+(0, 38)–(512, 342) on a Mac Plus and (0, 38)–(640, 480) on the Mac II. Its scale is the smallest whole number from 2
+that fits the paper, shrunk, in the screen's width × its height less 36 pixels (512 × 306, or 640 × 444), at most 7:
+3 for US Letter on a Mac Plus, 2 on the Mac II. The paper's top left corner is put at the window's local (0, 0) and
+the window's origin moved to centre it ((paper's width ÷ scale − the screen's width) ÷ 2 across, (paper's height ÷
+scale − the screen's height + 36) ÷ 2 down, each rounded toward 0). Excel fills the window with grey except for the paper, shrunk (each edge ÷ scale) and one pixel
 bigger all round, and its shadow; frames the paper, draws a two-pixel shadow along its right edge from 2 pixels
 below its top and along its foot from 2 pixels in, and whitens it inside. Next, the default button, is 50 × 20
 pixels, 15 to the right of the paper and its top 80 above the paper's foot, with the System's bold outline (a
@@ -549,6 +569,11 @@ of Geneva 12 scaled, as in its windows.
   every page. When the preview is shown another way (`58.34` sets a flag that `58.18`, the Print command's,
   clears), Excel instead moves Previous off the window and puts the outline round Cancel, which no capture shows.
   The Page Setup dialog's check box is called "Page Preview".
+* Excel 1.5 prints every value black, whatever its number format's colour, and leaves a white value out: the page's
+  picture has no colour in it, and where a value is white it has the clip and the rubbing out of gridlines under text
+  that runs on, but not the text. The picture is the same byte for byte on the Mac II's colour screen and the Mac
+  Plus (`Print Breaks Colour 1.5`, `Print Colours 1.5`, `Print White 1.5`, `tests/Data/Screens/preview-colour.txt`).
+  Its window on the Mac II is black and white, drawn as above on the larger screen.
 
 **Drawing the page shrunk** (Mac Plus ROM `DrawPicture`, at ROM offset `0xDAEC`). Excel draws the picture into the page
 rectangle shrunk the same way, clipped to it. Each point is mapped with `MapPt`: its distance from the frame's
@@ -560,6 +585,9 @@ across, and splits long text as above. The Font Manager looks for the text size 
 for 3 and draws from Geneva 9. The scale it returns, across and down separately, is `FixMul`(`FixRatio`(numer,
 denom), `FixRatio`(text size, bitmap size)) ÷ 256, and `DrText` draws the text at the bitmap's size and stretches it
 as for any scaled size (above), with each direction's own scale.
+
+On the Mac II, `DrText` stretches only the text's own rectangle (above, "On the Mac II"); with that, the whole window
+matches.
 
 ## Automatic axis scales
 
@@ -1245,4 +1273,4 @@ Column`).
 
 ## Open questions
 
-None: every question so far is settled.
+None.

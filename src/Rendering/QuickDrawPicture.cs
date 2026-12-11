@@ -459,7 +459,7 @@ internal sealed class QuickDrawPicture
         }
         else
         {
-            font.DrawStretched(_target, x, y, text, bold, italic, scaleH, scaleV, clipLeft, clipTop, clipRight, clipBottom);
+            font.DrawStretched(_target, x, y, text, bold, italic, scaleH, scaleV, clipLeft, clipTop, clipRight, clipBottom, _fonts.Rom);
         }
     }
 }

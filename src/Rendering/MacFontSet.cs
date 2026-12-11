@@ -22,7 +22,8 @@ public sealed class MacFontSet
 
     /// <summary>
     /// Gets the ROM whose Font Manager and QuickDraw scale a size the System has no bitmap for: the Mac Plus's 128K ROM,
-    /// or the 64K ROM of the 512K Mac, which Excel 1.00 also ran on (docs/Display.md).
+    /// the 64K ROM of the 512K Mac, which Excel 1.00 also ran on, or the Mac II's, which draws Excel 1.5's colour screen
+    /// (docs/Display.md).
     /// </summary>
     public MacRom Rom { get; }
 
@@ -44,7 +45,7 @@ public sealed class MacFontSet
             int family = id / 128, size = id % 128;
             if (id >= 0 && size > 0)
             {
-                set._fonts[(family, size)] = MacBitmapFont.Read(family, size, data);
+                set._fonts[(family, size)] = MacBitmapFont.Read(family, size, data, rom);
             }
         });
 

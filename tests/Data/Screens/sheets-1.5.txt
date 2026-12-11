@@ -1,4 +1,4 @@
-# Excel 1.5's sheet windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the 1.00 sample of the same name), then window title. The renderer draws every pixel as Excel did.
+# Excel 1.5's sheet windows, captured from MAME's Mac Plus under System 3.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the 1.00 sample of the same name, or a sample of 1.5's own), then window title. The renderer draws every pixel as Excel did.
 Render Basics 1.5	S01 saved
 Render Expenses 1.5	S02 saved
 Render Widths 1.5	S03 saved
@@ -17,3 +17,4 @@ Render Scrolled 100 10 1.5	T06 saved
 Render Scrolled 1000 100 1.5	T07 saved
 Render Scrolled 16000 240 1.5	T08 saved
 Render Scrolled Data 1.5	T09 saved
+Render White 1.5	White saved

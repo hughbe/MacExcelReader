@@ -503,8 +503,8 @@ sealed class CheckCommand : Command<CheckSettings>
                 continue;
             }
 
-            // Under emulation a save can occasionally reach the directory without its data (zeros where the file
-            // should be). Say so rather than stopping the check.
+            // A save can reach the disk with zeros where some of its data should be: a sector the run could not
+            // decode from MAME's flux (MameFloppyImage). Say so rather than stopping the check.
             if (Unreadable(saved.Data) is { } reason)
             {
                 AnsiConsole.MarkupLine($"[red]Excel's save cannot be read[/]: {Markup.Escape(reason)}. Run it again.");

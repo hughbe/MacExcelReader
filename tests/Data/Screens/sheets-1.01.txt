@@ -1,0 +1,19 @@
+# The French Excel 1.01's sheet windows, captured from MAME's Mac Plus under Excel 1.04's System 3.2 by `dumper excel-test run --excel 1.01`: sample (Excel 1.01's save of the 1.00 sample of the same name), then window title. The renderer draws every pixel as Excel did.
+Render Basics 1.01	Test:S01 saved
+Render Expenses 1.01	Test:S02 saved
+Render Widths 1.01	Test:S03 saved
+Render Split Both 1.01	Test:S04 saved
+Render Page Break 1.01	Test:S05 saved
+Render Random 02 1.01	Test:S06 saved
+Render Random 08 1.01	Test:S07 saved
+Render General 3 1.01	Test:S08 saved
+Render Geneva 12 1.01	Test:S09 saved
+Render Row 2 1.01	Test:T01 saved
+Render Row 8 1.01	Test:T02 saved
+Render Row 32 1.01	Test:T03 saved
+Render Row 200 1.01	Test:T04 saved
+Render Row 16383 1.01	Test:T05 saved
+Render Scrolled 100 10 1.01	Test:T06 saved
+Render Scrolled 1000 100 1.01	Test:T07 saved
+Render Scrolled 16000 240 1.01	Test:T08 saved
+Render Scrolled Data 1.01	Test:T09 saved
