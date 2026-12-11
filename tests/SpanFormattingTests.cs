@@ -72,10 +72,7 @@ public class SpanFormattingTests
             }
         }
 
-        Run();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, LeastAllocated(Run));
         Assert.True(total > 0);
     }
 

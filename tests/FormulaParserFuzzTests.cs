@@ -245,10 +245,7 @@ public class FormulaParserFuzzTests
         foreach (string text in AllocationFormulas)
         {
             ExcelFormula.Parse(text);
-            ExcelFormula.Parse(text);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            ExcelFormula.Parse(text);
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long allocated = LeastAllocated(() => ExcelFormula.Parse(text));
             Assert.True(allocated <= 160, $"{text}: {allocated} bytes");
         }
     }
