@@ -96,7 +96,6 @@
     <Compile Include="..\dumper\MfsImage.cs" Link="MfsImage.cs" />
     <Compile Include="..\dumper\HfsImage.cs" Link="HfsImage.cs" />
     <Compile Include="..\dumper\CommandLint.cs" Link="CommandLint.cs" />
-    <Compile Include="..\dumper\MameFloppyImage.cs" Link="MameFloppyImage.cs" />
   </ItemGroup>
 
   <ItemGroup>
