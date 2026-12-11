@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using MacExcelReader.Internal;
 
@@ -483,7 +484,8 @@ internal sealed partial class ExcelPrintLayout
 
         if (_gridlines)
         {
-            port.PenPat(PictureRecorder.Gray);
+            // Grey rotated down by the upper left pane's pattern phase, whichever pane is active.
+            port.PenPat(BitOperations.RotateRight(PictureRecorder.Gray, 8 * _window.GetPatternPhase(0)));
             int y = cells.Top + _rowHeight - 1;
             for (int r = page.FirstRow; r <= page.LastRow; r++, y += _rowHeight)
             {
