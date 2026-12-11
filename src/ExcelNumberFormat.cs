@@ -410,19 +410,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             return true;
         }
 
-        // Excel picks the section by sign, and uses the zero section for a value that rounds to zero in the
-        // section it would otherwise use: 0.001234 in 0.0" N";0.0" S";0 shows 0.
-        var section = value > 0 ? ExcelNumberFormatSection.Positive
-            : value < 0 && !IsSingleSection ? ExcelNumberFormatSection.Negative
-            : value < 0 ? ExcelNumberFormatSection.Positive
-            : ExcelNumberFormatSection.Zero;
-        double magnitude = Math.Abs(value);
-        if (section != ExcelNumberFormatSection.Zero && RoundsToZero(Tokens(section), magnitude))
-        {
-            section = ExcelNumberFormatSection.Zero;
-            magnitude = 0;
-        }
-
+        var section = SectionFor(value, out double magnitude);
         if (!FormatSection(Tokens(section), magnitude, ref text))
         {
             // A date Excel cannot show: TEXT gives #VALUE!, and a cell a row of #.
@@ -450,6 +438,52 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         Resolve(ref text, start, magnitude, width, measure, out tail);
         return true;
     }
+
+    // Excel picks the section by sign, and uses the zero section for a value that rounds to zero in the section it
+    // would otherwise use: 0.001234 in 0.0" N";0.0" S";0 shows 0.
+    private ExcelNumberFormatSection SectionFor(double value, out double magnitude)
+    {
+        var section = value > 0 ? ExcelNumberFormatSection.Positive
+            : value < 0 && !IsSingleSection ? ExcelNumberFormatSection.Negative
+            : value < 0 ? ExcelNumberFormatSection.Positive
+            : ExcelNumberFormatSection.Zero;
+        magnitude = Math.Abs(value);
+        if (section != ExcelNumberFormatSection.Zero && RoundsToZero(Tokens(section), magnitude))
+        {
+            section = ExcelNumberFormatSection.Zero;
+            magnitude = 0;
+        }
+
+        return section;
+    }
+
+    /// <summary>
+    /// Gets the colour Excel 1.5 shows a number in with this format: the colour (<c>[red]</c>) of the section the
+    /// number takes, or null for a section without one (spec §7).
+    /// </summary>
+    public ExcelColor? GetColor(double value) => double.IsFinite(value) ? SectionColor(SectionFor(value, out _)) : null;
+
+    /// <summary>
+    /// Gets the colour Excel 1.5 shows text in with this format: the colour of its own text section, or null where it
+    /// has none or the section has no colour.
+    /// </summary>
+    public ExcelColor? GetTextColor() => SectionCount == 4 && HasOwnTextSection() ? SectionColor(ExcelNumberFormatSection.Text) : null;
+
+    private ExcelColor? SectionColor(ExcelNumberFormatSection section)
+    {
+        foreach (var token in Tokens(section))
+        {
+            if (token.Code == ColorToken && token.Operands is [var colour])
+            {
+                return (ExcelColor)colour;
+            }
+        }
+
+        return null;
+    }
+
+    // Excel 1.5's colour token: [name], its operand the colour's number (spec §7).
+    private const byte ColorToken = 0x24;
 
     // Stand-ins for a General token and a fill, resolved once the rest of the text is known.
     private const char GeneralMark = '\uE000';

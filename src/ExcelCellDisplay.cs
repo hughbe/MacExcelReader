@@ -18,4 +18,6 @@ namespace MacExcelReader;
 /// otherwise. Excel draws the text before it from <paramref name="X"/> and the rest from <paramref name="TailX"/>,
 /// against the right of the cell.</param>
 /// <param name="TailX">Where the text after the fill starts, when <paramref name="TailStart"/> is not -1.</param>
-public readonly record struct ExcelCellDisplay(string Text, ExcelAlignment Alignment, int X, int Width, int ClipLeft, int ClipRight, int TailStart = -1, int TailX = 0);
+/// <param name="Color">The colour Excel 1.5 draws the text in on a colour screen, from its number format's section
+/// (<c>[red]</c>), or null for the window's own, black.</param>
+public readonly record struct ExcelCellDisplay(string Text, ExcelAlignment Alignment, int X, int Width, int ClipLeft, int ClipRight, int TailStart = -1, int TailX = 0, ExcelColor? Color = null);

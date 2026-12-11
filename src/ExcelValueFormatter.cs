@@ -628,6 +628,31 @@ public static class ExcelValueFormatter
     // table entry, so no ExcelCell is created.
     internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits = false)
     {
+        if (LayOut(document, row, column, left, version, boldDigits) is not { } display)
+        {
+            return null;
+        }
+
+        // Excel 1.5 draws a value in its format section's colour (spec §7).
+        if (version < ExcelVersion.Excel150)
+        {
+            return display;
+        }
+
+        var cell = document.Cells;
+        cell.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
+        var reference = new ExcelCellRef(cell, row, column, word0, word1, word2);
+        var format = reference.NumberFormat == 0 ? null : document.GetNumberFormat(reference.NumberFormat, version);
+        var value = reference.Value;
+        var color = format is null ? null
+            : value.Kind == ExcelValueKind.Number ? format.GetColor(value.Number)
+            : value.Kind == ExcelValueKind.Text ? format.GetTextColor()
+            : null;
+        return color is null ? display : display with { Color = color };
+    }
+
+    private static ExcelCellDisplay? LayOut(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits)
+    {
         var grid = document.Cells;
         var state = document.State;
         int width = ColumnWidth(state, column);

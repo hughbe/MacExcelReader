@@ -1,0 +1,12 @@
+# Excel 1.5's sheet windows on a colour screen, captured from MAME's Mac II at 256 colours under System 4.2 by `dumper excel-test run --excel 1.5`: sample (Excel 1.5's save of the sheet it drew), window title, and the pixels ExcelRenderer.RenderColour draws differently.
+Render Sheet Colours 1.5	Sheet Colours saved	0
+Render Sheet Gridlines Red 1.5	Sheet Gridlines Red saved	0
+Render Sheet Gridlines Blue 1.5	Sheet Gridlines Blue saved	0
+Render Sheet Gridlines White 1.5	Sheet Gridlines White saved	0
+Render Sheet Gridlines Frozen 1.5	Sheet Gridlines Frozen saved	0
+Render Sheet Breaks Colour 1.5	Sheet Breaks Colour saved	0
+Render Sheet Frozen Scrolled 1.5	Sheet Frozen Scrolled saved	0
+Render Sheet Frozen Rows 1.5	Sheet Frozen Rows saved	0
+Render Sheet Split Colour 1.5	Sheet Split Colour saved	0
+Render Sheet Breaks No Gridlines 1.5	Sheet Breaks No Gridlines saved	0
+Render Sheet End Colour 1.5	Sheet End Colour saved	0

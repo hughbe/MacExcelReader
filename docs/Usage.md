@@ -212,6 +212,17 @@ document.Fonts = fonts64K;                                  // its rows and text
 MonoBitmap on512K = ExcelRenderer.Render(document, fonts64K);
 ```
 
+`RenderColour` draws the window as Excel 1.5 shows it on a colour screen: each value in its number format's colour
+and the gridlines, borders and headings in the window's `GridlineColor`. A cell's colour is also in its layout, and a
+number format gives the colour of the section a value takes:
+
+```csharp
+ColourBitmap colour = ExcelRenderer.RenderColour(document, fonts, new ExcelRenderOptions { Title = "Budget" });
+ExcelColor? red = ExcelValueFormatter.LayoutCell(document, 1, 2, ExcelVersion.Excel150)?.Color; // [red]-0 on -5
+ExcelColor? blue = format.GetColor(1234);          // [blue]#,##0;[red]-#,##0: Blue, and Red for -1234
+ExcelColor? text = format.GetTextColor();          // a text section's colour, or null
+```
+
 `ChartRenderer` draws a chart's window the same way, at the size it was saved, laid out as Excel saved it:
 
 ```csharp

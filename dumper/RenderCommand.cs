@@ -11,7 +11,7 @@ sealed class RenderSettings : FileSettings
     public string? Output { get; init; }
 
     [CommandOption("-s|--system <FILE>")]
-    [Description("Where Excel's fonts come from: an MFS disk image with a System file (such as Excel 1.00's Data disk), " +
+    [Description("Where Excel's fonts come from: an MFS or HFS disk image with a System file (such as Excel 1.00's Data disk), " +
         "or a System file's resource fork (on macOS, SYSTEM/..namedfork/rsrc). Defaults to $MACEXCEL_SYSTEM.")]
     public string? System { get; init; }
 
@@ -52,6 +52,11 @@ sealed class RenderSettings : FileSettings
     [CommandOption("--excel <VERSION>")]
     [Description("Draw a sheet or chart as this release does: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
     public string Excel { get; init; } = "1.0";
+
+    [CommandOption("--colour")]
+    [Description("Draw a sheet or chart as Excel 1.5 shows it on a colour screen (a Mac II at 256 colours), as an " +
+        "indexed PNG of Excel's eight colours. Implies --excel 1.5.")]
+    public bool Colour { get; init; }
 
     [CommandOption("--rom <ROM>")]
     [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
@@ -147,8 +152,20 @@ sealed class RenderCommand : Command<RenderSettings>
 
         var fonts = LoadFonts(system, settings.Rom.Equals("64K", StringComparison.OrdinalIgnoreCase) ? MacRom.Rom64K : MacRom.Rom128K);
         MonoBitmap bitmap;
+        if (settings.Colour && (settings.Scale > 1 || settings.Preview is not null || settings.Pages || settings.Tty))
+        {
+            AnsiConsole.MarkupLine("[red]--colour draws a window at its own size: it cannot be combined with --scale, --preview, --pages or --tty.[/]");
+            return 1;
+        }
+
         if (Program.IsChart(settings.Input))
         {
+            if (settings.Colour)
+            {
+                return Write(MacExcelReader.Rendering.ChartRenderer.RenderColour(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
+                    !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input)), settings);
+            }
+
             // A chart's window, at the size it was saved.
             var release = Release(settings);
             bitmap = MacExcelReader.Rendering.ChartRenderer.Render(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
@@ -185,8 +202,25 @@ sealed class RenderCommand : Command<RenderSettings>
             options.Height = int.Parse(parts[1]);
         }
 
+        if (settings.Colour)
+        {
+            return Write(ExcelRenderer.RenderColour(document, fonts, options), settings);
+        }
+
         bitmap = ExcelRenderer.Render(document, fonts, options);
         return Write(bitmap, settings);
+    }
+
+    private static int Write(ColourBitmap bitmap, RenderSettings settings)
+    {
+        string output = settings.Output ?? settings.Input + ".png";
+        using (var stream = File.Create(output))
+        {
+            bitmap.WritePng(stream);
+        }
+
+        AnsiConsole.MarkupLine($"Wrote {Program.Escape(output)} ({bitmap.Width} × {bitmap.Height})");
+        return 0;
     }
 
     private static int Write(MonoBitmap bitmap, RenderSettings settings)
@@ -206,7 +240,7 @@ sealed class RenderCommand : Command<RenderSettings>
         return 0;
     }
 
-    // The fonts of a System file: from an MFS disk image's System file, or from a resource fork on its own.
+    // The fonts of a System file: from an MFS or HFS disk image's System file, or from a resource fork on its own.
     internal static MacFontSet LoadFonts(string path, MacRom rom = MacRom.Rom128K)
     {
         byte[] bytes = File.ReadAllBytes(path);
@@ -216,6 +250,20 @@ sealed class RenderCommand : Command<RenderSettings>
             var file = files.FirstOrDefault(f => f.Name == "System" && f.Resource.Length > 0)
                 ?? throw new InvalidOperationException($"{path} has no System file.");
             return MacFontSet.FromResourceFork(file.Resource, rom);
+        }
+
+        // An HFS disk, such as Excel 1.04's, whose System Excel 1.5 runs under.
+        if (bytes.Length > 1026 && bytes[1024] == (byte)'B' && bytes[1025] == (byte)'D')
+        {
+            foreach (var (_, file) in HfsImage.Read(bytes))
+            {
+                if (file.Type == "ZSYS" && file.Name == "System")
+                {
+                    return MacFontSet.FromResourceFork(file.Resource, rom);
+                }
+            }
+
+            throw new InvalidOperationException($"{path} has no System file.");
         }
 
         return MacFontSet.FromResourceFork(bytes, rom);
