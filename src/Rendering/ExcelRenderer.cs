@@ -94,22 +94,34 @@ public static class ExcelRenderer
         => Draw(document, fonts, options, colour: false);
 
     /// <summary>
-    /// Draws a window of a worksheet or macro sheet as Excel 1.5 shows it on a colour screen (docs/Display.md): each
-    /// value in its number format's colour, and the gridlines and headings in the window's gridline colour. The
-    /// options' version is taken as Excel 1.5 whatever it says.
+    /// Draws a window of a worksheet or macro sheet as Excel 1.5 shows it on a Macintosh II's screen, of 256 colours by
+    /// default (docs/Display.md): each value in its number format's colour, and the gridlines and headings in the
+    /// window's gridline colour. On a screen of fewer than 4 bits a pixel Excel draws the window in black and white, as
+    /// <see cref="Render"/> does for Excel 1.5. The options' version is taken as Excel 1.5 whatever it says.
     /// </summary>
-    public static ColourBitmap RenderColour(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options = null)
+    /// <param name="document">The worksheet or macro sheet.</param>
+    /// <param name="fonts">The System's fonts.</param>
+    /// <param name="options">What to draw; by default the front window, framed.</param>
+    /// <param name="depth">The screen's depth in bits a pixel: 1, 2, 4 or 8 (<see cref="ColourBitmap.DefaultDepth"/>).</param>
+    /// <exception cref="ArgumentOutOfRangeException">The depth is not 1, 2, 4 or 8.</exception>
+    public static ColourBitmap RenderColour(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options = null, int depth = ColourBitmap.DefaultDepth)
     {
-        var bitmap = Draw(document, fonts, options, colour: true);
-        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!);
+        ColourBitmap.CheckDepth(depth);
+        var bitmap = Draw(document, fonts, options, colour: depth >= ColourBitmap.ColourDepth, excel15: true);
+        if (bitmap.Colours is null)
+        {
+            bitmap.KeepColours();
+        }
+
+        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!, depth);
     }
 
-    private static MonoBitmap Draw(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options, bool colour)
+    private static MonoBitmap Draw(ExcelDocument document, MacFontSet fonts, ExcelRenderOptions? options, bool colour, bool excel15 = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
         options ??= new ExcelRenderOptions();
-        if (colour && options.Version != ExcelVersion.Excel150)
+        if (excel15 && options.Version != ExcelVersion.Excel150)
         {
             options = new ExcelRenderOptions
             {

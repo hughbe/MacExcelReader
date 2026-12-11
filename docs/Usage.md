@@ -213,11 +213,15 @@ MonoBitmap on512K = ExcelRenderer.Render(document, fonts64K);
 ```
 
 `RenderColour` draws the window as Excel 1.5 shows it on a colour screen: each value in its number format's colour
-and the gridlines, borders and headings in the window's `GridlineColor`. A cell's colour is also in its layout, and a
-number format gives the colour of the section a value takes:
+and the gridlines, borders and headings in the window's `GridlineColor`. Its `depth` is the Mac II screen's bits a
+pixel, 8 (256 colours, `ColourBitmap.DefaultDepth`) by default: at 4 Excel draws the same pixels, which
+`ColourBitmap.ScreenRgb(colour, 4)` gives in the 16-colour table's colours, and at 2 and 1 it draws in black and white,
+as `Render` does for Excel 1.5. A cell's colour is also in its layout, and a number format gives the colour of the
+section a value takes:
 
 ```csharp
 ColourBitmap colour = ExcelRenderer.RenderColour(document, fonts, new ExcelRenderOptions { Title = "Budget" });
+ColourBitmap sixteen = ExcelRenderer.RenderColour(document, fonts, depth: 4);   // sixteen.Depth is 4
 ExcelColor? red = ExcelValueFormatter.LayoutCell(document, 1, 2, ExcelVersion.Excel150)?.Color; // [red]-0 on -5
 ExcelColor? blue = format.GetColor(1234);          // [blue]#,##0;[red]-#,##0: Blue, and Red for -1234
 ExcelColor? text = format.GetTextColor();          // a text section's colour, or null
@@ -236,6 +240,10 @@ ColourBitmap coloured = ChartRenderer.RenderColour(chart, fonts, title: "Sales C
 ExcelColor corner = coloured[10, 30];
 int rgb = ColourBitmap.ScreenRgb(ExcelColor.Red);                    // 0xDD0000, as the Mac II shows red
 File.WriteAllBytes("Sales Chart colour.png", coloured.ToPng());      // an indexed PNG of those eight colours
+// At 16 colours (depth 4) the same pixels, red shown as 0xDD0806; at 4 greys or black and white (2, 1) in black and
+// white, its PNG of those two colours.
+ColourBitmap sixteenColours = ChartRenderer.RenderColour(chart, fonts, title: "Sales Chart", depth: 4);
+int red16 = ColourBitmap.ScreenRgb(ExcelColor.Red, sixteenColours.Depth);
 // A series format of 19 or more is a user format of the sheet the series come from, and format 63
 // (ChartSeries.MixedFormats) each point's own cell's: give that sheet to format labels as Excel does while it is open.
 chart.NumberFormatSource = ExcelDocument.Load("BREAKEVEN");

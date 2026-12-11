@@ -62,6 +62,11 @@ sealed class RenderSettings : FileSettings
         "indexed PNG of Excel's eight colours. Implies --excel 1.5.")]
     public bool Colour { get; init; }
 
+    [CommandOption("--depth <BITS>")]
+    [Description("With --colour, the Mac II screen's depth: 1, 2, 4 or 8 bits a pixel (the default, 256 colours). " +
+        "At 4 bits the colours are the 16-colour table's; below it Excel draws in black and white.")]
+    public int Depth { get; init; } = MacExcelReader.Rendering.ColourBitmap.DefaultDepth;
+
     [CommandOption("--rom <ROM>")]
     [Description("The Mac ROM whose Font Manager and QuickDraw draw a font size the System has no bitmap for: 128K " +
         "(the Mac Plus's, the default), 64K (the 512K Mac's) or MacII (the default with --colour or --screen 640x480).")]
@@ -176,12 +181,18 @@ sealed class RenderCommand : Command<RenderSettings>
             return 1;
         }
 
+        if (settings.Depth is not (1 or 2 or ColourBitmap.ColourDepth or ColourBitmap.DefaultDepth))
+        {
+            AnsiConsole.MarkupLine("[red]--depth must be 1, 2, 4 or 8.[/]");
+            return 1;
+        }
+
         if (Program.IsChart(settings.Input))
         {
             if (settings.Colour)
             {
                 return Write(MacExcelReader.Rendering.ChartRenderer.RenderColour(MacExcelReader.Charts.ChartDocument.Load(settings.Input), fonts,
-                    !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input)), settings);
+                    !settings.NoFrame, settings.Title ?? Path.GetFileName(settings.Input), settings.Depth), settings);
             }
 
             // A chart's window, at the size it was saved.
@@ -220,6 +231,7 @@ sealed class RenderCommand : Command<RenderSettings>
             Frame = !settings.NoFrame,
             Selection = !settings.NoSelection,
             Title = settings.Title ?? Path.GetFileName(settings.Input),
+            Version = Release(settings),
         };
 
         if (settings.Size is { } size)
@@ -231,7 +243,7 @@ sealed class RenderCommand : Command<RenderSettings>
 
         if (settings.Colour)
         {
-            return Write(ExcelRenderer.RenderColour(document, fonts, options), settings);
+            return Write(ExcelRenderer.RenderColour(document, fonts, options, settings.Depth), settings);
         }
 
         bitmap = ExcelRenderer.Render(document, fonts, options);

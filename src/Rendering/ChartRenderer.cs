@@ -25,18 +25,27 @@ public static class ChartRenderer
         => Draw(document, fonts, frame, title, version, colour: false);
 
     /// <summary>
-    /// Draws a chart's window as Excel 1.5 shows it on a colour screen of 256 colours (docs/Display.md, "Excel 1.5 in
-    /// colour"): areas and columns in their colours, automatic series in Excel's colours in turn, and text in its colour
-    /// on the background <see cref="ChartTextColours"/> gives it.
+    /// Draws a chart's window as Excel 1.5 shows it on a Macintosh II's screen, of 256 colours by default (docs/Display.md,
+    /// "Excel 1.5 in colour"): areas and columns in their colours, automatic series in Excel's colours in turn, and text
+    /// in its colour on the background <see cref="ChartTextColours"/> gives it. On a screen of fewer than 4 bits a pixel
+    /// Excel draws the chart in black and white, as <see cref="Render"/> does for Excel 1.5.
     /// </summary>
     /// <param name="document">The chart.</param>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="frame">Whether to draw the window's frame and title bar.</param>
     /// <param name="title">The window's title.</param>
-    public static ColourBitmap RenderColour(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null)
+    /// <param name="depth">The screen's depth in bits a pixel: 1, 2, 4 or 8 (<see cref="ColourBitmap.DefaultDepth"/>).</param>
+    /// <exception cref="ArgumentOutOfRangeException">The depth is not 1, 2, 4 or 8.</exception>
+    public static ColourBitmap RenderColour(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, int depth = ColourBitmap.DefaultDepth)
     {
-        var bitmap = Draw(document, fonts, frame, title, ExcelVersion.Excel150, colour: true);
-        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!);
+        ColourBitmap.CheckDepth(depth);
+        var bitmap = Draw(document, fonts, frame, title, ExcelVersion.Excel150, colour: depth >= ColourBitmap.ColourDepth);
+        if (bitmap.Colours is null)
+        {
+            bitmap.KeepColours();
+        }
+
+        return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!, depth);
     }
 
     private static MonoBitmap Draw(ChartDocument document, MacFontSet fonts, bool frame, string? title, ExcelVersion version, bool colour)
@@ -1432,17 +1441,20 @@ public static class ChartRenderer
                 : ExcelColor.White;
         }
 
-        // A series' line, its pattern and colour (3c.03 in 1.5). On a colour screen a line chart of more than one series
-        // whose lines are automatic and which has no markers tells its series apart by their lines: each takes Excel's
-        // colours in turn, avoiding as an area does, and for each round of seven the next line pattern. Otherwise the
-        // line is its own, black while automatic.
+        // A series' line, its pattern and colour (3c.03 in 1.5). In Excel 1.5 a line chart of more than one series whose
+        // lines are automatic and which has no markers tells its series apart by their lines: on a colour screen each
+        // takes Excel's colours in turn, avoiding as an area does, and for each round of seven the next line pattern; in
+        // black and white, where Excel counts two colours, each series takes the next pattern. Otherwise the line is its
+        // own, black while automatic.
         private (ChartPattern Pattern, ExcelColor Colour) SeriesLine(Chart owner, int series, ChartPointFormat format)
         {
-            if (canvas.Colour && owner.Type == ChartType.Line && format.AutomaticLine && !format.AutomaticMarker && format.Marker == ChartMarker.None
-                && document.GetSeries(owner).Count > 1)
+            if (version >= ExcelVersion.Excel150 && owner.Type == ChartType.Line && format.AutomaticLine && !format.AutomaticMarker
+                && format.Marker == ChartMarker.None && document.GetSeries(owner).Count > 1)
             {
                 int index = AutomaticIndex(owner, series);
-                return ((ChartPattern)(index / AutomaticColours % PatternCount + 1), AutomaticColour(index, AvoidedColour(owner, index)));
+                return canvas.Colour
+                    ? ((ChartPattern)(index / AutomaticColours % PatternCount + 1), AutomaticColour(index, AvoidedColour(owner, index)))
+                    : ((ChartPattern)(index % PatternCount + 1), ExcelColor.Black);
             }
 
             return (format.Line.Pattern, LineColour(format));
