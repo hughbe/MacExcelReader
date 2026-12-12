@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 
 namespace MacExcelReader;
@@ -8,7 +9,11 @@ namespace MacExcelReader;
 /// </summary>
 internal static class ExcelNumberText
 {
-    private static readonly string[] s_months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    private static readonly string[] s_months =
+        ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+
+    // The fewest letters of a month's name a date may give.
+    private const int MinMonthLetters = 3;
 
     public static bool TryParse(string text, out double value) => TryParse(text, out value, out int _);
 
@@ -54,34 +59,9 @@ internal static class ExcelNumberText
 
         return version switch
         {
-            ExcelVersion.Excel100 => TryParseDateTime(span, year, out value, out format),
-            _ => TryParseSignedDateTime101(text.AsSpan().TrimEnd(' '), year, version, out value, out format),
+            ExcelVersion.Excel100 => TryReadDateTime100(span, year, out value, out format),
+            _ => TryReadDateTime(text.AsSpan().TrimEnd(' '), year, version, out value, out format),
         };
-    }
-
-    // Excel 1.01 reads a date or time only from the text's first character, so a space before it refuses the text, and
-    // Excel 1.03 takes a minus sign there, with nothing between, as a negative date or time: "-1-3" is -(3 January) and
-    // "-1:30 PM" -0.5625, where "- 1-3", "--1-3" and "+1-3" are no number (`Fuzz Questions 2`, `Fuzz Questions 3`).
-    private static bool TryParseSignedDateTime101(ReadOnlySpan<char> span, int year, ExcelVersion version, out double value, out int format)
-    {
-        (value, format) = (0, 0);
-        bool negative = version >= ExcelVersion.Excel103 && span.StartsWith('-');
-        if (negative)
-        {
-            span = span[1..];
-        }
-
-        if (span.IsEmpty || span[0] == ' ' || !TryParseDateTime101(span, year, version, out value, out format))
-        {
-            return false;
-        }
-
-        if (negative)
-        {
-            value = ExcelArithmetic.Negate(value);
-        }
-
-        return true;
     }
 
     // Excel 1.5 refuses a comma not followed by at least three digits: `1,23` and `1,2` are text, `1,2345` is 12345
@@ -111,12 +91,13 @@ internal static class ExcelNumberText
     /// </summary>
     public static bool TryParseDateValue(string text, int year, out double serial)
     {
-        return TryParseSignedDateTime101(text.AsSpan().TrimEnd(' '), year, ExcelVersion.Excel150, out serial, out _);
+        return TryReadDateTime(text.AsSpan().TrimEnd(' '), year, ExcelVersion.Excel150, out serial, out _);
     }
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
     // sign, each of them followed by any spaces; then what Excel's scanner reads (11.0d): digits with commas among them,
-    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past the 14th dropped and the double worked out by its str2num; then a
+    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past
+    // the 14th dropped and the double worked out by its str2num; then a
     // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
     // where a decimal point was typed.
     private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
@@ -179,303 +160,10 @@ internal static class ExcelNumberText
         return true;
     }
 
-    // A date, a time (h:mm, h:mm:ss, h with AM or PM), or a date and then, after a space, a time.
-    private static bool TryParseDateTime(ReadOnlySpan<char> span, int defaultYear, out double value, out int format)
-    {
-        if (TryParseDate(span, defaultYear, out int length, out value, out format))
-        {
-            // Excel 1.00 also takes a hyphen after the date: "1-3-84-" is 3 January 1984 (`Fuzz Questions 3`).
-            if (length == span.Length || span[length..] is "-")
-            {
-                return true;
-            }
 
-            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), separatorAfter: false, out double time, out _))
-            {
-                value += time;
-                format = DateAndTime;
-                return true;
-            }
-        }
-
-        if (TryParseTime(span, separatorAfter: false, out value, out format))
-        {
-            return true;
-        }
-
-        (value, format) = (0, 0);
-        return false;
-    }
-
-    // The kinds of part a date is typed in.
-    private enum DatePart : byte
-    {
-        Number,
-        Month,
-    }
-
-    // A date from the start of the text (`Typed Entries`): up to three parts, each a number or a month's name (its
-    // first three letters, then any letters), separated by a slash, a hyphen or a comma, with any spaces around it, or
-    // by spaces alone; but after two parts spaces alone end the date, a time following. Its parts give its form and
-    // format: numbers m/d/yy; a day, a month and a year either way round, d-mmm-yy (`1-Jan-84`, `Jan 31, 1984`); a day
-    // and a month d-mmm, in the clock's year; a month and a year mmm-yy, on the 1st (`Jan 31` is January 1931). Two
-    // numbers (`1/31`) are no date.
-    private static bool TryParseDate(ReadOnlySpan<char> span, int defaultYear, out int length, out double serial, out int format)
-    {
-        (length, serial, format) = (0, 0, 0);
-        Span<int> values = stackalloc int[3];
-        Span<DatePart> kinds = stackalloc DatePart[3];
-        int count = 0, at = 0;
-        while (true)
-        {
-            int start = at;
-            if (at < span.Length && char.IsAsciiDigit(span[at]))
-            {
-                while (at < span.Length && char.IsAsciiDigit(span[at]) && at - start < 5)
-                {
-                    at++;
-                }
-
-                if (!int.TryParse(span[start..at], NumberStyles.None, CultureInfo.InvariantCulture, out values[count]))
-                {
-                    return false;
-                }
-
-                kinds[count] = DatePart.Number;
-            }
-            else
-            {
-                while (at < span.Length && char.IsAsciiLetter(span[at]))
-                {
-                    at++;
-                }
-
-                if (!TryMonth(span[start..at], out values[count]))
-                {
-                    return false;
-                }
-
-                kinds[count] = DatePart.Month;
-            }
-
-            count++;
-            int end = at;
-            while (at < span.Length && span[at] == ' ')
-            {
-                at++;
-            }
-
-            bool punctuation = at < span.Length && span[at] is '/' or '-' or ',';
-            if (at == span.Length || (!punctuation && (count >= 2 || at == end)))
-            {
-                at = end;
-                break;
-            }
-
-            // Punctuation after the third part ends the date before it, for the caller to judge.
-            if (count == 3)
-            {
-                at = end;
-                break;
-            }
-
-            if (punctuation)
-            {
-                at++;
-                while (at < span.Length && span[at] == ' ')
-                {
-                    at++;
-                }
-            }
-        }
-
-        int year = defaultYear, month, day;
-        switch (count, kinds[0], kinds[1], kinds[count - 1])
-        {
-            case (3, DatePart.Number, DatePart.Number, DatePart.Number):
-                (month, day, year, format) = (values[0], values[1], values[2], MonthDayYear);
-                break;
-            case (3, DatePart.Number, DatePart.Month, DatePart.Number):
-                (day, month, year, format) = (values[0], values[1], values[2], DayMonthYear);
-                break;
-            case (3, DatePart.Month, DatePart.Number, DatePart.Number):
-                (month, day, year, format) = (values[0], values[1], values[2], DayMonthYear);
-                break;
-            case (2, DatePart.Number, DatePart.Month, _):
-                (day, month, format) = (values[0], values[1], DayMonth);
-                break;
-            case (2, DatePart.Month, DatePart.Number, _):
-                (month, day, year, format) = (values[0], 1, values[1], MonthYear);
-                break;
-            default:
-                return false;
-        }
-
-        length = at;
-        return TryDate(year, month, day, out serial);
-    }
-
-    // A part of a date and what separates it from the next: a slash, hyphen or comma (and whether spaces follow it), or
-    // spaces alone.
-    private record struct Part(DatePart Kind, int Value, int End, char Separator, bool SpaceAfter);
-
-    // Excel 1.01's dates and those of the releases after it (`Arithmetic Typed 1.01`, `1.03`, `1.04`, `1.5`; `Value
-    // Typed 1.5`, `Datevalue Typed 1.5`): up to three parts separated as in Excel 1.00's, a space between any two, and
-    // then after the date, after a space, a time. Three numbers are m/d/yy; a day, a month and a year d-mmm-yy (`31 Jan
-    // 1984`, `31-January-1984`); a month, a day and a year only as mmm d, yyyy, the comma straight after the day and a
-    // space after it (`Jan 31,1984`, `Jan-31-84` are refused); a day and a month in the clock's year; a month and a
-    // number, but for a comma between them, the year (`Dec 99`, `Jan 1984`). From 1.03 (dayInYear) two numbers are m/d
-    // in the clock's year (`1/31`), and a month and a number that day in the clock's year when it is one (`Jan 31`,
-    // `Jan 1`). FORMULA gives a month and a day d-mmm, and two numbers m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries
-    // 1.03`, `1.5`).
-    private static bool TryParseDateTime101(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, out double value, out int format)
-    {
-        Span<Part> parts = stackalloc Part[3];
-        int count = 0, at = 0;
-        while (count < 3)
-        {
-            int start = at;
-            DatePart kind;
-            int number;
-            if (at < span.Length && char.IsAsciiDigit(span[at]))
-            {
-                while (at < span.Length && char.IsAsciiDigit(span[at]) && at - start < 5)
-                {
-                    at++;
-                }
-
-                number = int.Parse(span[start..at], NumberStyles.None, CultureInfo.InvariantCulture);
-                kind = DatePart.Number;
-            }
-            else
-            {
-                while (at < span.Length && char.IsAsciiLetter(span[at]))
-                {
-                    at++;
-                }
-
-                if (!TryMonth(span[start..at], out number))
-                {
-                    break;
-                }
-
-                kind = DatePart.Month;
-            }
-
-            int end = at;
-            while (at < span.Length && span[at] == ' ')
-            {
-                at++;
-            }
-
-            char separator = ' ';
-            bool spaceAfter = false;
-            if (at < span.Length && span[at] is '/' or '-' or ',')
-            {
-                separator = span[at++];
-                int after = at;
-                while (at < span.Length && span[at] == ' ')
-                {
-                    at++;
-                }
-
-                spaceAfter = at > after;
-            }
-            else if (at == end)
-            {
-                separator = '\0';
-            }
-
-            parts[count++] = new Part(kind, number, end, separator, spaceAfter);
-            if (separator == '\0' || at == span.Length)
-            {
-                break;
-            }
-        }
-
-        // The longest date that the rest of the text, a time or nothing, follows.
-        for (int n = count; n >= 2; n--)
-        {
-            int end = parts[n - 1].End;
-            double time = 0;
-            if (end != span.Length && (span[end] != ' ' || !TryParseTime(span[end..].TrimStart(' '), separatorAfter: true, out time, out _)))
-            {
-                continue;
-            }
-
-            if (TryDate101(parts[..n], defaultYear, version, out value, out format))
-            {
-                if (end != span.Length)
-                {
-                    value += time;
-                    format = DateAndTime;
-                }
-
-                return true;
-            }
-        }
-
-        if (TryParseTime(span, separatorAfter: true, out value, out format))
-        {
-            return true;
-        }
-
-        (value, format) = (0, 0);
-        return false;
-    }
-
-    private static bool TryDate101(ReadOnlySpan<Part> parts, int defaultYear, ExcelVersion version, out double serial, out int format)
-    {
-        bool dayInYear = version >= ExcelVersion.Excel103;
-        serial = 0;
-        format = 0;
-        var (first, second) = (parts[0], parts[1]);
-        int year = defaultYear, month, day;
-        if (parts.Length == 3)
-        {
-            var third = parts[2];
-            switch (first.Kind, second.Kind, third.Kind)
-            {
-                case (DatePart.Number, DatePart.Number, DatePart.Number) when first.Separator is '/' or '-' && second.Separator is '/' or '-':
-                    (month, day, year, format) = (first.Value, second.Value, third.Value, MonthDayYear);
-                    break;
-                case (DatePart.Number, DatePart.Month, DatePart.Number) when first.Separator != ',' && second.Separator != ',':
-                    (day, month, year, format) = (first.Value, second.Value, third.Value, DayMonthYear);
-                    break;
-                case (DatePart.Month, DatePart.Number, DatePart.Number) when first.Separator == ' ' && second is { Separator: ',', SpaceAfter: true }:
-                    (month, day, year, format) = (first.Value, second.Value, third.Value, DayMonthYear);
-                    break;
-                default:
-                    return false;
-            }
-        }
-        else
-        {
-            switch (first.Kind, second.Kind)
-            {
-                case (DatePart.Number, DatePart.Number) when dayInYear && first.Separator is '/' or '-':
-                    (month, day, format) = (first.Value, second.Value, version >= ExcelVersion.Excel150 ? DayMonth : MonthDayYear);
-                    break;
-                case (DatePart.Number, DatePart.Month) when first.Separator != ',':
-                    (day, month, format) = (first.Value, second.Value, DayMonth);
-                    break;
-                case (DatePart.Month, DatePart.Number) when first.Separator != ',':
-                    if (dayInYear && TryDate(defaultYear, first.Value, second.Value, out serial))
-                    {
-                        format = DayMonth;
-                        return true;
-                    }
-
-                    (month, day, year, format) = (first.Value, 1, second.Value, MonthYear);
-                    break;
-                default:
-                    return false;
-            }
-        }
-
-        return TryDate(year, month, day, out serial);
-    }
-
+    // The serial of a date from 1904 to 6 February 2040, a two-digit year in the 1900s. A day of 0 or past the month's
+    // end is refused, a negative one counts back from the month's start: in Excel 1.03 `Jan Feb` is January's day −2,
+    // February's number negated, 29 December of the year before (`Typed Time Range`).
     private static bool TryDate(int year, int month, int day, out double serial)
     {
         serial = 0;
@@ -484,100 +172,646 @@ internal static class ExcelNumberText
             year += 1900;
         }
 
-        if (month is < 1 or > 12 || day < 1 || year is < 1904 or > 2040 || day > DateTime.DaysInMonth(year, month))
-        {
-            return false;
-        }
-
         // The Macintosh's date routines count seconds from 1904 in 32 bits, which ends on 6 February 2040 (Display.md):
         // a later date is refused (`Joins and Times 1.00`).
-        if (new DateTime(year, month, day) > new DateTime(2040, 2, 6))
+        if (month is < 1 or > 12 || day == 0 || year is < 1904 or > 2040 || day > DateTime.DaysInMonth(year, month)
+            || (year == 2040 && (month > 2 || (month == 2 && day > 6))))
         {
             return false;
         }
 
-        serial = ExcelDates.Serial(year, month, day);
+        serial = ExcelDates.Serial(year, month, 1) + day - 1;
         return true;
     }
 
-    private static bool TryParseTime(ReadOnlySpan<char> span, bool separatorAfter, out double time, out int format)
-    {
-        time = 0;
-        format = HourMinute;
+    // A part of a typed date or time not given.
+    private const int Unset = -1;
 
-        // Excel 1.01 reads a time up to a hyphen or slash after it, digits or nothing following: "1:30-", "1:30 -" and
-        // "1:30-5" are 1:30, "1:30--" no time (`Fuzz Questions 3`; the digits allowed are inferred).
-        if (separatorAfter && span.IndexOfAny('-', '/') is >= 0 and int cut)
+    // The most days a month has: a number to 31 after a month's name is its day from Excel 1.03.
+    private const int MaxDay = 31;
+
+    // The most digits a number in a typed date or time may have.
+    private const int MaxDateDigits = 4;
+
+    // What a word in a typed date or time is: a month, 1 to 12, AM or PM, or nothing (NoWord).
+    private const int NoWord = 0, AmWord = 13, PmWord = 14;
+
+    // The days of each month, February's in a leap year.
+    private static ReadOnlySpan<byte> MonthDays => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+    // Reads the letters at the text's position as a word: a month's name, the start of its full name three letters or
+    // more (`Jan`, `Sept`, `January`; `Ja`, `Janx`, `Januaryx` are none: `Month Spellings`), or AM or PM or the start of
+    // either (`A`, `pm`), in any case.
+    private static int ReadDateWord(ReadOnlySpan<char> text, ref int at)
+    {
+        int start = at;
+        while (at < text.Length && char.IsAsciiLetter(text[at]))
         {
-            if (span[(cut + 1)..].ContainsAnyExceptInRange('0', '9'))
+            at++;
+        }
+
+        return DateWord(text[start..at]);
+    }
+
+    private static int DateWord(ReadOnlySpan<char> word)
+    {
+        if (word.Length >= MinMonthLetters)
+        {
+            for (int month = 1; month <= s_months.Length; month++)
+            {
+                if (s_months[month - 1].AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase))
+                {
+                    return month;
+                }
+            }
+
+            return NoWord;
+        }
+
+        return "AM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) ? AmWord
+            : "PM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) ? PmWord : NoWord;
+    }
+
+    private const int SecondsPerMinute = 60, SecondsPerHour = 3600, SecondsPerDay = 86400;
+
+    private static double TimeOfDay(int hour, int minute, int second)
+        => (hour * SecondsPerHour + Math.Max(minute, 0) * SecondsPerMinute + Math.Max(second, 0)) / (double)SecondsPerDay;
+
+    // ---- Excel 1.00 ----
+
+    // The group a number of a typed date or time belongs to, as the separator after it says.
+    private enum DateGroup : sbyte
+    {
+        Invalid = -1,
+        None,
+        Date,
+        Time,
+    }
+
+    // Excel 1.00 reads a typed date or time in one pass over its numbers and words (`Typed Entries`, `Time Then Date`,
+    // `Text Around Times`, `Month Spellings`). The separator after a number puts it in a group: a slash, hyphen or comma,
+    // or a month's name, the date; a colon, or AM or PM, the time; spaces and then a number, or the end of the text, the
+    // group it continues, closing it. A number that opens a group needs a separator. In the date the numbers are the month
+    // (a first number from 1 to 12), the day and then the year; a month's name takes the place of a number given as the
+    // month, which becomes the day. In the time they are the hour, the minute and the second. A month given as a number
+    // needs a day and a year, a month's name a day or a year; with no year, a day after the month's name is the year
+    // (`Jan 31` is January 1931) and one before it is in the clock's year.
+    private static bool TryReadDateTime100(ReadOnlySpan<char> text, int clockYear, out double value, out int format)
+    {
+        (value, format) = (0, 0);
+        int month = 0, day = Unset, year = Unset, hour = Unset, minute = Unset, second = Unset;
+        bool monthIsNumber = false, dayBeforeMonth = false, amPm = false;
+        var group = DateGroup.None;
+        int at = 0;
+        while (at < text.Length)
+        {
+            char c = text[at];
+            if (char.IsAsciiLetter(c))
+            {
+                int word = ReadDateWord(text, ref at);
+                DateGroup after;
+                if (word is >= 1 and <= 12 && (month == 0 || (monthIsNumber && day == Unset)))
+                {
+                    if (dayBeforeMonth && day > MonthDays[word - 1])
+                    {
+                        return false;
+                    }
+
+                    if (monthIsNumber)
+                    {
+                        (day, dayBeforeMonth) = (month, true);
+                    }
+
+                    (month, monthIsNumber) = (word, false);
+                    after = ReadSeparator100(text, ref at);
+                    group = after == DateGroup.None && !dayBeforeMonth ? DateGroup.Date : after;
+                }
+                else if (word is AmWord or PmWord)
+                {
+                    if (hour is < 0 or > 12)
+                    {
+                        return false;
+                    }
+
+                    hour = word == PmWord ? hour < 12 ? hour + 12 : hour : hour == 12 ? 0 : hour;
+                    amPm = true;
+                    group = after = ReadSeparator100(text, ref at);
+                }
+                else
+                {
+                    return false;
+                }
+
+                if (after is not (DateGroup.None or DateGroup.Date))
+                {
+                    return false;
+                }
+            }
+            else if (char.IsAsciiDigit(c))
+            {
+                if (!TryReadDateNumber(text, ref at, out int number))
+                {
+                    return false;
+                }
+
+                var after = ReadSeparator100(text, ref at);
+                if (after == DateGroup.Invalid || (group == DateGroup.None ? after == DateGroup.None : after != DateGroup.None && after != group))
+                {
+                    return false;
+                }
+
+                var current = group == DateGroup.None ? after : group;
+                group = after;
+                if (current == DateGroup.Date)
+                {
+                    if (day != Unset)
+                    {
+                        if (year != Unset)
+                        {
+                            return false;
+                        }
+
+                        year = number <= 99 ? number + 1900 : number;
+                    }
+                    else if (month != 0)
+                    {
+                        day = number;
+                    }
+                    else if (number is >= 1 and <= 12)
+                    {
+                        (month, monthIsNumber) = (number, true);
+                    }
+                    else
+                    {
+                        (day, dayBeforeMonth) = (number, true);
+                    }
+                }
+                else if (number > 59 || !TrySetTimePart(ref hour, ref minute, ref second, number))
+                {
+                    return false;
+                }
+            }
+            else if (c == ' ')
+            {
+                at++;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (month != 0 ? monthIsNumber ? day == Unset || year == Unset : day == Unset && year == Unset : hour == Unset)
+        {
+            return false;
+        }
+
+        double serial = 0;
+        if (month != 0)
+        {
+            int dateYear = year;
+            if (year == Unset && !dayBeforeMonth)
+            {
+                (dateYear, day) = (day <= 99 ? day + 1900 : day, Unset);
+            }
+
+            if (!TryDate(dateYear == Unset ? clockYear : dateYear, month, day == Unset ? 1 : day, out serial))
             {
                 return false;
             }
 
-            span = span[..cut].TrimEnd(' ');
+            format = monthIsNumber ? MonthDayYear : day == Unset ? MonthYear : year == Unset ? DayMonth : DayMonthYear;
         }
 
-        int hourOffset = 0;
-        if (span.EndsWith("AM", StringComparison.OrdinalIgnoreCase) || span.EndsWith("PM", StringComparison.OrdinalIgnoreCase))
+        value = serial;
+        if (hour != Unset)
         {
-            hourOffset = char.ToUpperInvariant(span[^2]) == 'P' ? 12 : 0;
-            span = span[..^2].TrimEnd(' ');
-            hourOffset = hourOffset == 0 ? -1 : hourOffset;
+            format = month != 0 ? DateAndTime : (amPm ? HourMinuteAmPm : HourMinute) + (second != Unset ? 1 : 0);
+            value += TimeOfDay(hour, minute, second);
         }
 
-        // h:mm, h:mm:ss in whole seconds (h:mm: with none), or with AM or PM an hour alone (`12 AM`); 24:00 and
-        // 13:30:59.5 are refused (`Joins and Times 1.00`, `Functions 1.5 Edges`, `Fuzz Questions 3`).
-        Span<Range> parts = stackalloc Range[4];
-        int count = span.Split(parts, ':');
-        int minute = 0, second = 0;
-        if (count is < 1 or > 3 || (count == 1 && hourOffset == 0) || !TryInt(span[parts[0]], out int hour)
-            || (count > 1 && !TryInt(span[parts[1]], out minute)) || (count == 3 && !span[parts[2]].IsEmpty && !TryInt(span[parts[2]], out second)))
+        return true;
+    }
+
+    // The group the separator after a number or word opens, read past it: spaces then a month's name a date, AM or PM
+    // a time, either without being read; a slash, hyphen or comma a date; a colon a time; spaces then a number, or the
+    // end, none. Anything else, a full stop among them, refuses the text.
+    private static DateGroup ReadSeparator100(ReadOnlySpan<char> text, ref int at)
+    {
+        while (at < text.Length && text[at] == ' ')
         {
-            return false;
+            at++;
         }
 
-        if (hourOffset != 0)
+        if (at == text.Length || char.IsAsciiDigit(text[at]))
         {
-            if (hour is < 1 or > 12)
+            return DateGroup.None;
+        }
+
+        int peek = at;
+        switch (text[at])
+        {
+            case ',' or '-' or '/':
+                at++;
+                return DateGroup.Date;
+            case ':':
+                at++;
+                return DateGroup.Time;
+            case var letter when char.IsAsciiLetter(letter):
+                return ReadDateWord(text, ref peek) switch
+                {
+                    >= 1 and <= 12 => DateGroup.Date,
+                    AmWord or PmWord => DateGroup.Time,
+                    _ => DateGroup.Invalid,
+                };
+            default:
+                return DateGroup.Invalid;
+        }
+    }
+
+    // Reads a number of up to four digits.
+    private static bool TryReadDateNumber(ReadOnlySpan<char> text, ref int at, out int number)
+    {
+        int start = at;
+        number = 0;
+        while (at < text.Length && char.IsAsciiDigit(text[at]))
+        {
+            number = number * 10 + (text[at++] - '0');
+            if (at - start > MaxDateDigits)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // A time's next part: the hour (to 23), the minute and the second; a fourth refuses the text.
+    private static bool TrySetTimePart(ref int hour, ref int minute, ref int second, int number)
+    {
+        if (hour == Unset)
+        {
+            hour = number;
+            return number <= 23;
+        }
+
+        if (minute == Unset)
+        {
+            minute = number;
+            return true;
+        }
+
+        if (second == Unset)
+        {
+            second = number;
+            return true;
+        }
+
+        return false;
+    }
+
+    // ---- Excel 1.01 and later ----
+
+    // What follows a token of a typed date or time.
+    private enum DateSeparator : sbyte
+    {
+        Invalid = -1,
+        None,
+        Space,
+        Date,
+        Time,
+        // The separator after the day in the international long date, ", " (Excel reads the system's).
+        LongDate,
+    }
+
+    // The most tokens a typed date or time may have.
+    private const int MaxDateTokens = 7;
+
+    // A number of three or four digits in a typed date or time must be 100 or more (`1:30-099` is text).
+    private const int ShortYearDigits = 2, FirstLongYear = 100;
+
+    // The values a month's name, AM and PM give their tokens: a month its number negated.
+    private const int AmToken = -22, PmToken = -21;
+
+    // Excel 1.01 and later read a typed date or time as up to seven tokens, each a number of up to four digits (three or
+    // four worth 100 or more), a month's name, AM or PM after a space, or spaces where a token should start (which take
+    // no value, so the values after them fall one place earlier), with the separator after each (`Time Then Date`,
+    // `Text Around Times`, `Month Spellings`). The time starts at the first token a colon follows, the one before it
+    // followed by a space, and runs to the first other separator, AM or PM joining it; no colon follows it. The date is
+    // the tokens before the time, or those after it when the time comes first; one token alone is no date and adds
+    // nothing (`1:30-9999` and `5 1:30 6` are 1:30). A date of two or three tokens, nothing but a space after it, is three
+    // numbers m/d/yy; from 1.03 two numbers m/d in the clock's year, or m/yy when they are no day there (`5/32`); with a
+    // month's name anywhere in the text a month and a number mmm-yy (from 1.03 a number to 31 the day, in the clock's
+    // year), a day, a month and a year, or a month, a day, ", " and a year. Excel 1.03 takes a minus sign first as a
+    // negative date or time.
+    private static bool TryReadDateTime(ReadOnlySpan<char> text, int clockYear, ExcelVersion version, out double value, out int format)
+    {
+        (value, format) = (0, 0);
+        bool negative = version >= ExcelVersion.Excel103 && text.StartsWith('-');
+        if (negative)
+        {
+            text = text[1..];
+        }
+
+        // Excel 1.04 takes one month's name and one AM or PM; 1.01 and 1.03 any number (`Typed Date Code`).
+        bool oneOfEachWord = version >= ExcelVersion.Excel104;
+        Span<int> values = stackalloc int[MaxDateTokens];
+        Span<DateSeparator> separators = stackalloc DateSeparator[MaxDateTokens];
+        values.Fill(Unset);
+        int count = 0, valueCount = 0, at = 0;
+        bool monthWord = false, amPmWord = false;
+        while (at < text.Length)
+        {
+            if (count == MaxDateTokens)
             {
                 return false;
             }
 
-            hour = hour % 12 + (hourOffset > 0 ? 12 : 0);
+            char c = text[at];
+            if (char.IsAsciiLetter(c))
+            {
+                int word = ReadDateWord(text, ref at);
+                if (word is >= 1 and <= 12 && !(oneOfEachWord && monthWord))
+                {
+                    monthWord = true;
+                    values[valueCount++] = -word;
+                }
+                else if (word is AmWord or PmWord && !(oneOfEachWord && amPmWord) && count > 0 && separators[count - 1] == DateSeparator.Space)
+                {
+                    amPmWord = true;
+                    separators[count - 1] = DateSeparator.Time;
+                    values[valueCount++] = word == PmWord ? PmToken : AmToken;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else if (char.IsAsciiDigit(c))
+            {
+                int start = at;
+                if (!TryReadDateNumber(text, ref at, out int number) || (at - start > ShortYearDigits && number < FirstLongYear))
+                {
+                    return false;
+                }
+
+                values[valueCount++] = number;
+            }
+            else if (c == ' ')
+            {
+                while (at < text.Length && text[at] == ' ')
+                {
+                    at++;
+                }
+            }
+            else
+            {
+                return false;
+            }
+
+            var separator = ReadSeparator(text, ref at);
+            if (separator == DateSeparator.Invalid)
+            {
+                return false;
+            }
+
+            separators[count++] = separator;
         }
 
-        if (hour > 23 || minute > 59 || second > 59)
+        if (!TryReadTime(values[..count], separators[..count], out int hour, out int minute, out int second, out bool twelveHour,
+            out int dateStart, out int dateEnd)
+            || !TryReadDate(values, separators, dateStart, dateEnd, monthWord, clockYear, version, out int month, out int day, out int year, out bool numeric))
         {
             return false;
         }
 
-        format = (count == 3, hourOffset != 0) switch
+        double serial = 0;
+        if (month == Unset)
         {
-            (true, true) => HourMinuteSecondAmPm,
-            (true, false) => HourMinuteSecond,
-            (false, true) => HourMinuteAmPm,
-            _ => HourMinute,
-        };
+            if (day != Unset || year != Unset || hour < 0)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (year is >= 0 and <= 99)
+            {
+                year += 1900;
+            }
 
-        time = (hour * 3600 + minute * 60 + second) / 86400.0;
+            if ((numeric && (year < 0 || day < 0)) || (day == Unset && year == Unset)
+                || !TryDate(year == Unset ? clockYear : year, month, day == Unset ? 1 : day, out serial))
+            {
+                return false;
+            }
+
+            // Two numbers that are a month and a day are d-mmm from 1.04, m/d/yy in 1.03 (`Typed Entries 1.03`).
+            bool monthAndDay = !monthWord && !numeric && day != Unset;
+            format = numeric || (monthAndDay && version < ExcelVersion.Excel104) ? MonthDayYear
+                : day == Unset ? MonthYear : year == Unset ? DayMonth : DayMonthYear;
+        }
+
+        value = serial;
+        if (hour != Unset)
+        {
+            // Excel 1.5 refuses an hour past 23 or a minute or second past 59. Earlier releases count the parts as they
+            // are, rolling over into the next days (`24:00` is 1, `1:75` 2:15). A word's value read as a minute is a
+            // signed number, as a second an unsigned 16-bit one: in 1.01 and 1.03 `12 AM PM` is 12:00 less 22 minutes,
+            // and `1:30 AM PM` 13:30 and 65,514 seconds, 1 day and 7:41:54 (`Typed Date Code`, `Typed Time Range`).
+            if (version >= ExcelVersion.Excel150 && (hour > 23 || minute > 59 || second > 59))
+            {
+                return false;
+            }
+
+            format = month != Unset ? DateAndTime : (twelveHour ? HourMinuteAmPm : HourMinute) + (second != Unset ? 1 : 0);
+            int seconds = hour * SecondsPerHour + (minute == Unset ? 0 : minute) * SecondsPerMinute + (second == Unset ? 0 : (ushort)second);
+            value += seconds / SecondsPerDay;
+            value += (double)(seconds % SecondsPerDay) / SecondsPerDay;
+        }
+
+        if (negative)
+        {
+            value = ExcelArithmetic.Negate(value);
+        }
+
         return true;
     }
 
-    private static bool TryInt(ReadOnlySpan<char> span, out int value)
-        => int.TryParse(span.Trim(' '), NumberStyles.None, CultureInfo.InvariantCulture, out value);
-
-    // A month's name: its first three letters, then any letters (`Janu`, `January`; `Jax` is none).
-    private static bool TryMonth(ReadOnlySpan<char> span, out int month)
+    // What follows a token, read past it: spaces (then a token or the end); a slash or hyphen; a colon; ", ", the long
+    // date's separator; or nothing. Anything else, a comma alone or a full stop among them, refuses the text.
+    private static DateSeparator ReadSeparator(ReadOnlySpan<char> text, ref int at)
     {
-        for (month = 1; month <= 12; month++)
+        int start = at;
+        while (at < text.Length && text[at] == ' ')
         {
-            if (span.Length >= 3 && span.StartsWith(s_months[month - 1], StringComparison.OrdinalIgnoreCase))
+            at++;
+        }
+
+        var spaces = at > start ? DateSeparator.Space : DateSeparator.None;
+        if (at == text.Length || char.IsAsciiLetterOrDigit(text[at]))
+        {
+            return spaces;
+        }
+
+        switch (text[at])
+        {
+            case '/' or '-':
+                at++;
+                return DateSeparator.Date;
+            case ':':
+                at++;
+                return DateSeparator.Time;
+            case ',' when text[at..].StartsWith(", "):
+                at += 2;
+                return DateSeparator.LongDate;
+            default:
+                return DateSeparator.Invalid;
+        }
+    }
+
+    // The time among the tokens, and where the date is: before the time, or after it when the time comes first.
+    private static bool TryReadTime(ReadOnlySpan<int> values, ReadOnlySpan<DateSeparator> separators, out int hour, out int minute,
+        out int second, out bool twelveHour, out int dateStart, out int dateEnd)
+    {
+        (hour, minute, second, twelveHour, dateStart, dateEnd) = (Unset, Unset, Unset, false, 0, separators.Length - 1);
+        int first = IndexOfTime(separators);
+        if (first < 0)
+        {
+            return true;
+        }
+
+        if (first > 0 && separators[first - 1] != DateSeparator.Space)
+        {
+            return false;
+        }
+
+        int last = first;
+        while (last < separators.Length - 1 && separators[last] == DateSeparator.Time)
+        {
+            last++;
+        }
+
+        int next = first;
+        hour = values[next++];
+
+        // A word last is AM or PM: one a month gave (or a token with no value) counts as AM.
+        if (values[last] < 0)
+        {
+            twelveHour = true;
+            if (hour > 12)
             {
+                return false;
+            }
+
+            hour = values[last] == PmToken ? hour < 12 ? hour + 12 : hour : hour == 12 ? 0 : hour;
+            last--;
+        }
+
+        if (next <= last)
+        {
+            minute = values[next++];
+        }
+
+        if (next <= last)
+        {
+            second = values[next++];
+        }
+
+        if (next <= last || IndexOfTime(separators[next..]) >= 0)
+        {
+            return false;
+        }
+
+        if (twelveHour)
+        {
+            last++;
+        }
+
+        (dateStart, dateEnd) = first == 0 ? (last + 1, separators.Length - 1) : (0, first - 1);
+        return true;
+    }
+
+    private static int IndexOfTime(ReadOnlySpan<DateSeparator> separators)
+    {
+        for (int i = 0; i < separators.Length; i++)
+        {
+            if (separators[i] == DateSeparator.Time)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // The date the tokens from dateStart to dateEnd give; one token or none give none.
+    private static bool TryReadDate(ReadOnlySpan<int> values, ReadOnlySpan<DateSeparator> separators, int dateStart, int dateEnd,
+        bool monthWord, int clockYear, ExcelVersion version, out int month, out int day, out int year, out bool numeric)
+    {
+        (month, day, year, numeric) = (Unset, Unset, Unset, !monthWord);
+        if (dateEnd <= dateStart)
+        {
+            return true;
+        }
+
+        if (dateEnd - dateStart > 2 || separators[dateEnd] > DateSeparator.Space)
+        {
+            return false;
+        }
+
+        bool three = dateEnd - dateStart == 2;
+        var (first, second, last) = (values[dateStart], values[dateStart + 1], values[dateEnd]);
+        var (afterFirst, afterSecond) = (separators[dateStart], separators[dateStart + 1]);
+        if (!monthWord)
+        {
+            if (!three && afterFirst == DateSeparator.Date && version >= ExcelVersion.Excel103)
+            {
+                numeric = false;
+                month = first;
+                if (month is >= 1 and <= 12 && last >= 1 && last <= DateTime.DaysInMonth(clockYear, month))
+                {
+                    day = last;
+                }
+                else
+                {
+                    year = last;
+                }
+
                 return true;
             }
+
+            (month, day, year) = (first, second, last);
+            return three && afterFirst == DateSeparator.Date && afterSecond == DateSeparator.Date;
         }
 
-        month = 0;
-        return false;
+        if (afterFirst == DateSeparator.LongDate || afterSecond == DateSeparator.LongDate)
+        {
+            (month, day, year) = (Math.Abs(first), second, last);
+            return three && afterSecond is not (DateSeparator.None or DateSeparator.Space) && day >= 0;
+        }
+
+        if (first < 0)
+        {
+            month = -first;
+            if (version >= ExcelVersion.Excel103 && last <= MaxDay)
+            {
+                day = last;
+            }
+            else
+            {
+                year = last;
+            }
+
+            return !three;
+        }
+
+        (day, month) = (first, -second);
+        if (three)
+        {
+            year = last;
+        }
+
+        return second < 0;
     }
 }

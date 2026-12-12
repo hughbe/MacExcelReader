@@ -13,6 +13,7 @@
 # The Calc Sweep LOOKUP lines are the same LOOKUP bug, and its MATCH line Excel's bug: a type that is not a number leaves MATCH's type to what is left over in memory (docs/ExcelBugs.md).
 # The Calc Fuzz S9 HLOOKUP and Leftover Flag lines are Excel's bug: LOGEST stops at text after taking ln of a negative and leaves the overflow flag set, which the next formula's first operator or function that checks it reports as #NUM! (docs/ExcelBugs.md).
 # The Calc Fuzz S12 lines are the LOGEST flag (S12 12, three formulas after LOGEST(D1:D8)) and LOOKUP bugs above, and S12 02's MATCH Excel 1.00 reading memory: alone, and after every formula before it on its sheet, it gave 2 (`Match After Dollar`, docs/ExcelBugs.md).
+# The Excel 1.03 and 1.04 Calc Sweep 25 and Calc Fuzz S13 15 lines are the LOOKUP bug above.
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
@@ -371,6 +372,9 @@ Excel 1.00/Window Commands/Z05	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000
 Excel 1.01/System Code 1	A2	=A1*2	ours 4055000000000000 84	Excel 0000000000000000 0
 Excel 1.01/Typed Entries 1.01	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.01/Typed Entries 2 1.01	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.03/Calc Fuzz S13 15	B61	=LOOKUP(STDEV(H1,{5},DAY(D4)),E1:E3,{1;2;3})	ours #VALUE!	Excel 4008000000000000 3
+Excel 1.03/Calc Sweep/Calc Sweep 25	B42	=LOOKUP(2,E1:E3,{1;2;3})	ours #VALUE!	Excel 0000000000000000 0
+Excel 1.03/Calc Sweep/Calc Sweep 25	B45	=LOOKUP(2,E1:E3,{5})	ours #VALUE!	Excel 0000000000000000 0
 Excel 1.03/Column Widths	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Errors	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Lookups/Lookup Extra	B3	=LOOKUP(2,{1,2},{5;6})	ours #VALUE!	Excel 4000000000000000 2
@@ -392,12 +396,15 @@ Excel 1.03/Typed Entries 2 1.03	B2	=1	ours 3FF0000000000000 1	Excel 000000000000
 Excel 1.03/Union Growth/Areas Of Intersection 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Union Growth/Areas Of Union 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.03/Union Growth/Select Union 1.03	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.04/Calc Fuzz S13 15	B61	=LOOKUP(STDEV(H1,{5},DAY(D4)),E1:E3,{1;2;3})	ours #VALUE!	Excel 4008000000000000 3
+Excel 1.04/Calc Sweep/Calc Sweep 25	B42	=LOOKUP(2,E1:E3,{1;2;3})	ours #VALUE!	Excel 0000000000000000 0
+Excel 1.04/Calc Sweep/Calc Sweep 25	B45	=LOOKUP(2,E1:E3,{5})	ours #VALUE!	Excel 0000000000000000 0
 Excel 1.04/Lookups/Sum Match 04	B7	=LOOKUP(2,{1,2,3},{5;6;7})	ours #VALUE!	Excel 3FF0000000000000 1
 Excel 1.04/Union Growth/Areas Of Intersection 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.04/Union Growth/Areas Of Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.04/Union Growth/Select Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
-Excel 1.5/Calc Random 1.5 S18 01	B15	=PPMT(0.1,1,12,1000,100,1)	ours C0613584599B7D37 -137.67240600937814	Excel 0000000000000000 0
 Excel 1.5/Calc Random 1.5 S17 02	B34	=PPMT(0,1,12,1000,100,1)	ours C056EAAAAAAAAAAB -91.66666666666667	Excel C05A6540BE01C31C -105.58207655117116
+Excel 1.5/Calc Random 1.5 S18 01	B15	=PPMT(0.1,1,12,1000,100,1)	ours C0613584599B7D37 -137.67240600937814	Excel 0000000000000000 0
 Excel 1.5/Calc Sweep/Calc Sweep 69	B15	=MATCH(2,E1:E3,{"a",TRUE,3})	ours 4000000000000000 2	Excel #N/A
 Excel 1.5/Colour Formats	C1	=1.5	ours 3FF8000000000000 1.5	Excel 0000000000000000 0
 Excel 1.5/Colour Formats	C2	=-2	ours C000000000000000 -2	Excel 0000000000000000 0
