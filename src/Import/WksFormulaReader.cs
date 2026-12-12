@@ -211,6 +211,7 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
     // The tokens with the volatile attribute in front, and each name token's index moved to the fix-ups.
     private ExcelFormula Finish(bool volatileCall)
     {
+        RestoreParentheses();
         int length = _end - Output;
         if (volatileCall && length > 0)
         {
@@ -244,6 +245,87 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         }
 
         return ExcelFormula.FromCompiled(expression, fixups[..fixupLength]);
+    }
+
+    // Excel's stale pointers can leave out a parenthesis the tokens need, so the formula shows as something it does not
+    // calculate: Lotus's ((A1+B1)*(C1+D1))^2 shows as =($A$1+$B$1)*($C$1+$D$1)^2 (docs/ExcelBugs.md). Excel's bug is
+    // not kept: every operand that binds less tightly than its operator, or as tightly on an operator's right, gets
+    // the parenthesis its text needs, so the formula reads as it calculates. Excel's harmless extra parentheses stay.
+    private void RestoreParentheses()
+    {
+        const int MaxDepth = 64;
+        Span<(int Start, int Binding)> stack = stackalloc (int, int)[MaxDepth];
+        int depth = 0, at = Output;
+        while (at < _end)
+        {
+            var tokens = FormulaTokens.Enumerate(_memory.AsSpan(at, _end - at));
+            if (!tokens.MoveNext())
+            {
+                return;
+            }
+
+            var token = tokens.Current;
+            int length = token.Length, operands, binding = TightestOperand;
+            switch (token.Code)
+            {
+                case >= Add and <= NotEqual:
+                    operands = 2;
+                    binding = Precedences[token.Code - Add];
+                    break;
+                case UnaryPlus or Negate or Percent:
+                    operands = 1;
+                    binding = Precedences[token.Code - Add];
+                    break;
+                case Parentheses:
+                    operands = 1;
+                    break;
+                case Attribute:
+                    operands = (_memory[at + 1] & SumAttribute) != 0 ? 1 : 0;
+                    if (operands == 0)
+                    {
+                        at += length;
+                        continue;
+                    }
+
+                    break;
+                case FixedCall & 0x3F:
+                    operands = ExcelFunctions.Get(_memory[at + 1], version)?.MinArguments ?? 0;
+                    break;
+                case VariableCall & 0x3F:
+                    operands = _memory[at + 1];
+                    break;
+                default:
+                    operands = 0;
+                    break;
+            }
+
+            if (operands > depth || depth == MaxDepth)
+            {
+                return;
+            }
+
+            if (binding != TightestOperand)
+            {
+                // The right operand first, which ends at the operator, then the left, which ends where the right starts.
+                for (int i = 0; i < operands; i++)
+                {
+                    var (start, inner) = stack[depth - 1 - i];
+                    bool right = operands == 2 && i == 0;
+                    if ((inner < binding || right && inner == binding) && _end < BufferLength)
+                    {
+                        int end = i == 0 ? at : stack[depth - i].Start;
+                        _end = Move(end, end + 1, _end - end);
+                        _memory[end] = Parentheses;
+                        at++;
+                    }
+                }
+            }
+
+            int first = operands == 0 ? at : stack[depth - operands].Start;
+            depth -= operands;
+            stack[depth++] = (first, binding);
+            at += length;
+        }
     }
 
     private byte Read(int address) => (uint)address < BufferLength ? _memory[address] : (byte)0;

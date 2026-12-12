@@ -478,7 +478,8 @@ moves the pointer for the next operand into the middle of a token, so a second o
 `((A1+B1)*(C1+D1))^2` comes in as `=($A$1+$B$1)*($C$1+$D$1)^2`. The tokens are in the right order, so the cell still
 shows 441, but the formula reads as 147 and gives 147 once edited. Rearranging a function's arguments leaves the
 pointers stale too, which adds parentheses that do no harm (`=(PMT(A1,A2,A3))^2`, `CHOOSE(($A$1+1),10,20,30)`). The
-importer keeps the same pointers and writes the same tokens.
+importer keeps the same pointers, and so Excel's extra parentheses, but puts back any parenthesis the tokens need, so
+the formula reads as it calculates: `=(($A$1+$B$1)*($C$1+$D$1))^2`. The test lists the cell as a known difference.
 
 ## A WKS formula with a NaN value formats every cell made after it (Excel 1.00)
 

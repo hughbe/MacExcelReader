@@ -86,9 +86,10 @@ The library targets .NET 9 and has no dependencies.
   Excel's import of 112 files, its 84 SYLK exports and 28 probes, cell for cell, but for three cells where Excel's
   compiler does something not yet understood and one Excel bug.
 - **WKS import.** `ImportWks` reads a Lotus 1-2-3 worksheet as Excel 1.00's Open does: cells, formats, widths,
-  protection and range names, and Lotus's formulas translated into Excel's with the parentheses Excel adds, those it
-  adds wrongly included. It matches Excel's import of 36 files, its 11 WKS exports and 25 probes, cell for cell, but
-  for the cells where Excel reads memory past a record and RAND.
+  protection and range names, and Lotus's formulas translated into Excel's with the parentheses Excel adds, its
+  harmless extra ones included, but not the one it can drop, which would change what the formula reads as. It matches
+  Excel's import of 36 files, its 11 WKS exports and 25 probes, cell for cell, but for that parenthesis, the cells
+  where Excel reads memory past a record, and RAND.
 - **Text and WKS export.** `ExportText` and `ExportWks` write a sheet as Excel 1.00's or 1.5's Save As writes text
   and Lotus 1-2-3 WKS, byte for byte, formulas translated into Lotus's (checked against Excel's exports of every
   1.00 and 1.5 function, operator and format).

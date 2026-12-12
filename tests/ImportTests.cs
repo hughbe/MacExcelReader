@@ -77,13 +77,18 @@ public class ImportTests
     }
 
     [Fact]
-    public void ImportWks_ShowsAFormulaWithoutAParenthesisItStillCalculates()
+    public void ImportWks_PutsBackTheParenthesisExcelLeavesOut()
     {
-        // Lotus's ((A1+B1)*(C1+D1))^2: Excel's tokens keep the order, so the value is 441, but the parenthesis that
-        // would show it is left out, as Excel leaves it out (`W Lost Parentheses`, docs/ExcelBugs.md).
+        // Lotus's ((A1+B1)*(C1+D1))^2: Excel shows =($A$1+$B$1)*($C$1+$D$1)^2, which its tokens still work out as
+        // 441 but which reads as 147 (`W Lost Parentheses`, docs/ExcelBugs.md). The importer keeps the parenthesis, and
+        // every formula that needs none added as Excel has it.
+        var excel = ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile("Excel 1.00/Imports/W Lost Parentheses.wks" + SavedSuffix)));
+        Assert.Equal("=($A$1+$B$1)*($C$1+$D$1)^2", excel.Cells["E1"].Formula!.ToText(excel));
+
         var document = ImportSample("W Lost Parentheses.wks");
-        Assert.Equal("=($A$1+$B$1)*($C$1+$D$1)^2", document.Cells["E1"].Formula!.ToText(document));
+        Assert.Equal("=(($A$1+$B$1)*($C$1+$D$1))^2", document.Cells["E1"].Formula!.ToText(document));
         Assert.Equal(441, document.Cells["E1"].Value.Number);
+        Assert.Equal(excel.Cells["E2"].Formula!.ToText(excel), document.Cells["E2"].Formula!.ToText(document));
     }
 
     private static ExcelDocument ImportSample(string name)
@@ -202,6 +207,9 @@ public class ImportTests
         // prefix and no NUL (docs/Import.md).
         ("W Formula Overrun.wks", "B1"),
         ("W Label Prefixes.wks", "A7"),
+
+        // Excel leaves out a parenthesis its tokens need; the importer puts it back (docs/ExcelBugs.md).
+        ("W Lost Parentheses.wks", "E1"),
     ];
 
     private sealed class FixedClock(DateTime local) : TimeProvider

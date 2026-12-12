@@ -340,7 +340,11 @@ rearranging. The parentheses that follow are not always where Lotus's order need
 many, and `((A1+B1)*(C1+D1))^2` loses one, though the tokens still calculate it right
 ([Excel's quirks](ExcelBugs.md#a-wks-formula-shows-without-a-parenthesis-it-still-calculates-with-excel-100)). The
 buffer keeps its bytes from one formula to the next, so the SUM attribute's data byte is whatever the last formula
-left there. The importer keeps the same buffer and pointers.
+left there. The importer keeps the same buffer and pointers, and so writes the same tokens, except that it does not
+leave a parenthesis out: once a formula is translated, any operand that binds less tightly than its operator, or as
+tightly on a binary operator's right, gets the parenthesis that makes the text read as the tokens calculate. None of
+the 175 formulas in Excel's imports of its own exports needs one; Lotus writes its own parentheses (token `04`), so
+only a formula without them can lose one.
 
 A formula fails past 255 bytes, 20 operands waiting or functions nested 8 deep. A formula that fails is a "Can't read
 record" error naming its cell, which keeps the value Lotus saved, or, for a positive NaN, only its format, after
