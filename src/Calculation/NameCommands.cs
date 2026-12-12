@@ -25,8 +25,9 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        // Text that is not a name gives #VALUE! (`Reference Arguments`: DEFINE.NAME(99,1), DEFINE.NAME("",1)).
-        if (!IsLabelName(nameText))
+        // Text that is not a name gives #VALUE! (`Reference Arguments`: DEFINE.NAME(99,1), DEFINE.NAME("",1)), and so
+        // does a macro's type, even 0 or left empty, on a worksheet, which has no macros (`Macro Sweep`).
+        if (!IsLabelName(nameText) || (arguments.Length > 2 && active.Document.Kind == ExcelDocumentKind.Worksheet))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -54,6 +55,13 @@ internal sealed partial class CommandSession
         else
         {
             value = e.ToValue(refersTo);
+
+            // Empty text defines nothing and gives #VALUE! (`Macro Sweep`: DEFINE.NAME("nm","")).
+            if (value.Kind == ExcelValueKind.Text && value.Text!.Length == 0)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 // Text Excel cannot compile, such as A1 references, gives #VALUE! (`Recalculation` R08: "=$D$2").
@@ -106,7 +114,13 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(nameArgument), out string nameText, out _))
+        // No name is no label, #VALUE! (`Macro Sweep`: DELETE.NAME()).
+        if (active is not null && arguments.Length == 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (active is null || !e.TryText(e.ToValue(nameArgument), out string nameText, out _))
         {
             return Operand.Missing;
         }

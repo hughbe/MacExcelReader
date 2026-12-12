@@ -58,7 +58,7 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Rand => Operand.Of((ushort)e.NextRandom() / 65536.0),
             FunctionNumber.Offset => Offset(e, arguments),
             FunctionNumber.Absref => AbsRef(e, arguments),
-            FunctionNumber.Relref when arguments is [_, _] => RelRef(arguments[0], arguments[1]),
+            FunctionNumber.Relref when arguments is [_, _] => RelRef(e, arguments[0], arguments[1]),
             FunctionNumber.Deref when arguments is [_] => Operand.Of(e.ToValue(arguments[0])),
             FunctionNumber.GetFormula when arguments is [_] => GetFormula(e, arguments[0]),
             FunctionNumber.GetName when arguments is [_] => GetName(e, arguments[0]),

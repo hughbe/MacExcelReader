@@ -14,6 +14,17 @@ internal static class PaneSplits
     // The first row and column a lower or right pane can start at.
     private const int MaxRow = ExcelCellGrid.MaxRows - 1, MaxColumn = ExcelCellGrid.MaxColumns - 1;
 
+    // The pixels as many rows take (0f.44 in 1.5): the size of the product cut to a whole number no larger than a long
+    // holds, given the product's sign. More than a word holds is refused (-1, which gives #VALUE!), and otherwise only
+    // the low word is kept, so a product past −32768 wraps round: SPLIT(1,2185) of 15-pixel rows gives #VALUE!, and
+    // SPLIT(1,-1E+300) a split of one pixel (`Macro Sweep`; Excel bugs).
+    private static int RowPixels(int rowHeight, double rows)
+    {
+        double product = rowHeight * rows;
+        long pixels = Math.Sign(product) * (long)Math.Min(Math.Floor(Math.Abs(product)), int.MaxValue);
+        return pixels > short.MaxValue ? -1 : (short)pixels;
+    }
+
     /// <summary>
     /// SPLIT(columns, rows) (0f.47 in 1.5): splits the window after as many columns and rows from the upper-left pane's
     /// first, a fraction taking that part of the next column's width or of a row's height; 0 removes a split and one
@@ -45,15 +56,15 @@ internal static class PaneSplits
 
         if (rows is { } rowCount)
         {
-            int pixels = (int)Math.Truncate(state.CachedRowHeight * rowCount);
+            int pixels = RowPixels(state.CachedRowHeight, rowCount);
+            if (pixels > 0 && window.DisplayHeadings)
+            {
+                pixels = (short)(pixels + state.CachedRowHeight);
+            }
+
             if (pixels < 0)
             {
                 return false;
-            }
-
-            if (pixels > 0 && window.DisplayHeadings)
-            {
-                pixels += state.CachedRowHeight;
             }
 
             across = Math.Max(pixels - 1, 0);

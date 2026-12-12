@@ -484,6 +484,12 @@ public sealed class ExcelMacroRunner
     // The documents the runner's commands have edited, which GET.DOCUMENT(4) reports as changed.
     internal HashSet<ExcelDocument> Changed { get; } = [];
 
+    // The window name GET.WINDOW was last given, which a call with its name left empty reads again.
+    internal string? LastWindowName { get; set; }
+
+    // The documents NEW made, never saved, so in no folder.
+    internal HashSet<ExcelDocument> Unsaved { get; } = [];
+
     /// <summary>Runs the macro a name on the macro sheet points at.</summary>
     /// <returns>False when the macro uses something the runner does not carry out; what it did before stays done.</returns>
     public bool Run(string macroName)
@@ -505,7 +511,7 @@ public sealed class ExcelMacroRunner
     public bool Run(ExcelCellAddress start)
     {
         var session = new CommandSession(this);
-        return _macros.TryRunFunctionMacro(start, [], default, session, errorHandling: null, out _, out _);
+        return _macros.TryRunFunctionMacro(start, [], caller: null, session, errorHandling: null, out _, out _);
     }
 
     /// <summary>

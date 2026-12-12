@@ -5,8 +5,8 @@ namespace MacExcelReader;
 // SHOW.ACTIVE.CELL and SELECT.LAST.CELL, which scroll the active document's window.
 internal sealed partial class CommandSession
 {
-    // The most lines or pages VLINE, HLINE, VPAGE and HPAGE take either way.
-    private const int MaxScrollCount = ExcelCellGrid.MaxRows;
+    // The most lines or pages VLINE and VPAGE take either way, and HLINE and HPAGE (`Macro Sweep`: HLINE(1000)).
+    private const int MaxScrollCount = ExcelCellGrid.MaxRows, MaxScrollAcross = ExcelCellGrid.MaxColumns;
 
     // What separates a document's name from its window's number in ACTIVATE's text.
     private const char WindowNumberSeparator = ':';
@@ -468,8 +468,9 @@ internal sealed partial class CommandSession
     /// </summary>
     private Operand Message(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
+        // A show left out is FALSE, as 15.0d reads it (61.0e in 1.00; `Macro Sweep`: MESSAGE(,"x") is TRUE).
         var (showArgument, _) = arguments;
-        if (Logical(e, showArgument) is not { } show)
+        if ((showArgument.IsGiven() ? Logical(e, showArgument) : false) is not { } show)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -529,7 +530,7 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// VLINE(rows), HLINE(columns), VPAGE(pages) and HPAGE(pages): scroll the active pane by lines or pages, down or right
-    /// for a positive count, up or left for a negative; a count beyond ±16,384 is #VALUE!, and a fraction is cut off
+    /// for a positive count, up or left for a negative; a count beyond ±16,384 down or ±256 across is #VALUE!, and a fraction is cut off
     /// (`Window Commands`). Each page is a scroll of its own: down or up by the rows the pane shows whole, right by the
     /// columns it shows whole (at least one), left by the columns that fill it before the left column (see
     /// <see cref="PageLeft"/>).
@@ -548,7 +549,7 @@ internal sealed partial class CommandSession
         }
 
         count = ToWord(count);
-        if (Math.Abs(count) > MaxScrollCount)
+        if (Math.Abs(count) > (vertical ? MaxScrollCount : MaxScrollAcross))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -590,14 +591,27 @@ internal sealed partial class CommandSession
 
     /// <summary>
     /// VSCROLL(position) and HSCROLL(position): scroll the active pane to a place along its scroll bar, 0 the first row
-    /// or column and 1 the last (row 16384, column IV); a position outside 0 to 1 is #VALUE! (`Window Commands`).
+    /// or column and 1 the last (row 16384, column IV); a position outside 0 to 1 is #VALUE! (`Window Commands`). Excel
+    /// 1.5's second argument, TRUE, makes the position the number of the row or column to scroll to, one that is not on
+    /// the sheet giving #VALUE! (`Macro Sweep`: VSCROLL(0.5,TRUE)).
     /// </summary>
     private Operand ScrollTo(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical)
     {
-        var (positionArgument, _) = arguments;
+        var (positionArgument, byNumberArgument) = arguments;
         if (!positionArgument.IsGiven() || !ScrollingPane(out _, out _, out var pane))
         {
             return Operand.Missing;
+        }
+
+        bool byNumber = false;
+        if (e.Version >= ExcelVersion.Excel150 && byNumberArgument.IsGiven())
+        {
+            if (Logical(e, byNumberArgument) is not { } given)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            byNumber = given;
         }
 
         if (!e.TryNumber(e.ToValue(positionArgument), out double position, out var error))
@@ -605,13 +619,26 @@ internal sealed partial class CommandSession
             return Operand.Of(error);
         }
 
-        if (position is < 0 or > 1)
+        int last = vertical ? ExcelCellGrid.MaxRows - 1 : ExcelCellGrid.MaxColumns - 1;
+        int target;
+        if (byNumber)
+        {
+            if (!TryWord(e, positionArgument, 1, 1, last + 1, out int number))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            target = number - 1;
+        }
+        else if (position is < 0 or > 1)
         {
             return Operand.Of(ExcelError.Value);
         }
+        else
+        {
+            target = (int)(position * last);
+        }
 
-        int last = vertical ? ExcelCellGrid.MaxRows - 1 : ExcelCellGrid.MaxColumns - 1;
-        int target = (int)(position * last);
         ScrollPane(pane, vertical ? target - pane.Top : 0, vertical ? 0 : target - pane.Left);
         Runner.Changed.Add(Runner.ActiveDocument!);
         return Operand.Of(true);
@@ -781,7 +808,16 @@ internal sealed partial class CommandSession
         var (xOrWidth, yOrHeight, windowArgument) = arguments;
         var chart = Runner.ActiveChart;
         var window = chart is null && active is { Document.Windows: [var front, ..] } ? front : null;
-        if ((chart is null && window is null) || windowArgument.IsGiven())
+        if (windowArgument.IsGiven())
+        {
+            // A window named that is not open gives #VALUE! (`Macro Sweep`: MOVE(10,40,0)); another that is, is not
+            // carried out.
+            return e.TryText(e.ToValue(windowArgument), out string title, out _) && Runner.WindowNumbered(title, 1) is not null
+                ? Operand.Missing
+                : Operand.Of(ExcelError.Value);
+        }
+
+        if (chart is null && window is null)
         {
             return Operand.Missing;
         }

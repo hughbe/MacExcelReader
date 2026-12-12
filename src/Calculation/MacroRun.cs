@@ -18,8 +18,8 @@ internal sealed class MacroRun(MacroArgument[] arguments)
 
     public bool Halted { get; set; }
 
-    // The cell whose formula called the macro (CALLER).
-    public CellArea Caller { get; init; }
+    // The cell whose formula called the macro (CALLER); none for a macro started as a command.
+    public CellArea? Caller { get; init; }
 
     // For a command macro, the documents, selection and active cell it works on.
     public CommandSession? Session { get; init; }

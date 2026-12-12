@@ -48,6 +48,14 @@ internal sealed partial class CommandSession
     private Operand Gallery(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         var (formatArgument, _) = arguments;
+
+        // With no chart in front the command gives #VALUE! before it reads anything (`Macro Sweep`: GALLERY.LINE() on a
+        // worksheet).
+        if (Runner.ActiveChart is null)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (!formatArgument.IsGiven())
         {
             // Without a format the command shows the Gallery's dialog.
@@ -327,6 +335,11 @@ internal sealed partial class CommandSession
     private Operand MainChartKind(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (typeArgument, _) = arguments;
+        if (Runner.ActiveChart is null)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (!typeArgument.IsGiven())
         {
             return Operand.Missing;
@@ -348,6 +361,11 @@ internal sealed partial class CommandSession
     private Operand OverlayChartKind(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (typeArgument, _) = arguments;
+        if (Runner.ActiveChart is null)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (!typeArgument.IsGiven())
         {
             return Operand.Missing;
@@ -425,6 +443,11 @@ internal sealed partial class CommandSession
     private Operand ChartOnly(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
         var (asArgument, _) = arguments;
+        if (Runner.ActiveChart is null)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (number == FunctionNumber.CopyChart && !asArgument.IsGiven())
         {
             return Operand.Missing;
