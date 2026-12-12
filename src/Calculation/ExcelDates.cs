@@ -156,9 +156,10 @@ internal static class ExcelDates
         return true;
     }
 
-    // The interpreter's conversion of a number to a whole number (f2int): its magnitude, truncated, as a signed 16-bit
-    // word, so -1 is 1 and 65535 is -1 (DATE(1984,1,-1) is 1 January 1984, DATE(1904,1,65535) day -1).
-    private static int ToInteger(double value) => (short)(ushort)(uint)Math.Min(Math.Truncate(Math.Abs(value)), uint.MaxValue);
+    // The interpreter's conversion of a number to a whole number (f2int): its magnitude, truncated and held at 65535, as a
+    // signed 16-bit word, so -1 is 1 and 65535 and more are -1 (DATE(1984,1,-1) is 1 January 1984, DATE(1904,1,65535) day
+    // -1, and DATE(1984,1,65536) the same as DATE(1984,1,65535), `Calc Sweep`).
+    private static int ToInteger(double value) => (short)(ushort)Math.Min(Math.Truncate(Math.Abs(value)), ushort.MaxValue);
 
     // TIME's conversion of its arguments (13.0f): held at 32767.
     private static short ToWord(double value) => (short)Math.Min(Math.Truncate(value), short.MaxValue);

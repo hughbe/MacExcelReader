@@ -27,6 +27,35 @@ rules on lookups, `AND` and `OR`, `TEXT`, `NPV`, overflow, `INDEX` with 0, power
 does not take must still pass over its array constants: their elements are stored after the formula in order, so
 the next array would otherwise read the skipped one's.
 
+A sweep then gave every worksheet function, in each argument in turn, each of 52 values: numbers at the edges of a
+word, a long and a double (0, ±0.5, 255, 32767, 32768, 65536, 2³¹, ±1E+300), text that does and does not read as a
+number, logical values, errors, cells of each kind, ranges, unions, intersections, arrays and an empty place, with
+the other arguments a working call's; and every operator each of 16 operands (`dumper calc-sweep`, docs/Testing.md).
+Excel 1.00 calculated 11,729 such formulas (`Calc Sweep 01`–`118`) and Excel 1.5 16,320 (the 1.5 `Calc Sweep 01`–`164`).
+`ExcelCalculator` gives every one as Excel did but three that read memory (Excel bugs); the 400 it did not at first
+led to the rules on arguments below, and to the limits of `ROUND`, `DATE`, `MID`, `REPT`, `FIXED`, the lookups,
+`INDEX`, the database functions, `LINEST`, `PV` and `NPER`, and Excel 1.5's text functions.
+
+## Arguments
+
+The function table gives each argument a set of kinds it takes (spec §15.3): number, text, logical, reference,
+array.
+
+* An empty place, as in `COUNT(,1)`, is the first kind its argument takes: 0 for a number, empty text for text, FALSE
+  for a logical value, and #VALUE! for an argument that takes none of those. So `COUNT(,1)` is 2, `IF(TRUE,,2)` 0,
+  `FIXED(1234.5,)` rounds to no decimals and `TEXT(1234.5,)` is empty text. `DCOUNT`'s field, flagged in the table to
+  mean left out when empty, and the arguments of a macro-only function stay empty.
+* A plain value, not a reference or an array, where an argument takes only references or arrays (`LOOKUP`'s vectors,
+  `IRR`'s and `MIRR`'s values, `LINEST`'s y and x, `ROWS`) refuses the call: an error is the result and anything
+  else #VALUE! (`LOOKUP(2,3,F1:F3)`). `MATCH`, `HLOOKUP` and `VLOOKUP` take a plain value as their array to search
+  but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A.
+* A number a function takes as a count or place is cut toward zero to a word, a 16-bit signed integer, in one of two
+  ways. The word routine (`13.0f` in 1.00) takes the floor and holds it within −32768 to 32767, as commands do
+  (Command macros, below); the interpreter's own conversion drops the sign, holds the magnitude at 65535 and reads it
+  as signed (Dates and times). A place worked out from such a word is a word too, so it can wrap negative:
+  `VLOOKUP(3,K2:L5,32767)` is the table's first column plus 32766, which wraps past the sheet's columns, passes the
+  test against the table's last column and names no cell, so it is 0 (Lookups, below).
+
 ## Numbers
 
 * The four operators give exactly the IEEE double result: `0.1+0.2` is `3FD3333333333334` (0.30000000000000004,
@@ -91,7 +120,10 @@ the next array would otherwise read the skipped one's.
 * `ROUND` rounds half away from zero on the decimal value: `ROUND(2.5,0)` 3, `ROUND(-2.5,0)` −3, `ROUND(1.005,2)`
   1.01 and `ROUND(2.675,2)` 2.68, though neither is exactly representable. A fractional count of digits is
   truncated: `ROUND(15,-1.5)` is 20. The decimal value is Excel's 14-digit conversion, so digits past it are lost
-  first: `ROUND(1E15+0.5,0)` is 1E15. `INT` rounds down (`INT(-2.7)` is −3).
+  first: `ROUND(1E15+0.5,0)` is 1E15. The count (`2f.04` in 1.00) is a word: 32768 or more overflows and stands for 100
+  places, so `ROUND(2.567,32768)` is 2.567; −32768 or less leaves nothing, so `ROUND(2.567,-1E+300)` is 0; and the
+  digits kept, the count plus the number's decimal exponent, are a word too, so `ROUND(2.567,32767)` wraps and is 0
+  (`Calc Sweep`). `INT` rounds down (`INT(-2.7)` is −3).
 * `MOD` (`2f.05`) works out f = ⌊x/y⌋, splits y into its leading 26 bits yh and the rest yl so that f·yh is exact,
   and gives (x − f·yh) − f·yl: so `MOD(100,0.000001)` is 4.5251888174114E−15, not 0. It takes the sign of the
   divisor: `MOD(-7,3)` is 2 and `MOD(7,-3)` −2. A quotient of 2²⁷ or more is #NUM!:
@@ -100,7 +132,10 @@ the next array would otherwise read the skipped one's.
 * `PV`, `FV`, `PMT` and `NPER` (`2f.08`–`2f.0c`) work out g = (1 + rate)ⁿ with the power operator and
   k = (g − 1)/rate, times (1 + rate) for payments at the start; then PV = −(k·pmt + fv)/g, FV = −(pv·g + k·pmt),
   PMT = −(pv·g + fv)/k and NPER = ln((c − fv·rate)/(c + pv·rate))/ln(1 + rate) with c = pmt, times (1 + rate) at the
-  start. `NPV` (`42.00`, the callbacks 20 and 12 of `12.02`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor
+  start. A g that overflows ends the function with #NUM! (`PV(0.1,32767,100)`, `PV(1E+100,10,100)`). NPER's
+  ln(1 + rate) of a rate of −1 or less raises the flag and leaves 1 + rate as it is (`49.01` tests the sign and
+  exponent first), and NPER divides by it at the end, so `NPER(-1,-100,1000)` is #DIV/0! and `NPER(-2.5,-100,1000)`
+  #NUM! (`Calc Sweep`). `NPV` (`42.00`, the callbacks 20 and 12 of `12.02`, `42.01`) is (v₁ + v₂/g + v₃/g² + …)/g, the factor
   built up by repeated multiplication. As in `SUM`, a reference or an array gives only its numbers, while a value
   given directly is converted (`NPV(0.1,TRUE)` and `NPV(0.1,"1")` count 1, `NPV(0.1,"a")` is #VALUE!); with no
   numbers at all `NPV` is 0, or #DIV/0! at a rate of −1 (`Calc Types`). `VAR` (`42.08`) adds up Σx and Σx² as it goes and gives (Σx² − (Σx)²/n)/(n − 1), 0 if that is
@@ -119,7 +154,8 @@ the next array would otherwise read the skipped one's.
 * `RATE`'s f is FV(rate, nper, pmt, pv, type) − fv (`4a.04`), and `IRR`'s is NPV's sum before its last division,
   v₁ + v₂/g + … (`4a.03`), so its search stops on a smaller f than NPV's and goes another way: `IRR` of
   `{-5000,1000,0,-50}` from 0.2 is #NUM!, where a search on NPV would find a rate of 5.6E7. Any error among `IRR`'s
-  values is #VALUE!; text and logical values in an array or a range are left out.
+  values is #VALUE!; text and logical values in an array or a range are left out, and with no numbers at all, as in
+  `IRR(D3,0.1)` of a text cell, `IRR` is #NUM! (`Calc Sweep`).
 * `MIRR` (`42.09`, `42.0a`, and callback 18 of `12.02` for each value) discounts each value by its own factor,
   multiplied up for every value: those whose top 16 bits are above 0 by 1 + rr, P = Σ vᵢ/(1 + rr)ⁱ, and the rest,
   0 and −0 among them, by 1 + fr, N = Σ vᵢ/(1 + fr)ⁱ. It is then (−(P·(1 + rr)ⁿ/(1 + rr))/N)^(1/(n − 1)) − 1, by the
@@ -140,8 +176,9 @@ the next array would otherwise read the skipped one's.
   serial, convert it to seconds without its sign and split them with the ROM's Secs2Date. Excel 1.03 (`07.1b` in
   1.03) drops the sign before adding the half second, so a negative serial gives its magnitude's parts there:
   `HOUR(-2.5)` is 11 in 1.00 and 1.01 (2.5 less half a second) and 12 from 1.03 (`Date Parts Negative`). The interpreter's conversion of a number to
-  a whole number drops its sign and keeps 16 bits, read as signed: `DAY(-1)` is 1, `DATE(1984,1,-1)` is 1 January
-  1984 and `DATE(1904,1,65535)` has day −1. `TIME`'s parts are held at 32767 and its carries are 16-bit words, so
+  a whole number drops its sign and holds it at 65535, read as a signed word: `DAY(-1)` is 1, `DATE(1984,1,-1)` is
+  1 January 1984, `DATE(1904,1,65535)` has day −1, and `DATE(1984,1,65536)` and `DATE(1984,1,1E+300)` are
+  `DATE(1984,1,65535)` (`Calc Sweep`). `TIME`'s parts are held at 32767 and its carries are 16-bit words, so
   `TIME(100000,0,0)` is 7:00 and `TIME(0,32767,32767)` #NUM!. These give all 694 formulas of
   `calc-dates-1.00.txt` (`Calc Dates 01`–`07`): `DATE` over a grid of years, months and days in and out of range,
   `TIME` at its limits, and every date part of serials around 0, 2³¹ and 2³² seconds.
@@ -182,12 +219,18 @@ the next array would otherwise read the skipped one's.
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`. A logical
   value becomes text under the names of the functions TRUE and FALSE (spec §15.3), so the French 1.01's join as `VRAI`
   and `FAUX`, here and wherever a function takes it as text (`Calc Random 1.01 S7`).
-* `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty.
+* `MID` from position 0 or with a negative length is #VALUE!; past the end it is empty. `MID`'s start and length and
+  `REPT`'s count are #VALUE! when negative, −0.5 among them, or 32768 or more (`REPT("ab",32767)` is 255 characters,
+  `Calc Sweep`).
+* `VALUE` of an empty cell is #VALUE! (`Calc Sweep`).
 * `FIXED(0.5,0)` is `1`; `DOLLAR` puts a negative in parentheses. The function table gives them the built-in formats 4
   and 6 (spec §7), `#,##0.00` and `$#,##0.00;($#,##0.00)`, with as many decimals as asked, so the French 1.01's
-  `DOLLAR` takes its own format 6: `DOLLAR(-100)` is `-100.00 $` (`Calc Random 1.01 S7`).
-* `TEXT` takes a logical value as its format in no release, and a number in Excel 1.01 and later only, as its text
-  (`TEXT(1,5)` is `5`, #VALUE! in 1.00). Up to Excel 1.04 it formats only a number: TRUE and FALSE as 1 and 0 (from a
+  `DOLLAR` takes its own format 6: `DOLLAR(-100)` is `-100.00 $` (`Calc Random 1.01 S7`). As in `TEXT`, a result
+  past 255 characters is #VALUE! (`FIXED(1E+300,1)`, `FIXED(1234.567,255)`, `Calc Sweep`).
+* `TEXT` takes a logical value as its format in no release, and a number as its text, which Excel 1.00's compiler
+  refuses when it holds a digit outside a placeholder: `TEXT(1234.5,0)` is `1235` in every release, `TEXT(1,5)` is
+  `5` in 1.01 and later and #VALUE! in 1.00 (`Calc Sweep`). A point with no digit placeholders still prints, so
+  Excel 1.5's `TEXT(1234.5,2.5)` is `2.5`. Up to Excel 1.04 it formats only a number: TRUE and FALSE as 1 and 0 (from a
   cell too), text that reads as a number (`TEXT("1/2/84","0")` is `29221`) and an empty cell as 0; other text, `""`
   among it, is #VALUE!. Excel 1.5 formats text that reads as a number too, but gives other text back unchanged and a
   logical value as `TRUE` or `FALSE`, whatever the format (`Calc Types`).
@@ -1244,7 +1287,8 @@ each operand is taken:
   `LOGEST` give {m, b}; `TREND` gives x·m + b and `GROWTH` b·mˣ for each new x (the last argument, or the x values),
   each element #NUM! on its own overflow. A y or x that is not a number, empty cells among them, is #VALUE!, as is
   a plain value where a range or array belongs (`LINEST(5)`) or a left-out x before a new x; a union or x values of
-  another shape are #REF!. A new x that is not a number makes the whole result #VALUE! in an array formula or an
+  another shape are #REF!. `LINEST` and `LOGEST` compare the shapes before reading the values, so `LINEST(D3,E1:E3)`
+  of a text cell is #REF!, where `TREND` and `GROWTH` read the y values first (`Calc Sweep`). A new x that is not a number makes the whole result #VALUE! in an array formula or an
   array-class call, but a normal formula works out only the first element, so `=TREND(…,{8,"a"})` gives the
   value at 8 (`Array Formulas`, `Array Formulas 2`).
 
@@ -1260,7 +1304,10 @@ logical values are left out, and the first error among them is the result, excep
 out too (`Database 01`–`04`, `Database Headers`).
 
 * The field is a column counted from 1 (a number truncated, TRUE as 1), the name of one in the first row without
-  regard to case (`4c.12`), or a cell holding either; anything else, 0 or past the last column is #VALUE!. Leaving it
+  regard to case (`4c.12`), or a cell holding either; anything else, 0 or past the last column is #VALUE!. The
+  column is worked out in a word, as `VLOOKUP`'s is (Arguments, above): 32768 or more is #VALUE!, and a field far
+  enough past the database wraps negative, passes and names no cell, so `DSUM(J1:L5,32767,N1:N2)` is 0 and `DAVERAGE`
+  of it #DIV/0!. An error given as the criteria is the result (`DSUM(J1:L5,"Price",#N/A)` is #N/A, `Calc Sweep`). Leaving it
   out (`DCOUNT(db,,crit)`) counts the matching records; for the other six it is #VALUE!.
 * A criteria name is matched to a field the same way (`4c.11`). An empty criteria cell matches every record.
 * A number, TRUE, FALSE or an error in a criteria cell matches a record holding the same: numbers compare by their
@@ -1294,12 +1341,15 @@ out too (`Database 01`–`04`, `Database Headers`).
 Checked in Excel 1.5 (`Functions 1.5 Text`, `Info`, `Math`, `Stats` and `Edges`, `Matrices Typed 1.5`, recalculated
 on opening, and `IS Functions`):
 
-* `LEFT` and `RIGHT` take n characters (1 left out, truncated), all of them past the end; a negative n is #VALUE!.
-  `FIND` matches case and accents exactly (unlike `SEARCH`), from a start (1 left out) between 1 and the length + 1,
-  where empty text is found; anything else, or text not found, is #VALUE!. `REPLACE(old, start, n, new)` replaces n
-  characters from start, appending past the end; a start below 1 or a negative n is #VALUE!. `SUBSTITUTE` replaces
-  each occurrence left to right without overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th
-  (truncated, below 1 #VALUE!), matching case; empty old text changes nothing. `EXACT` compares exactly.
+* `LEFT` and `RIGHT` take n characters (1 left out, truncated), all of them past the end; a negative n, −0.5
+  among them, is #VALUE!. `FIND` matches case and accents exactly (unlike `SEARCH`), from a start (1 left out)
+  between 1 and the length + 1, where empty text is found; anything else, or text not found, is #VALUE!.
+  `REPLACE(old, start, n, new)` replaces n characters from start, appending past the end; a start below 1 or past
+  255, or an n that is negative or past 255, is #VALUE!. `SUBSTITUTE` replaces each occurrence left to right without
+  overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th (truncated, below 1 #VALUE!, and 32767
+  #VALUE! where 1000 is not), matching case; empty old text changes nothing. The function table types `FIND`'s start,
+  `REPLACE`'s start and n and `SUBSTITUTE`'s instance as text, so each is taken as text and then read as a number,
+  as `SEARCH`'s start is: TRUE and an empty cell are #VALUE! (`Calc Sweep`). `EXACT` compares exactly.
 * `CODE` is the first character's Mac Roman code (`é` is 142; empty text is #VALUE!) and `CHAR(n)` its character
   for n from 1 to 255, truncated. `UPPER` and `LOWER` change accented letters too. `PROPER` capitalises a letter
   after anything but a letter, digits included (`2Nd`, `O'Neil`). `TRIM` removes spaces before and after and makes
@@ -1310,9 +1360,10 @@ on opening, and `IS Functions`):
 * `LOG(x)` is `LOG10`; `LOG(x, base)` is LN x / LN base, so `LOG(1000,10)` is one unit low; a base of 0 or 1 is
   #DIV/0! whatever x is (`LOG(-1,1)`), and otherwise x or base not above 0 #NUM! (`Search Log`). `TRUNC` keeps the sign of zero (`TRUNC(-0.5)` is −0). `FACT(n)`
   multiplies n × (n − 1) × … × 2 in that order (`FACT(25)` one unit below the product taken upwards), #NUM! for a
-  negative n or past 170.
+  negative n, −0.5 among them, or past 170.
 * `MDETERM`, `MINVERSE` and `MMULT` (`4b.00` in 1.5) take areas or arrays of numbers only; anything else, a single
-  number included, is #VALUE!, and so is a matrix of the wrong shape. The determinant comes from Gaussian elimination
+  number or a single cell included (`MDETERM(D1)`, where `MDETERM({5})` is 5), is #VALUE!, and so is a matrix of the
+  wrong shape. The determinant comes from Gaussian elimination
   (`4b.01`): for each column the row below with a strictly larger magnitude is swapped in from that column on, then
   each lower row with a non-zero element there takes f = element / pivot and adds −(pivot row × f) to its later
   columns; the diagonal is multiplied from the top left and negated after an odd number of swaps. So
@@ -1362,8 +1413,9 @@ on opening, and `IS Functions`):
   is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
   is a range or array in an array formula takes every branch (Arrays, above).
-* `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case. `SEARCH`'s start (1 left out) must be a character
-  of the text, so `SEARCH("","abc",3)` is 3 but `SEARCH("","abc",4)` and `SEARCH("","")` are #VALUE! (`Search
+* `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case. `SEARCH`'s start (1 left out) is typed as text,
+  so it is taken as text and read as a number (`SEARCH("b","abc",TRUE)` is #VALUE!, `Calc Sweep`), and must be a
+  character of the text, so `SEARCH("","abc",3)` is 3 but `SEARCH("","abc",4)` and `SEARCH("","")` are #VALUE! (`Search
   Empty`, the same in 1.5). `?` and `*` are wildcards, as in a criterion: `SEARCH("*","abc",2)` is 2,
   `SEARCH("b?d","abxbcd")` 4 and `SEARCH("a*d","abc")` #VALUE! (`Search Wildcards`).
 
@@ -1397,8 +1449,18 @@ as 1.03), the same in every release but for `MATCH`:
   stopped Excel 1.00 and 1.03 or lost every cell of the sheet when saved (Excel bugs). The library gives #VALUE!
   there.
 * `VLOOKUP` and `HLOOKUP` search first, so a value not found is #N/A whatever the index; then an index below 1 is
-  #VALUE! and one past the table #REF!, for a reference as for an array.
-* `MATCH` of a table of more than one row and column is #N/A. A type above 0 (2 and 0.5 too) finds the last value not
+  #VALUE! and one past the table #REF!, for a reference as for an array. The index (`45.05` in 1.00) is a number or a
+  cell holding a number, a logical value or nothing; a text cell, a range or a union is #REF!, and so is an array in
+  Excel 1.00, where Excel 1.5 takes its first element (`VLOOKUP(3,K2:L5,{1,2,3})` is the first column's value). The
+  index goes through the word routine and the row or column through a word (Arguments, above), so
+  `VLOOKUP(3,K2:L5,32767)` and `VLOOKUP(3,K2:L5,-1E+300)`, whose −32768 less 1 wraps to 32767, are 0 (`Calc Sweep`).
+* `INDEX`'s row, column and area are words the same way: a negative row or column is #VALUE!, an area below 1
+  #VALUE! and one past the areas #REF!, and a column that wraps names no cell, so `INDEX(D1:E3,2,32767)` is 0.
+  `ROW` and `COLUMN` of a union are #REF! (`Calc Sweep`).
+* `MATCH` of a table of more than one row and column is #N/A. A type that is a reference or array not holding a
+  number fails the number routine (`15.0c` in 1.00), which reports #REF!, and MATCH goes on with a type left over in
+  memory: every such type acted as 1 in Excel 1.00's sweep, and Excel 1.5 gave #N/A for `MATCH(2,E1:E3,{"a",TRUE,3})`
+  (Excel bugs; the library takes 1). A type above 0 (2 and 0.5 too) finds the last value not
   greater, below 0 the last not smaller, and 0 the first equal. Type 0 matches text as the criteria do, all of it
   (`45.01` in 1.00 calls `4c.1f`): `?` and `*` are wildcards (`MATCH("a*",{"x","abc"},0)` and
   `MATCH("a?c",{"x","abc"},0)` are 2, `Match Wildcards`) and `MATCH("a",{"ab","a"},0)` is 2. Empty text matches empty
@@ -1521,4 +1583,8 @@ A cell set back to what it held is no change.
 ## Open questions
 
 What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
+
+* Where between 1000 and 32767 Excel 1.5's `SUBSTITUTE` begins refusing an instance. The library refuses 32767 and up.
+* Whether Excel 1.03 and 1.04 take an array index in `VLOOKUP` and `HLOOKUP` as 1.00 or as 1.5 does. The library
+  follows 1.00 before 1.5.
 

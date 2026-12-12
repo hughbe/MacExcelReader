@@ -32,6 +32,13 @@ internal static partial class WorksheetFunctions
     private static Operand Database(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, FunctionNumber number)
     {
         var (databaseArgument, fieldArgument, criteriaArgument) = arguments;
+
+        // An error given as the criteria is the result (`Calc Sweep`: DSUM(J1:L5,"Price",#N/A) is #N/A).
+        if (criteriaArgument.Kind == OperandKind.Value && criteriaArgument.Value.Kind == ExcelValueKind.Error)
+        {
+            return criteriaArgument;
+        }
+
         if (databaseArgument.Kind != OperandKind.Reference || databaseArgument.AreaCount != 1 || criteriaArgument.Kind != OperandKind.Reference || criteriaArgument.AreaCount != 1)
         {
             return Operand.Of(ExcelError.Value);
@@ -86,7 +93,7 @@ internal static partial class WorksheetFunctions
                 continue;
             }
 
-            var value = e.CellValue(database, row, database.FirstColumn + field);
+            var value = field == OffSheetField ? ExcelValue.Empty : e.CellValue(database, row, database.FirstColumn + field);
             if (number == FunctionNumber.Dcounta)
             {
                 // DCOUNTA counts every value: numbers, text and the rest.
@@ -136,13 +143,22 @@ internal static partial class WorksheetFunctions
                 return field >= 0;
             case ExcelValueKind.Number or ExcelValueKind.Boolean:
             {
+                // A whole number in 16 bits, cut toward zero, so 32768 and up are #VALUE!; then the column, worked out in
+                // 16 bits as VLOOKUP's, must not pass the database's last: a field far enough past it wraps negative,
+                // passes, and names no cell, so DSUM(J1:L5,32767,N1:N2) is 0 (`Calc Sweep`).
                 double number = value.Kind == ExcelValueKind.Boolean ? (value.Boolean ? 1 : 0) : Math.Truncate(value.Number);
-                if (number < 1 || number > database.Columns)
+                if (number < 1 || number > short.MaxValue)
                 {
                     return false;
                 }
 
-                field = (int)number - 1;
+                short column = (short)(database.FirstColumn + (int)number - 1);
+                if (column > database.LastColumn)
+                {
+                    return false;
+                }
+
+                field = column < 0 ? OffSheetField : column - database.FirstColumn;
                 return true;
             }
 
@@ -150,6 +166,9 @@ internal static partial class WorksheetFunctions
                 return false;
         }
     }
+
+    // A field number that wrapped past the sheet's columns, which names no cell.
+    private const int OffSheetField = int.MaxValue;
 
     // The column whose name in the database's first row is this text, without regard to case (4c.12), or -1.
     private static int FieldNamed(FormulaEvaluator e, CellArea database, ExcelValue name)

@@ -6969,4 +6969,76 @@ public class ExperimentTests
             Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
         }
     }
+
+    // The calculator sweep (docs/Testing.md, "Sweeping the calculator"): every worksheet function given values of every
+    // type in each argument, saved by Excel 1.00 and 1.5. CalculatorTests checks every formula bit for bit; these are the
+    // rules the sweep settled (docs/Calculation.md), each found by its formula in that release's samples.
+    [Theory]
+    [InlineData("1.00", "=COUNT(,1)", "2")]                              // an empty place is the argument type's 0
+    [InlineData("1.00", "=IF(TRUE,,2)", "0")]
+    [InlineData("1.00", "=TEXT(1234.5,)", "")]
+    [InlineData("1.00", "=TEXT(1234.5,0)", "1235")]                      // a number format, as text
+    [InlineData("1.00", "=LOOKUP(2,3,F1:F3)", "#VALUE!")]                 // a plain value where a reference or array goes
+    [InlineData("1.00", "=LOOKUP(2,#N/A,F1:F3)", "#N/A")]
+    [InlineData("1.00", "=MATCH(2,D1,1)", "#N/A")]
+    [InlineData("1.00", "=VLOOKUP(3,K2:L5,32767)", "0")]                 // a place that wraps names no cell
+    [InlineData("1.00", "=VLOOKUP(3,K2:L5,-1E+300)", "0")]
+    [InlineData("1.00", "=INDEX(D1:E3,2,32767,1)", "0")]
+    [InlineData("1.00", "=INDEX(D1:E3,2,1,32767)", "#REF!")]
+    [InlineData("1.00", "=ROUND(2.567,32767)", "0")]
+    [InlineData("1.00", "=ROUND(2.567,32768)", "2.567")]
+    [InlineData("1.00", "=DSUM(J1:L5,32767,N1:N2)", "0")]
+    [InlineData("1.00", "=DSUM(J1:L5,\"Price\",#N/A)", "#N/A")]
+    [InlineData("1.00", "=FIXED(1234.567,255)", "#VALUE!")]              // past 255 characters
+    [InlineData("1.00", "=MID(\"abcdef\",2,-0.5)", "#VALUE!")]
+    [InlineData("1.00", "=REPT(\"ab\",32768)", "#VALUE!")]
+    [InlineData("1.00", "=PV(0.1,32767,100,0,0)", "#NUM!")]              // the power's overflow
+    [InlineData("1.00", "=NPER(-1,-100,1000,0,0)", "#DIV/0!")]           // dividing by ln 0
+    [InlineData("1.00", "=NPER(-2.5,-100,1000,0,0)", "#NUM!")]
+    [InlineData("1.00", "=LINEST(D3,E1:E3)", "#REF!")]                   // shapes before values
+    [InlineData("1.00", "=DATE(1984,1,65536)", "29218")]                 // held at 65535
+    [InlineData("1.00", "=VALUE(H1)", "#VALUE!")]
+    [InlineData("1.00", "=SEARCH(\"b\",\"abc\",TRUE)", "#VALUE!")]      // the start is text
+    [InlineData("1.00", "=IRR(D3,0.1)", "#NUM!")]
+    [InlineData("1.00", "=ROW((D1,E1))", "#REF!")]
+    [InlineData("1.5", "=REPLACE(\"abcdef\",2,256,\"x\")", "#VALUE!")]
+    [InlineData("1.5", "=SUBSTITUTE(\"abcabc\",\"b\",\"x\",TRUE)", "#VALUE!")]
+    [InlineData("1.5", "=FIND(\"b\",\"abc\",TRUE)", "#VALUE!")]
+    [InlineData("1.5", "=LEFT(\"abc\",-0.5)", "#VALUE!")]
+    [InlineData("1.5", "=FACT(-0.5)", "#NUM!")]
+    [InlineData("1.5", "=MDETERM(D1)", "#VALUE!")]                       // a single cell is no matrix
+    [InlineData("1.5", "=TEXT(1234.5,2.5)", "2.5")]                      // a point with no digits prints
+    [InlineData("1.5", "=VLOOKUP(3,K2:L5,{1,2,3})", "3")]                // an array index's first element
+    [InlineData("1.5", "=PPMT(0.1,2,10,0,0,0)", "0")]
+    public void CalcSweep_ExcelGaveWhatTheCalculatorGives(string release, string text, string expected)
+    {
+        string folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, "Calc Sweep");
+        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        foreach (string path in Directory.GetFiles(folder))
+        {
+            var document = ExcelDocument.Load(path);
+            foreach (var cell in document.Cells.NonEmptyCells)
+            {
+                if (document.Cells[cell.Row, cell.Column].Formula is not { } formula || formula.ToText(document) != text)
+                {
+                    continue;
+                }
+
+                Assert.Equal(expected, Show(formula.Result));
+                Assert.True(new ExcelCalculator(document, version).TryEvaluate(new ExcelCellAddress(cell.Row, cell.Column), out var value));
+                Assert.Equal(expected, Show(value));
+                return;
+            }
+        }
+
+        Assert.Fail($"No Calc Sweep sample of Excel {release} holds {text}.");
+
+        static string Show(ExcelValue value) => value.Kind switch
+        {
+            ExcelValueKind.Number => value.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ExcelValueKind.Boolean => value.Boolean ? "TRUE" : "FALSE",
+            ExcelValueKind.Empty => "",
+            _ => value.ToString(),
+        };
+    }
 }

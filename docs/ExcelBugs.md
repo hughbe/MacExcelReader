@@ -214,7 +214,24 @@ on a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20
 result of one column the first place gives the second element (`LOOKUP(1,{1,2},{5;6;7})` is 6) and later ones read
 past its end. Sheets of a hundred lookups with some of these among them stopped Excel 1.00 and 1.03 with a system
 error (ID = 02) as they recalculated, though each formula alone did not, and sheets of six saved with every cell lost
-(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5).
+(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5). In the calculator sweep
+`LOOKUP(2,E1:E3,{1;2;3})` and `LOOKUP(2,E1:E3,{5})` were 0 (`Calc Sweep 25`).
+
+## MATCH takes its type from memory when it is not a number (Excel 1.00 to 1.5)
+
+`MATCH(value, array, type)` reads its type through the routine that takes a number from a value or a single cell
+(`15.0c` in 1.00). Given a reference or array that does not hold a number, that routine reports #REF! but MATCH
+does not stop: it goes on with whatever type is left in memory. In Excel 1.00's calculator sweep every such type, a
+text cell, a range or an array of text, acted as 1; in Excel 1.5 `MATCH(2,E1:E3,{"a",TRUE,3})` over 1, 2, 3 was
+#N/A, as for a type of −1 (`Calc Sweep`, docs/Calculation.md, "Lookups").
+
+## A lookup's column wraps past the sheet (Excel 1.00 to 1.5)
+
+`VLOOKUP`, `HLOOKUP`, `INDEX` and the database functions work out the row or column they read as a 16-bit word, the
+table's first plus the place, and compare it only with the table's last. A place large enough wraps the word
+negative, which passes, and the cell it names is none, so the result is 0 rather than #REF!:
+`VLOOKUP(3,K2:L5,32767)`, `VLOOKUP(3,K2:L5,-1E+300)` (−32768 less 1 wraps to 32767), `INDEX(D1:E3,2,32767)` and
+`DSUM(J1:L5,32767,N1:N2)` are all 0 (`Calc Sweep`, docs/Calculation.md, "Arguments").
 
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 

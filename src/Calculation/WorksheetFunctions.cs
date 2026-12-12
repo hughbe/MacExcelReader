@@ -519,7 +519,42 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        return Operand.Of(RoundDecimal(x, (int)Math.Truncate(places)));
+        return Operand.Of(RoundPlaces(x, places));
+    }
+
+    // ROUND's count of places as 2f.04 takes it: cut toward zero to a word, where 32768 or more overflows and stands for
+    // 100 places, and -32768 or less leaves nothing; the digits kept, the places plus the number's decimal exponent, are a
+    // word too, and when that wraps negative the result is 0, so ROUND(2.567,32767) is 0 and ROUND(2.567,32768) 2.567
+    // (`Calc Sweep`).
+    private static double RoundPlaces(double x, double places)
+    {
+        if (places >= -short.MinValue)
+        {
+            return RoundDecimal(x, OverflowedPlaces);
+        }
+
+        if (places <= short.MinValue)
+        {
+            return 0;
+        }
+
+        int count = (int)Math.Truncate(places);
+        if (count > 0 && x != 0 && (short)(count + DecimalExponent(x)) < 0)
+        {
+            return 0;
+        }
+
+        return RoundDecimal(x, count);
+    }
+
+    private const int OverflowedPlaces = 100;
+
+    // The number of digits before the decimal point of x's 14-digit decimal form, less than 1 for a number below 1.
+    private static int DecimalExponent(double x)
+    {
+        Span<char> text = stackalloc char[32];
+        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+        return int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) + 1;
     }
 
     internal static double RoundDecimal(double x, int places)
@@ -527,6 +562,11 @@ internal static partial class WorksheetFunctions
         if (x == 0 || double.IsNaN(x))
         {
             return x;
+        }
+
+        if (Math.Abs(x) >= LargestDecimalRounding)
+        {
+            return RoundLarge(x, places);
         }
 
         // The number as its 14 significant digits: most numbers are decimals that short already.
@@ -555,6 +595,42 @@ internal static partial class WorksheetFunctions
 
         return (double)(decimal.Round(digits / scale, 0, MidpointRounding.AwayFromZero) * scale);
     }
+
+    // Numbers from here up are beyond what a decimal's 96 bits hold once rounded.
+    private const double LargestDecimalRounding = 1E+27;
+
+    // A number too large for a decimal, rounded on its 14 significant digits m·10^e: digits below 10^-places are
+    // dropped half away from zero, and nothing is dropped when the last of the 14 is above that.
+    private static double RoundLarge(double x, int places)
+    {
+        Span<char> text = stackalloc char[32];
+        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+        int exponent = int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) - (SignificantDigits - 1);
+        int dropped = -places - exponent;
+        if (dropped <= 0)
+        {
+            double kept = double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
+            return x < 0 ? -kept : kept;
+        }
+
+        if (dropped > SignificantDigits)
+        {
+            return 0;
+        }
+
+        long mantissa = long.Parse(text[..1], CultureInfo.InvariantCulture) * 10_000_000_000_000 + long.Parse(text[2..(SignificantDigits + 1)], CultureInfo.InvariantCulture);
+        long unit = 1;
+        for (int i = 0; i < dropped; i++)
+        {
+            unit *= 10;
+        }
+
+        long rounded = (mantissa + unit / 2) / unit;
+        double result = double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{-places}"), NumberStyles.Float, CultureInfo.InvariantCulture);
+        return x < 0 ? -result : result;
+    }
+
+    private const int SignificantDigits = 14;
 
     /// <summary>
     /// MOD (<c>2f.05</c>): x − f·y for f = ⌊x/y⌋, with y split into its leading 26 bits yh and the rest yl so that f·yh

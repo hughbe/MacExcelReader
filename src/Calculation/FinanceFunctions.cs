@@ -93,6 +93,13 @@ internal static partial class WorksheetFunctions
         }
 
         double g = arithmetic.Power(onePlus, x[1]);
+        if (arithmetic.Failed)
+        {
+            // The power operator ends with its error (4a.00), so a g that overflows is #NUM! (`Calc Sweep`:
+            // PV(0.1,32767,100) and PV(1E+100,10,100)).
+            return g;
+        }
+
         double k = arithmetic.Divide(arithmetic.Subtract(g, 1), rate);
         if (start)
         {
@@ -159,11 +166,17 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        // An error among the values, or none at all, is #VALUE! (4a.03), whatever the error.
+        // An error among the values is #VALUE! (4a.03), whatever the error; with no numbers among them, a cell of text,
+        // a logical value or nothing, the search finds no rate, #NUM! (`Calc Sweep`: IRR(D3,0.1)).
         using var numbersLease = ScratchList<double>.Rent(out var numbers);
-        if (!TryNumbers(e, arguments[..1], numbers, out _) || numbers.Count == 0)
+        if (!TryNumbers(e, arguments[..1], numbers, out _))
         {
             return Operand.Of(ExcelError.Value);
+        }
+
+        if (numbers.Count == 0)
+        {
+            return Operand.Of(ExcelError.Number);
         }
 
         return FindRate(e, guess, static (ref ExcelArithmetic arithmetic, double rate, ref RateProblem problem)

@@ -647,6 +647,13 @@ internal sealed partial class FormulaEvaluator
             }
         }
 
+        if (TryRefuseArguments(number, start, argumentCount, out var refused))
+        {
+            _count = start;
+            Push(refused);
+            return;
+        }
+
         if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
         {
             _count = start;
@@ -656,6 +663,55 @@ internal sealed partial class FormulaEvaluator
         {
             Unsupported();
         }
+    }
+
+    // A worksheet function's arguments as the function table's types (spec §15.3) take them, before it runs
+    // (docs/Calculation.md, "Arguments"). An empty place (=COUNT(,1)) is the first kind its type takes: the number 0,
+    // else empty text, else FALSE; a type that marks an empty place as left out keeps it so (DCOUNT's field). A single
+    // value where the type takes only a reference or an array (LOOKUP's vectors, IRR's values) refuses the call: an
+    // error is the result, anything else #VALUE!, the first such argument deciding. Macro functions and commands keep
+    // their arguments as given.
+    private bool TryRefuseArguments(FunctionNumber number, int start, int argumentCount, out Operand result)
+    {
+        result = default;
+        ExcelFunction? function = null;
+        for (int i = 0; i < argumentCount; i++)
+        {
+            ref var argument = ref _stack[start + i];
+            if (argument.Kind is not (OperandKind.Missing or OperandKind.Value))
+            {
+                continue;
+            }
+
+            function ??= ExcelFunctions.Get((int)number, Version);
+            if (function is null || function.IsMacroOnly)
+            {
+                return false;
+            }
+
+            var type = function.GetArgumentType(i);
+            if (argument.Kind == OperandKind.Missing)
+            {
+                if ((type & ExcelValueTypes.EmptyMeansOmitted) == 0)
+                {
+                    argument = (type & ExcelValueTypes.Number) != 0 ? Operand.Of(0.0)
+                        : (type & ExcelValueTypes.Text) != 0 ? Operand.Of(string.Empty)
+                        : (type & ExcelValueTypes.Logical) != 0 ? Operand.Of(false)
+                        : Operand.Of(ExcelError.Value);
+                }
+
+                continue;
+            }
+
+            if ((type & (ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical)) == 0
+                && (type & (ExcelValueTypes.Reference | ExcelValueTypes.Array)) != 0)
+            {
+                result = argument.Value.Kind == ExcelValueKind.Error ? argument : Operand.Of(ExcelError.Value);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A macro control or command, run as the macro's next step.

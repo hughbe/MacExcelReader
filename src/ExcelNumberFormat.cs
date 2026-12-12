@@ -898,6 +898,11 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 {
                     text.Append(GeneralMark);
                 }
+                else if (token.Code == 0x05)
+                {
+                    // A point with no digits to place still prints: TEXT(1234.5,2.5) is "2.5" in Excel 1.5 (`Calc Sweep`).
+                    text.Append('.');
+                }
                 else
                 {
                     AppendDisplayLiteral(ref text, token);

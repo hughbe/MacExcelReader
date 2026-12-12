@@ -143,6 +143,24 @@ recalc 1                        state word 0x018 (1 marks the sheet as needing r
 
 The same format works for any new experiment: write a list and build it.
 
+## Sweeping the calculator
+
+`calc-sweep` writes a formula list that gives every worksheet function of a release, in each argument in turn, each
+of 52 values, the other arguments a working call's: numbers at the edges of a word, a long and a double, text that
+does and does not read as a number, logical values, errors, cells of each kind (set up in columns D to R), ranges, a union, an
+intersection, arrays and an empty place. Every operator gets each of 16 operands on either side (`--no-operators`
+leaves them out). Formulas Excel's compiler would refuse are written as comments. Before writing, the command works
+out every formula with `ExcelCalculator` and names any it cannot.
+
+```bash
+dotnet run --project dumper -- calc-sweep out/sweep-1.0.txt --excel 1.0
+dotnet run --project dumper -- sheet out/sweep-1.0.txt "out/Calc Sweep" --worksheet --split 100
+dotnet run --project dumper -- excel-test experiment out/Calc\ Sweep* -o results/ --batch 10
+```
+
+Use `--excel 1.5` for both commands to sweep Excel 1.5's functions. The saves land in `results/saved/`; each becomes
+a sample, where `CalculatorTests` compares every formula with what Excel saved for it.
+
 ## Running an experiment in one go
 
 ```bash
@@ -693,6 +711,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.5 | Three sheet windows (`Render Sheet Colours`, `Gridlines Red`, `Gridlines Frozen`) and five charts (`Draw Colour Plot Most`, `Plot Black`, `Series Nine`, `Pie`, `Lines No Markers`) on MAME's Mac II at 16 colours, 4 greys and black and white under System 4.2 (`excel-test run --depth 4`, `2`, `1`), captured; then the line chart without markers on the Mac Plus | Excel 1.5 draws in colour from 3 bits a pixel up (`09.1a` in 1.5 reads the main screen's pixel size): at 16 colours every pixel is where it is at 256, in the 4-bit table's colours (red `DD0806`, green `006411`, blue `0000D4`, yellow `FCF305`, magenta `F20884`, cyan `02ABEA`); at 4 greys and in black and white it draws as on the Mac Plus, the same pixels at both depths. Counting two colours there, a line chart without markers gives each series' line the next pattern, on the Mac Plus too, which the library drew solid. `RenderColour` takes the depth and matches all 25 windows; Excel's saves differ from the samples only in the time and bytes left over from memory ([Display](Display.md); `depths.txt`) |
 | Dec 2026 | 1.5 | `Render Italic Geneva 10 1.5` and `Render Italic New York 12 1.5` printed with Page Preview on MAME's Mac II at 256 colours under System 4.2, shrunk and full size (`preview-colour.txt`); `Print Basic 1.5` split and scrolled a row or a column in one pane by a macro, the upper, lower or right pane left active, saved and printed again (`Print Split` samples); `07.1f`, `09.03` and `1a.03` in 1.00 and `0d.25` and `09.05` in 1.5 read | Shrunk italic follows the Mac II's widened rectangle: all four windows match but for the pointer. The New York 12 page's gridlines came out in the other grey (`55 AA`): Excel prints them in the grey it sets up for a pane on screen, rotated by the upper left pane's pattern phase (5 in that window) whichever pane is active or was active when the file opened. `ExcelPrintPreview` does the same and records every page byte for byte ([Display](Display.md)) |
 | Dec 2026 | 1.5 | `Print Basic 1.5` printed with Page Preview on MAME's Mac II at 256 colours with the LaserWriter chosen (above), on US Letter, A4, US Legal and B5, and `Print Geneva 14` on B5 and US Legal, shrunk and full size; `Render Geneva 11` opened on the Mac II; the Mac II ROM's `FMSwapFont` disassembled; Excel's gridline greys read from the global data's initial values | The LaserWriter's driver converts the saved ImageWriter print record to its own (72 × 72 dots, US Letter's page (0, 0, 730, 552)), and Excel lays out, records and previews pages as for the ImageWriter: every picture matches the library's byte for byte. B5 and US Legal shrink text at scales that are not whole 256ths, and the Mac II's `FMSwapFont` rounds the scale where the Mac Plus's truncates (it adds `0x80` before shifting), on screen too: Geneva 11 is 235/256 of Geneva 12. With that every window matches but for the pointer. Printing on a LaserWriter without the preview, Excel draws gridlines in a sparser grey, `00 00 00 11 00 00 00 11` ([Display](Display.md); `Print Laser … 1.5`, `Render Geneva 11 1.5`, `preview-colour.txt`) |
+| Dec 2026 | 1.00, 1.5 | The calculator sweep (`calc-sweep`, above): every worksheet function given each of 52 values of every type in each argument, and every operator each of 16 operands, 11,729 formulas in Excel 1.00 (`Calc Sweep 01`–`118`) and 16,320 in Excel 1.5 (the 1.5 `Calc Sweep 01`–`164`) | 421 of 1.00's and 312 of 1.5's differed at first; every operator agreed. They showed how an empty argument place and a plain value where a reference or array belongs are taken, that counts and places are words that can wrap (`VLOOKUP(3,K2:L5,32767)` is 0), and the limits of `ROUND`, `DATE`, `MID`, `REPT`, `FIXED`, `DOLLAR`, `INDEX`, the database functions, `LINEST`, `PV`, `NPER` and Excel 1.5's text functions ([Calculation](Calculation.md)). All but three now agree, and those read memory (Excel bugs). At 30 sheets a disk the saves of these 22K sheets overflowed and were lost; `--batch 10` ran them all |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

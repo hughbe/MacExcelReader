@@ -10,6 +10,7 @@
 # The Array Editing Sort Array Column Off Sheet lines are Excel's quirk: SORT moves an array formula whose reference it deleted and leaves its values (docs/ExcelBugs.md).
 # The Calc Random and Lookups LOOKUP lines are Excel's bug: LOOKUP reads a result array past its end, or down one of one row, from what is left over in memory (docs/ExcelBugs.md).
 # The Lookups MATCH lines are Excel's bug: MATCH of empty text reads whether the criteria matcher's last piece began with * from what is left over in memory (docs/ExcelBugs.md).
+# The Calc Sweep LOOKUP lines are the same LOOKUP bug, and its MATCH line Excel's bug: a type that is not a number leaves MATCH's type to what is left over in memory (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
@@ -18,6 +19,8 @@ Excel 1.00/Calc Random S3 01	B99	=REPT(FIXED(LOOKUP(AVERAGE(3.14159,100,{"a","b"
 Excel 1.00/Calc Random S3 02	B44	=DOLLAR(LOOKUP(NPV(-0.5,{1,2,3},0),{2,4,8,16},{10,20,30}))	ours #VALUE!	Excel "$2.00"
 Excel 1.00/Calc Random S3 03	B38	=LOOKUP(D1,E1:E3,{10,20,30})	ours #VALUE!	Excel text left over in memory
 Excel 1.00/Calc Random S3 03	B40	=DOLLAR(LOOKUP(65536,{2,4,8,16},{10,20,30}))	ours #VALUE!	Excel "$2.00"
+Excel 1.00/Calc Sweep/Calc Sweep 25	B42	=LOOKUP(2,E1:E3,{1;2;3})	ours #VALUE!	Excel 0000000000000000 0
+Excel 1.00/Calc Sweep/Calc Sweep 25	B45	=LOOKUP(2,E1:E3,{5})	ours #VALUE!	Excel 0000000000000000 0
 Excel 1.00/Command Macros/Command Macros	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Database 03	B98	=DCOUNT($D$1:$G$13,,$I$142:$I$143)	ours 401C000000000000 7	Excel 0000000000000000 0
 Excel 1.00/Database 03	B99	=DSUM($D$1:$G$13,"Qty",$I$142:$I$143)	ours 7E37E43C8800759C 1E+300	Excel 0000000000000000 0
@@ -388,6 +391,7 @@ Excel 1.04/Union Growth/Areas Of Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 
 Excel 1.04/Union Growth/Select Union 1.04	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Calc Random 1.5 S18 01	B15	=PPMT(0.1,1,12,1000,100,1)	ours C0613584599B7D37 -137.67240600937814	Excel 0000000000000000 0
 Excel 1.5/Calc Random 1.5 S17 02	B34	=PPMT(0,1,12,1000,100,1)	ours C056EAAAAAAAAAAB -91.66666666666667	Excel C05A6540BE01C31C -105.58207655117116
+Excel 1.5/Calc Sweep/Calc Sweep 69	B15	=MATCH(2,E1:E3,{"a",TRUE,3})	ours 4000000000000000 2	Excel #N/A
 Excel 1.5/Colour Formats	C1	=1.5	ours 3FF8000000000000 1.5	Excel 0000000000000000 0
 Excel 1.5/Colour Formats	C2	=-2	ours C000000000000000 -2	Excel 0000000000000000 0
 Excel 1.5/Colour Formats	C3	=3	ours 4008000000000000 3	Excel 0000000000000000 0
