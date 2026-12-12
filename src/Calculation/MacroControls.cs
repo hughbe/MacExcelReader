@@ -14,6 +14,15 @@ internal sealed partial class FormulaEvaluator
     private void CallFunctionMacro(int start, int argumentCount)
     {
         var target = _stack[start];
+
+        // A macro on a document that is not open, just after an import, is #REF! (`COMMISSION TEMPLATE`).
+        if (_missingExternal || (Current.MissingDocumentsAreErrors && ToValue(target).Kind == ExcelValueKind.Error))
+        {
+            _count = start;
+            Push(Operand.Of(ExcelError.Reference));
+            return;
+        }
+
         if (target.Kind != OperandKind.Reference || target.AreaCount != 1)
         {
             Unsupported();

@@ -449,6 +449,25 @@ works out none of them after reading: every formula keeps 0, those before the TA
 Seen in Excel 1.00 under MAME, December 2026. With the workspace in R1C1 style, a text file with `=A1+1` in a field
 brings up the Define Name dialog and the alert "Illegal name" partway through the import, as if the text had been
 typed into Define Name: `A1` is not a name Excel can define in R1C1 style. In A1 style the same field is a formula.
+SYLK formulas are always read in R1C1 style, so a SYLK file with `C;Y2;X1;K0;EA2` stops the same way, whatever the
+workspace shows (`S Formula Forms` in tests/Data/Imports, which Excel never finished opening).
+
+## O;E after a table crashes SYLK import (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`S O After Table` in tests/Data/Imports). A SYLK file that builds a
+table (`C;…;T…`) and then gives `O;E`, which makes the import a macro sheet, stops Excel with a system error (ID
+02) instead of refusing the `O` record. A macro sheet cannot hold a table, and nothing checks for one already made.
+The importer refuses `O;E` once the sheet holds an array or table.
+
+## A SYLK formula naming a name defined later points at another name (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`S Names` in the `Imports` samples). A formula that uses a name before
+the `NN` record defining it makes Excel add the name, undefined, as typing it would. The `NN` record then defines the
+name, but the formula no longer finds it: Excel saved `C;Y2;X1;K0;ETwo*2` followed by `NN;NTwo;E2` as `=Recorder*2`,
+#NAME?, pointing at one of the built-in names Excel adds to every sheet. Names used before their definition by
+another `NN` record are not affected (`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel's own
+exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
+the cell as a known difference.
 
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
 

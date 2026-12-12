@@ -131,13 +131,37 @@ internal static class ExcelFormulaParser
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
     internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+        => ParseNameDefinition(text, document, version, addNames: false);
+
+    /// <summary>
+    /// Parses a name definition as <see cref="ParseNameDefinition(string, ExcelDocument?, ExcelVersion)"/> does; with
+    /// <paramref name="addNames"/>, the names and other documents it uses that the document lacks are added to it, as
+    /// Excel adds them when a definition is entered (spec §11).
+    /// </summary>
+    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document, ExcelVersion version, bool addNames)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: true, arrayFormula: false);
+        addNames &= document is not null;
+        var compiler = new Compiler(text, document, version, definition: true, arrayFormula: false)
+        {
+            AddExternalDocuments = addNames,
+            NewNames = addNames ? [] : null,
+        };
+        int[]? names = addNames ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
+            if (compiler.NewNames is { Count: > 0 } added)
+            {
+                AddNewNames(document!, added);
+            }
+
             return (compiler.Expression.ToArray(), compiler.ArrayConstants ?? []);
+        }
+        catch when (names is not null)
+        {
+            RestoreExternalNames(document!, names);
+            throw;
         }
         finally
         {

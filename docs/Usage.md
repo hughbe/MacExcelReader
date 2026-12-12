@@ -630,6 +630,22 @@ var r1c1 = ExcelDocument.ImportText(data, new ExcelImportOptions
 });
 ```
 
+## Importing SYLK
+
+`ImportSylk` reads a SYLK file as Excel's Open does ([Import](Import.md)): cells, formulas (R1C1, compiled from the
+cell they are in), arrays and tables, number formats, styles, column widths, fonts, names, links and settings, then
+works out every formula on a worksheet. A file that does not start with `ID` throws `ExcelFormatException`; every
+record Excel would report in its "Can't read record" alert comes back as an `ExcelImportError` with the line, and the
+cell or name when there is one.
+
+```csharp
+var document = ExcelDocument.ImportSylk(File.ReadAllBytes("Budget.slk"), out var errors);
+foreach (var error in errors)
+{
+    Console.WriteLine($"line {error.Line}: {error.Cell?.ToString() ?? error.Name}");
+}
+```
+
 ## Exporting SYLK
 
 `ExportSylk` writes a worksheet or macro sheet as SYLK, the text format Excel's Save As offers, with the bytes

@@ -363,6 +363,13 @@ public sealed class ExcelSheetState
             return false;
         }
 
+        SetColumnWidthInPixels(firstColumn, lastColumn, (int)pixels);
+        return true;
+    }
+
+    // Sets columns' width in pixels, 0 hiding them, and moves LastVisibleColumn as COLUMN.WIDTH does.
+    internal void SetColumnWidthInPixels(int firstColumn, int lastColumn, int pixels)
+    {
         for (int column = firstColumn; column <= lastColumn; column++)
         {
             SetColumnWidth(column, (ushort)pixels);
@@ -379,7 +386,6 @@ public sealed class ExcelSheetState
             LastVisibleColumn = (ushort)Math.Max(0, Math.Min(firstColumn - 1, LastVisibleColumn));
         }
 
-        return true;
     }
 
     /// <summary>

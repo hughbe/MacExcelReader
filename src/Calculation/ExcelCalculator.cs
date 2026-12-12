@@ -227,6 +227,10 @@ public sealed class ExcelCalculator
         return linked;
     }
 
+    // Whether a reference to a document DocumentResolver does not give is #REF!, as Excel's calculation just after an
+    // import finds it (docs/Import.md), rather than keeping the formula's saved result.
+    internal bool MissingDocumentsAreErrors { get; init; }
+
     // The name this calculator's document was found by, as a linked document; null for the one the caller made.
     internal string? LinkName { get; private init; }
 

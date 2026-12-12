@@ -212,8 +212,13 @@ public sealed class ExcelDefinedName
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
     public void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+        => SetDefinition(text, relativeTo, document, version, addNames: false);
+
+    // Sets the definition; with addNames, the names and other documents it uses that the document lacks are added to
+    // the document, as entering a definition in Excel adds them.
+    internal void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document, ExcelVersion version, bool addNames)
     {
-        var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version);
+        var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version, addNames);
         Rebase(definition, relativeTo);
         Definition = definition;
         _arrayConstants = arrays.Count > 0 ? [.. arrays] : null;

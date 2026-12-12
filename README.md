@@ -81,6 +81,10 @@ The library targets .NET 9 and has no dependencies.
 - **Text import.** `ImportText` reads a text file as Excel 1.00's Open does: tab-separated fields read as typed, formulas
   compiled and worked out, and every quirk of its quotes, line ends and limits. It matches Excel's import of 49 files,
   Excel's own text exports and probes of each rule among them, cell for cell.
+- **SYLK import.** `ImportSylk` reads a SYLK file as Excel 1.00's Open does: R1C1 formulas, arrays, tables, copies,
+  number formats, styles, widths, names and links, the table's margin and the errors Excel reports. It matches
+  Excel's import of 112 files, its 84 SYLK exports and 28 probes, cell for cell, but for three cells where Excel's
+  compiler does something not yet understood and one Excel bug.
 - **Text and WKS export.** `ExportText` and `ExportWks` write a sheet as Excel 1.00's or 1.5's Save As writes text
   and Lotus 1-2-3 WKS, byte for byte, formulas translated into Lotus's (checked against Excel's exports of every
   1.00 and 1.5 function, operator and format).
@@ -164,7 +168,7 @@ The [usage guide](https://github.com/hughbe/MacExcelReader/blob/main/docs/Usage.
 | [How Excel 1.x displays a sheet](https://github.com/hughbe/MacExcelReader/blob/main/docs/Display.md) | How Excel formats values, fits them into cells and draws the window, pixel by pixel |
 | [How Excel 1.x exports SYLK](https://github.com/hughbe/MacExcelReader/blob/main/docs/Sylk.md) | What Excel's Save As writes for the SYLK type, byte for byte |
 | [How Excel 1.x exports text](https://github.com/hughbe/MacExcelReader/blob/main/docs/Text.md) | What Excel's Save As writes for the Text type, byte for byte |
-| [How Excel 1.x opens other formats](https://github.com/hughbe/MacExcelReader/blob/main/docs/Import.md) | How Excel's Open picks a reader for SYLK, text, WKS and Multiplan files, and what the text reader makes of each field |
+| [How Excel 1.x opens other formats](https://github.com/hughbe/MacExcelReader/blob/main/docs/Import.md) | How Excel's Open picks a reader for SYLK, text, WKS and Multiplan files, and what the text and SYLK readers make of each field and record |
 | [How Excel 1.x exports WKS](https://github.com/hughbe/MacExcelReader/blob/main/docs/Wks.md) | What Excel's Save As writes for the WKS (Lotus 1-2-3) type: records, formats and formula translation |
 | [Testing in a real Excel](https://github.com/hughbe/MacExcelReader/blob/main/docs/Testing.md) | The harness that runs files in Excel, headless under MAME or by hand in Mini vMac, and every experiment's results |
 | [Excel bugs and quirks](https://github.com/hughbe/MacExcelReader/blob/main/docs/ExcelBugs.md) | Excel's own bugs and oddities found along the way |

@@ -163,6 +163,44 @@ public sealed class ExcelDocument
         return ExcelNumberFormat.BuiltIn.Count + NumberFormats.Count - 1;
     }
 
+    // The index of format text as the format commands find it (07.21 in 1.00): a built-in format, one the document
+    // has, or the text added as a new one; null when the document can hold no more. Excel 1.5 keeps any format it reads,
+    // and a document holding one only 1.5 reads saves as version 18 (spec §2.1).
+    internal int? FindOrAddNumberFormat(string text, ExcelVersion version)
+    {
+        var format = ExcelNumberFormat.Parse(text, version, Version >= ExcelFormatVersion.Version18);
+        var builtIn = ExcelNumberFormat.BuiltIn;
+        for (int i = 0; i < builtIn.Count; i++)
+        {
+            if (builtIn[i].Equals(format))
+            {
+                return i;
+            }
+        }
+
+        for (int i = 0; i < NumberFormats.Count; i++)
+        {
+            if (NumberFormats[i].Equals(format))
+            {
+                return builtIn.Count + i;
+            }
+        }
+
+        if (version >= ExcelVersion.Excel150 && Version < ExcelFormatVersion.Version18 && ExcelNumberFormat.Parse(text, version).RequiresVersion18)
+        {
+            Version = ExcelFormatVersion.Version18;
+        }
+
+        try
+        {
+            return AddNumberFormat(text, version);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Gets the format index Excel 1.x opens a cell's stored index as, when the file was written by a build with
     /// <see cref="BuiltInFormatCount"/> built-in formats rather than Excel's 19 (spec §7): a built-in index Excel has
@@ -280,6 +318,23 @@ public sealed class ExcelDocument
     /// <param name="options">The release to follow, the reference style and the clock; null for Excel 1.00's defaults.</param>
     public static ExcelDocument ImportText(ReadOnlySpan<byte> data, ExcelImportOptions? options = null)
         => Import.TextImporter.Read(data, options ?? ExcelImportOptions.Default);
+
+    /// <summary>
+    /// Reads a SYLK file as Excel 1.x's Open does (docs/Import.md, "SYLK"): its cells, formulas in R1C1 style, number
+    /// formats, styles, column widths, names and settings, then works out every formula. A record Excel could not read
+    /// is skipped, as Excel skips it after its "Can't read record" alert.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file does not start with an ID record.</exception>
+    public static ExcelDocument ImportSylk(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
+        Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+
+    /// <summary>
+    /// Reads a SYLK file as <see cref="ImportSylk(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives the records
+    /// Excel could not read, which its "Can't read record" alert reports.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file does not start with an ID record.</exception>
+    public static ExcelDocument ImportSylk(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
+        Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
     /// Reads a document from a file.
