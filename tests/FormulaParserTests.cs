@@ -221,6 +221,13 @@ public class FormulaParserTests
             return;
         }
 
+        // A WKS import's tokens come from Excel's Lotus translator, not its compiler: `-2.5` stays a constant and a
+        // negation, and the parentheses are where the translator put them (docs/Import.md, "WKS formulas").
+        if (sample.EndsWith(".wks saved", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         var bytes = File.ReadAllBytes(SampleFile(sample));
         var version = SavedBy(bytes);
         var document = ExcelDocument.Read(bytes);

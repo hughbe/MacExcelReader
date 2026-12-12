@@ -15,6 +15,10 @@ internal sealed class ImportTable(ExcelDocument document)
 
     public bool HasMargin { get; private set; }
 
+    // The number format the cells the table grows into are created with, unlocked, when it has no margin: General, until
+    // a WKS formula Excel cannot translate, whose value is a positive NaN, sets its own (docs/ExcelBugs.md).
+    public int NewCellFormat { get; set; }
+
     // Grows the cells in use to take a cell in.
     public void Use(int row, int column)
     {
@@ -94,6 +98,22 @@ internal sealed class ImportTable(ExcelDocument document)
 
         document.Cells.Grow(rows, columns);
         (_tableRows, _tableColumns) = (rows, columns);
+        if (!HasMargin && NewCellFormat != 0)
+        {
+            for (int row = 0; row < rows; row++)
+            {
+                for (int column = row < oldRows ? oldColumns : 0; column < columns; column++)
+                {
+                    if (document.Cells.Find(row, column) is not { HasFormats: true })
+                    {
+                        var cell = document.Cells[row, column];
+                        cell.NumberFormat = NewCellFormat;
+                        cell.IsLocked = false;
+                    }
+                }
+            }
+        }
+
         if (!HasMargin || oldRows == 0 || oldColumns == 0)
         {
             return;

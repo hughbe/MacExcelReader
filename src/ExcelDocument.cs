@@ -337,6 +337,24 @@ public sealed class ExcelDocument
         Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
+    /// Reads a Lotus 1-2-3 worksheet (WKS, WK1 or Symphony) as Excel 1.x's Open does (docs/Import.md, "WKS"): its cells,
+    /// formats, protection, column widths and range names, its formulas translated into Excel's, then works out every
+    /// formula. A formula Excel cannot translate keeps the value Lotus saved with it, as Excel keeps it after its "Can't
+    /// read record" alert.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file does not start with a BOF record, or a record's length is 32,768 or more.</exception>
+    public static ExcelDocument ImportWks(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
+        Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+
+    /// <summary>
+    /// Reads a Lotus 1-2-3 worksheet as <see cref="ImportWks(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives
+    /// the records Excel could not read: <see cref="ExcelImportError.Line"/> is then the record's number, from 1.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file does not start with a BOF record, or a record's length is 32,768 or more.</exception>
+    public static ExcelDocument ImportWks(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
+        Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
+
+    /// <summary>
     /// Reads a document from a file.
     /// </summary>
     public static ExcelDocument Load(string path) => ReadOwned(File.ReadAllBytes(path));

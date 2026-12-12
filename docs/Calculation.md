@@ -1419,7 +1419,11 @@ each operand is taken:
 * A value-class range, array or array function gives one value. In an array formula that is the cell's element,
   with the same repeating and #N/A, so `{=A1:A3+B1:B2}` gives #N/A in its third row and `{=SQRT(A1:A3)}` the root
   of each. In a normal formula a range gives the cell in the formula's row or column (or #VALUE!), and an array or
-  an array function its first element: `=LINEST(…)` is m, `=TRANSPOSE(A1:A3)` beside neither is #VALUE!.
+  an array function its first element: `=LINEST(…)` is m, `=TRANSPOSE(A1:A3)` beside neither is #VALUE!. A
+  value-class single cell is its value, even in an argument that takes references, where the compiler would have
+  written it reference-class: a WKS import leaves `B1` value-class in `HLOOKUP(A1,$A$1:$J$3,B1)`, so text in B1 is
+  converted as a value, #VALUE!, where the typed formula's reference to text is #REF! (`WKS Precedence`,
+  `Lookup Text Index`; [Import](Import.md#wks-formulas)).
 * An array-class range or function result is taken whole, and the operators work on it element by element over the
   larger of each dimension: `{=SUM(A1:A3*B1:B3)}` adds the products, `=INDEX(LINEST(…),2)` is b.
 * `IF` with a range or array of conditions picks element by element; `ROW` and `COLUMN` of a longer range give

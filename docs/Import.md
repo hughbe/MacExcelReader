@@ -3,15 +3,16 @@
 Excel's Open reads not only its own documents ([the spec](Spec.md)) but SYLK, text, Lotus 1-2-3 worksheets and
 Multiplan documents, turning each into a new worksheet or macro sheet. This describes what Excel 1.00 makes of each,
 and what later releases change. It uses the spec's conventions and cites code as [SYLK](Sylk.md) does.
-`ExcelDocument.ImportText` and `ExcelDocument.ImportSylk` follow the text and SYLK readers; the WKS and Multiplan
-readers are not yet in the library.
+`ExcelDocument.ImportText`, `ExcelDocument.ImportSylk` and `ExcelDocument.ImportWks` follow the text, SYLK and WKS
+readers; the Multiplan reader is not yet in the library.
 
 ## Contents
 
 1. [Choosing a reader](#1-choosing-a-reader)
 2. [Text](#2-text)
 3. [SYLK](#3-sylk)
-4. [Open questions](#open-questions)
+4. [WKS](#4-wks)
+5. [Open questions](#open-questions)
 
 ## 1. Choosing a reader
 
@@ -208,7 +209,153 @@ quirks](ExcelBugs.md#importing-text-in-r1c1-style-stops-at-an-a1-reference-excel
 (which abandons the Open) and Show All or Show Total; `ImportSylk` returns them as `ExcelImportError`s with the line,
 cell and name. A record keeps its other fields' effects when one fails.
 
+## 4. WKS
+
+The WKS reader is `6f.00`, with `6f.01` reading the records, `6f.02` translating formulas and `6f.05` the format
+byte. Excel 1.5's is `76.00`, which reads WK1 files too. The rules below come from that code and were checked against
+Excel 1.00's import of its 11 WKS exports and of 25 probe files (the `W` files in `tests/Data/Imports`). What Excel
+writes is in [WKS](Wks.md).
+
+**Records.** A record is a type word, a length word and the data, both words little-endian. The first must be a BOF
+of 2 to 274 bytes, and a length of 32,768 or more anywhere is refused, both with " WKS: invalid file format". A record
+over 274 bytes, or shorter than its type's least length, is skipped without a word; a record running past the end
+of the file ends the reading, as does EOF. The BOF's version word decides only how relative rows wrap: at 2,048 for
+`0404` (1-2-3 release 1A), at 8,192 for any other. The records read are:
+
+| Type | Record | Least length | Effect |
+|---|---|---|---|
+| `00` | BOF | 2 | Above |
+| `01` | EOF | 0 | Ends the file |
+| `02` | CALCMODE | 1 | Calculation automatic unless 0 |
+| `06` | RANGE | 8 | Grows the table by the range's size, last row and column less first, which its cells reach anyway |
+| `07` | WINDOW1 | 8 | The sheet's format (byte 4) and every column's width (word 6), below |
+| `08` | COLW1 | 3 | A column's width (column word, width byte) |
+| `0B` | NAME | 24 | A range name, below |
+| `0C` | BLANK | 5 | A cell with only its format |
+| `0D` | INTEGER | 7 | 0 to 32,767 as an integer, a negative value as a number |
+| `0E` | NUMBER | 13 | A number: +∞ (Lotus's ERR) and a negative NaN #VALUE!, −∞ (NA) #N/A, a positive NaN no cell |
+| `0F` | LABEL | 6 | Text, aligned by its prefix: `'` left, `^` centre, `"` right, `\` fill; any other byte is dropped and leaves the alignment General |
+| `10` | FORMULA | 17 | Below |
+| `19` | QRANGE | 24 | The input range (offset 0) defines `Database`, the criteria (offset 16) `Criteria` |
+| `24` | PROTEC | 1 | Protection on unless 0 |
+| `2F` | CALCCOUNT | 1 | Maximum iterations |
+| `32` | WINDOW (Symphony) | 24 | The first is read as WINDOW1, from offset 20; after a second, COLW1 records are ignored |
+| `33` | STRING | 6 | Text, replacing what the cell holds (a WK1 string formula's result: the cell keeps the text) |
+| `38` | LOCKED (Symphony) | 1 | As PROTEC |
+| `3C` | QUERY (Symphony) | 40 | As QRANGE, 16 bytes in |
+| `47` | NNAME (Symphony) | 24 | As NAME |
+
+Every other record is ignored. A label's text runs to the byte before the record's last, taken as its NUL without
+looking; its length is kept in a byte, so a LABEL of six bytes, with no prefix, is 255 bytes of memory
+([Excel's quirks](ExcelBugs.md#wks-records-read-memory-past-their-end-excel-100)).
+
+**Addresses.** A cell record, name or query range gives a column word and a row word, refused (a "Can't read record"
+error with no cell) for a column of 256 or more or a row of 16,384 or more.
+
+**Formats.** Every cell record starts with Lotus's format byte. Bit 7 locks the cell (unlocked when clear), bits 6–4
+are the type and bits 3–0 the decimals or a special format:
+
+| Type | Number format |
+|---|---|
+| 0 Fixed | `0`, `0.0`, `0.00` … with that many decimals |
+| 1 Scientific | `0E+00`, `0.0E+00` … |
+| 2 Currency | `$#,##0 ;($#,##0)`, `$#,##0.0 ;($#,##0.0)` … |
+| 3 Percent | `0%`, `0.0%` … |
+| 4 Comma | `#,##0 ;(#,##0)`, `#,##0.0 ;(#,##0.0)` … |
+| 5, 6 | None |
+| 7 Special | Below |
+
+| Special | Lotus | Number format |
+|---|---|---|
+| 0 | +/- | None |
+| 1 | General | General |
+| 2 | DD-MMM-YY | `d-mmm-yy` |
+| 3 | DD-MMM | `d-mmm` |
+| 4 | MMM-YY | `mmm-yy` |
+| 5 | Text | General |
+| 6 | Hidden | None, and the cell hidden |
+| 7 | HH:MM:SS AM/PM | `h:mm:ss AM/PM` |
+| 8 | HH:MM AM/PM | `h:mm AM/PM` |
+| 9, 10 | International date | `m/d/yy` |
+| 11 | International time | `h:mm:ss` |
+| 12 | International short time | `h:mm` |
+| 13–15 | (15 is Lotus's default) | None |
+
+"None" leaves the cell's number format as a new cell has it: the sheet's, as WINDOW1 sets it, or General. A format
+the document has no room for falls back to a built-in: 2 decimals for any but 0, scientific with 2, and comma as
+currency. Dates keep Lotus's serial numbers, which count from 1900 where Excel's count from 1904, so a date shows four
+years and a day later (`W Date Shift`). WINDOW1 formats the whole sheet as a format command would, locked whatever its
+bit 7 and hidden for special 6, and sets all 256 columns' widths; COLW1 then sets single columns.
+
+**Names.** A NAME is a name of up to 15 characters, ending in NUL, and an area. A name Excel would not accept as a
+name (`bad name`, `1st`) or an area outside the sheet is a "Can't read record" error naming it. Formulas then write
+a reference to exactly that area, whatever its `$`s, as the name; the last name defined for an area wins (`W
+Names`).
+
+**Settings.** A WKS file is always opened in the A1 style, with gridlines off, and with CALCMODE, CALCCOUNT and
+PROTEC applied as a file's settings are (§1). Every formula is then worked out, whatever the calculation mode.
+
+### WKS formulas
+
+A FORMULA record holds the format byte, the address, the value Lotus worked out (8 bytes), and the formula's length
+and bytes, in Lotus's reverse Polish order. `6f.02` translates it token by token:
+
+| Lotus | Excel |
+|---|---|
+| `00` number | A number constant, an integer constant when whole from 0 to 65,535; ERR, NA and NaN fail the formula (`W Constants`) |
+| `01` cell, `02` range | A reference (below), or a name |
+| `03` end | Must end the formula with one operand left |
+| `04` parentheses | `15` |
+| `05` integer | An integer constant, or a number constant when negative |
+| `08` −, `17` + (unary) | `13`, `12` |
+| `09`–`13` | `+ - * / ^ = <> <= >= < >` |
+| `14` #AND#, `15` #OR#, `16` #NOT# | AND and OR with 2 arguments, NOT |
+| `20` @ERR | `#VALUE!` |
+| Functions | The Excel function of the same name: @NA, @ABS, @INT, @SQRT, @LOG (LOG10), @LN, @PI, @SIN, @COS, @TAN, @ATAN2, @ATAN, @ASIN, @ACOS, @EXP, @MOD, @CHOOSE, @ISNA, @ISERR (ISERROR), @FALSE, @TRUE, @RAND, @DATE, @NOW, @PMT, @PV, @FV, @IF, @DAY, @MONTH, @YEAR, @ROUND, @SUM, @AVG (AVERAGE), @COUNT, @MIN, @MAX, @VLOOKUP, @NPV, @VAR, @STD (STDEV), @IRR, @HLOOKUP and the database functions |
+
+Every other token fails the formula: string constants (`06`), `07`, `18`–`1E`, and Lotus's other functions.
+
+A reference's words are a column and a row. A word with bit 15 set is an offset from the formula's cell: the column
+wraps at 256, the row at 2,048 or 8,192 (`W Wrap 1A`), and the reference is relative. Any other word is taken as it
+is, a column above 255 by its low byte (`W Ref Column 256` is `$A$1`) and a row's bits 14 and 15 as Excel's relative
+flags (`W Ref Row 16384` is `A$1`). A range's corners are put in order.
+
+Where Lotus's arguments differ from Excel's, the reader rearranges them: @PMT, @PV and @FV move their first argument
+to the end, negated, @IRR swaps its two, and @CHOOSE's index, @VLOOKUP's and @HLOOKUP's offset and the database
+functions' field get 1 added. A constant is worked out, a trailing negation or `- 1` is taken off, and anything else
+gets the operator, `CHOOSE(($A$1+1),10,20,30)`. @SUM of one argument becomes the SUM attribute (spec §15.2), a
+volatile function the volatile attribute in front, whose data byte is the formula's own third byte. A single
+reference or name in an argument that takes references is made reference-class; one Excel adds 1 to stays
+value-class, so `HLOOKUP(A1,$A$1:$J$3,B1)` reads text in B1 as a value, #VALUE!, where a typed one gives #REF!
+([Calculation](Calculation.md)).
+
+Excel adds the parentheses Lotus leaves implicit as it goes, on a stack of operands that point into the tokens it is
+writing: where each operand starts, and the byte that made it. An operator compares itself with the byte that made
+each of its operands, from the last: an operand whose byte binds less tightly gets a `15` after it, and the operator
+is then taken to stand one byte past that `15`, so the operands before it are compared with whatever byte is there.
+The bytes bind as Excel's precedence has them (comparisons 1, `&` 2, `+ -` 3, `* /` 4, `^` 5, `%` 7, unary 9), and
+any other byte binds loosest as an operator and tightest as an operand. Rearranging a function's arguments moves the
+tokens without updating every pointer, and the function is compared as if written where the output ended before the
+rearranging. The parentheses that follow are not always where Lotus's order needs them: `(PV(...))^2` has one too
+many, and `((A1+B1)*(C1+D1))^2` loses one, though the tokens still calculate it right
+([Excel's quirks](ExcelBugs.md#a-wks-formula-shows-without-a-parenthesis-it-still-calculates-with-excel-100)). The
+buffer keeps its bytes from one formula to the next, so the SUM attribute's data byte is whatever the last formula
+left there. The importer keeps the same buffer and pointers.
+
+A formula fails past 255 bytes, 20 operands waiting or functions nested 8 deep. A formula that fails is a "Can't read
+record" error naming its cell, which keeps the value Lotus saved, or, for a positive NaN, only its format, after
+which every cell made takes that format
+([Excel's quirks](ExcelBugs.md#a-wks-formula-with-a-nan-value-formats-every-cell-made-after-it-excel-100)). A formula
+longer than its record is an error constant whose code is left over from memory.
+
+**Errors.** As for SYLK, each error is a "Can't read record" alert; `ImportWks` returns them as `ExcelImportError`s
+whose line is the record's number, from 1.
+
 ## Open questions
+
+* **A formula referring to `$IV$16384`.** Excel 1.00 would not open a WKS file whose formula refers to the sheet's
+  last cell (`W Absolute Range`): the table grows to every cell formulas refer to, the whole sheet here, and that is
+  taken to run out of memory **(inferred)**. The importer grows the table.
 
 * **A relative row range to the last row.** Excel's SYLK import compiles `R[-20]:R[+16363]` in row 21 as two whole
   rows joined by the range operator, `=1:1:16384:16384`, where `R1:R16384` gives `=1:16384` (`Formulas 1.5 Sheet 1`,

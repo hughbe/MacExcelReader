@@ -533,8 +533,11 @@ internal sealed partial class FormulaEvaluator
     public TokenClass CallClass { get; private set; } = TokenClass.Value;
 
     // How an operand token's class takes its value (spec §15.2). A value-class token gives one value: in an array formula
-    // the cell's element of a reference or array, otherwise a reference stays for the formula's row or column to pick
-    // from and an array gives its first element. An array-class reference keeps all its cells for the operators.
+    // the cell's element of a reference or array, otherwise a single cell its value, a larger reference stays for the
+    // formula's row or column to pick from and an array gives its first element. Excel compiles a function's reference
+    // arguments reference-class, but a WKS import leaves a cell value-class where it adds 1 to it, and then
+    // HLOOKUP(A1,$A$1:$J$3,B1) with text in B1 is #VALUE!, not #REF! (`WKS Precedence`). An array-class reference keeps
+    // all its cells for the operators.
     private void ApplyClass(byte rawCode)
     {
         if (_count == 0)
@@ -548,7 +551,7 @@ internal sealed partial class FormulaEvaluator
             case 2 when _arrayFormula && top.Kind is OperandKind.Reference or OperandKind.Array:
                 top = Operand.Of(Element(top, _elementRow, _elementColumn));
                 break;
-            case 2 when top.Kind == OperandKind.Array:
+            case 2 when top.Kind == OperandKind.Array || top.Kind == OperandKind.Reference && top.AreaCount == 1 && top.GetArea(0).IsCell:
                 top = Operand.Of(ToValue(top));
                 break;
             case 3 when top.Kind == OperandKind.Reference:

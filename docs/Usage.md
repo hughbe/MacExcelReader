@@ -646,6 +646,22 @@ foreach (var error in errors)
 }
 ```
 
+## Importing WKS
+
+`ImportWks` reads a Lotus 1-2-3 worksheet (WKS, WK1 or Symphony) as Excel's Open does ([Import](Import.md#4-wks)):
+cells, Lotus's formulas translated into Excel's (parentheses and all), number formats, protection, column widths and
+range names, in the A1 style with gridlines off, then works out every formula. A file that does not start with a BOF
+record throws `ExcelFormatException`. A formula Excel cannot translate keeps the value Lotus saved with it and comes
+back as an `ExcelImportError` naming its cell, whose `Line` is the record's number.
+
+```csharp
+var document = ExcelDocument.ImportWks(File.ReadAllBytes("BUDGET.WKS"), out var errors);
+foreach (var error in errors)
+{
+    Console.WriteLine($"record {error.Line}: {error.Cell?.ToString() ?? error.Name}");
+}
+```
+
 ## Exporting SYLK
 
 `ExportSylk` writes a worksheet or macro sheet as SYLK, the text format Excel's Save As offers, with the bytes

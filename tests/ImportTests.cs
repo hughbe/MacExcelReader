@@ -46,6 +46,49 @@ public class ImportTests
         Assert.Equal(2, document.Cells.Find(1, 0)!.Value.Number);
     }
 
+    [Fact]
+    public void ImportWks_RefusesAFileNotStartingWithBof()
+    {
+        // An INTEGER record first, then a BOF whose length is 32,768 or more.
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.ImportWks([0x0D, 0, 7, 0, 0xFF, 0, 0, 0, 0, 1, 0]));
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.ImportWks([0, 0, 0, 0x80, 6, 4]));
+    }
+
+    [Fact]
+    public void ImportWks_ReportsTheRecordsExcelCannotRead()
+    {
+        // A cell in column 300, a formula with a WK1 string constant (06), which keeps the 5 Lotus saved with it, and a
+        // name with a space.
+        byte[] data =
+        [
+            0x00, 0x00, 0x02, 0x00, 0x06, 0x04,
+            0x0D, 0x00, 0x07, 0x00, 0xFF, 0x2C, 0x01, 0x00, 0x00, 0x01, 0x00,
+            0x10, 0x00, 0x14, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0x14, 0x40, 0x05, 0x00, 0x06, 0x61, 0x62, 0x00, 0x03,
+            0x0B, 0x00, 0x18, 0x00, (byte)'b', (byte)'a', (byte)'d', (byte)' ', (byte)'n', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0x01, 0x00, 0x00, 0x00,
+        ];
+        var document = ExcelDocument.ImportWks(data, out var errors);
+
+        Assert.Equal(
+            [new ExcelImportError(2, null, null), new ExcelImportError(3, new ExcelCellAddress(0, 0), null), new ExcelImportError(4, null, "bad n")],
+            errors);
+        Assert.Equal(5, document.Cells["A1"].Value.Number);
+        Assert.Null(document.Cells["A1"].Formula);
+    }
+
+    [Fact]
+    public void ImportWks_ShowsAFormulaWithoutAParenthesisItStillCalculates()
+    {
+        // Lotus's ((A1+B1)*(C1+D1))^2: Excel's tokens keep the order, so the value is 441, but the parenthesis that
+        // would show it is left out, as Excel leaves it out (`W Lost Parentheses`, docs/ExcelBugs.md).
+        var document = ImportSample("W Lost Parentheses.wks");
+        Assert.Equal("=($A$1+$B$1)*($C$1+$D$1)^2", document.Cells["E1"].Formula!.ToText(document));
+        Assert.Equal(441, document.Cells["E1"].Value.Number);
+    }
+
+    private static ExcelDocument ImportSample(string name)
+        => ExcelDocument.ImportWks(File.ReadAllBytes(Path.Combine(InputDirectory, "Excel 1.00", name)));
+
     [Theory]
     [MemberData(nameof(Imports))]
     public void ImportMatchesExcel(string input)
@@ -62,6 +105,7 @@ public class ImportTests
         {
             ".txt" => ExcelDocument.ImportText(data, options),
             ".slk" => ExcelDocument.ImportSylk(data, options),
+            ".wks" => ExcelDocument.ImportWks(data, options),
             var other => throw new NotSupportedException(other),
         };
 
@@ -131,6 +175,8 @@ public class ImportTests
     {
         ["CLOCK.WS.slk"] = new(2026, 12, 12, 21, 10, 54),
         ["INVOICE TEMPLATE.slk"] = new(2026, 12, 12, 21, 12, 33),
+        ["WKS Mapping 02.wks"] = new(2026, 12, 12, 21, 15, 32),
+        ["WKS Mapping 03.wks"] = new(2026, 12, 12, 21, 15, 43),
     };
 
     // Cells whose import is not yet understood (docs/Import.md, "Open questions").
@@ -148,6 +194,14 @@ public class ImportTests
         // A formula naming a name that a later NN record defines: Excel's formula then points at another name
         // (docs/ExcelBugs.md).
         ("S Names.slk", "A2"),
+
+        // RAND.
+        ("WKS Mapping 03.wks", "B77"),
+
+        // Left over from memory: the error code of a formula longer than its record, and the text of a label with no
+        // prefix and no NUL (docs/Import.md).
+        ("W Formula Overrun.wks", "B1"),
+        ("W Label Prefixes.wks", "A7"),
     ];
 
     private sealed class FixedClock(DateTime local) : TimeProvider

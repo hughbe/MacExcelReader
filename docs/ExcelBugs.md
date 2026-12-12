@@ -469,6 +469,37 @@ another `NN` record are not affected (`NN;NLater;ELaterTarget+1` then `NN;NLater
 exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
 the cell as a known difference.
 
+## A WKS formula shows without a parenthesis it still calculates with (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Lost Parentheses` in tests/Data/Imports). Excel's WKS reader adds
+the parentheses Lotus's formulas leave implicit by comparing each operator with the byte that made each of its
+operands, through pointers into the tokens it is building ([Import](Import.md#wks-formulas)). Adding one parenthesis
+moves the pointer for the next operand into the middle of a token, so a second one can be left out: Lotus's
+`((A1+B1)*(C1+D1))^2` comes in as `=($A$1+$B$1)*($C$1+$D$1)^2`. The tokens are in the right order, so the cell still
+shows 441, but the formula reads as 147 and gives 147 once edited. Rearranging a function's arguments leaves the
+pointers stale too, which adds parentheses that do no harm (`=(PMT(A1,A2,A3))^2`, `CHOOSE(($A$1+1),10,20,30)`). The
+importer keeps the same pointers and writes the same tokens.
+
+## A WKS formula with a NaN value formats every cell made after it (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Positive NaN`, `W C1 Sequence` in tests/Data/Imports). A FORMULA
+record Excel cannot translate keeps the value Lotus saved with it, but a positive NaN gives no value: the cell is
+made with only its format. From then on, every cell Excel makes takes that number format, unlocked: the cells the
+table grows into, and the cells of records whose format byte is Lotus's default (`0xFF`), which keep the format a
+new cell has. Cells made before keep theirs. The format outlasts the file: every WKS file imported afterwards in the
+same session starts with it (`C2 Next File`, `C4 After Window`, `C6 After Fixed Window` came out in `0.00`
+throughout), and a WINDOW1 record's sheet format does not end it. The importer gives the cells made after such a
+record its format; it cannot know what an earlier import in Excel left.
+
+## WKS records read memory past their end (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Formula Overrun`, `W Label Prefixes` in tests/Data/Imports). A
+FORMULA record whose formula is longer than the record holds gives an error constant whose code is left over from
+memory (`#ERR2` in the probe, a code that is no error), not the value Lotus saved. A LABEL record of six bytes, with
+no prefix and no text, is read as text of 255 bytes, the length one less than the 0 it found, so the cell holds 255
+bytes left over from memory. The importer keeps Lotus's value for the first and gives empty text for the second; the
+tests list both cells as known differences.
+
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).
