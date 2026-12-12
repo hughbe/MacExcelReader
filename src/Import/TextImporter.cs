@@ -79,10 +79,12 @@ internal static class TextImporter
         document.State.SetCountForm(rows, columns);
 
         // Every formula is worked out once the file is read (72.03), unless one calls TABLE: then none is, and every
-        // formula keeps 0, those before it too (`Table Abort`, `TT`, `TV`: 13 files).
-        if (!callsTable)
+        // formula keeps 0, those before it too (`Table Abort`, `TT`, `TV`: 13 files). A macro sheet is not calculated:
+        // its formulas keep 0, as in SYLK (`Macro Calc`).
+        if (!callsTable && !macroOnly)
         {
-            new ExcelCalculator(document, version).Recalculate();
+            // A reference into a document that is not open is #REF! (`Sheet Calc`: =Other!A1), as in SYLK.
+            new ExcelCalculator(document, version) { TimeProvider = options.TimeProvider, MissingDocumentsAreErrors = true }.Recalculate();
         }
         return document;
     }

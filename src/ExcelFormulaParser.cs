@@ -57,7 +57,7 @@ internal static class ExcelFormulaParser
     /// would have after the document's names.
     /// </summary>
     internal static ExcelFormula Parse(string text, ExcelDocument? document, ExcelVersion version, bool addExternalDocuments,
-        out List<string>? newNames)
+        out List<string>? newNames, bool quotedNames = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         newNames = null;
@@ -65,6 +65,7 @@ internal static class ExcelFormulaParser
         {
             AddExternalDocuments = addExternalDocuments && document is not null,
             NewNames = addExternalDocuments && document is not null ? [] : null,
+            QuotedNames = quotedNames,
         };
         int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
@@ -670,6 +671,10 @@ internal static class ExcelFormulaParser
         // Whether an external document or name the document lacks is added to its list rather than refused.
         public bool AddExternalDocuments;
 
+        // Whether a quoted name after '!' is a name in that document: R1C1 text has no A1 references, so Excel reads
+        // whatever follows a sheet name that is not an R1C1 reference as a name (R1C1Formula writes it quoted).
+        public bool QuotedNames;
+
         // The names the text uses and the document lacks, when it is entered: each takes the index after the
         // document's names and those before it here, for AddNewNames to put in place.
         public List<string>? NewNames;
@@ -1188,6 +1193,13 @@ internal static class ExcelFormulaParser
 
                 case TokenKind.Bang:
                 {
+                    // Only a macro sheet names the active document with a bare '!': a text import using one opens as a
+                    // macro sheet, and a SYLK worksheet's !A1 or !R1C1 is refused (`Bang Names`, `S Sheet Ref`).
+                    if (_document?.Kind == ExcelDocumentKind.Worksheet)
+                    {
+                        throw new ExcelFormulaSyntaxException("Only a macro sheet can refer to the active document with '!'", token.Position);
+                    }
+
                     Advance();
                     return ParsePrimaryReference(ResolveExternal(token));
                 }
@@ -1326,6 +1338,14 @@ internal static class ExcelFormulaParser
             if (TryParseWholeRowsOrColumns(external) is int whole)
             {
                 return whole;
+            }
+
+            if (QuotedNames && _current.Kind == TokenKind.QuotedName)
+            {
+                var token = _current;
+                Advance();
+                int index = external != 0 ? ResolveExternalName(external, Unescape(TextOf(token), '\''), token.Position) : throw new ExcelFormulaSyntaxException("Expected a reference or name after '!'", token.Position);
+                return Add(new Node { Kind = NodeKind.Name, Position = token.Position, A = index, External = external });
             }
 
             if (_current.Kind != TokenKind.Identifier)

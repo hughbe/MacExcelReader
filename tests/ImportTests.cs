@@ -184,18 +184,10 @@ public class ImportTests
         ["WKS Mapping 03.wks"] = new(2026, 12, 12, 21, 15, 43),
     };
 
-    // Cells whose import is not yet understood (docs/Import.md, "Open questions").
+    // Cells where the import differs from Excel's: Excel bugs the importer does not copy, values Excel left over from
+    // memory, and RAND.
     private static readonly HashSet<(string File, string Cell)> KnownDifferences =
     [
-        // Excel compiles R[-20]:R[+16363] as two whole rows and a range operator (1:1:16384:16384), where its absolute
-        // R1:R16384 is one area.
-        ("Formulas 1.5 Sheet 1.slk", "B21"),
-        ("Recompiled.slk", "B21"),
-
-        // Excel's own export wrote Other!A1 and !A1+1 in A1 style, which it compiles in R1C1 style.
-        ("Links.slk", "D1"),
-        ("Links.slk", "D2"),
-
         // A formula naming a name that a later NN record defines: Excel's formula then points at another name
         // (docs/ExcelBugs.md).
         ("S Names.slk", "A2"),

@@ -38,7 +38,11 @@ text and `6e.00` for Multiplan.
 Every reader starts from a new sheet's settings and works out every formula once the file is read (`72.03`), row by
 row. The table stays in the count form (spec §6.1) unless a format command grows it: exactly the rows and columns the
 file filled, with no blank margin, grown to every cell a worksheet's formulas refer to. Excel saves it that way, so
-`=E31` makes a 31-row table.
+`=E31` makes a 31-row table. The table is grown in memory with no limit of its own (`03.15` frees what memory it can
+and tries again, then gives "Out of memory" and abandons the import), so a formula referring to a far cell can stop
+the import on a small Mac: in the harness, `$IV$1` (256 columns) and `$A$16384` (16,384 rows) open (`W Far IV1`, `W Far
+A16384`), but `$IV$2000`, `$Z$16384` and `$IV$16384` do not, the last from WKS, text or SYLK alike. The importers grow
+the table.
 
 The calculation settings a file gives (reference style, calculation mode, precision, iteration) take effect, as for
 Excel's own files, only when no other document is open (spec §6); otherwise Excel keeps its own. The importers give
@@ -90,12 +94,14 @@ file is an empty sheet. Nothing checks the sheet's edge: the 257th field of a li
 [Excel bugs and quirks](ExcelBugs.md#text-import-puts-cells-past-the-sheets-edge-excel-100)).
 
 **Document type.** The import starts as a macro sheet with formulas shown, and becomes a worksheet with values shown
-unless a formula used a macro-only function: a file with `=HALT()` opens as a macro sheet (`Halt`). Fonts, column
-widths and every other setting are a new sheet's.
+unless a formula used something only a macro sheet takes: a macro-only function (`=HALT()`, `Halt`) or a reference to
+the active document with a bare `!` (`=!A1`, `Bang Names`; spec §15.4). Fonts, column widths and every other setting
+are a new sheet's.
 
 **Calculation.** Every formula is worked out once the file is read, row by row, so `=A2` above a 5 is 5 (`Order`).
 When any formula calls TABLE, none is: every formula keeps 0, those before it too (`Table Abort 1`–`3`, the `TT` and
-`TV` probes, `Text Tables`).
+`TV` probes, `Text Tables`). Nor is a macro sheet's: its formulas keep 0 (`Macro Calc`, `=1+1` beside `=HALT()`). A
+reference into a document that is not open is #REF! (`Sheet Calc`, `=Other!A1`), as in SYLK.
 
 **Alerts.** Running out of memory while growing the table (`0x14D`) abandons the import. Otherwise the reader gives
 none, but compiling can: in R1C1 style a field such as `=A1+1`, whose `A1` cannot be a name there, brings up the
@@ -201,9 +207,19 @@ the cells here that show them: one cell gets the formula `='doc'!source`, more a
 opening: a formula that is only a link to another document's cell or area keeps 0, and any other reference into a
 document that is not open, or call to a macro on one, gives #REF! (`=D17/CASHBUDGET!$B$11`, `=AUSTRALIA!E14`).
 
-**Formula text.** Formulas are R1C1 whatever the workspace shows, so A1 text such as `A2` reads as a name, which
-stops the import in Define Name ([Excel bugs and
-quirks](ExcelBugs.md#importing-text-in-r1c1-style-stops-at-an-a1-reference-excel-100)).
+**Formula text.** Formulas are R1C1 whatever the workspace shows, so A1 text such as `A2` reads as a name. On its own,
+or after `:`, such a name cannot be defined: Excel stops the import in its "Name-reference conflict" dialog, asking for
+a new name (`A1`, `Other!A1:B2`, `SUM(Other!A1:A3)`; [Excel bugs and
+quirks](ExcelBugs.md#importing-text-in-r1c1-style-stops-at-an-a1-reference-excel-100)), and the importer refuses the
+formula. After a document's name it is a name in that document, which Excel does not check: `Other!A1` and
+`Other!IV16384` are the names `A1` and `IV16384` in Other, `Other!a1` keeps its case and `Other!A16385` compiles, while
+`Other!$B$2` and `Other!B$2` are refused (`S Sheet Ref 01`–`20`). `Other!R1C1` is the reference `Other!$A$1`. A bare
+`!` names the active document, which only a macro sheet may: on a worksheet `!A1` and `!R1C1` are refused, on a macro
+sheet they are the name `!A1` and the reference `!$A$1` (`S Bang Macro`; spec §15.4). Whole rows or columns are one
+area only when both ends are absolute: `R1:R16384` is `$1:$16384`, but `R[-1]:R[1]` in row 21 is the rows `20:20` and
+`22:22` joined by the range operator, `R[-20]:R[+16363]` is `1:1:16384:16384` and `C[-1]:C[1]` in column B is
+`A:A:C:C` (`S Row Ranges`, as typed R1C1 text compiles: [Excel bugs and
+quirks](ExcelBugs.md#getformulas-whole-row-text-does-not-compile-back-the-same-excel-100-103)).
 
 **Errors.** Each record error brings up "Can't read record" with the line number and the cell or name, with OK, Cancel
 (which abandons the Open) and Show All or Show Total; `ImportSylk` returns them as `ExcelImportError`s with the line,
@@ -357,14 +373,4 @@ whose line is the record's number, from 1.
 
 ## Open questions
 
-* **A formula referring to `$IV$16384`.** Excel 1.00 would not open a WKS file whose formula refers to the sheet's
-  last cell (`W Absolute Range`): the table grows to every cell formulas refer to, the whole sheet here, and that is
-  taken to run out of memory **(inferred)**. The importer grows the table.
-
-* **A relative row range to the last row.** Excel's SYLK import compiles `R[-20]:R[+16363]` in row 21 as two whole
-  rows joined by the range operator, `=1:1:16384:16384`, where `R1:R16384` gives `=1:16384` (`Formulas 1.5 Sheet 1`,
-  `Recompiled`, B21). The importer gives `=1:16384` for both.
-* **A1 text after a sheet name.** Excel reads `Other!A1` and `!A1+1` in a SYLK formula as `=Other!A1` and `=!A1+1`,
-  though `A1` is not an R1C1 reference (`Links`, D1 and D2). The importer cannot compile them and enters the cells'
-  `K` values.
-
+None.

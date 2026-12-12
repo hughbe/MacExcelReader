@@ -1731,7 +1731,11 @@ no text compiles to.
 **External references.**
 
 * `1A`, then the operand, then `1B` (operand bytes in §15.2).
-* `Budget!A1` names an entry in §8. `!A1` names the entry called `00`, which stands for the active sheet (§8).
+* `Budget!A1` names an entry in §8. `!A1` names the entry called `00`, which stands for the active sheet (§8). Only
+  a macro sheet's formula may name the active sheet: on a worksheet `=!A1` is refused (a text import that uses it
+  opens as a macro sheet, `Bang Names`; a SYLK worksheet refuses `!R1C1`, `S Sheet Ref 03`–`05`).
+* In R1C1 text whatever follows the `!` that is not an R1C1 reference is a name in that document, unchecked, so
+  `Other!A1` is the name `A1` in Other, not a cell, and `Other!$B$2` is refused (`S Sheet Ref`).
 * A name after the `!` (`!DATABASE`) is looked up in that document's list in section 3, not in this sheet's
   names (§10).
 * A call to a user-defined function on another sheet, `'COMMISSION MACROS'!Bonus(SALES)`, is `1A`, the macro's

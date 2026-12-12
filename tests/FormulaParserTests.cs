@@ -751,12 +751,23 @@ public class FormulaParserTests
     [Fact]
     public void Parse_AddExternalDocuments_AddsWhatTheFormulaNames()
     {
-        var document = ExcelDocument.CreateWorksheet();
+        // A macro sheet, as only one may name the active sheet with a bare '!'.
+        var document = ExcelDocument.CreateMacroSheet();
         document.ExternalDocuments.Add(new ExcelExternalDocument("Budget"));
         var formula = ExcelFormula.Parse("='My Budget'!Total+budget!A1+'It''s'!B2+!C3", document, addExternalDocuments: true);
         Assert.Equal(["Budget", "My Budget", "It's", "\0"], document.ExternalDocuments.Select(d => d.Name));
         Assert.Equal(["Total"], document.ExternalDocuments[1].Names);
         Assert.Equal("='My Budget'!Total+Budget!A1+'It''s'!B2+!C3", formula.ToText(document));
+    }
+
+    [Fact]
+    public void Parse_RefusesABareBangOnAWorksheet()
+    {
+        // Excel 1.00 opens a text import using =!A1 as a macro sheet, and refuses !R1C1 in a SYLK worksheet (`Bang Names`,
+        // `S Sheet Ref 04`).
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=!A1", ExcelDocument.CreateWorksheet(), addExternalDocuments: true));
+        var macroSheet = ExcelDocument.CreateMacroSheet();
+        Assert.Equal("=!A1", ExcelFormula.Parse("=!A1", macroSheet, addExternalDocuments: true).ToText(macroSheet));
     }
 
     [Fact]

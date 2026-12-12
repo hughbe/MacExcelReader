@@ -24,7 +24,7 @@ internal static class R1C1Formula
     /// </param>
     public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document, bool addExternalDocuments = false)
     {
-        if (!TryToA1(text, cell, out string a1, out int references))
+        if (!TryToA1(text, cell, out string a1, out int references, quoteNames: true))
         {
             return null;
         }
@@ -34,7 +34,7 @@ internal static class R1C1Formula
         List<string>? newNames;
         try
         {
-            formula = ExcelFormulaParser.Parse(a1, document, ExcelVersion.Excel100, addExternalDocuments, out newNames);
+            formula = ExcelFormulaParser.Parse(a1, document, ExcelVersion.Excel100, addExternalDocuments, out newNames, quotedNames: true);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -72,7 +72,11 @@ internal static class R1C1Formula
     /// <summary>
     /// Rewrites R1C1 references (cells, areas, whole rows and columns) as A1 references, outside quoted text.
     /// </summary>
-    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references, bool bareLines = false)
+    /// <param name="quoteNames">
+    /// Whether a name after '!' is written quoted, for <see cref="ExcelFormulaParser"/> to read as a name whatever it
+    /// looks like (<see cref="TryParse"/>).
+    /// </param>
+    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references, bool bareLines = false, bool quoteNames = false)
     {
         var output = new TextBuffer(stackalloc char[256]);
         try
@@ -97,15 +101,36 @@ internal static class R1C1Formula
                 }
 
                 if (c is 'R' or 'r' or 'C' or 'c' && (i == 0 || !IsNameCharacter(text[i - 1]))
-                    && TryReference(text, ref i, cell, ref output, out bool onSheet, bareLines))
+                    && TryReference(text, ref i, cell, ref output, out bool onSheet, out int areas, bareLines))
                 {
                     if (!onSheet)
                     {
                         return false;
                     }
 
-                    references++;
+                    references += areas;
                     continue;
+                }
+
+                // After a sheet name (or a bare '!'), anything else is a name in that document, even text such as A1 or
+                // IV16384 that reads as an A1 reference: `Other!a1` keeps its case and `Other!A16385` compiles
+                // (`S Sheet Ref`, `S Bang Macro`). It is written quoted, which the parser reads as a name there.
+                if (quoteNames && i > 0 && text[i - 1] == '!' && (char.IsAsciiLetter(c) || c == '_'))
+                {
+                    int end = i;
+                    while (end < text.Length && IsNameCharacter(text[end]))
+                    {
+                        end++;
+                    }
+
+                    if (end == text.Length || text[end] != '(')
+                    {
+                        output.Append('\'');
+                        output.Append(text.AsSpan(i, end - i));
+                        output.Append('\'');
+                        i = end;
+                        continue;
+                    }
                 }
 
                 output.Append(c);
@@ -122,10 +147,13 @@ internal static class R1C1Formula
     }
 
     // One reference at i: a cell or rows or columns, then optionally ':' and another of the same kind, written A1
-    // style unless it is out of the sheet.
-    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet, bool bareLines)
+    // style unless it is out of the sheet. Rows or columns with both ends absolute are one area (R1:R16384 is $1:$16384);
+    // with either end relative each end is a row or column of its own and the colon the range operator, so
+    // R[-20]:R[+16363] in row 21 is 1:1:16384:16384 (`S Row Ranges`; docs/ExcelBugs.md). Gives how many areas it wrote.
+    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet, out int areas, bool bareLines)
     {
         onSheet = false;
+        areas = 1;
         int at = i;
         if (!TryPart(text, ref at, cell, bareLines, out var first))
         {
@@ -154,9 +182,22 @@ internal static class R1C1Formula
 
         onSheet = true;
         first.Append(ref output);
-        if (area || first.Kind != PartKind.Cell)
+        if (area && first.Kind != PartKind.Cell && !(first.IsAbsoluteLine && last.IsAbsoluteLine))
         {
             output.Append(':');
+            first.Append(ref output);
+            output.Append(':');
+            last.Append(ref output);
+            output.Append(':');
+            areas = 2;
+        }
+        else if (area || first.Kind != PartKind.Cell)
+        {
+            output.Append(':');
+        }
+
+        if (area || first.Kind != PartKind.Cell)
+        {
             last.Append(ref output);
         }
 
@@ -173,6 +214,9 @@ internal static class R1C1Formula
     private readonly record struct Part(PartKind Kind, int Row, bool RowAbsolute, int Column, bool ColumnAbsolute)
     {
         public bool Valid => Row is >= 0 and <= MaxRow && Column is >= 0 and <= MaxColumn;
+
+        // Whether whole rows or columns are given absolutely.
+        public bool IsAbsoluteLine => Kind == PartKind.Row ? RowAbsolute : ColumnAbsolute;
 
         // The part A1 style: a cell's column and row, a row's number or a column's letters.
         public void Append(ref TextBuffer output)

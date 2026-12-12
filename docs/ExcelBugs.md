@@ -160,7 +160,9 @@ Excel 1.00 does the same for any whole rows or columns with a relative end: `C[-
 to one area. GET.FORMULA shows `$B:B`, whose ends are the same column, as one column (`C2`), which compiles
 back as `$B:$B`, and `E:$E` in B8 as `C[3]` (`Typed Columns`). Typed A1 text has none of this: `=D:E`, `=$D:E` and `=E:$E` are
 each one area (spec §15.4). So `excel-test --recompile`, which enters GET.FORMULA's text, does not show how Excel
-compiles typed A1 text for these; typing them does (`sheet --type`, docs/Testing.md).
+compiles typed A1 text for these; typing them does (`sheet --type`, docs/Testing.md). SYLK import compiles its R1C1
+formulas the same way (`S Row Ranges`: `R[-1]:R[1]` in row 21 is `20:20:22:22`, `R1:R16384` one area), and so does
+the library wherever it reads R1C1 text: SYLK, FORMULA and the other macro commands.
 
 ## Some refused ranges crash the compiler (Excel 1.00)
 
