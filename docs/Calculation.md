@@ -114,8 +114,7 @@ array.
   TRUE, `0=(-0)` FALSE, `MAX(-0,0)` +0 and `MIN(0,-0)` −0), and passes through `IF`, `CHOOSE` and `SUM`, which starts
   from its first number and keeps that one's zero (`SUM(-0)` and `SUM(-0,-0)` −0, `SUM(0,-0)` +0). `SIGN(-0)` and
   `INT(-0)` are −1 (Excel bugs); `ROUND`, `ABS`, `MOD` and `^1` give +0, and `VALUE(-0)` reads its text `-0` as +0. A
-  lookup looks for +0 instead, finding +0 but not −0: `MATCH(-0,{0,1},0)` is 1 and `MATCH(0,{-0,0},0)` 2 (how it
-  drops the sign is inferred). The same in 1.00 to 1.5 (`Fuzz Questions 2` and `3`).
+  lookup looks for +0 instead, finding +0 but not −0: `MATCH(-0,{0,1},0)` is 1 and `MATCH(0,{-0,0},0)` 2. The same in 1.00 to 1.5 (`Fuzz Questions 2` and `3`).
 * Excel never makes an infinity or a NaN, but it calculates with one a file holds (spec §12.1) by reading the
   exponent field `0x7FF` as a number, so +∞ is 2¹⁰²⁴ and a NaN (1 + its fraction)·2¹⁰²⁴. Each operation checks the
   range only as it packs its result (CODE 1 `0x2096` in 1.00): a result with that exponent or more is #NUM!, so
@@ -231,46 +230,63 @@ array.
 * Text is at most 255 characters, and longer is cut short: `REPT("x",300)` gives 255, and so do a join
   (`LEN(REPT("a",200)&REPT("b",100))`, Excel 1.00 and 1.5) and REPLACE and SUBSTITUTE (`Joins and Times`,
   `Functions 1.5 Edges`).
-* Typed dates and times (FORMULA's typed values, `VALUE`, `DATEVALUE` and `TIMEVALUE`) are a date of up to three
-  parts, each a number or a month's name (the start of its full name, three letters or more: `Jan`, `Janu`, `Sept`,
-  `January`, any case; `Ja`, `Janx` and `Januaryx` are none, in every release, `Month Spellings`),
-  separated by `/`, `-` or `,` with any spaces around them, or by spaces alone; but after two parts spaces alone end
-  the date, so `Jan 31 1984` and `31 Jan 1984` are text (`Typed Entries`). Three numbers are m/d/yy (`1/31/84`,
-  `1-1-84`); a day, a month and a year either way round d-mmm-yy (`31-Jan-84`, `Jan-31-84`, `Jan 31, 1984`,
-  `Jan 31,84`); a day and a month d-mmm in the clock's year (`1-Jan`, `31 Jan`); a month and a year mmm-yy (`Jan-84`,
-  `Jan, 1984`, `Dec 99`, and `Jan 31`, January 1931); two numbers are no date (`1/31`). A time is h:mm or h:mm:ss in
-  whole seconds (`12:00:30.5` is text; `1:30:` is 1:30), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or
-  without a date and a space before it. Excel 1.00 also takes a hyphen after a full date (`1-3-84-`), spaces before
-  a date or time (`" 1:30"`), and a time, spaces and a date (`1:30 5/6/84`, where `1:30-5/6/84` is text; `Text Around
-  Times`). VALUE, arithmetic and a database's criteria read every form as FORMULA does (`Value Typed`,
-  `Arithmetic Typed`, `Criteria Typed`), in every release. Hours run
-  to 23 (`24:00` is refused), and
-  dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
-  1.00; `Functions 1.5 Info` and `Edges`, Excel 1.5).
-* Later releases read dates in other forms (`Arithmetic Typed 1.01`, `1.03`, `1.04` and `1.5`, the same 64 texts
-  added to 0). Excel 1.01 takes spaces alone after two parts (`31 Jan 1984` is a date) and a month, a day and a year
-  only as `Jan 31, 1984`, the comma straight after the day and a space after it, so `Jan 31,1984` and `Jan-31-84` are
-  text, as is `Jan, 1984`. Excel 1.03 (1.04 the same) reads two numbers as m/d in the clock's year when they are a
-  day (`1/31`), otherwise as m/yy (`5/32` May 1932, `12/99`, `1/1984`; `5/0` and `13/32` are text, `Month
-  Spellings`), and a month and a number as that day in the clock's year when it is one (`Jan 31`, `Jan 1`), otherwise
-  as mmm-yy (`Dec 99`, `Jan 1984`). Excel 1.5 reads dates as 1.03 does, and its DATEVALUE as its VALUE (`Value Typed 1.5`, `Datevalue
-  Typed 1.5`). From 1.01 a date or time must start the text, so a space before it is no number (`" 1:30"`, though
-  `" 5"` still is), and a hyphen after a full date is refused (`1-3-84-`).
-* From 1.01 a time may be followed, after any spaces, by a hyphen or a slash, or by the spaces alone, and then by
-  nothing, a number read as a year, a month's name, or a date as the release reads one (`Time Then Date`, `Text
-  Around Times`, `Month Spellings`, in 1.01, 1.03, 1.04 and 1.5). A year is one or two digits, or three or four worth
-  100 or more: `1:30-`, `1:30-05`, `1:30-0100`, `1:30-9999`, `1:30 Jan` and `1:30-Sept` are 1:30, and `1:30-099`,
-  `1:30-0001`, `1:30-10000`, `1:30-Janx` and `1:30--` text. A date is added to the time: `1:30-1-3-84` is 3 January
-  1984 at 1:30, and from 1.03 `1:30-5/6`, `1:30 5/6` and `12 AM-5/6` are 6 May in the clock's year. Anything after it
-  is refused (`1:30-5/6-`, `1:30-5/6 1:00`), as is a space after the hyphen (`1:30- 5`, `1:30 - 5/6`) or a comma
-  (`1:30,5/6`). After a date and its time, numbers joined by slashes or hyphens may follow, each a year, and add
-  nothing: `5/6/84 1:30-5` is 6 May 1984 at 1:30, and from 1.03 `1-3 1:30-5/6`, `1-3 1:30-13/6` and `1-3 1:30 5` are 3
-  January at 1:30, where `1-3 1:30-Jan`, `1-3 1:30-5 Jan` and `1-3 1:30-0000` are text; that any such numbers may
-  follow is **(inferred)** (see the open questions). A number or a month's name alone before a time adds nothing either:
-  `5 1:30 6`, `5 1:30-6-84` and `Jan 1:30 5` are 1:30.
-* Excel 1.03 (1.04 and 1.5 the same) takes a minus sign straight before a date or time as a negative one: `-1-3` is
-  −(3 January), `-1:30 PM` −0.5625, `-1-3 1:30` and `-1:30-5/6` a negative date and time, where `- 1-3`, `--1-3` and
-  `+1-3` are text (`Fuzz Questions 2` and `3`, `Time Then Date`).
+* Typed dates and times (FORMULA's typed values, `VALUE`, `DATEVALUE` and `TIMEVALUE`) are read as numbers of up to
+  four digits and words: a month's name, the start of its full name three letters or more (`Jan`, `Janu`, `Sept`,
+  `January`, any case; `Ja`, `Janx` and `Januaryx` are none, `Month Spellings`), or AM or PM or the start of either
+  (`1:30 A`, `1:30 p`; `Typed Date Code`). VALUE, arithmetic and a database's criteria read every form as FORMULA does
+  (`Value Typed`, `Arithmetic Typed`, `Criteria Typed`), in every release. A date runs from 1 January 1904 to 6
+  February 2040, where the Macintosh's date routines end, a year of one or two digits in the 1900s (`Joins and
+  Times`, `Functions 1.5 Info` and `Edges`). The formats typed dates and times get are under FORMULA below.
+* Excel 1.00 reads the text in one pass (`11.1d` in 1.00; `Typed Entries`, `Text Around Times`, `Time Then Date`,
+  `Typed Date Code`). The separator after a number puts it in a group: `/`, `-` or `,`, or spaces and a month's name,
+  the date; `:`, or spaces and AM or PM, the time. Spaces followed by a number or the end of the text continue the
+  group the number is in and close it, so a number that opens a group needs a separator: `Jan 31, 1984`, `Jan 31,84`,
+  `31 Jan` and `1:30 5/6/84` are read, `Jan 31 1984` and `31 Jan 1984` are text. Spaces may come anywhere (`" 1:30"`,
+  `1:30PM`), but a full stop, or any other character, makes the text no date (`12:00:30.5`).
+  * In the date, a first number from 1 to 12 is the month and a larger one the day (d-mmm); then come the day and the
+    year. A month's name may come first, or after a number, which then becomes the day (`1-Jan`). Three numbers are
+    m/d/yy (`1/31/84`, `1-3-84-`, `1/3/084`); a month given as a number needs a day and a year, so two numbers are no
+    date (`1/31`). A month's name needs a day or a year: with no year, a number after it is the year (`Jan 31` is
+    January 1931, `Feb 30` February 1930) and one before it a day in the clock's year (`31 Jan`).
+  * In the time the numbers are the hour, to 23, then the minute and the second, each to 59 (`24:00` and `1:75` are
+    text; `1:30:` is 1:30). AM or PM needs an hour to 12 (`13:30 PM` is text) and may be followed only by the date's
+    separators: `5/6 1:30 PM-5` is 6 May 1905 at 1:30 PM, where `5/6 1:30-5` is text.
+* Excel 1.01 and later read the text as up to seven tokens, each followed by a separator (`11.20` in 1.01, `0f.20` in
+  1.04, `14.21` in 1.5; `Time Then Date`, `Text Around Times`, `Month Spellings`, `Typed Date Code`, `Typed Time
+  Range`); an eighth refuses it (`1/3/84 1:30-1-3-84`).
+  * A token is a number of up to four digits, three or four worth 100 or more (`1/3/084` and `1:30-0001` are text,
+    `1:30-0100` 1:30); a month's name; or AM or PM after spaces (`1:30PM` is text). Spaces where a token should start
+    make one with no value, and the numbers and words after it then fall one place behind the separators: `1:30- 5`
+    and `1:30 - 5/6` are text. The text may end in spaces but not start with them (`" 1:30"` is text, `" 5"` a number).
+  * A separator is spaces, `/` or `-`, `:`, `, ` (the long date's, read from the system's international resources),
+    or nothing before a letter or digit. Anything else is no date: `Jan 31,1984`, `1:30,5/6` and `1:30--` are text.
+  * The time starts at the first token followed by `:` and runs over those followed by `:`, then one more; if that is
+    a word it is AM or PM and the hour must be to 12. The token before the time must be followed by spaces, and no
+    `:` may follow the time (`1:30 AM PM` takes `PM` as the last token, so `AM` becomes the seconds; see below).
+  * The date is the tokens before the time, or after it when the time starts the text; tokens after a time that
+    follows the date are not read (`5 1:30 6`, `1-3 1:30-5/6` and `5/6/84 1:30-5` give only the date before the
+    time). A single token is no date and adds nothing: `1:30-9999`, `1:30 Jan`, `1:30:Jan` and `1:30-` are 1:30. A date
+    is two or three tokens, followed by spaces or nothing (`1-3-84-` and `1:30-5/6-` are text): three numbers joined
+    by `/` or `-` are m/d/yy; with a month's name, a `, ` after the first or second token makes month, day and year
+    (`Jan 31, 1984`; `31 Jan, 1984` is text); otherwise a month's name and a number are mmm-yy (`Jan 31` is January
+    1931, `Feb 30` February 1930, `1:30 Jan 5` January 1905), and a number, a month's name and a number a day, a
+    month and a year (`31 Jan 1984`, `31-Jan`).
+* Excel 1.03 (1.04 and 1.5 the same) adds three forms:
+  * Two numbers joined by `/` or `-` are m/d in the clock's year when they are a day (`1/31`, `1:30-5/6`, `12 AM-5/6`,
+    `12 AM 5/6`), otherwise m/yy (`5/32` May 1932, `12/99`, `1/1984`; `5/0` and `13/32` are text).
+  * A month's name and a number to 31 are that day in the clock's year (`Jan 31`, `1:30 Jan 5`); a day past the
+    month's end is text (`Feb 30`, `Sept 31`).
+  * A minus sign straight before a date or time makes it negative: `-1-3` is −(3 January), `-1:30 PM` −0.5625,
+    `-1-3 1:30` and `-1:30-5/6` a negative date and time, where `- 1-3`, `--1-3` and `+1-3` are text (`Fuzz Questions
+    2` and `3`).
+* Excel 1.01 and 1.03 take any number of months' names and AMs or PMs, Excel 1.04 one of each. A word's value takes
+  the place of a number: a month's is its number negated, AM's −22 and PM's −21 (Excel bugs). In 1.03 `Jan Feb` is
+  January's day −2, 29 December of the year before. A word read as a minute is signed and one read as a second an
+  unsigned 16-bit number: `12 AM PM` is 12:00 less 22 minutes, `1:30 AM PM` 13:30 and 65,514 seconds and `1:30 PM AM`
+  1:30 and 65,515 (`Typed Date Code`, `Typed Time Range`).
+* Excel 1.01 to 1.04 count a time's parts as they are, rolling over into the next units: `24:00` is 1,
+  `1:75` 2:15 and `1:30:99` 1:31:39. Excel 1.5 refuses an hour past 23 and a minute or second past 59, as 1.00 does
+  (`Typed Time Range`).
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
   `" 12 "`, `"(5)"`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
@@ -1657,13 +1673,6 @@ A cell set back to what it held is no change.
 
 ## Open questions
 
-* What may follow a date's time. From 1.01 numbers joined by slashes or hyphens follow it and add nothing (`1-3
-  1:30-5/6/84` is 3 January at 1:30), yet `1/3/84 1:30-1-3-84` is text in 1.01, 1.03 and 1.5 (`Month Spellings`).
-  Whether the parts before and after the time count together is unknown; the typed-date parser of 1.01 and later has
-  not been decompiled.
-* Excel 1.00 reads `5/6 1:30 PM-5` as 6 May 1905 at 1:30 PM, a year after the time, where `5/6 1:30-5`, `5/6 1:30 84`
-  and `5/6 1:30 PM 84` are text (`Month Spellings`, `Text Around Times`).
-
-Otherwise what `ExcelCalculator` does not work out as Excel does (`tests/Data/calc-differences.txt`) is Excel's own
+None. Otherwise what `ExcelCalculator` does not work out as Excel does (`tests/Data/calc-differences.txt`) is Excel's own
 bugs, which read memory or an earlier formula's leftovers (Excel bugs), and formulas Excel saved without working them
 out.

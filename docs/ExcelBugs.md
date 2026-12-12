@@ -118,6 +118,21 @@ An empty worksheet missing only its last 3 bytes (section 7's page-break counts 
 with "Sorry, a system error occurred. coprocessor not installed". Excel 1.00 and 1.5 refuse the same file with
 an error, as all three do for files cut shorter (spec §17.2; docs/Testing.md).
 
+## Words in a typed time count as numbers (Excel 1.01 to 1.04)
+
+Excel 1.01 and later read a typed date or time as tokens and keep a month's name or AM or PM as a number in the same
+list as the numbers: a month's is its number negated, AM's −22 and PM's −21. A text with more of these words than
+the date and time can use reads one where a number belongs (docs/Calculation.md, `Typed Date Code`, `Typed Time
+Range`):
+
+* In 1.01 and 1.03 `1:30 AM PM` takes `PM` as the time's AM or PM and `AM` as its seconds, read as 65,514, so it is
+  1.32 (1 day, 7:41:54); `12 AM PM` takes `AM` as the minutes, −22, so it is 11:38.
+* In 1.03 `Jan Feb` is January's day −2, 29 December of the year before.
+* Spaces after a separator make a token with no value, so the values after it fall a place behind their separators.
+
+Excel 1.04 takes only one month's name and one AM or PM, and 1.5 also refuses a time's parts out of range, which
+leaves only the misplaced values after spaces.
+
 ## Some DATE arguments give nonsense (Excel 1.00 to 1.5)
 
 `DATE(1904,1,0)` gives 15824.73037037 and `DATE(2040,12,31)` 328.73037037037, neither a date at all; the day
