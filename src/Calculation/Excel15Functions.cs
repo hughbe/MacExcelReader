@@ -76,6 +76,16 @@ internal static partial class WorksheetFunctions
     /// </summary>
     private static Operand Replace(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
+        // An error in any argument is the result, the first from the left, before a start or count that is not a number:
+        // REPLACE("abcdef",FALSE,1,#NUM!) is #NUM! (`Fuzz Questions`).
+        foreach (var argument in arguments)
+        {
+            if (e.ToValue(argument) is { Kind: ExcelValueKind.Error } failed)
+            {
+                return Operand.Of(failed);
+            }
+        }
+
         var (oldText, startArgument, countArgument, newText) = arguments;
         if (!TryText(e, oldText, out string old, out var error) || !TryNumberAsText(e, startArgument, out double start, out error)
             || !TryNumberAsText(e, countArgument, out double count, out error) || !TryText(e, newText, out string replacement, out error))
@@ -306,8 +316,10 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        double day = Math.Floor(serial);
-        return Operand.Of(date ? day : serial - day);
+        // The whole days and what is left, cut toward zero: DATEVALUE("-1:30") is -0 and TIMEVALUE("-1:30") -0.0625
+        // (`Fuzz Questions 2`).
+        double day = Math.Truncate(serial);
+        return Operand.Of(date ? day : e.Arithmetic.Subtract(serial, day));
     }
 
     // ---- Numbers ------------------------------------------------------------------------------------------------

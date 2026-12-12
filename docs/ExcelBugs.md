@@ -88,11 +88,12 @@ before the formula's start. Either way the formula is corrupt: `PV(A1,A2,NA())`,
 `VLOOKUP(A1,$A$1:$B$3,NA())` (`WKS Precedence 2`). The library writes the right value, and `1F 08` or
 `1F 05 0100 0A` for `NA()`.
 
-## SIGN(-0) is −1 (Excel 1.00)
+## SIGN(-0) and INT(-0) are −1 (Excel 1.00 to 1.5)
 
 Excel folds a minus sign into a number constant, so `=SIGN(-0)` stores negative zero (`1F 80 00 00 00 00 00 00 00`),
 and SIGN of negative zero is −1 rather than 0. Excel then shows the formula as `=SIGN(0)` (`Calc 1` sample;
-docs/Calculation.md).
+docs/Calculation.md). `INT(-0)` is −1 too, and the zero shows its sign wherever it becomes text: `=-0&"x"` is `-0x`,
+and `=(-0)=0` FALSE (`Fuzz Questions 2`, `3`).
 
 ## A negative number in a narrow column can show as 0 (Excel 1.00)
 

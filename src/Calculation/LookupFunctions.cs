@@ -247,8 +247,10 @@ internal static partial class WorksheetFunctions
     }
 
     // The value looked up: an empty cell is 0 (`COMMISSION TEMPLATE` looks up an empty code and finds 0's rate).
+    // The value a lookup looks for: an empty cell is 0, and so is the negative zero of a -0 constant, which then finds +0
+    // but not -0: MATCH(-0,{0,1},0) is 1 and MATCH(0,{-0,0},0) 2 (`Fuzz Questions 3`).
     private static ExcelValue LookupValue(FormulaEvaluator e, in Operand operand)
-        => e.ToValue(operand) is { IsEmpty: false } value ? value : 0;
+        => e.ToValue(operand) is { IsEmpty: false } value ? value.Kind == ExcelValueKind.Number && value.Number == 0 ? 0 : value : 0;
 
     private static bool IsTwoDimensional(Grid grid) => grid.Rows > 1 && grid.Columns > 1;
 
@@ -401,15 +403,23 @@ internal static partial class WorksheetFunctions
             return Operand.Of(value);
         }
 
-        if (TrySingleValueArray(e, tableArgument, takesNumber: true, out var single))
+        // A table that is a single value is an error as itself and text #VALUE!; a number or logical value is #N/A, but
+        // only once a plain value given as the index has been converted, as the function table's type says, so
+        // VLOOKUP(3,3,#DIV/0!) is #DIV/0! and VLOOKUP(3,3,"a") #VALUE! (`Fuzz Questions`).
+        bool singleTable = TrySingleValueArray(e, tableArgument, takesNumber: true, out var single);
+        if (singleTable && single.Value.Error != ExcelError.NotAvailable)
         {
             return single;
         }
 
-        // A plain value given as the index is converted first, as the function table's type says.
         if (indexArgument.Kind == OperandKind.Value && !TryNumber(e, indexArgument, out _, out var error))
         {
             return error;
+        }
+
+        if (singleTable)
+        {
+            return single;
         }
 
         var table = new Grid(e, tableArgument);

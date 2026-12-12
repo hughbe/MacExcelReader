@@ -50,7 +50,7 @@ internal struct ExcelArithmetic
     /// </summary>
     public static int Sign(double x) => Math.Sign((short)(BitConverter.DoubleToInt64Bits(x) >> 48));
 
-    public double Subtract(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && !IsZero(a) && !IsZero(b) ? Round(a - b) : AddUnpacked(a, -b);
+    public double Subtract(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && !IsZero(a) && !IsZero(b) ? Round(a - b) : AddUnpacked(a, Negate(b));
 
     public double Multiply(double a, double b)
     {
@@ -136,7 +136,8 @@ internal struct ExcelArithmetic
     // a number it dwarfs comes back unchanged, and −0 + 0 is −0; otherwise the two are added and packed.
     private double AddUnpacked(double a, double b)
     {
-        if ((BitConverter.DoubleToInt64Bits(b) & long.MaxValue) > (BitConverter.DoubleToInt64Bits(a) & long.MaxValue))
+        // Of two the same size, the second: 0+-0 is -0 and -0+0 is +0 (`Fuzz Questions 2`).
+        if ((BitConverter.DoubleToInt64Bits(b) & long.MaxValue) >= (BitConverter.DoubleToInt64Bits(a) & long.MaxValue))
         {
             (a, b) = (b, a);
         }

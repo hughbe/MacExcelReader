@@ -39,7 +39,11 @@ of each release's functions nested three deep from the sweep's values (`calc-swe
 `tests/Data/calc-fuzz-s9-1.00.txt` and `calc-fuzz-s19-1.5.txt`, the `Calc Fuzz` samples) differed in nine: they showed
 that an error in an earlier argument comes before a later one's refusal, the order of `TEXT`'s and the database
 functions' arguments, and that `TREND` and `GROWTH` compare shapes first; the other two are a `CELL` that reads the
-harness's window and a flag `LOGEST` leaves set for the next formula (Excel bugs).
+harness's window and a flag `LOGEST` leaves set for the next formula (Excel bugs). A second round of 3,000 each (seeds
+10 and 20, `calc-fuzz-s10-1.00.txt` and `calc-fuzz-s20-1.5.txt`) differed in eighteen, and the probes that followed
+(`Fuzz Questions`, `2` and `3`, in 1.00, 1.01, 1.03, 1.04 and 1.5) settled what lay behind them: the negative zero of a
+`-0` constant, `VALUE` of a number, an overflow inside a function, a lookup over a single value, `REPLACE`'s errors,
+and dates and times with a sign or a separator around them. All now agree but the harness's `CELL`.
 
 ## Arguments
 
@@ -54,7 +58,9 @@ array.
   `IRR`'s and `MIRR`'s values, `LINEST`'s y and x, `ROWS`) refuses the call: an error is the result and anything
   else #VALUE! (`LOOKUP(2,3,F1:F3)`), unless an earlier argument was given an error, which comes first:
   `LOOKUP(#N/A,E1:E3,"x")` is #N/A (`Calc Fuzz S9`). `MATCH`, `HLOOKUP` and `VLOOKUP` take a plain value as their array to search
-  but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A.
+  but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A once
+  `HLOOKUP`'s and `VLOOKUP`'s index, given as a plain value, has been read: `VLOOKUP(3,3,#DIV/0!)` is #DIV/0! and
+  `VLOOKUP(3,3,"a")` #VALUE!, where `VLOOKUP(3,3,0)` is #N/A and `VLOOKUP(3,"x",#DIV/0!)` #VALUE! (`Fuzz Questions`).
 * A number a function takes as a count or place is cut toward zero to a word, a 16-bit signed integer, in one of two
   ways. The word routine (`13.0f` in 1.00) takes the floor and holds it within −32768 to 32767, as commands do
   (Command macros, below); the interpreter's own conversion drops the sign, holds the magnitude at 65535 and reads it
@@ -80,10 +86,21 @@ array.
   underflow (`2^-1074`, `1E-308/1E10`) is 0, with no denormals. `1/0` and `0/0` are #DIV/0!. The error is the result
   of the operator or function that overflowed, so the formula goes on from it: `ISERROR(2^1023*2)` and
   `ISERROR(TEXT(NPER(-0.05,1,100,0,1),"0.00"))` are TRUE, `TYPE(2^1023*2)` is 16, and `#N/A&NPER(0.01,0,0)` is #N/A,
-  the first operand's error (`Calc Types`, Excel 1.00 to 1.5).
+  the first operand's error (`Calc Types`, Excel 1.00 to 1.5); so are `ISERROR(STDEV(-1E+300,2,0.5))`, where the sum
+  of squares overflows, and `#VALUE!&STDEV(-1E+300,2,0.5)` #VALUE! (`Fuzz Questions 2`). `LOGEST` alone leaves the
+  flag set past its own result (Excel bugs).
 * A product with a zero operand, or a quotient with a zero dividend, is +0 whatever the signs (CODE 1 `0x20fe`,
-  `0x2222` in 1.00), and a sum with a zero operand is the other one, the first when both are zero, so `-0+0` is −0:
-  `IPMT(0,1,3,1000)` is 0, not −0 (`Functions 1.5 Math`).
+  `0x2222` in 1.00), and a sum with a zero operand is the other one, the second when both are zero, so `0+-0` is −0
+  and `-0+0` +0; a difference negates its second operand first as the interpreter does (below), which makes either
+  zero +0, so `-0-0` and `(-0)-(-0)` are +0 (`Fuzz Questions 2`, `3`). `IPMT(0,1,3,1000)` is 0, not −0 (`Functions
+  1.5 Math`).
+* Excel folds a minus sign into a number constant, so `-0` is negative zero (Excel bugs), which no operation makes
+  (`0*-1` and `-A1` of 0 are +0). It is text `-0` (`-0&"x"` is `-0x`, `LEN(-0)` 2), sorts just below +0 (`(-0)<0` is
+  TRUE, `0=(-0)` FALSE, `MAX(-0,0)` +0 and `MIN(0,-0)` −0), and passes through `IF`, `CHOOSE` and `SUM`, which starts
+  from its first number and keeps that one's zero (`SUM(-0)` and `SUM(-0,-0)` −0, `SUM(0,-0)` +0). `SIGN(-0)` and
+  `INT(-0)` are −1 (Excel bugs); `ROUND`, `ABS`, `MOD` and `^1` give +0, and `VALUE(-0)` reads its text `-0` as +0. A
+  lookup looks for +0 instead, finding +0 but not −0: `MATCH(-0,{0,1},0)` is 1 and `MATCH(0,{-0,0},0)` 2 (how it
+  drops the sign is inferred). The same in 1.00 to 1.5 (`Fuzz Questions 2` and `3`).
 * Excel never makes an infinity or a NaN, but it calculates with one a file holds (spec §12.1) by reading the
   exponent field `0x7FF` as a number, so +∞ is 2¹⁰²⁴ and a NaN (1 + its fraction)·2¹⁰²⁴. Each operation checks the
   range only as it packs its result (CODE 1 `0x2096` in 1.00): a result with that exponent or more is #NUM!, so
@@ -206,8 +223,9 @@ array.
   `1-1-84`); a day, a month and a year either way round d-mmm-yy (`31-Jan-84`, `Jan-31-84`, `Jan 31, 1984`,
   `Jan 31,84`); a day and a month d-mmm in the clock's year (`1-Jan`, `31 Jan`); a month and a year mmm-yy (`Jan-84`,
   `Jan, 1984`, `Dec 99`, and `Jan 31`, January 1931); two numbers are no date (`1/31`). A time is h:mm or h:mm:ss in
-  whole seconds (`12:00:30.5` is text), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or without a date and a
-  space before it. VALUE, arithmetic and a database's criteria read every form as FORMULA does (`Value Typed`,
+  whole seconds (`12:00:30.5` is text; `1:30:` is 1:30), or an hour alone with AM or PM (`12 AM`, `3 PM`), with or
+  without a date and a space before it. Excel 1.00 also takes a hyphen after a full date (`1-3-84-`) and spaces before
+  a date or time (`" 1:30"`). VALUE, arithmetic and a database's criteria read every form as FORMULA does (`Value Typed`,
   `Arithmetic Typed`, `Criteria Typed`), in every release. Hours run
   to 23 (`24:00` is refused), and
   dates from 1 January 1904 to 6 February 2040, where the Macintosh's date routines end (`Joins and Times`, Excel
@@ -218,10 +236,17 @@ array.
   text, as is `Jan, 1984`. Excel 1.03 (1.04 the same) reads two numbers as m/d in the clock's year (`1/31`), and a
   month and a number as that day in the clock's year when it is one (`Jan 31`, `Jan 1`), otherwise as mmm-yy (`Dec
   99`, `Jan 1984`). Excel 1.5 reads dates as 1.03 does, and its DATEVALUE as its VALUE (`Value Typed 1.5`, `Datevalue
-  Typed 1.5`).
+  Typed 1.5`). From 1.01 a date or time must start the text, so a space before it is no number (`" 1:30"`, though
+  `" 5"` still is), a hyphen after a full date is refused (`1-3-84-`), and a time may be followed by a hyphen or a
+  slash and digits or nothing (`1:30-`, `1:30 -`, `1:30/` and `1:30-5` are 1:30, `1:30--` is text; that only digits
+  may follow is inferred). Excel 1.03 (1.04 and 1.5 the same) takes a minus sign straight before a date or time as a
+  negative one: `-1-3` is −(3 January), `-1:30 PM` −0.5625, `-1-3 1:30` a negative date and time, where `- 1-3`,
+  `--1-3` and `+1-3` are text (`Fuzz Questions 2` and `3`).
 * `VALUE` and arithmetic accept number text in any form Excel can enter: `"1,234"`, `"$5"`, `"12%"`, `"1E3"`,
   `" 12 "`, `"(5)"`, dates and times (`VALUE("1/2/84")` is 29221). Like a typed constant (spec §15.4), the text is read to 14
   significant digits, the rest dropped: `VALUE("123456789012345678")` is 123456789012340000 (`Typed Numbers`). Other text is #VALUE!, as is text in `AVERAGE` or `MAX`.
+  `VALUE` of a number takes it as text, General's 14 digits, and reads that back, so `VALUE(1/3)` is 0.33333333333333
+  and `VALUE(2/3)*3` 2.0000000000000098 (`Fuzz Questions`).
 * Joining a number to text formats it as General (`"a"&1/3` is `a0.33333333333333`); TRUE joins as `TRUE`. A logical
   value becomes text under the names of the functions TRUE and FALSE (spec §15.3), so the French 1.01's join as `VRAI`
   and `FAUX`, here and wherever a function takes it as text (`Calc Random 1.01 S7`).
@@ -1355,7 +1380,8 @@ on opening, and `IS Functions`):
   among them, is #VALUE!. `FIND` matches case and accents exactly (unlike `SEARCH`), from a start (1 left out)
   between 1 and the length + 1, where empty text is found; anything else, or text not found, is #VALUE!.
   `REPLACE(old, start, n, new)` replaces n characters from start, appending past the end; a start below 1 or past
-  255, or an n that is negative or past 255, is #VALUE!. `SUBSTITUTE` replaces each occurrence left to right without
+  255, or an n that is negative or past 255, is #VALUE!, but an error in any argument comes first, the first from the
+  left (`REPLACE("abcdef",FALSE,1,#NUM!)` is #NUM!, `Fuzz Questions`). `SUBSTITUTE` replaces each occurrence left to right without
   overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th (truncated, below 1 or from 32767
   #VALUE!, whatever the texts: `Substitute Instance`), matching case; empty old text changes nothing. The function table types `FIND`'s start,
   `REPLACE`'s start and n and `SUBSTITUTE`'s instance as text, so each is taken as text and then read as a number,
@@ -1366,7 +1392,8 @@ on opening, and `IS Functions`):
   each run of them one, leaving tabs; `CLEAN` removes the codes below 32 and keeps DEL.
 * `T` gives text as it is and anything else empty text, `N` a number as it is, TRUE 1 and anything else 0; both pass
   an error, and take a reference's first cell. `DATEVALUE` gives a typed date's day and `TIMEVALUE` its fraction of a
-  day (Text and conversion, above).
+  day, cut toward zero, so of a negative time `DATEVALUE("-1:30")` is −0 and `TIMEVALUE("-1:30")` −0.0625 (Text and
+  conversion, above; `Fuzz Questions 2`).
 * `LOG(x)` is `LOG10`; `LOG(x, base)` is LN x / LN base, so `LOG(1000,10)` is one unit low; a base of 0 or 1 is
   #DIV/0! whatever x is (`LOG(-1,1)`), and otherwise x or base not above 0 #NUM! (`Search Log`). `TRUNC` keeps the sign of zero (`TRUNC(-0.5)` is −0). `FACT(n)`
   multiplies n × (n − 1) × … × 2 in that order (`FACT(25)` one unit below the product taken upwards), #NUM! for a

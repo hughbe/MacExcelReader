@@ -656,6 +656,13 @@ internal sealed partial class FormulaEvaluator
 
         if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
         {
+            // An overflow is the result of the function it happened in, which the formula goes on from:
+            // ISERROR(STDEV(-1E+300,2,0.5)) is TRUE and #VALUE!&STDEV(-1E+300,2,0.5) #VALUE! (`Fuzz Questions 2`).
+            if (_arithmetic.TakeError() is { } overflow && !result.IsError)
+            {
+                result = Operand.Of(overflow);
+            }
+
             _count = start;
             Push(result);
         }
@@ -846,7 +853,8 @@ internal sealed partial class FormulaEvaluator
                 text = value.Text;
                 return true;
             case ExcelValueKind.Number:
-                text = ExcelValueFormatter.FormatGeneral(value.Number);
+                // The negative zero of a -0 constant keeps its sign: -0&"x" is "-0x" (`Fuzz Questions 2`).
+                text = value.Number == 0 && double.IsNegative(value.Number) ? "-0" : ExcelValueFormatter.FormatGeneral(value.Number);
                 return true;
             case ExcelValueKind.Boolean:
                 text = BooleanText.Of(value.Boolean, version);

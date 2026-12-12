@@ -38,7 +38,7 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Ln when arguments is [_] => Math1(e, arguments[0], ExcelMath.Ln),
             FunctionNumber.Log10 when arguments is [_] => Math1(e, arguments[0], ExcelMath.Log10),
             FunctionNumber.Abs when arguments is [_] => Number1(e, arguments[0], Math.Abs),
-            FunctionNumber.Int when arguments is [_] => Number1(e, arguments[0], Math.Floor),
+            FunctionNumber.Int when arguments is [_] => Number1(e, arguments[0], Floor),
             FunctionNumber.Sign when arguments is [_] => Number1(e, arguments[0], Sign),
             FunctionNumber.Round => Round(e, arguments),
             FunctionNumber.Lookup => Lookup(e, arguments),
@@ -271,12 +271,14 @@ internal static partial class WorksheetFunctions
         return TryNumbers(e, arguments, numbers, out var error) ? function(e, numbers) : Operand.Of(error);
     }
 
+    // SUM starts from its first number and adds each after it in front of the total, so of zeros it keeps the first's:
+    // SUM(-0) is -0 and SUM(0,-0) +0 (`Fuzz Questions 3`).
     private static Operand Sum(FormulaEvaluator e, List<double> numbers)
     {
-        double total = 0;
-        foreach (double number in numbers)
+        double total = numbers.Count == 0 ? 0 : numbers[0];
+        for (int i = 1; i < numbers.Count; i++)
         {
-            total = e.Arithmetic.Add(total, number);
+            total = e.Arithmetic.Add(numbers[i], total);
         }
 
         return Operand.Of(total);
@@ -519,8 +521,14 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        return Operand.Of(RoundPlaces(x, places));
+        // ROUND never gives a negative zero: ROUND(-0.4,0) is +0 (`Fuzz Questions`).
+        double rounded = RoundPlaces(x, places);
+        return Operand.Of(rounded == 0 ? 0 : rounded);
     }
+
+    // INT: the whole number at or below, where the negative zero of a -0 constant counts as below 0, so INT(-0) is -1
+    // (`Fuzz Questions 2`).
+    private static double Floor(double x) => x == 0 && double.IsNegative(x) ? -1 : Math.Floor(x);
 
     // ROUND's count of places as 2f.04 takes it: cut toward zero to a word, where 32768 or more overflows and stands for
     // 100 places, and -32768 or less leaves nothing; the digits kept, the places plus the number's decimal exponent, are a
@@ -659,7 +667,8 @@ internal static partial class WorksheetFunctions
 
         double yh = BitConverter.UInt64BitsToDouble(BitConverter.DoubleToUInt64Bits(y) & ~0x7FFFFFFUL);
         double yl = y - yh;
-        return Result(e, x - f * yh - f * yl);
+        ref var arithmetic = ref e.Arithmetic;
+        return Result(e, arithmetic.Subtract(arithmetic.Subtract(x, f * yh), f * yl));
     }
 
     // ---- Dates --------------------------------------------------------------------------------------------------

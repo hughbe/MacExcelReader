@@ -7035,6 +7035,42 @@ public class ExperimentTests
     [InlineData("1.5", "Cell Active Window", "=CELL(\"contents\")+0*X9", "5")]
     [InlineData("1.5", "Cell Active Window", "=CELL(\"type\")&LEFT(X9,0)", "v")]
     [InlineData("1.5", "Cell Active Window", "=CELL(\"width\")+0*X9", "10")]
+    // The second fuzz round's questions: a lookup over a single value reads its index first, VALUE of a number reads
+    // its text, -0 keeps its sign as text and in comparisons, an overflow is its function's result, REPLACE's errors
+    // come first, and dates and times take a sign or a separator from 1.01 and 1.03.
+    [InlineData("1.00", "Fuzz Questions", "=VLOOKUP(3,3,#DIV/0!)", "#DIV/0!")]
+    [InlineData("1.5", "Fuzz Questions", "=VLOOKUP(3,3,\"a\")", "#VALUE!")]
+    [InlineData("1.00", "Fuzz Questions", "=VLOOKUP(3,3,0)", "#N/A")]
+    [InlineData("1.00", "Fuzz Questions", "=VALUE(1/3)", "0.33333333333333")]
+    [InlineData("1.5", "Fuzz Questions", "=VALUE(2/3)*3", "2.0000000000000098")]
+    [InlineData("1.00", "Fuzz Questions", "=ROUND(-0.4,0)", "0")]
+    [InlineData("1.00", "Fuzz Questions", "=INT(0)&\"x\"", "-1x")]
+    [InlineData("1.5", "Fuzz Questions", "=(0)&\"x\"", "-0x")]
+    [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,1,#NUM!)", "#NUM!")]
+    [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,#DIV/0!,#NUM!)", "#DIV/0!")]
+    [InlineData("1.5", "Fuzz Questions", "=HOUR(\"-1-3\")", "0")]
+    [InlineData("1.00", "Fuzz Questions 2", "=SUM(0)&\"x\"", "-0x")]
+    [InlineData("1.00", "Fuzz Questions 2", "=LEN(0)", "2")]
+    [InlineData("1.00", "Fuzz Questions 2", "=ISERROR(STDEV(-1E+300,2,0.5))", "TRUE")]
+    [InlineData("1.5", "Fuzz Questions 2", "=#VALUE!&STDEVP(-1E+300,2,0.5)", "#VALUE!")]
+    [InlineData("1.00", "Fuzz Questions 2", "=VALUE(\"-1-3\")", "#VALUE!")]
+    [InlineData("1.5", "Fuzz Questions 2", "=VALUE(\"-1:30 PM\")", "-0.5625")]
+    [InlineData("1.5", "Fuzz Questions 2", "=TIMEVALUE(\"-1:30\")", "-0.0625")]
+    [InlineData("1.5", "Fuzz Questions 2", "=DATEVALUE(\"-1:30\")", "-0")]
+    [InlineData("1.00", "Fuzz Questions 3", "=(0)<0", "TRUE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=0=(0)", "FALSE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{0,1},0)", "1")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{-0,0},0)", "2")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MOD(0,3)&\"x\"", "0x")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1:30:\")", "0.0625")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1-3-84-\")", "29222")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\" 1:30\")", "0.0625")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\" 1:30\")", "#VALUE!")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\"1:30-5\")", "0.0625")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\"-1:30\")", "#VALUE!")]
+    [InlineData("1.03", "Fuzz Questions 3", "=VALUE(\"-1:30\")", "-0.0625")]
+    [InlineData("1.04", "Fuzz Questions 3", "=VALUE(\"1:30--\")", "#VALUE!")]
+    [InlineData("1.5", "Fuzz Questions 3", "=VALUE(\"-1:30-\")", "-0.0625")]
     public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
         => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
 
@@ -7065,6 +7101,7 @@ public class ExperimentTests
     {
         var version = release switch
         {
+            "1.01" => ExcelVersion.Excel101,
             "1.03" => ExcelVersion.Excel103,
             "1.04" => ExcelVersion.Excel104,
             "1.5" => ExcelVersion.Excel150,

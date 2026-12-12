@@ -70,10 +70,16 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        // A number is made text first, as its argument's type takes it, and read back, so VALUE(1/3) is 0.33333333333333
+        // (`Fuzz Questions`).
         var value = e.ToValue(textArgument);
+        if (value.Kind == ExcelValueKind.Number && e.TryText(value, out string text, out _))
+        {
+            value = text;
+        }
+
         return value.Kind switch
         {
-            ExcelValueKind.Number => Operand.Of(value),
             ExcelValueKind.Error => Operand.Of(value),
             ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, e.Version, e.LocalNow.Year, out double number, out _) => Operand.Of(number),
             _ => Operand.Of(ExcelError.Value),
