@@ -647,8 +647,22 @@ internal sealed partial class FormulaEvaluator
             }
         }
 
+        if (TryRefuseArguments(number, start, argumentCount, out var refused))
+        {
+            _count = start;
+            Push(refused);
+            return;
+        }
+
         if (WorksheetFunctions.TryCall(this, number, new ReadOnlySpan<Operand>(_stack, start, argumentCount), out var result))
         {
+            // An overflow is the result of the function it happened in, which the formula goes on from:
+            // ISERROR(STDEV(-1E+300,2,0.5)) is TRUE and #VALUE!&STDEV(-1E+300,2,0.5) #VALUE! (`Fuzz Questions 2`).
+            if (_arithmetic.TakeError() is { } overflow && !result.IsError)
+            {
+                result = Operand.Of(overflow);
+            }
+
             _count = start;
             Push(result);
         }
@@ -656,6 +670,78 @@ internal sealed partial class FormulaEvaluator
         {
             Unsupported();
         }
+    }
+
+    // A worksheet function's arguments as the function table's types (spec §15.3) take them, before it runs
+    // (docs/Calculation.md, "Arguments"). An empty place (=COUNT(,1)) is the first kind its type takes: the number 0,
+    // else empty text, else FALSE; a type that marks an empty place as left out keeps it so (DCOUNT's field). A single
+    // value where the type takes only a reference or an array (LOOKUP's vectors, IRR's values) refuses the call: an
+    // error is the result, anything else #VALUE!, the first such argument deciding. Macro functions and commands keep
+    // their arguments as given.
+    private bool TryRefuseArguments(FunctionNumber number, int start, int argumentCount, out Operand result)
+    {
+        result = default;
+        ExcelFunction? function = null;
+        Operand? firstError = null;
+        for (int i = 0; i < argumentCount; i++)
+        {
+            ref var argument = ref _stack[start + i];
+            if (argument.Kind is not (OperandKind.Missing or OperandKind.Value or OperandKind.Array))
+            {
+                continue;
+            }
+
+            function ??= ExcelFunctions.Get((int)number, Version);
+            if (function is null || function.IsMacroOnly)
+            {
+                return false;
+            }
+
+            var type = function.GetArgumentType(i);
+            if (argument.Kind == OperandKind.Array)
+            {
+                // An array a function gave back, where the argument takes values and references but no array, refuses
+                // the call: N(IF({1,2,3},5)), ISNUMBER(CHOOSE({1,2},5,6)) and DSUM(J1:L5,IF({1,2},"Price"),J1:J2) are
+                // #VALUE!. An array constant there has already become its first element, so N({1,2,3}) is 1
+                // (`If Array Condition`, `Array To Reference Argument`, Excel 1.00 and 1.5).
+                if ((type & ExcelValueTypes.Reference) != 0 && (type & ExcelValueTypes.Array) == 0
+                    && (type & (ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical)) != 0)
+                {
+                    result = firstError ?? Operand.Of(ExcelError.Value);
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (argument.Kind == OperandKind.Missing)
+            {
+                if ((type & ExcelValueTypes.EmptyMeansOmitted) == 0)
+                {
+                    argument = (type & ExcelValueTypes.Number) != 0 ? Operand.Of(0.0)
+                        : (type & ExcelValueTypes.Text) != 0 ? Operand.Of(string.Empty)
+                        : (type & ExcelValueTypes.Logical) != 0 ? Operand.Of(false)
+                        : Operand.Of(ExcelError.Value);
+                }
+
+                continue;
+            }
+
+            if ((type & (ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical)) == 0
+                && (type & (ExcelValueTypes.Reference | ExcelValueTypes.Array)) != 0)
+            {
+                // An error given to an earlier argument comes first: LOOKUP(#N/A,E1:E3,"x") is #N/A (`Calc Fuzz S9`).
+                result = firstError ?? (argument.Value.Kind == ExcelValueKind.Error ? argument : Operand.Of(ExcelError.Value));
+                return true;
+            }
+
+            if (argument.Value.Kind == ExcelValueKind.Error)
+            {
+                firstError ??= argument;
+            }
+        }
+
+        return false;
     }
 
     // A macro control or command, run as the macro's next step.
@@ -783,7 +869,8 @@ internal sealed partial class FormulaEvaluator
                 text = value.Text;
                 return true;
             case ExcelValueKind.Number:
-                text = ExcelValueFormatter.FormatGeneral(value.Number);
+                // The negative zero of a -0 constant keeps its sign: -0&"x" is "-0x" (`Fuzz Questions 2`).
+                text = value.Number == 0 && double.IsNegative(value.Number) ? "-0" : ExcelValueFormatter.FormatGeneral(value.Number);
                 return true;
             case ExcelValueKind.Boolean:
                 text = BooleanText.Of(value.Boolean, version);

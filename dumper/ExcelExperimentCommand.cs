@@ -151,7 +151,7 @@ sealed class ExperimentCommand : Command<ExperimentSettings>
         int failures = 0;
         var report = new StringBuilder("disk\tfile\trow\tcommand\tresult\n");
         var errors = new List<string>();
-        var retried = new HashSet<string>();
+        var retried = new HashSet<(string File, int OnDisk)>();
         for (int d = 0; d < packed.Count; d++)
         {
             var (volume, disk) = packed[d];
@@ -189,7 +189,9 @@ sealed class ExperimentCommand : Command<ExperimentSettings>
             AnsiConsole.MarkupLine(check == 0 ? "ran; Excel's saves match." : $"ran; check found differences ({Markup.Escape(logPath)}).");
             failures += check == 0 ? 0 : 1;
 
-            // A save that is missing or did not reach the disk: run those files again, once, on a disk of their own.
+            // A save that is missing or did not reach the disk: run those files again. Excel's saves can be larger than
+            // the files packed (a 19K sheet of 100 formulas saves as 22K), so a disk of them can run out of room part
+            // way; the files go back in halves until each has a disk of its own, which is tried once.
             var (unsaved, refusedHere) = Unsaved(disk, settings.Files);
             foreach (string file in refusedHere)
             {
@@ -197,13 +199,21 @@ sealed class ExperimentCommand : Command<ExperimentSettings>
                 refusedFiles.Add(file);
             }
 
-            if (unsaved.Count > 0 && unsaved.All(retried.Add))
+            int onThisDisk = batches[d].Length;
+            if (unsaved.Count > 0 && unsaved.All(file => retried.Add((file, onThisDisk))))
             {
                 AnsiConsole.MarkupLine($"  [yellow]Excel's save of {Markup.Escape(string.Join(", ", unsaved.Select(Path.GetFileName)))} did not reach the disk; running again.[/]");
-                string again = settings.Volume + (packed.Count + 1);
-                Pack(settings, again, Path.Combine(disks, again + ".dsk"), [.. unsaved]);
-                packed.Add((again, Path.Combine(disks, again + ".dsk")));
-                batches.Add([.. unsaved]);
+                string[] notSaved = [.. unsaved];
+                string[][] parts = notSaved.Length > 1 && notSaved.Length >= onThisDisk / 2
+                    ? [notSaved[..(notSaved.Length / 2)], notSaved[(notSaved.Length / 2)..]]
+                    : [notSaved];
+                foreach (var part in parts)
+                {
+                    string again = settings.Volume + (packed.Count + 1);
+                    Pack(settings, again, Path.Combine(disks, again + ".dsk"), part);
+                    packed.Add((again, Path.Combine(disks, again + ".dsk")));
+                    batches.Add(part);
+                }
             }
 
             foreach (string saved in Directory.GetFiles(files, "*" + ExcelTest.SavedSuffix))

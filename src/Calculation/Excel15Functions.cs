@@ -9,6 +9,14 @@ internal static partial class WorksheetFunctions
 {
     // ---- Text ---------------------------------------------------------------------------------------------------
 
+    // An argument Excel 1.5's function table types as text that the function reads as a number, as REPLACE's start
+    // and SEARCH's do: the text, then its number, so TRUE and an empty cell are #VALUE! (`Calc Sweep`).
+    private static bool TryNumberAsText(FormulaEvaluator e, in Operand operand, out double number, out Operand error)
+    {
+        number = 0;
+        return TryText(e, operand, out string text, out error) && TryNumber(e, Operand.Of(text), out number, out error);
+    }
+
     /// <summary>LEFT(text, n) and RIGHT(text, n): n characters (1 if left out, truncated), all of them past the end.</summary>
     private static Operand LeftOrRight(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool left)
     {
@@ -24,13 +32,13 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        count = Math.Truncate(count);
         if (count < 0)
         {
+            // Any negative count, -0.5 among them, is #VALUE! (`Calc Sweep`).
             return Operand.Of(ExcelError.Value);
         }
 
-        int n = (int)Math.Min(count, text.Length);
+        int n = (int)Math.Min(Math.Truncate(count), text.Length);
         return Operand.Of(left ? text[..n] : text[^n..]);
     }
 
@@ -47,7 +55,7 @@ internal static partial class WorksheetFunctions
         }
 
         double start = 1;
-        if (startArgument.IsGiven() && !TryNumber(e, startArgument, out start, out error))
+        if (startArgument.IsGiven() && !TryNumberAsText(e, startArgument, out start, out error))
         {
             return error;
         }
@@ -68,16 +76,27 @@ internal static partial class WorksheetFunctions
     /// </summary>
     private static Operand Replace(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
+        // An error in any argument is the result, the first from the left, before a start or count that is not a number:
+        // REPLACE("abcdef",FALSE,1,#NUM!) is #NUM! (`Fuzz Questions`).
+        foreach (var argument in arguments)
+        {
+            if (e.ToValue(argument) is { Kind: ExcelValueKind.Error } failed)
+            {
+                return Operand.Of(failed);
+            }
+        }
+
         var (oldText, startArgument, countArgument, newText) = arguments;
-        if (!TryText(e, oldText, out string old, out var error) || !TryNumber(e, startArgument, out double start, out error)
-            || !TryNumber(e, countArgument, out double count, out error) || !TryText(e, newText, out string replacement, out error))
+        if (!TryText(e, oldText, out string old, out var error) || !TryNumberAsText(e, startArgument, out double start, out error)
+            || !TryNumberAsText(e, countArgument, out double count, out error) || !TryText(e, newText, out string replacement, out error))
         {
             return error;
         }
 
+        // Positions and counts are characters of a text, so past 255 they are #VALUE!, as is any negative count, -0.5
+        // among them (`Calc Sweep`).
         start = Math.Truncate(start);
-        count = Math.Truncate(count);
-        if (start < 1 || count < 0)
+        if (start < 1 || start > MaxText || count < 0 || count >= MaxText + 1)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -104,13 +123,14 @@ internal static partial class WorksheetFunctions
         double instance = 0;
         if (instanceArgument.IsGiven())
         {
-            if (!TryNumber(e, instanceArgument, out instance, out error))
+            if (!TryNumberAsText(e, instanceArgument, out instance, out error))
             {
                 return error;
             }
 
+            // 32766 passes and 32767 is #VALUE!, whatever the texts (`Substitute Instance`).
             instance = Math.Truncate(instance);
-            if (instance < 1)
+            if (instance < 1 || instance >= short.MaxValue)
             {
                 return Operand.Of(ExcelError.Value);
             }
@@ -296,8 +316,10 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        double day = Math.Floor(serial);
-        return Operand.Of(date ? day : serial - day);
+        // The whole days and what is left, cut toward zero: DATEVALUE("-1:30") is -0 and TIMEVALUE("-1:30") -0.0625
+        // (`Fuzz Questions 2`).
+        double day = Math.Truncate(serial);
+        return Operand.Of(date ? day : e.Arithmetic.Subtract(serial, day));
     }
 
     // ---- Numbers ------------------------------------------------------------------------------------------------
@@ -352,7 +374,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        number = Math.Truncate(number);
+        // Any negative number, -0.5 among them, is #NUM! (`Calc Sweep`).
         if (number < 0)
         {
             return Operand.Of(ExcelError.Number);
@@ -360,7 +382,7 @@ internal static partial class WorksheetFunctions
 
         ref var arithmetic = ref e.Arithmetic;
         double product = 1;
-        for (double i = number; i >= 2 && !arithmetic.Failed; i--)
+        for (double i = Math.Truncate(number); i >= 2 && !arithmetic.Failed; i--)
         {
             product = arithmetic.Multiply(product, i);
         }
@@ -480,7 +502,7 @@ internal static partial class WorksheetFunctions
 
         // PPMT in the first period with payments at the start: Excel 1.5 takes the payment from where IPMT leaves it,
         // which this IPMT has not filled, so it gives an earlier formula's payment (Excel bugs); this is the payment.
-        return Settle(e, interest ? paid : arithmetic.Add(-paid, payment));
+        return Settle(e, interest ? paid : arithmetic.Subtract(payment, paid));
     }
 
     // The numbers a fixed list of arguments gives, left-out trailing ones 0.
@@ -518,8 +540,9 @@ internal static partial class WorksheetFunctions
                 return false;
             }
 
-            case OperandKind.Reference when operand.AreaCount == 1:
+            case OperandKind.Reference when operand.AreaCount == 1 && operand.GetArea(0) is { Rows: > 1 } or { Columns: > 1 }:
             {
+                // A single cell is no matrix: MDETERM(D1) is #VALUE! where MDETERM({5}) is 5 (`Calc Sweep`).
                 var area = operand.GetArea(0);
                 matrix = new double[area.Rows, area.Columns];
                 for (int r = 0; r < area.Rows; r++)

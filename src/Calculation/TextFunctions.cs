@@ -6,6 +6,9 @@ internal static partial class WorksheetFunctions
     private static Operand Text1(FormulaEvaluator e, in Operand textArgument, Func<string, Operand> function)
         => TryText(e, textArgument, out string text, out var error) ? function(text) : error;
 
+    // The longest text Excel holds.
+    private const int MaxText = 255;
+
     // REPT: at most 255 characters (docs/Calculation.md).
     private static Operand Rept(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
@@ -15,8 +18,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        int n = (int)Math.Truncate(times);
-        if (n < 0)
+        if (!TryTextCount(times, out int n))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -26,7 +28,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(string.Empty);
         }
 
-        int length = Math.Min(255, text.Length * Math.Min(n, 256));
+        int length = Math.Min(MaxText, text.Length * Math.Min(n, MaxText + 1));
         return Operand.Of(string.Create(length, text, (span, t) =>
         {
             for (int i = 0; i < span.Length; i++)
@@ -34,6 +36,14 @@ internal static partial class WorksheetFunctions
                 span[i] = t[i % t.Length];
             }
         }));
+    }
+
+    // A count or position of characters, as MID and REPT take one: a whole number in 16 bits, cut toward zero, where any
+    // negative number, -0.5 among them, and 32768 or more are #VALUE! (`Calc Sweep`).
+    private static bool TryTextCount(double x, out int count)
+    {
+        count = x is >= 0 and < 32768 ? (int)x : -1;
+        return count >= 0;
     }
 
     // MID from position 0 or with a negative length is #VALUE!; past the end it is empty (docs/Calculation.md).
@@ -45,8 +55,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        int s = (int)Math.Truncate(start), n = (int)Math.Truncate(count);
-        if (s < 1 || n < 0)
+        if (!TryTextCount(start, out int s) || !TryTextCount(count, out int n) || s < 1)
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -61,13 +70,18 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        // A number is made text first, as its argument's type takes it, and read back, so VALUE(1/3) is 0.33333333333333
+        // (`Fuzz Questions`).
         var value = e.ToValue(textArgument);
+        if (value.Kind == ExcelValueKind.Number && e.TryText(value, out string text, out _))
+        {
+            value = text;
+        }
+
         return value.Kind switch
         {
-            ExcelValueKind.Number => Operand.Of(value),
             ExcelValueKind.Error => Operand.Of(value),
             ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, e.Version, e.LocalNow.Year, out double number, out _) => Operand.Of(number),
-            ExcelValueKind.Empty => Operand.Of(0.0),
             _ => Operand.Of(ExcelError.Value),
         };
     }
@@ -81,8 +95,9 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
+        // The start's type is text (spec §15.3), so it is read as text and then as a number: TRUE is #VALUE! (`Calc Sweep`).
         double start = 1;
-        if (startArgument.IsGiven() && !TryNumber(e, startArgument, out start, out error))
+        if (startArgument.IsGiven() && !TryNumberAsText(e, startArgument, out start, out error))
         {
             return error;
         }
@@ -118,14 +133,20 @@ internal static partial class WorksheetFunctions
     /// </summary>
     private static Operand TextFunction(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
-        // The format must be text: Excel 1.00 takes no number for it (TEXT(1,5) is #VALUE!; 1.01 and later "5") and no
-        // release a logical value. Up to Excel 1.04 TEXT formats only numbers, TRUE as 1 and text that reads as one;
+        // The format is text, a number as its text (TEXT(1234.5,0) is 1235, and TEXT(1,5) #VALUE! in 1.00 only because its
+        // format compiler refuses the 5, `Calc Sweep`); no release takes a logical value. Up to Excel 1.04 TEXT formats only numbers, TRUE as 1 and text that reads as one;
         // Excel 1.5 formats text that reads as a number and gives other text and logical values back as text,
         // TEXT("abc","0") "abc" and TEXT(TRUE,"0") "TRUE" (`Calc Types`).
         var (valueArgument, formatArgument) = arguments;
         var value = e.ToValue(valueArgument);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            // The value is read first, so its error comes before anything wrong with the format (`Calc Fuzz S9`).
+            return Operand.Of(value.Error);
+        }
+
         bool excel15 = e.Version >= ExcelVersion.Excel150;
-        if (e.ToValue(formatArgument).Kind is var formatKind && (formatKind == ExcelValueKind.Boolean || formatKind == ExcelValueKind.Number && e.Version < ExcelVersion.Excel101))
+        if (e.ToValue(formatArgument).Kind is var formatKind && (formatKind == ExcelValueKind.Boolean))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -166,13 +187,15 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        int places = Math.Clamp((int)Math.Truncate(decimals), -127, 127);
+        int places = Math.Clamp((int)Math.Truncate(decimals), -127, MaxText);
         string body = places > 0 ? "#,##0." + new string('0', places) : "#,##0";
         // Excel's function table gives FIXED and DOLLAR the built-in formats 4 and 6 (spec §7) with as many decimals as
         // asked; the French Excel 1.01's format 6 puts the symbol after a space and a minus sign before a negative, so
         // its DOLLAR(-100) is "-100.00 $" (`Calc Random 1.01 S7`).
         string text = !dollar ? body : e.Version == ExcelVersion.Excel101 ? $"{body} $;-{body} $" : $"${body};(${body})";
+        // Past 255 characters the result is #VALUE!, as TEXT's is: FIXED(1E+300,1) and FIXED(1234.567,255) (`Calc Sweep`).
         var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100);
-        return Operand.Of(format.Format(RoundDecimal(number, places)));
+        string result = format.Format(RoundDecimal(number, places));
+        return result.Length > MaxText ? Operand.Of(ExcelError.Value) : Operand.Of(result);
     }
 }

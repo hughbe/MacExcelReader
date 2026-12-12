@@ -259,10 +259,10 @@ public class FormulaParserTests
                 Normalize(expected, false).AsSpan().SequenceEqual(Normalize(actual, false))
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
                     || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
-                    || WithoutNegativeZero(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
-                    // Excel keeps a typed -0 as a number constant, which makes an IF around it jump further.
-                    || (WithoutNegativeZero(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document)) == text)
-                    || (formula.IsArrayFormula && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
+                    || WithIntegerConstants(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
+                    // Excel keeps a typed -0 or a folded --1 as a number constant, which makes an IF around it jump further.
+                    || (WithIntegerConstants(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document)) == text)
+                    || ((formula.IsArrayFormula || HasArrayConstant(expected)) && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }
     }
@@ -309,8 +309,22 @@ public class FormulaParserTests
         => expected.Length == actual.Length && text.Contains('.')
             && new ExcelDefinedName("Name", actual).GetDefinitionText(document) == text;
 
-    // Recalculating an array formula whose IF condition is a range rewrites the skips after its branches to flags 00 in
-    // place (spec §15.2); the compiler writes 08.
+    // Whether the tokens hold an array constant (20, 40 or 60), as a cell formula's IF condition can (Calc Sweep 03).
+    private static bool HasArrayConstant(ReadOnlySpan<byte> expression)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            if (token.Code is 0x20 or 0x40 or 0x60)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Recalculating an array formula whose IF condition is a range, or any formula whose condition is an array constant,
+    // rewrites the skips after its branches to flags 00 in place (spec §15.2); the compiler writes 08.
     private static byte[] WithSkipFlags(byte[] expression)
     {
         var output = expression.ToArray();
@@ -325,17 +339,19 @@ public class FormulaParserTests
         return output;
     }
 
-    // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1); that
-    // text compiles to the integer 0, which is shorter, so the skips of an IF around it differ too (Calc Random S2 05).
-    private static byte[] WithoutNegativeZero(byte[] expression)
+    // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1), and
+    // folds =--1 into the number constant 1 (Calc Sweep 91); the text either shows compiles to the shorter integer, so
+    // the skips of an IF around it differ too (Calc Random S2 05).
+    private static byte[] WithIntegerConstants(byte[] expression)
     {
         var output = new List<byte>(expression.Length);
         foreach (var token in FormulaTokens.Enumerate(expression))
         {
             var bytes = expression.AsSpan(token.Offset, token.Length);
-            if (token.Code == 0x1F && bytes.Slice(1).SequenceEqual(new byte[] { 0x80, 0, 0, 0, 0, 0, 0, 0 }))
+            double value = token.Code == 0x1F ? System.Buffers.Binary.BinaryPrimitives.ReadDoubleBigEndian(bytes.Slice(1)) : -1;
+            if (value is >= 0 and <= ushort.MaxValue && value == Math.Floor(value))
             {
-                output.AddRange(new byte[] { 0x1E, 0, 0 });
+                output.AddRange(new byte[] { 0x1E, (byte)((int)value >> 8), (byte)value });
             }
             else
             {

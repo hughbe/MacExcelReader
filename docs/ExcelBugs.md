@@ -88,11 +88,12 @@ before the formula's start. Either way the formula is corrupt: `PV(A1,A2,NA())`,
 `VLOOKUP(A1,$A$1:$B$3,NA())` (`WKS Precedence 2`). The library writes the right value, and `1F 08` or
 `1F 05 0100 0A` for `NA()`.
 
-## SIGN(-0) is −1 (Excel 1.00)
+## SIGN(-0) and INT(-0) are −1 (Excel 1.00 to 1.5)
 
 Excel folds a minus sign into a number constant, so `=SIGN(-0)` stores negative zero (`1F 80 00 00 00 00 00 00 00`),
 and SIGN of negative zero is −1 rather than 0. Excel then shows the formula as `=SIGN(0)` (`Calc 1` sample;
-docs/Calculation.md).
+docs/Calculation.md). `INT(-0)` is −1 too, and the zero shows its sign wherever it becomes text: `=-0&"x"` is `-0x`,
+and `=(-0)=0` FALSE (`Fuzz Questions 2`, `3`).
 
 ## A negative number in a narrow column can show as 0 (Excel 1.00)
 
@@ -214,7 +215,37 @@ on a sheet of its own and 20 on a sheet of other lookups, `LOOKUP(2,E1:E3,{10;20
 result of one column the first place gives the second element (`LOOKUP(1,{1,2},{5;6;7})` is 6) and later ones read
 past its end. Sheets of a hundred lookups with some of these among them stopped Excel 1.00 and 1.03 with a system
 error (ID = 02) as they recalculated, though each formula alone did not, and sheets of six saved with every cell lost
-(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5).
+(docs/Calculation.md, "Lookups"; the `Lookups` samples of 1.00, 1.03, 1.04 and 1.5). In the calculator sweep
+`LOOKUP(2,E1:E3,{1;2;3})` and `LOOKUP(2,E1:E3,{5})` were 0 (`Calc Sweep 25`).
+
+## MATCH takes its type from memory when it is not a number (Excel 1.00 to 1.5)
+
+`MATCH(value, array, type)` reads its type through the routine that takes a number from a value or a single cell
+(`15.0c` in 1.00). Given a reference or array that does not hold a number, that routine reports #REF! but MATCH
+does not stop: it goes on with whatever type is left in memory. In Excel 1.00's calculator sweep every such type, a
+text cell, a range or an array of text, acted as 1; in Excel 1.5 `MATCH(2,E1:E3,{"a",TRUE,3})` over 1, 2, 3 was
+#N/A, as for a type of −1 (`Calc Sweep`, docs/Calculation.md, "Lookups").
+
+
+In one sheet of the fourth fuzz round Excel 1.00 gave `MATCH(2,E1:E3,0)` #N/A over E1:E3 holding 1, 2 and 3 (`Calc
+Fuzz S12 02`); alone, after every formula before it on its sheet, and after the `DOLLAR` just before it, it gave 2
+(`Match After Dollar`). What it read from the files opened earlier in the run is **(unknown)**.
+## LOGEST leaves the overflow flag for the next formula (Excel 1.00)
+
+`LOGEST` takes ln of each y as it reads it. Where a y at or below 0 comes before one that is not a number,
+`LOGEST(D1:D8)` over 5, −2.5, `abc`, … , ln raises the interpreter's overflow flag and `LOGEST` then stops with
+#VALUE! without clearing it. The flag outlives the formula: the next formula's first operator or function that checks
+it gives #NUM! and clears it, so `=1+1` after it is #NUM! and `HLOOKUP(NOT(FALSE),P1:R2,#DIV/0!)` #NUM! rather than
+#DIV/0!, while a formula with no such check is unharmed (`Leftover Flag`, `Calc Fuzz S9 06`). The library works each
+formula out on its own and gives 2.
+
+## A lookup's column wraps past the sheet (Excel 1.00 to 1.5)
+
+`VLOOKUP`, `HLOOKUP`, `INDEX` and the database functions work out the row or column they read as a 16-bit word, the
+table's first plus the place, and compare it only with the table's last. A place large enough wraps the word
+negative, which passes, and the cell it names is none, so the result is 0 rather than #REF!:
+`VLOOKUP(3,K2:L5,32767)`, `VLOOKUP(3,K2:L5,-1E+300)` (−32768 less 1 wraps to 32767), `INDEX(D1:E3,2,32767)` and
+`DSUM(J1:L5,32767,N1:N2)` are all 0 (`Calc Sweep`, docs/Calculation.md, "Arguments").
 
 ## Display quirks of GET.FORMULA (Excel 1.03, 1.5)
 

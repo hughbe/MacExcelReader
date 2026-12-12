@@ -1415,7 +1415,8 @@ not exist.
 All five occur in the samples. The compiler writes `08` after each IF branch in an array formula too, but Excel
 1.00's recalculation of an array formula whose IF condition is a range or array rewrites those skips to flags `00`
 in place, an attribute that skips nothing, so every branch is worked out; they stay so in the saved file, and the
-IF jump keeps `02` (`Array Formulas`, `Array Formulas 2`). With a single-cell condition they stay `08`. A reader that only wants the formula text can ignore every attribute except
+IF jump keeps `02` (`Array Formulas`, `Array Formulas 2`). A cell formula whose IF condition is an array constant is
+rewritten the same way (`Calc Sweep`: `=IF({1,2,3},1,2)`). With a single-cell condition they stay `08`. A reader that only wants the formula text can ignore every attribute except
 `10`, which stands for `SUM(…)`.
 
 Tokens `30`–`37` are working forms. While references are being adjusted, a routine adds 13 to tokens `23`–`29`

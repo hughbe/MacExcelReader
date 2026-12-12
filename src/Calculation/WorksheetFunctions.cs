@@ -38,7 +38,7 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Ln when arguments is [_] => Math1(e, arguments[0], ExcelMath.Ln),
             FunctionNumber.Log10 when arguments is [_] => Math1(e, arguments[0], ExcelMath.Log10),
             FunctionNumber.Abs when arguments is [_] => Number1(e, arguments[0], Math.Abs),
-            FunctionNumber.Int when arguments is [_] => Number1(e, arguments[0], Math.Floor),
+            FunctionNumber.Int when arguments is [_] => Number1(e, arguments[0], Floor),
             FunctionNumber.Sign when arguments is [_] => Number1(e, arguments[0], Sign),
             FunctionNumber.Round => Round(e, arguments),
             FunctionNumber.Lookup => Lookup(e, arguments),
@@ -271,12 +271,14 @@ internal static partial class WorksheetFunctions
         return TryNumbers(e, arguments, numbers, out var error) ? function(e, numbers) : Operand.Of(error);
     }
 
+    // SUM starts from its first number and adds each after it in front of the total, so of zeros it keeps the first's:
+    // SUM(-0) is -0 and SUM(0,-0) +0 (`Fuzz Questions 3`).
     private static Operand Sum(FormulaEvaluator e, List<double> numbers)
     {
-        double total = 0;
-        foreach (double number in numbers)
+        double total = numbers.Count == 0 ? 0 : numbers[0];
+        for (int i = 1; i < numbers.Count; i++)
         {
-            total = e.Arithmetic.Add(total, number);
+            total = e.Arithmetic.Add(numbers[i], total);
         }
 
         return Operand.Of(total);
@@ -461,6 +463,11 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        if (indexArgument.IsArrayLike)
+        {
+            return ChooseEach(e, arguments);
+        }
+
         if (!TryNumber(e, indexArgument, out double index, out var error))
         {
             return error;
@@ -468,6 +475,38 @@ internal static partial class WorksheetFunctions
 
         int i = (int)Math.Truncate(index);
         return i >= 1 && i < arguments.Length ? arguments[i] : Operand.Of(ExcelError.Value);
+    }
+
+    // CHOOSE with an array of indexes, as IF with an array of conditions: each element picks from the matching element
+    // of its choice, one out of range #VALUE!, so SUM(CHOOSE({2,1},D1,D5)) is D5+D1 and CHOOSE({1},5,6) the array {5}
+    // (`Index Row Choose`, Excel 1.00 and 1.5).
+    private static Operand ChooseEach(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        int rows = 1, columns = 1;
+        foreach (var operand in arguments)
+        {
+            var (r, c) = FormulaEvaluator.Dimensions(operand);
+            rows = Math.Max(rows, r);
+            columns = Math.Max(columns, c);
+        }
+
+        var result = new ExcelValue[rows, columns];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                if (!e.TryNumber(e.Element(arguments[0], r, c), out double index, out var error))
+                {
+                    result[r, c] = ExcelValue.FromError(error);
+                    continue;
+                }
+
+                int i = (int)Math.Truncate(index);
+                result[r, c] = i >= 1 && i < arguments.Length ? e.Element(arguments[i], r, c) : ExcelValue.FromError(ExcelError.Value);
+            }
+        }
+
+        return Operand.Of(result);
     }
 
     // ---- Numbers ------------------------------------------------------------------------------------------------
@@ -519,7 +558,48 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        return Operand.Of(RoundDecimal(x, (int)Math.Truncate(places)));
+        // ROUND never gives a negative zero: ROUND(-0.4,0) is +0 (`Fuzz Questions`).
+        double rounded = RoundPlaces(x, places);
+        return Operand.Of(rounded == 0 ? 0 : rounded);
+    }
+
+    // INT: the whole number at or below, where the negative zero of a -0 constant counts as below 0, so INT(-0) is -1
+    // (`Fuzz Questions 2`).
+    private static double Floor(double x) => x == 0 && double.IsNegative(x) ? -1 : Math.Floor(x);
+
+    // ROUND's count of places as 2f.04 takes it: cut toward zero to a word, where 32768 or more overflows and stands for
+    // 100 places, and -32768 or less leaves nothing; the digits kept, the places plus the number's decimal exponent, are a
+    // word too, and when that wraps negative the result is 0, so ROUND(2.567,32767) is 0 and ROUND(2.567,32768) 2.567
+    // (`Calc Sweep`).
+    private static double RoundPlaces(double x, double places)
+    {
+        if (places >= -short.MinValue)
+        {
+            return RoundDecimal(x, OverflowedPlaces);
+        }
+
+        if (places <= short.MinValue)
+        {
+            return 0;
+        }
+
+        int count = (int)Math.Truncate(places);
+        if (count > 0 && x != 0 && (short)(count + DecimalExponent(x)) < 0)
+        {
+            return 0;
+        }
+
+        return RoundDecimal(x, count);
+    }
+
+    private const int OverflowedPlaces = 100;
+
+    // The number of digits before the decimal point of x's 14-digit decimal form, less than 1 for a number below 1.
+    private static int DecimalExponent(double x)
+    {
+        Span<char> text = stackalloc char[32];
+        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+        return int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) + 1;
     }
 
     internal static double RoundDecimal(double x, int places)
@@ -527,6 +607,11 @@ internal static partial class WorksheetFunctions
         if (x == 0 || double.IsNaN(x))
         {
             return x;
+        }
+
+        if (Math.Abs(x) >= LargestDecimalRounding)
+        {
+            return RoundLarge(x, places);
         }
 
         // The number as its 14 significant digits: most numbers are decimals that short already.
@@ -556,6 +641,42 @@ internal static partial class WorksheetFunctions
         return (double)(decimal.Round(digits / scale, 0, MidpointRounding.AwayFromZero) * scale);
     }
 
+    // Numbers from here up are beyond what a decimal's 96 bits hold once rounded.
+    private const double LargestDecimalRounding = 1E+27;
+
+    // A number too large for a decimal, rounded on its 14 significant digits m·10^e: digits below 10^-places are
+    // dropped half away from zero, and nothing is dropped when the last of the 14 is above that.
+    private static double RoundLarge(double x, int places)
+    {
+        Span<char> text = stackalloc char[32];
+        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+        int exponent = int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) - (SignificantDigits - 1);
+        int dropped = -places - exponent;
+        if (dropped <= 0)
+        {
+            double kept = double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
+            return x < 0 ? -kept : kept;
+        }
+
+        if (dropped > SignificantDigits)
+        {
+            return 0;
+        }
+
+        long mantissa = long.Parse(text[..1], CultureInfo.InvariantCulture) * 10_000_000_000_000 + long.Parse(text[2..(SignificantDigits + 1)], CultureInfo.InvariantCulture);
+        long unit = 1;
+        for (int i = 0; i < dropped; i++)
+        {
+            unit *= 10;
+        }
+
+        long rounded = (mantissa + unit / 2) / unit;
+        double result = double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{-places}"), NumberStyles.Float, CultureInfo.InvariantCulture);
+        return x < 0 ? -result : result;
+    }
+
+    private const int SignificantDigits = 14;
+
     /// <summary>
     /// MOD (<c>2f.05</c>): x − f·y for f = ⌊x/y⌋, with y split into its leading 26 bits yh and the rest yl so that f·yh
     /// is exact, (x − f·yh) − f·yl; so it takes the sign of the divisor, and |f| of 2^27 or more is #NUM!
@@ -583,7 +704,8 @@ internal static partial class WorksheetFunctions
 
         double yh = BitConverter.UInt64BitsToDouble(BitConverter.DoubleToUInt64Bits(y) & ~0x7FFFFFFUL);
         double yl = y - yh;
-        return Result(e, x - f * yh - f * yl);
+        ref var arithmetic = ref e.Arithmetic;
+        return Result(e, arithmetic.Subtract(arithmetic.Subtract(x, f * yh), f * yl));
     }
 
     // ---- Dates --------------------------------------------------------------------------------------------------

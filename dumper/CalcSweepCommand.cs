@@ -1,0 +1,349 @@
+using System.ComponentModel;
+using System.Text;
+using Spectre.Console;
+using Spectre.Console.Cli;
+using MacExcelReader;
+
+sealed class CalcSweepSettings : CommandSettings
+{
+    [CommandArgument(0, "<output>")]
+    [Description("The formula list to write, for the sheet command with --worksheet.")]
+    public required string Output { get; init; }
+
+    [CommandOption("--excel <VERSION>")]
+    [Description("The functions to sweep: those of Excel 1.0 (1.00–1.03, the default) or of 1.5.")]
+    public string Excel { get; init; } = "1.0";
+
+    [CommandOption("--no-operators")]
+    [Description("Leave out the operators, swept over every pair of a smaller set of values.")]
+    public bool NoOperators { get; init; }
+
+    [CommandOption("--random <SEED>")]
+    [Description("Write random formulas from this seed instead: functions nested in one another and in operators, their arguments the sweep's values and working calls.")]
+    public int? Random { get; init; }
+
+    [CommandOption("--count <N>")]
+    [Description("How many random formulas to write (600).")]
+    public int Count { get; init; } = 600;
+}
+
+/// <summary>
+/// Writes a formula list that sweeps every worksheet function systematically: each argument in turn, and one more
+/// than the call needs where the function takes it, is given each of a fixed set of values of every type (numbers
+/// at the edges Excel's code tests, text, logical and error values, references to cells of each type, ranges,
+/// intersections, unions and arrays, and nothing), the other arguments keeping a call that works. Then each operator
+/// over every pair of a smaller set. Excel recalculates the sheets built from it, and CalculatorTests compares every
+/// result with ExcelCalculator's (docs/Testing.md, "Sweeping the calculator").
+/// </summary>
+sealed class CalcSweepCommand : Command<CalcSweepSettings>
+{
+    // The cells the formulas refer to: a value of every type in D1:D8, numbers and text in E1:E4, a second vector in
+    // F1:F3, a database in J1:L5 with its criteria in N1:N2, and a table in P1:R2 for HLOOKUP. H1 is empty.
+    private static readonly string[] s_setup =
+    [
+        "recalc 1",
+        "value D1 5", "value D2 -2.5", "value D3 abc", "value D4 TRUE", "value D5 12", "value D6 0", "value D7 1/2/84", "value D8 FALSE",
+        "value E1 1", "value E2 2", "value E3 3", "value E4 x",
+        "value F1 2", "value F2 4", "value F3 7",
+        "value J1 Name", "value K1 Qty", "value L1 Price",
+        "value J2 a", "value K2 1", "value L2 2.5",
+        "value J3 b", "value K3 3", "value L3 4",
+        "value J4 c", "value K4 5", "value L4 -1",
+        "value J5 d", "value K5 7", "value L5 10",
+        "value N1 Qty", "value N2 >2",
+        "value P1 1", "value Q1 2", "value R1 3", "value P2 a", "value Q2 b", "value R2 c",
+    ];
+
+    // A call of each function that works, whose arguments the sweep replaces one at a time. Functions of no
+    // arguments have nothing to sweep, and RAND and NOW change with every recalculation.
+    private static readonly Dictionary<string, string[]> s_calls = new(StringComparer.Ordinal)
+    {
+        ["COUNT"] = ["D1:D8", "1"],
+        ["IF"] = ["TRUE", "1", "2"],
+        ["ISNA"] = ["1"],
+        ["ISERROR"] = ["1"],
+        ["SUM"] = ["1", "2"],
+        ["AVERAGE"] = ["1", "2"],
+        ["MIN"] = ["1", "2"],
+        ["MAX"] = ["1", "2"],
+        ["ROW"] = ["D2"],
+        ["COLUMN"] = ["E1"],
+        ["NPV"] = ["0.1", "1", "2"],
+        ["STDEV"] = ["1", "2"],
+        ["DOLLAR"] = ["1234.567", "1"],
+        ["FIXED"] = ["1234.567", "1"],
+        ["SIN"] = ["1"], ["COS"] = ["1"], ["TAN"] = ["1"], ["ATAN"] = ["1"], ["SQRT"] = ["2"], ["EXP"] = ["1"],
+        ["LN"] = ["2"], ["LOG10"] = ["2"], ["ABS"] = ["-2"], ["INT"] = ["2.5"], ["SIGN"] = ["-2"],
+        ["ROUND"] = ["2.567", "1"],
+        ["LOOKUP"] = ["2", "E1:E3", "F1:F3"],
+        ["INDEX"] = ["D1:E3", "2", "1", "1"],
+        ["REPT"] = ["\"ab\"", "3"],
+        ["MID"] = ["\"abcdef\"", "2", "3"],
+        ["LEN"] = ["\"abc\""],
+        ["VALUE"] = ["\"3\""],
+        ["AND"] = ["TRUE", "FALSE"],
+        ["OR"] = ["TRUE", "FALSE"],
+        ["NOT"] = ["FALSE"],
+        ["MOD"] = ["7", "3"],
+        ["DCOUNT"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DSUM"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DAVERAGE"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DMIN"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DMAX"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DSTDEV"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["VAR"] = ["1", "2"],
+        ["DVAR"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["TEXT"] = ["1234.5", "\"0.00\""],
+        ["LINEST"] = ["F1:F3", "E1:E3"],
+        ["TREND"] = ["F1:F3", "E1:E3", "4"],
+        ["LOGEST"] = ["F1:F3", "E1:E3"],
+        ["GROWTH"] = ["F1:F3", "E1:E3", "4"],
+        ["PV"] = ["0.1", "10", "100", "0", "0"],
+        ["FV"] = ["0.1", "10", "100", "0", "0"],
+        ["NPER"] = ["0.1", "-100", "1000", "0", "0"],
+        ["PMT"] = ["0.1", "10", "1000", "0", "0"],
+        ["RATE"] = ["10", "-100", "1000", "0", "0", "0.1"],
+        ["MIRR"] = ["{-100,50,60}", "0.1", "0.12"],
+        ["IRR"] = ["{-100,50,60}", "0.1"],
+        ["MATCH"] = ["2", "E1:E3", "1"],
+        ["DATE"] = ["1984", "1", "2"],
+        ["TIME"] = ["12", "30", "15"],
+        ["DAY"] = ["30000.75"], ["MONTH"] = ["30000.75"], ["YEAR"] = ["30000.75"], ["WEEKDAY"] = ["30000.75"],
+        ["HOUR"] = ["30000.75"], ["MINUTE"] = ["30000.75"], ["SECOND"] = ["30000.75"],
+        ["AREAS"] = ["D1:E2"],
+        ["ROWS"] = ["D1:E3"],
+        ["COLUMNS"] = ["D1:E3"],
+        ["SEARCH"] = ["\"b\"", "\"abc\"", "1"],
+        ["TRANSPOSE"] = ["{1,2,3}"],
+        ["TYPE"] = ["1"],
+        ["ATAN2"] = ["1", "2"],
+        ["ASIN"] = ["0.5"], ["ACOS"] = ["0.5"],
+        ["CHOOSE"] = ["2", "\"a\"", "\"b\""],
+        ["HLOOKUP"] = ["2", "P1:R2", "2"],
+        ["VLOOKUP"] = ["3", "K2:L5", "2"],
+        ["ISREF"] = ["D1"],
+        ["SLN"] = ["1000", "100", "5"],
+        ["SYD"] = ["1000", "100", "5", "1"],
+        ["DDB"] = ["1000", "100", "5", "1"],
+        ["IPMT"] = ["0.1", "2", "10", "1000", "0", "0"],
+        ["PPMT"] = ["0.1", "2", "10", "1000", "0", "0"],
+        ["REPLACE"] = ["\"abcdef\"", "2", "3", "\"x\""],
+        ["SUBSTITUTE"] = ["\"abcabc\"", "\"b\"", "\"x\"", "2"],
+        ["CODE"] = ["\"a\""],
+        ["FIND"] = ["\"b\"", "\"abc\"", "1"],
+        ["MDETERM"] = ["{1,2;3,4}"],
+        ["MINVERSE"] = ["{1,2;3,4}"],
+        ["MMULT"] = ["{1,2;3,4}", "{1;2}"],
+        ["LOG"] = ["100", "10"],
+        ["CHAR"] = ["65"],
+        ["LOWER"] = ["\"AbC\""], ["UPPER"] = ["\"AbC\""], ["PROPER"] = ["\"ab cd\""],
+        ["LEFT"] = ["\"abc\"", "2"], ["RIGHT"] = ["\"abc\"", "2"],
+        ["EXACT"] = ["\"a\"", "\"a\""],
+        ["TRIM"] = ["\" a  b \""],
+        ["ISERR"] = ["1"], ["ISTEXT"] = ["1"], ["ISNUMBER"] = ["1"], ["ISBLANK"] = ["1"], ["ISNONTEXT"] = ["1"], ["ISLOGICAL"] = ["1"],
+        ["T"] = ["1"], ["N"] = ["1"],
+        ["DATEVALUE"] = ["\"1/2/84\""],
+        ["TIMEVALUE"] = ["\"12:30\""],
+        ["CLEAN"] = ["\"abc\""],
+        ["COUNTA"] = ["D1:D8", "1"],
+        ["PRODUCT"] = ["2", "3"],
+        ["FACT"] = ["5"],
+        ["TRUNC"] = ["2.7"],
+        ["DPRODUCT"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["DCOUNTA"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["STDEVP"] = ["1", "2"],
+        ["DSTDEVP"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["VARP"] = ["1", "2"],
+        ["DVARP"] = ["J1:L5", "\"Price\"", "N1:N2"],
+        ["INDIRECT"] = ["\"D1\"", "TRUE"],
+        ["CELL"] = ["\"type\"", "D1"],
+    };
+
+    // The values each argument is given in turn: numbers at the edges the functions test (zero, signs, halves,
+    // the integer limits of 8, 15, 16 and 31 bits, overflow and underflow), text of each kind, logical and error
+    // values, references to a number, text, a logical value, zero and an empty cell, ranges of one and two
+    // dimensions, an intersection, a union and arrays of each shape, and a missing argument.
+    private static readonly string[] s_values =
+    [
+        "0", "1", "-1", "0.5", "-0.5", "2", "2.5", "-2.5", "3", "7", "100", "255", "256", "1000", "32767", "32768",
+        "65535", "65536", "2147483648", "1E+15", "1E+100", "1E+300", "-1E+300", "1E-300",
+        "\"\"", "\"abc\"", "\"3\"", "\" 5 \"", "\"1/2/84\"", "\"TRUE\"", "\"a*\"",
+        "TRUE", "FALSE",
+        "#N/A", "#DIV/0!", "#VALUE!",
+        "D1", "D3", "D4", "D6", "H1", "D1:D8", "E1:E3", "D1:E2", "D1:D2 D2:E2", "(D1,E1)",
+        "{1,2,3}", "{1;2;3}", "{1,2;3,4}", "{\"a\",TRUE,3}", "{5}",
+        "",
+    ];
+
+    // The operators' values, every pair of them.
+    private static readonly string[] s_operands =
+    [
+        "0", "1", "-1", "2.5", "1E+300", "1E-300", "\"\"", "\"abc\"", "\"3\"", "TRUE", "FALSE", "#N/A", "D1", "D3", "H1", "{1,2;3,4}",
+    ];
+
+    private static readonly string[] s_binaryOperators = ["+", "-", "*", "/", "^", "&", "=", "<>", "<", ">", "<=", ">="];
+
+    // Formula text longer than this is left out of the random formulas, well inside what Excel's formula bar takes.
+    private const int MaxFormulaText = 200;
+
+    // Nested calls go at most this deep.
+    private const int MaxDepth = 3;
+
+    // A random expression: a call of a random function whose arguments, each in turn, are another such expression
+    // (less often the deeper it is), one of the sweep's values or the working call's own; or an operator over two.
+    private static string RandomExpression(Random random, List<(ExcelFunction Function, string[] Call)> functions, int depth)
+    {
+        if (random.Next(8) == 0)
+        {
+            string left = RandomOperand(random, functions, depth), right = RandomOperand(random, functions, depth);
+            return random.Next(6) == 0 ? $"-{left}" : $"{left}{s_binaryOperators[random.Next(s_binaryOperators.Length)]}{right}";
+        }
+
+        var (function, call) = functions[random.Next(functions.Count)];
+        int count = Math.Clamp(call.Length + random.Next(-1, 2), function.MinArguments, Math.Min(function.MaxArguments, call.Length + 1));
+        var arguments = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            arguments[i] = random.Next(4) switch
+            {
+                0 when depth < MaxDepth => RandomExpression(random, functions, depth + 1),
+                1 => s_values[random.Next(s_values.Length - 1)],
+                _ => i < call.Length ? call[i] : s_values[random.Next(s_values.Length)],
+            };
+        }
+
+        return $"{function.Name}({string.Join(',', arguments)})";
+    }
+
+    private static string RandomOperand(Random random, List<(ExcelFunction Function, string[] Call)> functions, int depth)
+        => depth < MaxDepth && random.Next(2) == 0
+            ? $"({RandomExpression(random, functions, depth + 1)})"
+            : s_operands[random.Next(s_operands.Length)];
+
+    public override int Execute(CommandContext context, CalcSweepSettings settings, CancellationToken cancellationToken)
+    {
+        var version = settings.Excel == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var text = new StringBuilder();
+        text.AppendLine(settings.Random is { } header
+            ? $"# Random formulas of Excel {settings.Excel}'s worksheet functions from seed {header}, written by dumper calc-sweep --random (docs/Testing.md)."
+            : $"# The calculator sweep of Excel {settings.Excel}'s worksheet functions, written by dumper calc-sweep (docs/Testing.md).");
+        foreach (string line in s_setup)
+        {
+            text.AppendLine(line);
+        }
+
+        int formulas = 0, refused = 0;
+        void Add(string formula)
+        {
+            if (!seen.Add(formula))
+            {
+                return;
+            }
+
+            try
+            {
+                ExcelFormula.Parse(formula, null, version);
+            }
+            catch (ExcelFormulaSyntaxException exception)
+            {
+                // Kept as a comment, so the list shows what the compiler refuses.
+                text.AppendLine($"# refused: {formula}: {exception.Message}");
+                refused++;
+                return;
+            }
+
+            text.AppendLine(formula);
+            formulas++;
+        }
+
+        var functions = new List<(ExcelFunction Function, string[] Call)>();
+        for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
+        {
+            if (ExcelFunctions.Get(number, version) is { } function && !function.IsMacroOnly && !function.IsChartOnly && s_calls.TryGetValue(function.Name, out var call))
+            {
+                functions.Add((function, call));
+            }
+        }
+
+        if (settings.Random is { } seed)
+        {
+            var random = new Random(seed);
+            text.AppendLine($"## Seed {seed}");
+            while (formulas < settings.Count)
+            {
+                string formula = "=" + RandomExpression(random, functions, depth: 0);
+                if (formula.Length <= MaxFormulaText)
+                {
+                    Add(formula);
+                }
+            }
+        }
+
+        foreach (var (function, call) in settings.Random is null ? functions : [])
+        {
+            text.AppendLine($"## {function.Name}");
+            int positions = Math.Min(function.MaxArguments, call.Length + 1);
+            for (int position = 0; position < positions; position++)
+            {
+                foreach (string value in s_values)
+                {
+                    // An argument past the call's own takes the place of the one after its last.
+                    var arguments = position < call.Length ? (string[])call.Clone() : [.. call, value];
+                    arguments[position] = value;
+                    Add($"={function.Name}({string.Join(',', arguments)})");
+                }
+            }
+        }
+
+        if (!settings.NoOperators && settings.Random is null)
+        {
+            text.AppendLine("## Operators");
+            foreach (string left in s_operands)
+            {
+                Add($"=-{left}");
+                Add($"={left}%");
+                foreach (string op in s_binaryOperators)
+                {
+                    foreach (string right in s_operands)
+                    {
+                        Add($"={left}{op}{right}");
+                    }
+                }
+            }
+        }
+
+        File.WriteAllText(settings.Output, text.ToString());
+        AnsiConsole.MarkupLine($"{formulas} formulas written to {Markup.Escape(settings.Output)}; {refused} the compiler refused.");
+
+        // Work each one out on the sheet the list builds, so that a formula the calculator cannot take shows before
+        // Excel is asked.
+        var list = FormulaList.Load(settings.Output);
+        var document = list.CreateDocument(worksheet: true, version);
+        var calculator = new ExcelCalculator(document, version);
+        int failed = 0;
+        foreach (var line in list.Lines)
+        {
+            if (line.Formula is not { } formula)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!calculator.TryEvaluate(ExcelFormula.Parse(formula, document, version), new ExcelCellAddress(1, 1), out _))
+                {
+                    AnsiConsole.MarkupLine($"[yellow]Not calculated:[/] {Markup.Escape(formula)}");
+                    failed++;
+                }
+            }
+            catch (Exception exception)
+            {
+                AnsiConsole.MarkupLine($"[red]{Markup.Escape(exception.GetType().Name)}:[/] {Markup.Escape(formula)}: {Markup.Escape(exception.Message)}");
+                failed++;
+            }
+        }
+
+        return failed == 0 ? 0 : 1;
+    }
+}

@@ -16,6 +16,12 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        // A reference of several areas is #REF! (`Calc Sweep`: ROW((D1,E1))).
+        if (reference.AreaCount > 1)
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
         // An array of the rows (or columns) of a longer reference; one value takes its first (docs/Calculation.md).
         var area = reference.GetArea(0);
         int count = row ? area.Rows : area.Columns;
@@ -119,8 +125,7 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        var grid = new Grid(e, array);
-        double row = 0, column = 0;
+        double row = 0, column = 0, areaNumber = 1;
         if (rowArgument.IsGiven() && !TryNumber(e, rowArgument, out row, out var error))
         {
             return error;
@@ -131,20 +136,62 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        int r = (int)Math.Truncate(row), c = (int)Math.Truncate(column);
-        if (grid.Rows == 1 && arguments.Length == 2)
+        // The fourth argument picks an area of a reference of several, (D1:E2,F1:F3), counting from 1 (`Calc Sweep`).
+        if (arguments.Length > 3 && !TryNumber(e, arguments[3], out areaNumber, out error))
         {
-            (r, c) = (1, r);
+            return error;
         }
 
-        if (r < 0 || c < 0 || r > grid.Rows || c > grid.Columns)
+        // A negative row, column or area is #VALUE!, and so is an area below 1; one past the end is #REF!.
+        if (row < 0 || column < 0 || areaNumber < 1)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int areas = array.Kind == OperandKind.Reference ? array.AreaCount : 1;
+        if (areaNumber > areas)
         {
             return Operand.Of(ExcelError.Reference);
         }
 
+        if (areas > 1)
+        {
+            array = Operand.Of(array.GetArea((int)areaNumber - 1));
+        }
+
+        // Each is taken as a word (CommandSession.ToWord), and a reference's cell worked out in 16 bits as VLOOKUP's
+        // (TryPlaceInArea), so INDEX(D1:E3,2,32767) reads B2 (`Calc Sweep`).
+        var grid = new Grid(e, array);
+        int r = CommandSession.ToWord(row), c = CommandSession.ToWord(column);
+        bool rowAsColumn = grid.Rows == 1 && arguments.Length == 2;
+        if (rowAsColumn)
+        {
+            (r, c) = (1, r);
+        }
+
+        if (r > 0 && c > 0 && array.Kind == OperandKind.Reference)
+        {
+            var cellArea = array.GetArea(0);
+            if (!TryPlaceInArea(cellArea, r - 1, c - 1, out int cellRow, out int cellColumn))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+
+            return IsOnSheet(cellRow, cellColumn)
+                ? Operand.Of(CellArea.Of(cellRow, cellColumn) with { Source = cellArea.Source })
+                : Operand.Of(ExcelValue.Empty);
+        }
+
+        if (r > grid.Rows || c > grid.Columns)
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        // A one-row array's single number, taken as its column, gives that element as an array of one: COLUMNS(INDEX({1,2},1))
+        // is 1 and N(INDEX({1,2},2)) #VALUE!, where INDEX({1,2},1,1) is the value (`Index Row Choose`, Excel 1.00 and 1.5).
         if (r > 0 && c > 0)
         {
-            return grid.Cell(r - 1, c - 1);
+            return rowAsColumn ? Operand.Of(new[,] { { grid[0, c - 1] } }) : grid.Cell(r - 1, c - 1);
         }
 
         // A row or column of 0 is every row or column: INDEX(D1:E4,0,2) is E1:E4 and INDEX({1,2;3,4},0,2) {2;4}, in every
@@ -203,10 +250,84 @@ internal static partial class WorksheetFunctions
     }
 
     // The value looked up: an empty cell is 0 (`COMMISSION TEMPLATE` looks up an empty code and finds 0's rate).
+    // The value a lookup looks for: an empty cell is 0, and so is the negative zero of a -0 constant, which then finds +0
+    // but not -0: MATCH(-0,{0,1},0) is 1 and MATCH(0,{-0,0},0) 2 (`Fuzz Questions 3`).
     private static ExcelValue LookupValue(FormulaEvaluator e, in Operand operand)
-        => e.ToValue(operand) is { IsEmpty: false } value ? value : 0;
+        => e.ToValue(operand) is { IsEmpty: false } value ? value.Kind == ExcelValueKind.Number && value.Number == 0 ? 0 : value : 0;
 
     private static bool IsTwoDimensional(Grid grid) => grid.Rows > 1 && grid.Columns > 1;
+
+    // A single value where a lookup takes an array (spec §15.3's types): its error, or where the type takes no number
+    // (LOOKUP's vectors) #VALUE!; where it takes one (MATCH's array, VLOOKUP's and HLOOKUP's table) text that is not a
+    // number is #VALUE!, and anything else is searched in vain, #N/A (`Calc Sweep`).
+    private static bool TrySingleValueArray(FormulaEvaluator e, in Operand operand, bool takesNumber, out Operand result)
+    {
+        if (operand.Kind is OperandKind.Reference or OperandKind.Array)
+        {
+            result = default;
+            return false;
+        }
+
+        var value = e.ToValue(operand);
+        result = value.Kind == ExcelValueKind.Error ? Operand.Of(value)
+            : !takesNumber || !e.TryNumber(value, out _, out _) ? Operand.Of(ExcelError.Value)
+            : Operand.Of(ExcelError.NotAvailable);
+        return true;
+    }
+
+    // A row or column number as VLOOKUP and HLOOKUP read it (`45.05` in 1.00), through a number check (`15.0c`): a
+    // number, or one cell holding a number, a logical value or nothing; text in the cell, a range or an array is #REF!.
+    // It is then a word as commands take one (CommandSession.ToWord, `13.0f`) less 1, in 16 bits, so -32768 and below
+    // wrap round to 32767.
+    private static bool TryTablePlace(FormulaEvaluator e, in Operand operand, out int place, out Operand error)
+    {
+        place = 0;
+        ExcelValue value;
+
+        // Excel 1.00 to 1.04 refuse an array; Excel 1.5 takes its first element, so VLOOKUP(3,K2:L5,{2,1}) is the
+        // second column (`Calc Sweep`, `Lookup Array Index`).
+        bool arrayElement = operand.Kind == OperandKind.Array && e.Version >= ExcelVersion.Excel150;
+        if (operand.Kind == OperandKind.Array && !arrayElement
+            || operand.Kind == OperandKind.Reference && (operand.AreaCount != 1 || !operand.GetArea(0).IsCell))
+        {
+            error = Operand.Of(ExcelError.Reference);
+            return false;
+        }
+
+        value = e.ToValue(operand);
+        if (value.Kind == ExcelValueKind.Text && (operand.Kind == OperandKind.Reference || arrayElement))
+        {
+            error = Operand.Of(ExcelError.Reference);
+            return false;
+        }
+
+        if (!e.TryNumber(value, out double number, out var code))
+        {
+            error = Operand.Of(code);
+            return false;
+        }
+
+        place = (short)(CommandSession.ToWord(number) - 1);
+        error = default;
+        return true;
+    }
+
+    // The cell a place in an area stands for, worked out as Excel does in 16 bits: the area's first row or column plus
+    // the place, a signed word, compared with its last. A place far enough past the end wraps negative and passes; the
+    // cell is then none, and reads as empty (`Calc Sweep`: VLOOKUP(3,K2:L5,32767) and INDEX(D1:E3,2,32767) are 0).
+    private static bool TryPlaceInArea(in CellArea area, int row, int column, out int cellRow, out int cellColumn)
+    {
+        short r = (short)(area.FirstRow + row), c = (short)(area.FirstColumn + column);
+        cellRow = r;
+        cellColumn = c;
+        return r <= area.LastRow && c <= area.LastColumn;
+    }
+
+    private static bool IsOnSheet(int row, int column) => row is >= 0 and < ExcelCellGrid.MaxRows && column is >= 0 and < ExcelCellGrid.MaxColumns;
+
+    // A cell found by TryPlaceInArea: its value, or nothing where the place wrapped off the sheet.
+    private static ExcelValue PlaceValue(FormulaEvaluator e, in CellArea area, int row, int column)
+        => IsOnSheet(row, column) ? e.CellValue(area, row, column) : ExcelValue.Empty;
 
     // LOOKUP (docs/Calculation.md, "Lookups"): with two arguments, the first row of an array wider than tall (else its
     // first column) searched and the same place in the last row (or column) given back; with three, the place found in
@@ -218,6 +339,18 @@ internal static partial class WorksheetFunctions
         if (value.Kind == ExcelValueKind.Error)
         {
             return Operand.Of(value);
+        }
+
+        if (TrySingleValueArray(e, lookupVector, takesNumber: false, out var single)
+            || arguments.Length > 2 && TrySingleValueArray(e, resultVector, takesNumber: false, out single))
+        {
+            return single;
+        }
+
+        // A result vector of several areas is #N/A (`Calc Sweep`: LOOKUP(2,E1:E3,(D1,E1))).
+        if (arguments.Length > 2 && resultVector.Kind == OperandKind.Reference && resultVector.AreaCount > 1)
+        {
+            return Operand.Of(ExcelError.NotAvailable);
         }
 
         var vector = new Grid(e, lookupVector);
@@ -273,9 +406,24 @@ internal static partial class WorksheetFunctions
             return Operand.Of(value);
         }
 
-        if (!TryNumber(e, indexArgument, out double index, out var error))
+        // A table that is a single value is an error as itself and text #VALUE!; a number or logical value is #N/A, but
+        // only once a plain value given as the index has been converted, as the function table's type says, so
+        // VLOOKUP(3,3,#DIV/0!) is #DIV/0!, VLOOKUP(3,3,"a") #VALUE! and HLOOKUP(2,#N/A,#DIV/0!) #N/A (`Fuzz Questions`,
+        // `Match After Dollar`).
+        bool singleTable = TrySingleValueArray(e, tableArgument, takesNumber: true, out var single);
+        if (singleTable && (single.Value.Error != ExcelError.NotAvailable || e.ToValue(tableArgument).Kind == ExcelValueKind.Error))
+        {
+            return single;
+        }
+
+        if (indexArgument.Kind == OperandKind.Value && !TryNumber(e, indexArgument, out _, out var error))
         {
             return error;
+        }
+
+        if (singleTable)
+        {
+            return single;
         }
 
         var table = new Grid(e, tableArgument);
@@ -285,13 +433,26 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.NotAvailable);
         }
 
-        int n = (int)Math.Truncate(index);
-        if (n < 1 || n > (vertical ? table.Columns : table.Rows))
+        if (!TryTablePlace(e, indexArgument, out int place, out error))
         {
-            return Operand.Of(n < 1 ? ExcelError.Value : ExcelError.Reference);
+            return error;
         }
 
-        return Operand.Of(vertical ? table[found, n - 1] : table[n - 1, found]);
+        if (place < 0)
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!table.IsReference)
+        {
+            return place >= (vertical ? table.Columns : table.Rows) ? Operand.Of(ExcelError.Reference)
+                : Operand.Of(vertical ? table[found, place] : table[place, found]);
+        }
+
+        var area = tableArgument.GetArea(0);
+        return TryPlaceInArea(area, vertical ? found : place, vertical ? place : found, out int row, out int column)
+            ? Operand.Of(PlaceValue(e, area, row, column))
+            : Operand.Of(ExcelError.Reference);
     }
 
     // MATCH: type above 0 the last value not greater, 0 the first equal (ignoring case), below 0 the last not smaller,
@@ -309,10 +470,29 @@ internal static partial class WorksheetFunctions
             return Operand.Of(value);
         }
 
+        // An error given as the array comes before the type: MATCH(2,#N/A,#DIV/0!) is #N/A (`Match After Dollar`).
+        if (lookupArray.IsError)
+        {
+            return lookupArray;
+        }
+
         double type = 1;
         if (matchType.IsGiven() && !TryNumber(e, matchType, out type, out var error))
         {
-            return error;
+            // A reference or an array that gives no number fails the check MATCH reads its type through (`45.00`, `15.0c`
+            // in 1.00), which reports #REF! and carries on with a type from what is left in memory; every one in the sweep
+            // matched as type 1 (`Calc Sweep`).
+            if (matchType.Kind == OperandKind.Value)
+            {
+                return error;
+            }
+
+            type = 1;
+        }
+
+        if (TrySingleValueArray(e, lookupArray, takesNumber: true, out var single))
+        {
+            return single;
         }
 
         var grid = new Grid(e, lookupArray);

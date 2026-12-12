@@ -146,6 +146,11 @@ internal sealed partial class FormulaEvaluator
         };
     }
 
+    // Numbers in order, the negative zero of a -0 constant just below +0: (-0)<0 is TRUE and 0=(-0) FALSE
+    // (`Fuzz Questions 3`).
+    private static int CompareNumbers(double left, double right)
+        => left == 0 && right == 0 ? double.IsNegative(right).CompareTo(double.IsNegative(left)) : left.CompareTo(right);
+
     /// <summary>
     /// Orders two values as Excel's comparisons do: an empty cell as 0, empty text or FALSE beside the other, numbers
     /// before text before TRUE and FALSE, and text without regard to case.
@@ -170,7 +175,7 @@ internal sealed partial class FormulaEvaluator
 
         return left.Kind switch
         {
-            ExcelValueKind.Number => left.Number.CompareTo(right.Number),
+            ExcelValueKind.Number => CompareNumbers(left.Number, right.Number),
             ExcelValueKind.Text => ExcelText.Compare(left.Text, right.Text),
             _ => left.Boolean.CompareTo(right.Boolean),
         };

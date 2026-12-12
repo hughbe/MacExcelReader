@@ -32,6 +32,9 @@ public sealed class Program
             config.AddCommand<SheetCommand>("sheet")
                 .WithDescription("Build sheets from a formula list, for testing formulas in Excel.")
                 .WithExample("sheet", "tests/Data/formulas-1.0.txt", "Formulas", "--split", "100");
+            config.AddCommand<CalcSweepCommand>("calc-sweep")
+                .WithDescription("Write a formula list sweeping every worksheet function's arguments over values of every type, for testing the calculator in Excel.")
+                .WithExample("calc-sweep", "out/sweep-1.00.txt", "--excel", "1.0");
             config.AddCommand<NewChartCommand>("newchart")
                 .WithDescription("Build a chart file with the library, for testing charts in Excel")
                 .WithExample("newchart", "Line", "out/Chart", "--series", "1,2,3", "--series", "3,1,2", "--title", "Sales");

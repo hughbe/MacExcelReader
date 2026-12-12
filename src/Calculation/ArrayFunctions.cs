@@ -42,6 +42,16 @@ internal static partial class WorksheetFunctions
     {
         var (knownYs, knownXs, newXs) = arguments;
         bool logarithmic = number is FunctionNumber.Logest or FunctionNumber.Growth;
+
+        // The shapes of the known values are compared before the values are read, so LINEST(D3,E1:E3) of a text cell
+        // and GROWTH(H1,E1:E3,{1,2,3}) are #REF! (`Calc Sweep`, `Calc Fuzz S9`).
+        if (arguments.Length >= 2 && knownXs.Kind != OperandKind.Missing
+            && TryDimensions(knownYs, out int shapeRows, out int shapeColumns, out _) && TryDimensions(knownXs, out int xShapeRows, out int xShapeColumns, out _)
+            && (shapeRows != xShapeRows || shapeColumns != xShapeColumns))
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
         if (!TryRegressionValues(e, knownYs, out var ys, out int yRows, out int yColumns, out var error))
         {
             return error;

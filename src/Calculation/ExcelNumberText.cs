@@ -55,18 +55,43 @@ internal static class ExcelNumberText
         return version switch
         {
             ExcelVersion.Excel100 => TryParseDateTime(span, year, out value, out format),
-            _ => TryParseDateTime101(span, year, version, out value, out format),
+            _ => TryParseSignedDateTime101(text.AsSpan().TrimEnd(' '), year, version, out value, out format),
         };
     }
 
-    // Excel 1.5 refuses a comma not followed by three digits and then no more (`1,23`, `Value Typed 1.5`).
+    // Excel 1.01 reads a date or time only from the text's first character, so a space before it refuses the text, and
+    // Excel 1.03 takes a minus sign there, with nothing between, as a negative date or time: "-1-3" is -(3 January) and
+    // "-1:30 PM" -0.5625, where "- 1-3", "--1-3" and "+1-3" are no number (`Fuzz Questions 2`, `Fuzz Questions 3`).
+    private static bool TryParseSignedDateTime101(ReadOnlySpan<char> span, int year, ExcelVersion version, out double value, out int format)
+    {
+        (value, format) = (0, 0);
+        bool negative = version >= ExcelVersion.Excel103 && span.StartsWith('-');
+        if (negative)
+        {
+            span = span[1..];
+        }
+
+        if (span.IsEmpty || span[0] == ' ' || !TryParseDateTime101(span, year, version, out value, out format))
+        {
+            return false;
+        }
+
+        if (negative)
+        {
+            value = ExcelArithmetic.Negate(value);
+        }
+
+        return true;
+    }
+
+    // Excel 1.5 refuses a comma not followed by at least three digits: `1,23` and `1,2` are text, `1,2345` is 12345
+    // (`Value Typed 1.5`, `Commas 1.5`).
     private static bool CommasGroupThousands(ReadOnlySpan<char> span)
     {
         for (int i = span.IndexOf(','); i >= 0; i = span.IndexOf(','))
         {
             span = span[(i + 1)..];
-            if (span.Length < 3 || !char.IsAsciiDigit(span[0]) || !char.IsAsciiDigit(span[1]) || !char.IsAsciiDigit(span[2])
-                || (span.Length > 3 && char.IsAsciiDigit(span[3])))
+            if (span.Length < 3 || !char.IsAsciiDigit(span[0]) || !char.IsAsciiDigit(span[1]) || !char.IsAsciiDigit(span[2]))
             {
                 return false;
             }
@@ -80,23 +105,18 @@ internal static class ExcelNumberText
         DayMonthYear = 11, DayMonth = 12, MonthYear = 13, HourMinuteAmPm = 14, HourMinuteSecondAmPm = 15, HourMinute = 16,
         HourMinuteSecond = 17, DateAndTime = 18;
 
-    // The longest text a cell holds.
-    private const int MaxText = 255;
-
     /// <summary>
     /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
     /// is in <paramref name="year"/>.
     /// </summary>
     public static bool TryParseDateValue(string text, int year, out double serial)
     {
-        var span = text.AsSpan().Trim(' ');
-        serial = 0;
-        return !span.IsEmpty && TryParseDateTime101(span, year, ExcelVersion.Excel150, out serial, out _);
+        return TryParseSignedDateTime101(text.AsSpan().TrimEnd(' '), year, ExcelVersion.Excel150, out serial, out _);
     }
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
     // sign, each of them followed by any spaces; then what Excel's scanner reads (11.0d): digits with commas among them,
-    // a decimal point, an exponent, the digits past the 14th dropped and the double worked out by its str2num; then a
+    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past the 14th dropped and the double worked out by its str2num; then a
     // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
     // where a decimal point was typed.
     private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
@@ -133,7 +153,7 @@ internal static class ExcelNumberText
             span = span[..^1].TrimEnd(' ');
         }
 
-        if (span.IsEmpty || span.Length >= MaxText || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
+        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
         {
             return false;
         }
@@ -164,12 +184,13 @@ internal static class ExcelNumberText
     {
         if (TryParseDate(span, defaultYear, out int length, out value, out format))
         {
-            if (length == span.Length)
+            // Excel 1.00 also takes a hyphen after the date: "1-3-84-" is 3 January 1984 (`Fuzz Questions 3`).
+            if (length == span.Length || span[length..] is "-")
             {
                 return true;
             }
 
-            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), out double time, out _))
+            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), separatorAfter: false, out double time, out _))
             {
                 value += time;
                 format = DateAndTime;
@@ -177,7 +198,7 @@ internal static class ExcelNumberText
             }
         }
 
-        if (TryParseTime(span, out value, out format))
+        if (TryParseTime(span, separatorAfter: false, out value, out format))
         {
             return true;
         }
@@ -251,9 +272,11 @@ internal static class ExcelNumberText
                 break;
             }
 
+            // Punctuation after the third part ends the date before it, for the caller to judge.
             if (count == 3)
             {
-                return false;
+                at = end;
+                break;
             }
 
             if (punctuation)
@@ -375,7 +398,7 @@ internal static class ExcelNumberText
         {
             int end = parts[n - 1].End;
             double time = 0;
-            if (end != span.Length && (span[end] != ' ' || !TryParseTime(span[end..].TrimStart(' '), out time, out _)))
+            if (end != span.Length && (span[end] != ' ' || !TryParseTime(span[end..].TrimStart(' '), separatorAfter: true, out time, out _)))
             {
                 continue;
             }
@@ -392,7 +415,7 @@ internal static class ExcelNumberText
             }
         }
 
-        if (TryParseTime(span, out value, out format))
+        if (TryParseTime(span, separatorAfter: true, out value, out format))
         {
             return true;
         }
@@ -477,10 +500,23 @@ internal static class ExcelNumberText
         return true;
     }
 
-    private static bool TryParseTime(ReadOnlySpan<char> span, out double time, out int format)
+    private static bool TryParseTime(ReadOnlySpan<char> span, bool separatorAfter, out double time, out int format)
     {
         time = 0;
         format = HourMinute;
+
+        // Excel 1.01 reads a time up to a hyphen or slash after it, digits or nothing following: "1:30-", "1:30 -" and
+        // "1:30-5" are 1:30, "1:30--" no time (`Fuzz Questions 3`; the digits allowed are inferred).
+        if (separatorAfter && span.IndexOfAny('-', '/') is >= 0 and int cut)
+        {
+            if (span[(cut + 1)..].ContainsAnyExceptInRange('0', '9'))
+            {
+                return false;
+            }
+
+            span = span[..cut].TrimEnd(' ');
+        }
+
         int hourOffset = 0;
         if (span.EndsWith("AM", StringComparison.OrdinalIgnoreCase) || span.EndsWith("PM", StringComparison.OrdinalIgnoreCase))
         {
@@ -489,13 +525,13 @@ internal static class ExcelNumberText
             hourOffset = hourOffset == 0 ? -1 : hourOffset;
         }
 
-        // h:mm, h:mm:ss in whole seconds, or with AM or PM an hour alone (`12 AM`); 24:00 and 13:30:59.5 are refused
-        // (`Joins and Times 1.00`, `Functions 1.5 Edges`).
+        // h:mm, h:mm:ss in whole seconds (h:mm: with none), or with AM or PM an hour alone (`12 AM`); 24:00 and
+        // 13:30:59.5 are refused (`Joins and Times 1.00`, `Functions 1.5 Edges`, `Fuzz Questions 3`).
         Span<Range> parts = stackalloc Range[4];
         int count = span.Split(parts, ':');
         int minute = 0, second = 0;
         if (count is < 1 or > 3 || (count == 1 && hourOffset == 0) || !TryInt(span[parts[0]], out int hour)
-            || (count > 1 && !TryInt(span[parts[1]], out minute)) || (count == 3 && !TryInt(span[parts[2]], out second)))
+            || (count > 1 && !TryInt(span[parts[1]], out minute)) || (count == 3 && !span[parts[2]].IsEmpty && !TryInt(span[parts[2]], out second)))
         {
             return false;
         }

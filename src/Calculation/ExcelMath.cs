@@ -80,10 +80,12 @@ internal static class ExcelMath
     /// </summary>
     public static double Ln(ref ExcelArithmetic arithmetic, double x)
     {
+        // Zero, a negative or a denormal number raises the flag and comes back as it is (49.01 tests the top word's
+        // sign and exponent first), so NPER(-1,…), dividing by ln 0, is #DIV/0! and NPER(-2.5,…) #NUM! (`Calc Sweep`).
         if (x <= 0 || double.IsSubnormal(x))
         {
             arithmetic.Invalid = true;
-            return 0;
+            return x;
         }
 
         ulong bits = BitConverter.DoubleToUInt64Bits(x);

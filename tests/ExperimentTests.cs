@@ -6969,4 +6969,197 @@ public class ExperimentTests
             Assert.Equal(s.Values.Select(v => v.ToDouble()), t.Values.Select(v => v.ToDouble()));
         }
     }
+
+    // The calculator sweep (docs/Testing.md, "Sweeping the calculator"): every worksheet function given values of every
+    // type in each argument, saved by Excel 1.00 and 1.5. CalculatorTests checks every formula bit for bit; these are the
+    // rules the sweep settled (docs/Calculation.md), each found by its formula in that release's samples.
+    [Theory]
+    [InlineData("1.00", "=COUNT(,1)", "2")]                              // an empty place is the argument type's 0
+    [InlineData("1.00", "=IF(TRUE,,2)", "0")]
+    [InlineData("1.00", "=TEXT(1234.5,)", "")]
+    [InlineData("1.00", "=TEXT(1234.5,0)", "1235")]                      // a number format, as text
+    [InlineData("1.00", "=LOOKUP(2,3,F1:F3)", "#VALUE!")]                 // a plain value where a reference or array goes
+    [InlineData("1.00", "=LOOKUP(2,#N/A,F1:F3)", "#N/A")]
+    [InlineData("1.00", "=MATCH(2,D1,1)", "#N/A")]
+    [InlineData("1.00", "=VLOOKUP(3,K2:L5,32767)", "0")]                 // a place that wraps names no cell
+    [InlineData("1.00", "=VLOOKUP(3,K2:L5,-1E+300)", "0")]
+    [InlineData("1.00", "=INDEX(D1:E3,2,32767,1)", "0")]
+    [InlineData("1.00", "=INDEX(D1:E3,2,1,32767)", "#REF!")]
+    [InlineData("1.00", "=ROUND(2.567,32767)", "0")]
+    [InlineData("1.00", "=ROUND(2.567,32768)", "2.567")]
+    [InlineData("1.00", "=DSUM(J1:L5,32767,N1:N2)", "0")]
+    [InlineData("1.00", "=DSUM(J1:L5,\"Price\",#N/A)", "#N/A")]
+    [InlineData("1.00", "=FIXED(1234.567,255)", "#VALUE!")]              // past 255 characters
+    [InlineData("1.00", "=MID(\"abcdef\",2,-0.5)", "#VALUE!")]
+    [InlineData("1.00", "=REPT(\"ab\",32768)", "#VALUE!")]
+    [InlineData("1.00", "=PV(0.1,32767,100,0,0)", "#NUM!")]              // the power's overflow
+    [InlineData("1.00", "=NPER(-1,-100,1000,0,0)", "#DIV/0!")]           // dividing by ln 0
+    [InlineData("1.00", "=NPER(-2.5,-100,1000,0,0)", "#NUM!")]
+    [InlineData("1.00", "=LINEST(D3,E1:E3)", "#REF!")]                   // shapes before values
+    [InlineData("1.00", "=DATE(1984,1,65536)", "29218")]                 // held at 65535
+    [InlineData("1.00", "=VALUE(H1)", "#VALUE!")]
+    [InlineData("1.00", "=SEARCH(\"b\",\"abc\",TRUE)", "#VALUE!")]      // the start is text
+    [InlineData("1.00", "=IRR(D3,0.1)", "#NUM!")]
+    [InlineData("1.00", "=ROW((D1,E1))", "#REF!")]
+    [InlineData("1.5", "=REPLACE(\"abcdef\",2,256,\"x\")", "#VALUE!")]
+    [InlineData("1.5", "=SUBSTITUTE(\"abcabc\",\"b\",\"x\",TRUE)", "#VALUE!")]
+    [InlineData("1.5", "=FIND(\"b\",\"abc\",TRUE)", "#VALUE!")]
+    [InlineData("1.5", "=LEFT(\"abc\",-0.5)", "#VALUE!")]
+    [InlineData("1.5", "=FACT(-0.5)", "#NUM!")]
+    [InlineData("1.5", "=MDETERM(D1)", "#VALUE!")]                       // a single cell is no matrix
+    [InlineData("1.5", "=TEXT(1234.5,2.5)", "2.5")]                      // a point with no digits prints
+    [InlineData("1.5", "=VLOOKUP(3,K2:L5,{1,2,3})", "3")]                // an array index's first element
+    [InlineData("1.5", "=PPMT(0.1,2,10,0,0,0)", "0")]
+    public void CalcSweep_ExcelGaveWhatTheCalculatorGives(string release, string text, string expected)
+        => AssertExcelGave(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, "Calc Sweep")), release, text, expected);
+
+    // The sweep's two open questions, settled: Excel 1.5's SUBSTITUTE refuses an instance from 32767, and Excel 1.03
+    // and 1.04 refuse an array as VLOOKUP's and HLOOKUP's index as 1.00 does, where 1.5 takes its first element.
+    [Theory]
+    [InlineData("1.5", "Substitute Instance", "=SUBSTITUTE(\"abcabc\",\"b\",\"x\",32766)", "abcabc")]
+    [InlineData("1.5", "Substitute Instance", "=SUBSTITUTE(\"abcabc\",\"\",\"x\",32767)", "#VALUE!")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{2,1})", "4")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{TRUE,2})", "3")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{0,1})", "#VALUE!")]
+    [InlineData("1.03", "Lookup Array Index", "=VLOOKUP(3,K2:L5,{2,1})", "#REF!")]
+    [InlineData("1.03", "Lookup Array Index", "=HLOOKUP(2,P1:R2,{2;1})", "#REF!")]
+    [InlineData("1.04", "Lookup Array Index", "=VLOOKUP(3,K2:L5,{2,1})", "#REF!")]
+    // The fuzz round's questions: an error index is the result whether or not the value is found.
+    [InlineData("1.00", "Lookup Error Index", "=HLOOKUP(TRUE,P1:R2,#DIV/0!)", "#DIV/0!")]
+    [InlineData("1.00", "Lookup Error Index", "=VLOOKUP(TRUE,K2:L5,D3)", "#N/A")]
+    [InlineData("1.5", "Lookup Error Index", "=MATCH(0,E1:E3,#DIV/0!)", "#DIV/0!")]
+    // CELL with no reference, recalculated with the document's own window in front (Driver selected X9 and entered 5
+    // there), reads that document's active cell, as the calculator does from the window it saved.
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"address\")&LEFT(X9,0)", "$X$9")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"col\")+0*X9", "24")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"contents\")+0*X9", "5")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"type\")&LEFT(X9,0)", "v")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"width\")+0*X9", "10")]
+    // The second fuzz round's questions: a lookup over a single value reads its index first, VALUE of a number reads
+    // its text, -0 keeps its sign as text and in comparisons, an overflow is its function's result, REPLACE's errors
+    // come first, and dates and times take a sign or a separator from 1.01 and 1.03.
+    [InlineData("1.00", "Fuzz Questions", "=VLOOKUP(3,3,#DIV/0!)", "#DIV/0!")]
+    [InlineData("1.5", "Fuzz Questions", "=VLOOKUP(3,3,\"a\")", "#VALUE!")]
+    [InlineData("1.00", "Fuzz Questions", "=VLOOKUP(3,3,0)", "#N/A")]
+    [InlineData("1.00", "Fuzz Questions", "=VALUE(1/3)", "0.33333333333333")]
+    [InlineData("1.5", "Fuzz Questions", "=VALUE(2/3)*3", "2.0000000000000098")]
+    [InlineData("1.00", "Fuzz Questions", "=ROUND(-0.4,0)", "0")]
+    [InlineData("1.00", "Fuzz Questions", "=INT(0)&\"x\"", "-1x")]
+    [InlineData("1.5", "Fuzz Questions", "=(0)&\"x\"", "-0x")]
+    [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,1,#NUM!)", "#NUM!")]
+    [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,#DIV/0!,#NUM!)", "#DIV/0!")]
+    [InlineData("1.5", "Fuzz Questions", "=HOUR(\"-1-3\")", "0")]
+    [InlineData("1.00", "Fuzz Questions 2", "=SUM(0)&\"x\"", "-0x")]
+    [InlineData("1.00", "Fuzz Questions 2", "=LEN(0)", "2")]
+    [InlineData("1.00", "Fuzz Questions 2", "=ISERROR(STDEV(-1E+300,2,0.5))", "TRUE")]
+    [InlineData("1.5", "Fuzz Questions 2", "=#VALUE!&STDEVP(-1E+300,2,0.5)", "#VALUE!")]
+    [InlineData("1.00", "Fuzz Questions 2", "=VALUE(\"-1-3\")", "#VALUE!")]
+    [InlineData("1.5", "Fuzz Questions 2", "=VALUE(\"-1:30 PM\")", "-0.5625")]
+    [InlineData("1.5", "Fuzz Questions 2", "=TIMEVALUE(\"-1:30\")", "-0.0625")]
+    [InlineData("1.5", "Fuzz Questions 2", "=DATEVALUE(\"-1:30\")", "-0")]
+    [InlineData("1.00", "Fuzz Questions 3", "=(0)<0", "TRUE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=0=(0)", "FALSE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{0,1},0)", "1")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{-0,0},0)", "2")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MOD(0,3)&\"x\"", "0x")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1:30:\")", "0.0625")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1-3-84-\")", "29222")]
+    [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\" 1:30\")", "0.0625")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\" 1:30\")", "#VALUE!")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\"1:30-5\")", "0.0625")]
+    [InlineData("1.01", "Fuzz Questions 3", "=VALUE(\"-1:30\")", "#VALUE!")]
+    [InlineData("1.03", "Fuzz Questions 3", "=VALUE(\"-1:30\")", "-0.0625")]
+    [InlineData("1.04", "Fuzz Questions 3", "=VALUE(\"1:30--\")", "#VALUE!")]
+    [InlineData("1.5", "Fuzz Questions 3", "=VALUE(\"-1:30-\")", "-0.0625")]
+    // The third fuzz round's questions: number text of any length, Excel 1.5's commas before three or more digits, an
+    // array a function returns where an argument takes values and references but no array, INDEX of one row, and CHOOSE
+    // with an array of indexes.
+    [InlineData("1.00", "Long Number Text", "=VALUE(REPT(1,255))", "1.1111111111111E+254")]
+    [InlineData("1.5", "Long Number Text", "=VALUE(REPT(0,254)&\"1\")", "1")]
+    [InlineData("1.00", "Long Number Text", "=TIME(0,REPT(2147483648,30),15)", "0.7550347222222222")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"1,2345\")", "12345")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"1,1111,111\")", "11111111")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"12,34\")", "#VALUE!")]
+    [InlineData("1.5", "If Array Condition", "=N(IF({1,2,3},5))", "#VALUE!")]
+    [InlineData("1.5", "If Array Condition", "=N({1,2,3})", "1")]
+    [InlineData("1.5", "If Array Condition", "=T(IF({1,2,3},\"a\"))", "#VALUE!")]
+    [InlineData("1.00", "If Array Condition", "=SUM(IF({1,2,3},5))", "15")]
+    [InlineData("1.5", "Array To Reference Argument", "=ISNUMBER(CHOOSE({1,2},5,6))", "#VALUE!")]
+    [InlineData("1.5", "Array To Reference Argument", "=ISNUMBER({1,2,3})", "TRUE")]
+    [InlineData("1.00", "Array To Reference Argument", "=DSUM(J1:L5,IF({1,2},\"Price\"),J1:J2)", "#VALUE!")]
+    [InlineData("1.00", "Array To Reference Argument", "=DSUM(J1:L5,{3,2},J1:J2)", "2.5")]
+    [InlineData("1.00", "Index Row Choose", "=COLUMNS(INDEX({1,2},1))", "1")]
+    [InlineData("1.5", "Index Row Choose", "=N(INDEX({1,2},2))", "#VALUE!")]
+    [InlineData("1.5", "Index Row Choose", "=N(INDEX({1,2},1,1))", "1")]
+    [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({2,1},D1,D5))", "17")]
+    [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({1,3},5,6))", "#VALUE!")]
+    [InlineData("1.5", "Index Row Choose", "=COLUMNS(CHOOSE({1,2},5,6))", "2")]
+    // The fourth fuzz round's question: a lookup over an error gives that error before reading its index or type.
+    [InlineData("1.00", "Match After Dollar", "=HLOOKUP(2,#N/A,#DIV/0!)", "#N/A")]
+    [InlineData("1.00", "Match After Dollar", "=MATCH(2,#N/A,#DIV/0!)", "#N/A")]
+    [InlineData("1.00", "Match After Dollar", "=VLOOKUP(2,#VALUE!,\"a\")", "#VALUE!")]
+    [InlineData("1.00", "Match After Dollar", "=MATCH(2,{1,2,3},0)", "2")]
+    public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
+        => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
+
+    [Fact]
+    public void LeftoverFlag_LogestLeavesTheOverflowFlagForTheNextFormula()
+    {
+        // LOGEST(D1:D8) takes ln of -2.5 in D2, then stops at the text in D3 with #VALUE!, leaving the overflow flag
+        // set; the next formula's first operator reports it, so =1+1 is #NUM!, and clears it (docs/ExcelBugs.md).
+        var document = Load(Path.Combine("Excel 1.00", "Leftover Flag"));
+        Assert.Equal("=LOGEST(D1:D8)", document.Cells[6, 1].Formula!.ToText(document));
+        Assert.Equal(ExcelValue.FromError(ExcelError.Number), document.Cells[7, 1].Formula!.Result);
+        Assert.Equal(ExcelValue.FromError(ExcelError.DivideByZero), document.Cells[8, 1].Formula!.Result);
+    }
+
+    [Fact]
+    public void CellNoReference_ReadsTheActiveWindowWhichIsDriversInTheHarness()
+    {
+        // CELL with no reference reads the active window's active cell: recalculated on opening under Driver, that is
+        // Driver's A1 (`Cell No Reference`, Excel 1.5), so the calculator, which reads the document's own, differs. With
+        // the document's window in front Excel reads the document's (`Cell Active Window`, above).
+        var document = Load(Path.Combine("Excel 1.5", "Cell No Reference"));
+        Assert.Equal("=CELL(\"address\")", document.Cells[2, 1].Formula!.ToText(document));
+        Assert.Equal(ExcelValue.FromText("Driver!$A$1"), document.Cells[2, 1].Formula!.Result);
+    }
+
+    // Finds the formula among the samples, and checks Excel's saved result and the calculator's against the expected.
+    private static void AssertExcelGave(string[] paths, string release, string text, string expected)
+    {
+        var version = release switch
+        {
+            "1.01" => ExcelVersion.Excel101,
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" => ExcelVersion.Excel104,
+            "1.5" => ExcelVersion.Excel150,
+            _ => ExcelVersion.Excel100,
+        };
+        foreach (string path in paths)
+        {
+            var document = ExcelDocument.Load(path);
+            foreach (var cell in document.Cells.NonEmptyCells)
+            {
+                if (document.Cells[cell.Row, cell.Column].Formula is not { } formula || formula.ToText(document) != text)
+                {
+                    continue;
+                }
+
+                Assert.Equal(expected, Show(formula.Result));
+                Assert.True(new ExcelCalculator(document, version).TryEvaluate(new ExcelCellAddress(cell.Row, cell.Column), out var value));
+                Assert.Equal(expected, Show(value));
+                return;
+            }
+        }
+
+        Assert.Fail($"No sample of Excel {release} holds {text}.");
+
+        static string Show(ExcelValue value) => value.Kind switch
+        {
+            ExcelValueKind.Number => value.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ExcelValueKind.Boolean => value.Boolean ? "TRUE" : "FALSE",
+            ExcelValueKind.Empty => "",
+            _ => value.ToString(),
+        };
+    }
 }
