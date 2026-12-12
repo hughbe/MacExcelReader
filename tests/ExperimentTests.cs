@@ -7028,6 +7028,13 @@ public class ExperimentTests
     [InlineData("1.00", "Lookup Error Index", "=HLOOKUP(TRUE,P1:R2,#DIV/0!)", "#DIV/0!")]
     [InlineData("1.00", "Lookup Error Index", "=VLOOKUP(TRUE,K2:L5,D3)", "#N/A")]
     [InlineData("1.5", "Lookup Error Index", "=MATCH(0,E1:E3,#DIV/0!)", "#DIV/0!")]
+    // CELL with no reference, recalculated with the document's own window in front (Driver selected X9 and entered 5
+    // there), reads that document's active cell, as the calculator does from the window it saved.
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"address\")&LEFT(X9,0)", "$X$9")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"col\")+0*X9", "24")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"contents\")+0*X9", "5")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"type\")&LEFT(X9,0)", "v")]
+    [InlineData("1.5", "Cell Active Window", "=CELL(\"width\")+0*X9", "10")]
     public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
         => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
 
@@ -7046,7 +7053,8 @@ public class ExperimentTests
     public void CellNoReference_ReadsTheActiveWindowWhichIsDriversInTheHarness()
     {
         // CELL with no reference reads the active window's active cell: recalculated on opening under Driver, that is
-        // Driver's A1 (`Cell No Reference`, Excel 1.5), so the calculator, which reads the document's own, differs.
+        // Driver's A1 (`Cell No Reference`, Excel 1.5), so the calculator, which reads the document's own, differs. With
+        // the document's window in front Excel reads the document's (`Cell Active Window`, above).
         var document = Load(Path.Combine("Excel 1.5", "Cell No Reference"));
         Assert.Equal("=CELL(\"address\")", document.Cells[2, 1].Formula!.ToText(document));
         Assert.Equal(ExcelValue.FromText("Driver!$A$1"), document.Cells[2, 1].Formula!.Result);

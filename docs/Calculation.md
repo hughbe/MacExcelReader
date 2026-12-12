@@ -1394,8 +1394,9 @@ on opening, and `IS Functions`):
   empty text included. `DPRODUCT`, `DCOUNTA`, `DSTDEVP` and `DVARP` work as the other database functions; `DCOUNTA`
   counts the field's values of any kind, and with no field it is 0.
 * `CELL(type, reference)` reports the reference's first cell, or the active window's active cell, whichever document
-  that is: recalculated on opening under the harness it is Driver's A1 (`CELL("address")` is `Driver!$A$1`, `Cell No
-  Reference`), where the library reads the document's own. It gives: `address` (`$D$1`),
+  that is. With the document's own window in front that is the document's active cell, which the library reads from
+  the window the file saves (`Cell Active Window`: X9, selected before Excel recalculated); recalculated on opening
+  under the harness it is Driver's A1 (`CELL("address")` is `Driver!$A$1`, `Cell No Reference`). It gives: `address` (`$D$1`),
   `col`, `row`, `contents` (0 when empty), `protect` (1 locked), `type` (`b` empty, `l` text, `v` otherwise),
   `width` in whole characters as `GET.CELL(16)`, `prefix` (for text `'`, `^` centred, `"` right, `\` fill; nothing
   for other values), and `format`: `G` for General, `D1` d-mmm-yy, `D2` d-mmm, `D3` mmm-yy, `D4` m/d/yy (with or
