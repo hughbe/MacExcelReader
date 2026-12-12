@@ -8,20 +8,31 @@ sealed record MfsFile(string Name, string Type, string Creator, byte[] Data, byt
 
 /// <summary>
 /// Reads and writes 400K and 800K MFS floppy images, which every Mac emulator can mount and Excel 1.x can open
-/// files from. MFS is flat: one directory, no folders.
+/// files from, and writes larger MFS volumes for a hard disk (<see cref="AppleHardDisk"/>). MFS is flat: one
+/// directory, no folders.
 /// </summary>
 static class MfsImage
 {
     private const ushort Signature = 0xD2D7;
     private const int DirectoryStart = 4;
     private const int DirectoryLength = 12;
+
+    // The allocation blocks whose 12-bit entries fit in the block map, the 1K after the MDB less its 64 bytes.
+    private const int MaxBlocks = (1024 - 64) * 2 / 3;
     private static readonly Encoding s_macRoman = CodePagesEncoding();
 
     public static byte[] Write(string volume, IReadOnlyList<MfsFile> files, int sizeK)
     {
         int sectors = sizeK * 2;
-        int blockSize = sizeK <= 400 ? 1024 : 2048;   // keeps the block map inside the 1K after the MDB
         int first = DirectoryStart + DirectoryLength;
+        // The allocation blocks are large enough for the block map to fit in the 1K after the MDB: 1K on a 400K disk,
+        // 2K on an 800K one, and on a larger disk (a hard disk's volume) the smallest power of two that fits.
+        int blockSize = sizeK <= 400 ? 1024 : 2048;
+        while ((sectors - first) * 512 / blockSize > MaxBlocks)
+        {
+            blockSize *= 2;
+        }
+
         int blockCount = (sectors - first) * 512 / blockSize;
         var image = new byte[sectors * 512];
         var map = new int[blockCount];

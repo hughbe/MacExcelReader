@@ -4,6 +4,7 @@
 --   finder       where the Finder shows Excel's icon, to open it from there: { window, h, v } (the 64K ROM's Mac)
 --   drive        the test disk's drive: 2, or 1 where it is also the startup disk (the 64K ROM's 400K disks)
 --   colour       true on the Mac II, whose screen is the video card's, at the depth its PRAM sets
+--   insert       the test disk's image, to put in the second drive once Excel has started (the Mac II's hard disk)
 --   driver       Driver's file name
 --   timeout      seconds of emulated time before giving up
 --   auto_open    true when Excel runs Driver by itself as it opens it (Excel 1.5's Auto_Open)
@@ -639,6 +640,11 @@ local function run()
     return pstring(CurApName) == CONFIG.application and front() ~= nil
   end)
   wait(3)
+  -- On the Mac II, which starts from its hard disk, a test disk in the second drive from the start never mounts: it
+  -- goes in now, and GetNextEvent mounts it on the disk-inserted event.
+  if CONFIG.insert then
+    manager.machine.images[":fdc:1:35dd"]:load(CONFIG.insert)
+  end
   -- Excel 1.04 and later ask for a name to personalize the copy with the first time they start: a dialog with a
   -- text field in front before the test disk is mounted gets a name and a click on its first item, OK (Return does
   -- not choose it). Other dialogs, such as 1.5's opening screen, close by themselves.

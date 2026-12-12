@@ -267,8 +267,17 @@ The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
 Display Card 8•24 at 640 × 480 and an ADB keyboard and mouse, whose ROMs, `3410868.bin` (32K, CRC-32 `57f925fa`) and
 `342s0440-b.bin` (1K, `cffb33eb`), `run` looks for in the ROM's folder and the folders above it. The Mac II needs
-System 4.0 or later, so give `--system` a disk with one, such as System 5.0's System Tools disk, with System 4.2 (`run` reads the System from an HFS disk's System Folder). System 4.2 and
-Excel 1.5 fill an 800K disk on their own, so the boot disk has no Finder and no help file. The screen tests render
+System 4.0 or later, so give `--system` a disk with one, such as System 5.0's System Tools disk, with System 4.2 (`run` reads the System from an HFS disk's System Folder).
+
+System 4.2, Excel 1.5 and a printer driver overflow an 800K floppy, so the Mac II starts from a SCSI hard disk,
+MAME's at SCSI ID 0 (`-hard`). `run` lays it out as Apple HD SC Setup does: a driver descriptor map in block 0, a
+partition map in blocks 1 to 3, Apple's driver from block 64, and a 4MB MFS volume, of type `Apple_HFS`, holding the
+System, the Finder, Excel, its help file and every printer driver on the `--system` disk with Laser Prep. The driver
+is resource `scsi` 1 of the HD SC Setup on that disk (System 5.0's has one). It takes a partition only when its map
+entry carries the long `0x139AD` at offset `0x88`, which HD SC Setup writes there followed by its drive model's
+transfer settings: `run` writes the mark with every setting 0, which has the driver read and write a block at a time.
+A floppy in the second drive from the start never mounts, so the script puts the test disk in once Excel is running.
+The screen tests render
 the Mac II's windows with System 3.2's fonts from `MACEXCEL_SYSTEM_1_5`, the same as System 4.2's in the sizes
 both have, and those needing Geneva above 12 or New York, which System 3.2 lacks, with System 4.2's from
 `MACEXCEL_SYSTEM_MACII` (the System 5.0 disk; `sheets-colour.txt` marks them). `run` writes the Mac II's
@@ -286,12 +295,11 @@ colour table as their palette (at 2 bits its four greys). MAME runs the Mac II a
 dotnet run --project dumper -- excel-test run Test.dsk --excel 1.5 --rom "MacII (800k v2).ROM" --system System5.dsk --capture "Test:Name saved"
 ```
 
-**The LaserWriter.** The System Tools disk's Chooser has no printer to pick in MAME, so a run with the LaserWriter
-takes a boot disk whose System names it already: the System's `STR ` −8192, the current printer's file name, patched
-from `ImageWriter` to `LaserWriter` (the same length, so in place), with the `LaserWriter` driver and `Laser Prep` beside
-it. With the Chooser, Scrapbook, Control Panel and Find File desk accessories taken out, System 4.2, the Finder and
-both files fit an 800K MFS disk with System 5.0's boot blocks. Excel 1.5's Page Setup then shows the LaserWriter's
-dialog (`--click "B5 Letter"` picks a paper) and Page Preview works with no printer attached.
+**The printer.** The Chooser has no printer to pick in MAME, so `--printer LaserWriter` names the printer the System
+starts with: it sets the System's `STR ` −8192, the current printer's file name, which the Chooser would. Excel 1.5's
+Page Setup then shows the LaserWriter's dialog (`--click "B5 Letter"` picks a paper), and Page Preview works with no
+printer attached; answering the Print dialog without Page Preview waits for one. On the Mac Plus, whose boot floppy
+has no room to spare, the name must be as long as the System's own.
 
 How it works:
 
@@ -300,7 +308,7 @@ How it works:
   blocks with Excel as the startup application (`bbHelloName`). The later releases came on HFS disks, whose
   System looks for the startup application only in the System Folder, so `run` lifts Excel, its help file, the
   System and the Finder onto a new 800K MFS disk, which has no folders, with the boot blocks of the disk the
-  System came from. None of them checks for its master disk. The Mac boots straight into Excel, with the test
+  System came from, or on the Mac II onto its hard disk's MFS volume (above). None of them checks for its master disk. The Mac boots straight into Excel, with the test
   disk in the second drive. Excel 1.01's application, `Microsoft Excel 1.01F`, is renamed `Microsoft Excel` there,
   since the boot blocks hold 15 characters.
 - **Starting.** Excel 1.04, 1.06 and 1.5 ask for a name to personalize the copy every time, since the boot disk

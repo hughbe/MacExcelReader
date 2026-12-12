@@ -35,6 +35,11 @@ sealed class RunSettings : CommandSettings
     [Description("The Mac Plus ROM (128K; checksum 4D1F8172), the 512K Mac's 64K ROM (28BA4E50), or the Mac II's (256K, 9779D2C4) to run on a colour screen, with its video card's ROM 3410868.bin and ADB ROM 342s0440-b.bin beside it. Defaults to $MACEXCEL_ROM.")]
     public string? Rom { get; init; }
 
+    [CommandOption("--printer <NAME>")]
+    [Description("The printer the System starts with, the name of a printer driver beside it such as LaserWriter (the System's current printer, STR -8192, which the Chooser sets). " +
+        "The Mac Plus and 512K take only a name no longer than the System's own; the Mac II's hard disk takes any.")]
+    public string? Printer { get; init; }
+
     [CommandOption("--depth <BITS>")]
     [Description("On the Mac II, the screen's depth: 1, 2, 4 or 8 bits (the default, 256 colours), as the Monitors control panel sets it.")]
     public int Depth { get; init; } = 8;
@@ -154,9 +159,10 @@ sealed class RunCommand : Command<RunSettings>
             // The 64K ROM reads only 400K disks, too small for Excel and a System: the test files go on the startup
             // disk, with the System, and the Program disk goes in the second drive.
             string second = disk;
+            string boot = Path.Combine(work, model.HardDisk ? "boot.hd" : "boot.img");
             var (application, icon) = model.DiskK == SingleSidedDisk
-                ? WriteSingleSidedDisks(system, program, testVolume, testFiles, Path.Combine(work, "boot.img"), second = Path.Combine(work, "program.img"))
-                : (WriteBootDisk(system, program, Path.Combine(work, "boot.img"), finder: !model.Colour), null);
+                ? WriteSingleSidedDisks(system, program, testVolume, testFiles, boot, second = Path.Combine(work, "program.img"))
+                : (WriteBootDisk(system, program, boot, model.HardDisk, settings.Printer), null);
             if (model.Colour)
             {
                 string pram = Path.Combine(work, "nvram", model.Machine);
@@ -168,12 +174,11 @@ sealed class RunCommand : Command<RunSettings>
             var typing = testFiles.FirstOrDefault(f => f.Name == ExcelTest.TypingName) is { } list
                 ? ExcelTest.ReadTable(list.Data, 3).Select(p => (File: p[0], Window: testVolume + ":" + ExcelTest.SavedName(p[0]), Cell: p[1], Text: p[2])).ToList()
                 : [];
-            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, model.Colour, captures, drags, typing, settings));
-
             // MAME gets the disks as flux, which it writes back as the Mac left it, and they are decoded here: from a
             // raw image MAME itself would decode each track once round, losing a sector rewritten across the index.
-            string boot = Path.Combine(work, "boot.img");
             string bootFlux = ToFlux(boot), secondFlux = ToFlux(second);
+            File.WriteAllText(Path.Combine(work, "excel-test.lua"), Script(application, testVolume, model.DiskK == SingleSidedDisk ? 1 : 2, icon, model.Colour, model.HardDisk ? secondFlux : null, captures, drags, typing, settings));
+
             int exit = RunMame(settings, work, bootFlux, secondFlux, model);
             FromFlux(bootFlux, boot);
             FromFlux(secondFlux, second);
@@ -305,8 +310,12 @@ sealed class RunCommand : Command<RunSettings>
     //
     // Later releases came on HFS disks, where the System looks for the startup application in the System Folder:
     // Excel is lifted off the disk (or out of a folder) with the System and Finder, from the disk's own System Folder if
-    // it has one, onto a new 800K MFS disk, which is flat, with the boot blocks of the disk the System came from.
-    private static string WriteBootDisk(string? systemImage, string program, string path, bool finder = true)
+    // it has one, onto a new MFS volume, which is flat, with the boot blocks of the disk the System came from: an 800K
+    // floppy, or on the Mac II a SCSI hard disk (AppleHardDisk) with the driver from the Apple HD SC Setup on either disk.
+    //
+    // The printer drivers go beside the System, the ones in its own folder or else every one on its disk, and with
+    // printer, the System's current printer is set to that one.
+    private static string WriteBootDisk(string? systemImage, string program, string path, bool hardDisk, string? printer)
     {
         List<(string Path, MfsFile File)> programFiles;
         byte[]? programBytes = null;
@@ -328,15 +337,26 @@ sealed class RunCommand : Command<RunSettings>
             throw new InvalidOperationException($"No Excel application (type APPL, creator XCEL) on {program}.");
         }
 
+        byte[]? systemBytes = systemImage is null ? null : File.ReadAllBytes(systemImage);
+        List<(string Path, MfsFile File)> systemFiles = systemBytes is null ? []
+            : HfsImage.IsHfs(systemBytes) ? HfsImage.Read(systemBytes) : [.. MfsImage.Read(systemBytes).Files.Select(f => (f.Name, f))];
+
         // The System and Finder: the Program disk's own, in its System Folder, or the System disk's.
         static bool IsSystem(MfsFile f) => f.Type == "ZSYS" && f.Name == "System";
         static bool IsFinder(MfsFile f) => f.Type == "FNDR" && f.Name == "Finder";
+        static bool IsPrinter(MfsFile f) => f.Type is "PRES" or "PRER" or "PRDR";
         static string Folder(string path) => path.Contains(':') ? path[..path.LastIndexOf(':')] : "";
 
         // The printer drivers beside the System, which the Printing Manager opens from the startup disk: without
-        // one, PRINT and PAGE.SETUP give #VALUE!.
-        static List<MfsFile> Printers(List<(string Path, MfsFile File)> files, (string Path, MfsFile File) system)
-            => [.. files.Where(f => f.File.Type is "PRES" or "PRER" or "PRDR" && system.File is not null && Folder(f.Path) == Folder(system.Path)).Select(f => f.File)];
+        // one, PRINT and PAGE.SETUP give #VALUE!. Where its folder has none, a disk with room (the hard disk) takes
+        // every one on the System's disk, with the LaserWriter's Laser Prep, which it sends the printer first.
+        List<MfsFile> Printers(List<(string Path, MfsFile File)> files, (string Path, MfsFile File) system)
+        {
+            List<MfsFile> beside = [.. files.Where(f => IsPrinter(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path)).Select(f => f.File)];
+            return beside.Count > 0 || !hardDisk ? beside
+                : [.. files.Where(f => IsPrinter(f.File) || f.File.Type == "LROM").Select(f => f.File).DistinctBy(f => f.Name)];
+        }
+
         var system = programFiles.FirstOrDefault(f => IsSystem(f.File));
         var finderFile = programFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
         var printers = Printers(programFiles, system);
@@ -348,13 +368,11 @@ sealed class RunCommand : Command<RunSettings>
         }
         else
         {
-            if (systemImage is null)
+            if (systemBytes is null)
             {
                 throw new InvalidOperationException($"{program} has no System Folder: pass --system, a startup disk.");
             }
 
-            byte[] systemBytes = File.ReadAllBytes(systemImage);
-            var systemFiles = HfsImage.IsHfs(systemBytes) ? HfsImage.Read(systemBytes) : [.. MfsImage.Read(systemBytes).Files.Select(f => (f.Name, f))];
             system = systemFiles.FirstOrDefault(f => IsSystem(f.File));
             finderFile = systemFiles.FirstOrDefault(f => IsFinder(f.File) && system.File is not null && Folder(f.Path) == Folder(system.Path));
             printers = Printers(systemFiles, system);
@@ -371,6 +389,7 @@ sealed class RunCommand : Command<RunSettings>
             throw new InvalidOperationException("The disk with the System has no boot blocks: it is not a startup disk.");
         }
 
+        var systemFile = printer is null ? system.File : system.File with { Resource = WithPrinter(system.File.Resource, printer, printers, resize: hardDisk) };
         byte[] image;
         if (programBytes is not null && !hfs)
         {
@@ -379,7 +398,7 @@ sealed class RunCommand : Command<RunSettings>
                 throw new InvalidOperationException($"The startup application's name, {excel.File.Name}, is longer than {MaxStartupName} characters.");
             }
 
-            var add = new[] { system.File, finderFile.File }.Concat(printers).Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
+            var add = new[] { systemFile, finderFile.File }.Concat(printers).Where(f => !programFiles.Any(p => p.File.Name == f.Name)).ToList();
             image = MfsImage.AddFiles(programBytes, add, 800);
         }
         else
@@ -391,14 +410,9 @@ sealed class RunCommand : Command<RunSettings>
                 excel = (excel.Path, excel.File with { Name = "Microsoft Excel" });
             }
 
-            // Without the Finder (the Mac II's System 4.2 and Excel 1.5 fill the disk), Excel's help file stays off too.
-            var files = finder ? new List<MfsFile> { system.File, finderFile.File, excel.File } : [system.File, excel.File];
-            files.AddRange(printers);
-            if (finder)
-            {
-                files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
-            }
-            image = MfsImage.Write("Excel", files, 800);
+            List<MfsFile> files = [systemFile, finderFile.File, excel.File, .. printers];
+            files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
+            image = MfsImage.Write("Excel", files, hardDisk ? HardDiskVolumeK : 800);
         }
 
         bootBlocks.CopyTo(image, 0);
@@ -406,9 +420,47 @@ sealed class RunCommand : Command<RunSettings>
         hello.Clear();
         hello[0] = (byte)excel.File.Name.Length;
         Encoding.GetEncoding(10000).GetBytes(excel.File.Name).CopyTo(hello[1..]);
+        if (hardDisk)
+        {
+            var setup = programFiles.Concat(systemFiles).FirstOrDefault(f => f.File.Type == "APPL" && f.File.Creator == AppleHardDisk.SetupCreator);
+            if (setup.File is null)
+            {
+                throw new InvalidOperationException("The Mac II starts from a hard disk, whose driver comes from Apple HD SC Setup: pass --system a disk with it, such as System 5.0's System Tools.");
+            }
+
+            image = AppleHardDisk.Write(AppleHardDisk.Driver(setup.File.Resource), image);
+        }
+
         File.WriteAllBytes(path, image);
         return excel.File.Name;
     }
+
+    // The volume on the Mac II's hard disk: room for the System, the Finder, Excel, its help file, every printer driver
+    // and whatever Excel writes there.
+    private const int HardDiskVolumeK = 4096;
+
+    // The System's current printer, the name of the printer driver the Printing Manager opens (STR -8192, which the
+    // Chooser sets), set to the one asked for. On a floppy it keeps its length, since the disk has no room to spare.
+    private static byte[] WithPrinter(byte[] systemFork, string printer, List<MfsFile> printers, bool resize)
+    {
+        if (!printers.Any(p => p.Name == printer))
+        {
+            throw new InvalidOperationException($"No printer driver named {printer} beside the System (there are: {string.Join(", ", printers.Select(p => p.Name))}).");
+        }
+
+        byte[] name = Encoding.GetEncoding(10000).GetBytes(printer);
+        byte[] text = [(byte)name.Length, .. name];
+        byte[] current = ResourceFork.Get(systemFork, "STR ", CurrentPrinter) ?? throw new InvalidOperationException("The System names no current printer (STR -8192).");
+        if (!resize && current.Length != text.Length)
+        {
+            throw new InvalidOperationException($"On a floppy the printer's name must be as long as the System's own, {MacExcelReader.MacRoman.GetString(current.AsSpan(1))}.");
+        }
+
+        return ResourceFork.Replace(systemFork, "STR ", CurrentPrinter, text);
+    }
+
+    // The resource ID of the System's current printer's name.
+    private const short CurrentPrinter = -8192;
 
     // The 400K disks of a Mac with the 64K ROM. The startup disk is a new one named for the test disk, holding the
     // System disk's System, Finder and printer drivers and the test disk's files. The Program disk, an MFS one (1.00),
@@ -480,7 +532,9 @@ sealed class RunCommand : Command<RunSettings>
     // The Macs a run can boot, told apart by the ROM's checksum, its first long: MAME's set name, the ROM's size and
     // MAME's files, the size of the disks its drives read in K, and whether it has a colour screen. The Mac II's
     // video card (MAME's default, the Macintosh Display Card 8•24) and its ADB microcontroller need ROMs of their own.
-    private sealed record MacModel(uint Checksum, string Machine, int RomSize, RomFile[] Files, int DiskK, bool Colour = false, string[]? Options = null);
+    // A Mac MAME runs: its ROM, its floppy disks' size, whether its screen is in colour, MAME's options for it, and whether
+    // it starts from a SCSI hard disk rather than a floppy.
+    private sealed record MacModel(uint Checksum, string Machine, int RomSize, RomFile[] Files, int DiskK, bool Colour = false, string[]? Options = null, bool HardDisk = false);
 
     private const int SingleSidedDisk = 400;
 
@@ -496,8 +550,9 @@ sealed class RunCommand : Command<RunSettings>
             [new("macii", "9779d2c4.rom", 0x40000, RomSource.Whole), new("macii", "97851db6.rom", 0x40000, RomSource.StandIn),
              new("nb_mdc824", "3410868.bin", 0x8000, RomSource.Beside, 0x57F925FA),
              new("adbmodem", "342s0440-b.bin", 1024, RomSource.Beside, 0xCFFB33EB)], 800, Colour: true,
-            // MAME fits the Mac II with one floppy drive: the test disk goes in a second.
-            Options: ["-fdc:1", "35dd"]),
+            // MAME fits the Mac II with one floppy drive: the test disk goes in a second. It starts from a hard disk,
+            // since System 4.2, Excel 1.5 and a printer driver or two overflow an 800K floppy.
+            Options: ["-fdc:1", "35dd"], HardDisk: true),
     ];
 
     // MAME's set for the ROM's Mac, in a folder of its own for each part under the folder given. Returns the Mac.
@@ -574,7 +629,7 @@ sealed class RunCommand : Command<RunSettings>
         throw new InvalidOperationException($"The Mac II needs {file.Name} ({file.Folder}, {file.Size:N0} bytes, CRC-32 {file.Crc:x8}) in the ROM's folder or a folder above it.");
     }
 
-    private static string Script(string application, string volume, int testDrive, FinderIcon? icon, bool colour, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
+    private static string Script(string application, string volume, int testDrive, FinderIcon? icon, bool colour, string? insert, List<(string Title, string File)> captures, List<(string Title, int X1, int Y1, int X2, int Y2)> drags, List<(string File, string Window, string Cell, string Text)> typing, RunSettings settings)
     {
         static string Quote(string text) => "\"" + string.Concat(text.Select(c => c is '\\' or '"' || c < ' ' || c > '~' ? $"\\{(int)c:D3}" : c.ToString())) + "\"";
         var config = new StringBuilder();
@@ -583,6 +638,11 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  volume = {Quote(volume)},");
         config.AppendLine($"  drive = {testDrive.ToString(CultureInfo.InvariantCulture)},");
         config.AppendLine($"  colour = {(colour ? "true" : "false")},");
+        if (insert is not null)
+        {
+            config.AppendLine($"  insert = {Quote(insert)},");
+        }
+
         if (icon is not null)
         {
             config.AppendLine(CultureInfo.InvariantCulture, $"  finder = {{ window = {Quote(MacRoman(icon.Window))}, h = {icon.H}, v = {icon.V} }},");
@@ -668,7 +728,8 @@ sealed class RunCommand : Command<RunSettings>
         [
             // The machine, then its slot options, which must come before the media they add (-flop2 on the Mac II).
             model.Machine, .. model.Options ?? [], "-rompath", Path.Combine(work, "roms"),
-            "-flop1", boot, "-flop2", disk,
+            // The Mac II starts from its hard disk, and the script puts the test disk in once Excel is running.
+            .. model.HardDisk ? ["-hard", boot] : (string[])["-flop1", boot, "-flop2", disk],
             "-autoboot_script", Path.Combine(work, "excel-test.lua"),
             "-skip_gameinfo", "-sound", "none", "-nvram_directory", Path.Combine(work, "nvram"),
             "-cfg_directory", Path.Combine(work, "cfg"), "-snapshot_directory", Path.Combine(work, "snap"),
