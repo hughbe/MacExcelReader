@@ -419,6 +419,15 @@ active window: after `GET.WINDOW(3,"Worksheet2")` it reports Worksheet2, after a
 before any call named one 0. A name that is no open window gives 0 whatever the type, a title and logical values too.
 The runner does the same.
 
+## INSERT on hidden columns gives a value left over from memory (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Macro Fuzz`, then `Insert Hidden` and `Insert Rows Hidden` in `Macro
+Probes`). INSERT shifting cells right moves them by the selected columns that are not hidden, counting each column of
+width 0 out (`4d.02` in 1.00). When every selected column is hidden the count is 0, and the command returns without
+pushing a result, so the macro gets whatever was left on Excel's stack: `COLUMN.WIDTH(0)` then `INSERT(1)` over D1:E2
+gave error code 18, which no Excel error value uses, and changed nothing. Excel 1.5 returns FALSE there (`54.02`). The
+runner gives FALSE in both, and lists the 1.00 cells as known differences.
+
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).

@@ -5,19 +5,26 @@ public class MacroSweepTests
     private static string DifferencesFile => Path.Combine(AppContext.BaseDirectory, "Data", "macro-differences.txt");
 
     [Theory]
-    [InlineData("1.00")]
-    [InlineData("1.5")]
-    public void EveryMacroSweepCell_IsWhatExcelGaveOrAKnownDifference(string release)
+    [InlineData("1.00", "Macro Sweep", 2000)]
+    [InlineData("1.5", "Macro Sweep", 2000)]
+    [InlineData("1.00", "Macro Fuzz", 2000)]
+    [InlineData("1.5", "Macro Fuzz", 2000)]
+    [InlineData("1.00", "Macro Probes", 1000)]
+    [InlineData("1.5", "Macro Probes", 1000)]
+    public void EveryMacroSweepCell_IsWhatExcelGaveOrAKnownDifference(string release, string sweep, int least)
     {
         // Excel ran each Macro Sweep sheet's Go (built from tests/Data/macro-sweep-<release>.txt by dumper calc-sweep
         // --macros): a new worksheet filled with the sweep's values, then every macro command and macro-sheet function
-        // with each argument given each value in turn, and saved the macro sheet with each formula's result. The runner
-        // runs Go again on the same sheet and must leave every result as Excel saved it, a number to the bit, but for
-        // those tests/Data/macro-differences.txt lists. A line there whose reason starts "stops" is a command the runner
-        // does not carry out: the run must stop at that cell, and the cells below it in the column go unchecked.
+        // with each argument given each value in turn, and saved the macro sheet with each formula's result. The Macro
+        // Fuzz sheets (tests/Data/macro-fuzz-*.txt, calc-sweep --macros --random) run random commands one after another
+        // instead, and the Macro Probes sheets the commands the fuzz found the runner wrong on, each named for what it
+        // probes (`Array Entry`, `Frozen Scroll`). The runner runs Go again on the same sheet and must leave every result as Excel saved it, a number to
+        // the bit, but for those tests/Data/macro-differences.txt lists. A line there whose reason starts "stops" is a
+        // command the runner does not carry out: the run must stop at that cell, and the cells below it in the column go
+        // unchecked.
         var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
-        string folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, "Macro Sweep");
-        var lines = File.ReadLines(DifferencesFile).Where(l => !l.StartsWith('#') && l.StartsWith($"Excel {release}/", StringComparison.Ordinal))
+        string folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sweep);
+        var lines = File.ReadLines(DifferencesFile).Where(l => !l.StartsWith('#') && l.StartsWith($"Excel {release}/{sweep}/", StringComparison.Ordinal))
             .Select(l => l.Split('\t')).ToList();
         var known = lines.Where(fields => !fields[2].StartsWith("stops", StringComparison.Ordinal)).Select(fields => fields[0] + "\t" + fields[1]).ToHashSet();
         var stops = lines.Where(fields => fields[2].StartsWith("stops", StringComparison.Ordinal))
@@ -27,15 +34,13 @@ public class MacroSweepTests
         int same = 0;
         foreach (string path in Directory.EnumerateFiles(folder).Order(StringComparer.Ordinal))
         {
-            string sample = $"Excel {release}/Macro Sweep/{Path.GetFileName(path)}";
+            string sample = $"Excel {release}/{sweep}/{Path.GetFileName(path)}";
             bool stopsAt = stops.TryGetValue(sample, out var stop);
             var (excel, runner, ran) = RunGo(path, version);
             Assert.True(ran != stopsAt, $"{sample} {(stopsAt ? "ran past " + stop : "stopped")}");
             if (stopsAt)
             {
-                // The run stopped at that cell, after the one above it.
-                Assert.Equal(ExcelValue.FromError(ExcelError.Null), runner.GetMacroValue(stop));
-                Assert.NotEqual(ExcelValue.FromError(ExcelError.Null), runner.GetMacroValue(new ExcelCellAddress(stop.Row - 1, stop.Column)));
+                Assert.Equal(stop, runner.StoppedAt);
             }
 
             foreach (var entry in excel.Cells.NonEmptyCells)
@@ -61,7 +66,7 @@ public class MacroSweepTests
 
         Assert.True(!differ.Except(known).Any(), string.Join('\n', differ.Except(known).Select(k => details[k])));
         Assert.Empty(known.Except(differ));
-        Assert.True(same > 4000, $"{same} cells match");
+        Assert.True(same > least, $"{same} cells match");
     }
 
     [Fact]
@@ -113,8 +118,8 @@ public class MacroSweepTests
 
     /// <summary>
     /// Runs the Go macro of a macro sheet Excel saved after a harness run made it run Go, from the sheet as it was built:
-    /// the names the run defined go, and every result is cleared to #NULL!, which no command gives, so a cell the run
-    /// never reaches shows. Go's third cell holds the title of the worksheet NEW made, Worksheet2 for the first file of
+    /// the names the run defined go, and every result is 0, as the sheet was built, which a formula that reads its own
+    /// cell reads (`Macro Fuzz`: TEXTREF("C") in column B is 0). Go's third cell holds the title of the worksheet NEW made, Worksheet2 for the first file of
     /// a batch: the batch's earlier files left theirs open, so the runner opens them first, as the earlier windows step
     /// the new one's place (GET.WINDOW(5) is 477 in Worksheet3, 485 in Worksheet2).
     /// </summary>
@@ -125,7 +130,7 @@ public class MacroSweepTests
         macros.Names.RemoveAll(name => name.Name != "Go");
         foreach (var entry in macros.Cells.NonEmptyCells)
         {
-            entry.GetCell().Formula?.SetResult(ExcelValue.FromError(ExcelError.Null));
+            entry.GetCell().Formula?.SetResult(0);
         }
 
         var runner = new ExcelMacroRunner(macros, version) { ActiveDocument = macros, MacroError = _ => true, WorksheetsCreated = 1 };

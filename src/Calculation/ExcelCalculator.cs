@@ -282,6 +282,11 @@ public sealed class ExcelCalculator
                 {
                     if (!TryEvaluate(formula, address, RecordContext.None, out var result))
                     {
+                        if (session is not null && _document == session.Runner.MacroSheet)
+                        {
+                            session.Runner.StoppedAt ??= address;
+                        }
+
                         return false;
                     }
 

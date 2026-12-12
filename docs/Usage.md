@@ -515,6 +515,7 @@ runner.Print = job =>                                      // PRINT: the pages i
                 : job.GetChartPicture(fonts));              // a chart's one page, drawn in the System's fonts
 };                                                         // job.Preview: Excel 1.5's preview argument
 bool done = runner.Run("Fill");   // false at a command it does not carry out; what it did before stays done
+ExcelCellAddress? at = runner.StoppedAt;   // the cell it stopped at, or null when it ran to the end
 Console.WriteLine(runner.ActiveCell);
 ExcelValue total = runner.GetMacroValue(ExcelCellAddress.Parse("Y1"));   // a macro cell's last result or SET.VALUE
 ```
@@ -569,6 +570,7 @@ state.Iteration; state.MaxIterations; state.MaxChange;
 state.GetColumnWidth(0); state.SetColumnWidth(0, 100);   // 0 hides a column
 state.GetColumnWidthInCharacters(0);                       // as GET.CELL gives it: (pixels - ColumnPadding) / DigitWidth
 state.SetColumnWidthInCharacters(1, 2, 2.5);              // as COLUMN.WIDTH does: B:C 23 pixels in Geneva 10
+state.IsColumnWidthInCharacters(300);                     // false: a width COLUMN.WIDTH refuses (over 765 pixels)
 state.StandardFont; state.StandardFontSize;
 state.DigitWidth; state.BoldDigitWidth; state.CachedRowHeight; state.MaxCharacterWidth;   // cached from the font
 state.SetStandardFont(4, 9);    // as FONT does: Monaco 9, its metrics cached and every column rescaled

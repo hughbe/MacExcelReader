@@ -1722,7 +1722,8 @@ compiled this way. Examples:
 
 **`#REF!`.** A typed `#REF!` compiles to `2A`, a deleted cell reference, not the error constant `1C 17`. It
 takes the operand class: `=#REF!` is `4A 00 00 00` (`Literals`, `Errors`), and a name defined as `#REF!` holds
-`2A`.
+`2A`. A name SET.NAME gives the error value itself holds the error constant, `1C 17` (`Macro Fuzz 1.5 S60 25`), which
+no text compiles to.
 
 **External references.**
 

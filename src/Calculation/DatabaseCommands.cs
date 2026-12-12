@@ -61,16 +61,23 @@ internal sealed partial class CommandSession
             rows = by == 1;
         }
 
-        // The keys: a cell's column when sorting rows, its row when sorting columns, inside the range. Every key is read
-        // as a reference before any is checked against the selection, so a later key that names no cells gives #REF!
-        // even after an earlier one outside it (`Macro Sweep` 30).
+        // The keys: a cell's column when sorting rows, its row when sorting columns, inside the range. Each key is read
+        // as a reference, then its order checked, before any key is checked against the selection, so a later key that
+        // names no cells gives #REF! even after an earlier one outside it (`Macro Sweep` 30), and an order out of range
+        // #VALUE! before a later key that names none (`Macro Fuzz`: SORT(1,!D1,100,"x")).
         var keys = new List<SortKey> { new(rows ? range.FirstColumn : range.FirstRow, false) };
         var cells = new CellArea?[3];
         for (int i = 1; i < 7; i += 2)
         {
             var key = i < arguments.Length ? arguments[i] : Operand.Missing;
+            var keyOrder = i + 1 < arguments.Length ? arguments[i + 1] : Operand.Missing;
             if (!key.IsGiven())
             {
+                if (keyOrder.IsGiven() && !TryCode(e, keyOrder, 1, 2, out _))
+                {
+                    return Operand.Of(ExcelError.Value);
+                }
+
                 continue;
             }
 
@@ -83,6 +90,10 @@ internal sealed partial class CommandSession
             }
 
             cells[i / 2] = areas[0];
+            if (keyOrder.IsGiven() && !TryCode(e, keyOrder, 1, 2, out _))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
         }
 
         for (int i = 1; i < 7; i += 2)
@@ -273,10 +284,11 @@ internal sealed partial class CommandSession
         return database.Rows >= 2 && criteria.Rows >= 2;
     }
 
-    // Whether the active document lacks the Database or Criteria name, which the database commands refuse with #VALUE!
-    // (4c.13 in 1.00; `Command Arguments`: DATA.FIND(99) and EXTRACT(99) on a sheet with neither).
+    // Whether the active document lacks the Database or Criteria name, or has one that names no cells, which the database
+    // commands refuse with #VALUE! (4c.13 in 1.00; `Command Arguments`: DATA.FIND(99) and EXTRACT(99) on a sheet with
+    // neither; `Macro Fuzz`: EXTRACT after EDIT.DELETE deleted the database's cells).
     private static bool NoDatabase(ExcelCalculator active)
-        => FindName(active.Document, DatabaseName) is not { Definition.IsEmpty: false } || FindName(active.Document, CriteriaName) is not { Definition.IsEmpty: false };
+        => !TryNamedArea(active, DatabaseName, out _) || !TryNamedArea(active, CriteriaName, out _);
 
     private static bool TryNamedArea(ExcelCalculator active, string nameText, out CellArea area)
     {
@@ -388,13 +400,14 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || !TryDatabase(active, out var database, out var criteria) || WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        if (active is null || !TryDatabase(active, out var database, out var criteria))
         {
             return Operand.Missing;
         }
 
-        // Several ranges, names on more than one row, or a name that is no field of the database give #VALUE!
-        // (`Edge Arguments`: M19:M20, N19 holding zz, and M19 with N19).
+        // Several ranges, names on more than one row, or a name that is no field of the database give #VALUE!, before
+        // the records are matched (`Edge Arguments`: M19:M20, N19 holding zz, and M19 with N19; `Macro Fuzz`: D1:E2
+        // selected as database and criteria).
         var document = active.Document;
         if (Runner.Selection is not [var names] || names.FirstRow != names.LastRow)
         {
@@ -409,6 +422,11 @@ internal sealed partial class CommandSession
             {
                 return Operand.Of(ExcelError.Value);
             }
+        }
+
+        if (WorksheetFunctions.MatchingRecords(e, database, criteria) is not { } matches)
+        {
+            return Operand.Missing;
         }
 
         var records = new List<int>();

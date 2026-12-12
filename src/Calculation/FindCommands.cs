@@ -203,8 +203,8 @@ internal sealed partial class CommandSession
         }
 
         // With no inputs TABLE does nothing (4b.05 in 1.00; `Macro Sweep`: TABLE() is TRUE). An input of more than one
-        // cell, or one in a range of the selection other than its first cell, gives #REF!; one that is a range's first
-        // cell gives #VALUE! before Excel 1.5, which takes it (`Macro Sweep`: TABLE(!D1,!D3) with D1:E2 selected).
+        // cell, or one in a range of the selection other than its first cell, gives #REF!; a range's first cell is taken
+        // (`Macro Fuzz`: TABLE(!D1,!D1) with D1:E2 selected).
         if (arguments.Length == 0)
         {
             return Operand.Of(true);
@@ -219,11 +219,6 @@ internal sealed partial class CommandSession
         if (arguments.Length != 2)
         {
             return Operand.Missing;
-        }
-
-        if (Runner.Version < ExcelVersion.Excel150 && (IsCorner(rowInput) || IsCorner(columnInput)))
-        {
-            return Operand.Of(ExcelError.Value);
         }
 
         if (rowInput is null && columnInput is null)
@@ -270,19 +265,6 @@ internal sealed partial class CommandSession
         {
             if (cell.Row >= range.FirstRow && cell.Row <= range.LastRow && cell.Column >= range.FirstColumn && cell.Column <= range.LastColumn
                 && (cell.Row != range.FirstRow || cell.Column != range.FirstColumn))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool IsCorner(ExcelCellAddress? input)
-    {
-        foreach (var range in Runner.Selection)
-        {
-            if (input is { } cell && cell.Row == range.FirstRow && cell.Column == range.FirstColumn)
             {
                 return true;
             }
@@ -431,13 +413,41 @@ internal sealed partial class CommandSession
             text = text[(bang + 1)..];
         }
 
-        if (TryNamedArea(target, text, out var area))
+        // A name goes to each of its ranges (`Macro Fuzz`: a name DEFINE.NAME made of D1 and F3 selected both).
+        if (FindName(target.Document, text) is { Definition.IsEmpty: false } name)
         {
-            areas.Add(area);
+            foreach (var part in name.GetDefinitionText(target.Document).TrimStart('=').Replace("$", "", StringComparison.Ordinal).Split(','))
+            {
+                if (!ExcelRange.TryParse(part, out var range))
+                {
+                    areas.Clear();
+                    return TryR1C1Areas(text, target, areas, from ?? Runner.ActiveCell);
+                }
+
+                areas.Add(new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn) { Source = target });
+            }
+
             return true;
         }
 
         return TryR1C1Areas(text, target, areas, from ?? Runner.ActiveCell);
+    }
+
+    /// <summary>
+    /// Text as a reference, read as FORMULA.GOTO reads it (a name, or R1C1 text from the active cell) on the active
+    /// document: its first area. False with no active document or for text that names no cells.
+    /// </summary>
+    internal bool TryTextReference(string text, out CellArea area)
+    {
+        area = default;
+        var areas = new List<CellArea>();
+        if (Active is not { } active || !TryTextAreas(text, active, areas))
+        {
+            return false;
+        }
+
+        area = areas[0];
+        return true;
     }
 
     // Whether an area is on the active document: one with no source is on the sheet the formula is on, the macro sheet.

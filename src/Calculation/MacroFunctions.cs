@@ -39,7 +39,8 @@ internal static partial class WorksheetFunctions
 
     /// <summary>
     /// ABSREF(text, reference): R1C1 text (<c>R[1]C:R[2]C</c>) read relative to the reference's first cell. Text that
-    /// is no reference, a number, a logical value or nothing among them, is #REF! (`Macro Sweep`).
+    /// is no reference, a number, a logical value or nothing among them, is #REF! (`Macro Sweep`); a value for the
+    /// reference is #VALUE!.
     /// </summary>
     private static Operand AbsRef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
@@ -54,9 +55,10 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
+        // An error for the reference is passed on (`Macro Fuzz`: ABSREF("R[1]C[1]",IF(TRUE,#N/A)) is #N/A).
         if (reference.Kind != OperandKind.Reference)
         {
-            return Operand.Of(ExcelError.Value);
+            return reference.IsError ? reference : Operand.Of(ExcelError.Value);
         }
 
         var origin = reference.GetArea(0);
@@ -125,30 +127,37 @@ internal static partial class WorksheetFunctions
         }
     }
 
+    // DEREF(reference): the reference's value, 0 for an empty cell (`Macro Fuzz`: FORMULA(DEREF(!H1)) enters 0); any
+    // other value is #VALUE!, an error passed on (DEREF(IF(TRUE,1)) is #VALUE!).
+    private static Operand Deref(FormulaEvaluator e, in Operand reference)
+        => reference.Kind == OperandKind.Reference ? Operand.Of(e.ToValue(reference) is { Kind: ExcelValueKind.Empty } ? 0 : e.ToValue(reference))
+            : reference.IsError ? reference : Operand.Of(ExcelError.Value);
+
     /// <summary>
     /// RELREF(reference, relative to): the reference as R1C1 text relative to the other's first cell, a union's areas
-    /// joined by commas (<c>RC,RC[1]</c>). Either one on another document, the active sheet's `!` cells among them, is
-    /// #VALUE! (`Macro Sweep`).
+    /// joined by commas (<c>RC,RC[1]</c>). The two on different documents is #VALUE! (`Macro Sweep`: RELREF(E2,!D1));
+    /// both on the active sheet is not (`Macro Fuzz`: RELREF(!D1,!R2) is R[-1]C[-14]).
     /// </summary>
     private static Operand RelRef(FormulaEvaluator e, in Operand reference, in Operand relativeTo)
     {
-        if (reference.Kind != OperandKind.Reference || relativeTo.Kind != OperandKind.Reference)
+        // An error in either is passed on, the first one's first (`Macro Fuzz`: RELREF(E2,IF(TRUE,#N/A)) is #N/A); any
+        // other value is #VALUE!.
+        foreach (var argument in (ReadOnlySpan<Operand>)[reference, relativeTo])
         {
-            return Operand.Of(ExcelError.Value);
-        }
-
-        var origin = relativeTo.GetArea(0);
-        for (int i = 0; i < reference.AreaCount; i++)
-        {
-            if (IsElsewhere(reference.GetArea(i)))
+            if (argument.Kind != OperandKind.Reference)
             {
-                return Operand.Of(ExcelError.Value);
+                return argument.IsError ? argument : Operand.Of(ExcelError.Value);
             }
         }
 
-        if (IsElsewhere(origin))
+        var origin = relativeTo.GetArea(0);
+        var sheet = origin.Source ?? e.Calculator;
+        for (int i = 0; i < reference.AreaCount; i++)
         {
-            return Operand.Of(ExcelError.Value);
+            if ((reference.GetArea(i).Source ?? e.Calculator) != sheet)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
         }
 
         var text = new System.Text.StringBuilder();
@@ -168,8 +177,6 @@ internal static partial class WorksheetFunctions
         }
 
         return Operand.Of(text.ToString());
-
-        bool IsElsewhere(CellArea area) => area.Source is { } source && source != e.Calculator;
 
         void Cell(System.Text.StringBuilder text, int row, int column)
         {
@@ -196,13 +203,22 @@ internal static partial class WorksheetFunctions
     // A formula as text, R1C1 style (relative to its cell) or A1 style, as GET.FORMULA and GET.CELL(6) give it.
     private static Operand GetFormula(FormulaEvaluator e, in Operand operand, bool r1c1)
     {
-        // An error is passed on (`Macro Sweep`: GET.FORMULA(#N/A) is #N/A).
-        if (operand.Kind != OperandKind.Reference)
+        // An error is passed on (`Macro Sweep`: GET.FORMULA(#N/A) is #N/A). Excel 1.5 reads text as FORMULA.GOTO does,
+        // R1C1 from the active cell (`Macro Fuzz`: GET.FORMULA("RC")); 1.00 gives #VALUE! for it.
+        CellArea area;
+        if (operand.Kind == OperandKind.Reference)
+        {
+            area = operand.GetArea(0);
+        }
+        else if (e.Version >= ExcelVersion.Excel150 && operand.Kind == OperandKind.Value && operand.Value is { Kind: ExcelValueKind.Text } value
+            && e.Session is { } session && session.TryTextReference(value.Text!, out area))
+        {
+        }
+        else
         {
             return operand.IsError ? operand : Operand.Of(ExcelError.Value);
         }
 
-        var area = operand.GetArea(0);
         var document = (area.Source ?? e.Calculator).Document;
         var cell = document.Cells.Find(area.FirstRow, area.FirstColumn);
         if (cell is null)
@@ -772,14 +788,15 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(window.DisplayHeadings);
             case WindowInfo.X:
                 // The window's place and size from its content rectangle (spec §13): past the frame, above the title
-                // bar, its width, and its height with the title bar (`Macro Get`, `Macro Open Items`).
-                return Operand.Of(window.Left + (double)WindowGeometry.Frame);
+                // bar, its width, and its height with the title bar (`Macro Get`, `Macro Open Items`); a window FULL
+                // zoomed gives the screen it fills (`Move Full`, `Macro Probes`).
+                return Operand.Of(ShownRect(e, window).Left + (double)WindowGeometry.Frame);
             case WindowInfo.Y:
-                return Operand.Of(window.Top - WindowGeometry.TitleBar + (double)WindowGeometry.Frame);
+                return Operand.Of(ShownRect(e, window).Top - WindowGeometry.TitleBar + (double)WindowGeometry.Frame);
             case WindowInfo.Width:
-                return Operand.Of((double)(window.Right - window.Left));
+                return Operand.Of((double)ShownRect(e, window).Width);
             case WindowInfo.Height:
-                return Operand.Of(window.Bottom - window.Top + (double)WindowGeometry.TitleBar);
+                return Operand.Of(ShownRect(e, window).Height + (double)WindowGeometry.TitleBar);
             case WindowInfo.Hidden:
                 // Hidden and zeros shown: Excel 1.5 always gives FALSE and TRUE (4e.01).
                 return Operand.Of(false);
@@ -828,6 +845,10 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(ExcelError.Value);
         }
     }
+
+    // Where a window shows on the screen: the screen FULL zoomed it to, else its own rectangle.
+    private static WindowRect ShownRect(FormulaEvaluator e, ExcelWindow window)
+        => e.Session?.Runner.ScreenRect(window) ?? WindowRect.Of(window);
 
     // GET.WINDOW 13 to 16 for one pane: its first column and row, and its last column and row showing with the
     // fraction of them that shows (4e.01, `Split Windows`). A left pane's columns start after the row headings and end
@@ -1003,7 +1024,7 @@ internal static partial class WorksheetFunctions
 
         if (!a1)
         {
-            if (!R1C1Formula.TryToA1("=" + reference, e.Cell, out string converted, out int references) || references != 1)
+            if (!R1C1Formula.TryToA1("=" + reference, e.Cell, out string converted, out int references, bareLines: true) || references != 1)
             {
                 return false;
             }

@@ -373,12 +373,17 @@ over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, wit
   (`OFFSET(!D1,0.5,0)` is D1, `OFFSET(!D2,-0.5,0)` D1); past the sheet's edge it is #REF!.
   `ABSREF("R[1]C:R[2]C", reference)` reads R1C1 text relative to the reference's first cell, #REF! for text that is
   no reference or a reference left out, and `RELREF(reference, relative to)` writes it (`R[2]C:R[3]C`), a union's
-  areas joined by commas; RELREF of cells on another document is #VALUE! (`Macro Sweep`). `DEREF(reference)` is its
-  value, a range's cell in the formula's row or column.
+  areas joined by commas. RELREF of two references on different documents is #VALUE! (`RELREF(E2,!D1)`, `Macro
+  Sweep`), and of two on the same one, the active sheet included, is not (`RELREF(!D1,!R2)` is `R[-1]C[-14]`,
+  `Macro Probes`). A value given for a reference is #VALUE! in ABSREF and RELREF, and an error is passed on, RELREF's
+  first argument's first (`RELREF(IF(TRUE,#N/A),IF(TRUE,#DIV/0!))` is #N/A). `DEREF(reference)` is its value, a
+  range's cell in the formula's row or column, 0 for an empty cell; DEREF of any other value is #VALUE!, an error
+  passed on (`DEREF(IF(TRUE,1))`, `Macro Probes`, Excel 1.00 and 1.5).
 * `GET.FORMULA(cell)` gives its formula as R1C1 text relative to the cell (`=R[-5]C+R2C26` for `=Z1+$Z$2` in Z6,
   a positive offset with no plus sign, `RC[4]`, unlike SYLK's `RC[+4]`), a
   constant as its text and an empty cell as empty text; an error given in place of the cell is passed on
-  (`GET.FORMULA(#N/A)`, `Macro Sweep`). A cell of an array formula gives the array's formula
+  (`GET.FORMULA(#N/A)`, `Macro Sweep`). Excel 1.5 reads text as FORMULA.GOTO does, R1C1 relative to the active cell
+  (`GET.FORMULA("R[1]C[1]")` from R2 reads S3), where 1.00 gives #VALUE! (`Text Values`, `Macro Probes`). A cell of an array formula gives the array's formula
   without its braces, relative to the array's first cell (`=R1C2:R3C2*2` for each cell of `{=B1:B3*2}` in A1:A3),
   and a cell of a table `=TABLE(,R1C7)` (`Formula Gaps`). Excel 1.00 writes a number constant in General; Excel 1.5
   writes one in a date or time format as its formula bar shows it: the date as `m/d/yyyy` when the number has whole
@@ -416,7 +421,8 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   (`$Y$1:$Y$2`), a union's areas joined by commas (`$D$1,$E$1`), with the document's name in front once when it is
   on another (`LW!R1C5`, `Worksheet5!$D$1,$E$1`, `Macro Sweep`).
 * `TEXTREF(text, a1)` reads reference text, R1C1 style unless `a1` is TRUE, relative parts from the formula's own
-  cell (`R[1]C` in D12 is D13), whole rows too, on another document when the text names one (`LW!R1C5:R2C6`).
+  cell (`R[1]C` in D12 is D13), whole rows too, `R` and `C` alone the cell's own row and column (`TEXTREF("C")` in
+  column B is column B, `Macro Probes`), on another document when the text names one (`LW!R1C5:R2C6`).
   Text naming no reference, `!R1C5` included, is #REF!. `INDIRECT(text, a1)` reads it A1 style unless `a1` is
   FALSE and gives its value: a range beside neither the formula's row nor column is #VALUE!, so
   `SUM(INDIRECT("Y1:Y3"))` is #VALUE!.
@@ -496,8 +502,11 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   its areas, which a single range does not; Excel 1.5 does not, and no release grows a macro sheet for a union of
   its own cells (spec §6.1, `Union Growth`).
 * `FORMULA(value, cells)` enters into the active cell only, whatever the selection. Excel 1.5 adds the cells to
-  enter into, which must be a reference (anything else is #REF!): FORMULA enters at their first cell, on whichever
-  document they are, and FORMULA.FILL and FORMULA.ARRAY take them in place of the selection (`Macro Sweep`). Text starting `=` is a formula in R1C1
+  enter into, a reference or R1C1 text read from the active cell as FORMULA.GOTO reads it (`FORMULA(44,"R[2]C[2]")`
+  from R2 enters at T4); anything else, or text naming no cells, is #REF!: FORMULA enters at their first cell, on
+  whichever document they are, and FORMULA.FILL and FORMULA.ARRAY take them in place of the selection (`Macro Sweep`,
+  `Macro Probes`). An array is entered as the formula of its constant in each of the three, so `FORMULA({1,2;3,4})`
+  enters `={1,2;3,4}` and FORMULA.ARRAY makes an array formula of it (`Array Entry`, `Macro Probes`). Text starting `=` is a formula in R1C1
   style whatever the reference style: `R2C3` absolute, `R[-1]C` relative to the cell, a part left out the cell's own
   (`=R[-1]C+1` in C3 is `=C2+1`); A1 references in it are refused, and the cell is left as it was
   (`=$C$2*2`). Text the compiler refuses, A1 references, an incomplete formula (`=1+`, `=SUM(1`) or a function
@@ -521,13 +530,16 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   forms (above) take the same formats: `31 Jan 1984` d-mmm-yy, and from 1.03 a month and a day `Jan 31` d-mmm; two
   numbers `1/31` are m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries 1.01`, `1.03`, `1.5` and the `Typed Formats` and
   `Typed Entries 2` of each). The French 1.01 enters its own names for the logical values, `vrai` and `faux` in any
-  case, and keeps `true` as text. Empty text empties the cell and keeps its formats (`Name Removal`).
+  case, and keeps `true` as text. Empty text empties the cell and keeps its formats (`Name Removal`), and
+  FORMULA.FILL and FORMULA.ARRAY of empty text empty every cell (`Clear Fill`, `Macro Probes`).
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
-  formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value; `DELETE.NAME(name)` leaves
+  formula text (A1 text such as `"=$D$2"` gives #VALUE!, `Recalculation` R08) or a value, and with no refers-to as
+  the selection, each of its ranges (`=$D$1,$F$3`; `Define Shape`, `Macro Probes`); `DELETE.NAME(name)` leaves
   the name with no definition, so formulas using it are #NAME?, and gives TRUE for a name the document lacks. Text
-  that is not a name (`99`, `""`) gives either #VALUE! (`Reference Arguments`), and so do `DELETE.NAME()`,
-  DEFINE.NAME of empty text, and DEFINE.NAME with a third argument, a macro's type, on a worksheet, even one left
-  empty (`DEFINE.NAME("nm",!D1,)`, `Macro Sweep`). A name left undefined is saved while a
+  that is not a name (`99`, `""`) or an error gives either #VALUE! (`Reference Arguments`, `DEFINE.NAME(#N/A)`), and
+  so do `DELETE.NAME()`, DEFINE.NAME of empty text, and DEFINE.NAME with a third argument, a macro's type, on a
+  worksheet, even one left empty (`DEFINE.NAME("nm",!D1,)`, `Macro Sweep`), once the refers-to is read:
+  `DEFINE.NAME("nm",D6,D6)` is #REF! for the macro sheet's cell (`Macro Probes`). A name left undefined is saved while a
   formula or another name's definition uses it, and the five built-in names always are; once nothing uses it, it is
   gone from the file, the formulas' name tokens renumbered (spec §11; `Name Removal`: `Used`, deleted, then its
   formula cleared, in Excel 1.00 and 1.5). The runner removes such names when it saves
@@ -560,7 +572,7 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   * A protected document refuses SORT, EXTRACT, DATA.DELETE, TABLE, COLUMN.WIDTH, PASTE.SPECIAL, DEFINE.NAME and
     DELETE.NAME with #VALUE! (each tests protection first: `2c.02`, `4c.15`, `4c.14`, `4b.05`, `07.1e`, `3e.02` and
     `14.11` in 1.00). DATA.FIND, EXTRACT and DATA.DELETE give #VALUE! when the document has no `Database` or no
-    `Criteria` name (`4c.13`).
+    `Criteria` name (`4c.13`), or one that names no cells, as after EDIT.DELETE deleted its cells (`Macro Fuzz`).
   * SELECT, FORMULA.GOTO, SORT's keys, TABLE's inputs and COLUMN.WIDTH's columns read a reference through one routine
     (`61.10`): a reference, or text as an R1C1 reference relative to the active cell or a name, a number or logical
     value taken as its text. Text naming no cells gives #REF! (`SELECT(99)`, `SORT(1,"a")`, `TABLE(99)`,
@@ -568,16 +580,19 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
     from the selection's first cell: `SELECT("R1C1:R2C2","R[1]C[1]")` makes B2 active (`Reference Arguments`, on
     Constant Cells unprotected, in Excel 1.00 and 1.5).
   * A SORT key outside the selection gives #VALUE! (`2c.03`), and so does PASTE.SPECIAL with nothing copied. SORT
-    reads all its keys before it checks any against the selection, so a later key that names no cells gives #REF!
-    even after an earlier one outside the selection (`Macro Sweep`).
+    reads each key, then checks its order is 1 or 2, before it checks any key against the selection, so a later key
+    that names no cells gives #REF! even after an earlier one outside the selection (`Macro Sweep`), and an order
+    out of range #VALUE! before a later key that names none (`SORT(1,!D1,100,"x")`, `Sort Order`, `Macro Probes`).
   * Cells on another document, the macro sheet's own among them, give SELECT, DEFINE.NAME, SORT's keys and TABLE's
     inputs #REF!, while COLUMN.WIDTH takes their columns on the active document (`Other Documents`:
     `COLUMN.WIDTH(12,$A$1)` of the macro sheet sets column A). DEFINE.NAME given a union defines the name as it
     (`=$A$1,$B$2`). Both releases agree.
   * `FONT("Nowhere",10)` gives #VALUE! for a font the System lacks, and FONT's size is a word from 4 to 127; a name
-    left out keeps the standard font (`FONT(,10)`, `Macro Sweep`).
+    left out keeps the standard font (`FONT(,10)`, `Macro Sweep`), and a size left out the standard size
+    (`FONT("Geneva")`, `Macro Fuzz`).
     `CREATE.NAMES` with labels and nothing left to name, as from a single cell, gives #VALUE!. A width over 765
-    pixels gives `COLUMN.WIDTH` #VALUE!.
+    pixels gives `COLUMN.WIDTH` #VALUE!; Excel 1.00 reads its columns first, so `COLUMN.WIDTH(255,-1)` is #REF!,
+    and Excel 1.5 checks the width first, so it is #VALUE! (`Ref Args`, `Macro Probes`).
   * `CALCULATION` looks at the maximum iterations (a word from 1 to 32767) and the maximum change (a number not below
     0) only with iteration on, given or already set: `CALCULATION(1,FALSE,0)` gives TRUE (`27.07`). A count that
     passes is kept even when the change then gives #VALUE!.
@@ -618,6 +633,9 @@ The editing commands were checked the same way (`Editing Commands`: the macro sh
   offer (`4d.08` in 1.00): when both ways would move cells in use, across for a selection taller than it is wide and
   down otherwise; else the one way that moves cells (below, or to the right); else down for INSERT and across for
   EDIT.DELETE. An insertion that would push cells in use off the sheet both ways gives #VALUE! (`Macro Sweep`).
+  INSERT shifting across, whole columns included, inserts only as many columns as the selection has that are not
+  hidden (width 0; `4d.02` in 1.00); with all of them hidden it changes nothing and gives FALSE in Excel 1.5, a value
+  left over from memory in 1.00 ([Excel bugs](ExcelBugs.md); `Insert Hidden`, `Macro Probes`).
 * `FORMAT.NUMBER(text)` gives the selection that format: one of the built-in formats when it is one (`0.00`), one
   the document has, or else a new one added to the document (`0.0%`). `STYLE(bold, italic)` sets or clears the two
   styles, and `ALIGNMENT(n)` aligns as General, left, center, right or fill for 1 to 5. `FORMAT.NUMBER()` and
@@ -807,7 +825,8 @@ macro sheet is in `tests/Data/format-commands.txt`):
   `CANCEL.COPY()` forgets what was copied.
 * `FORMULA.FILL(text)` enters `FORMULA`'s entry into every selected cell, an R1C1 formula's relative references
   from each (`=RC[-1]+1` in I1:I3 is `=H1+1` to `=H3+1`); `FORMULA.ARRAY(text)` enters an array formula over the
-  selection, its references relative to the active cell.
+  selection, its references relative to the active cell, and any other constant into each cell as FORMULA.FILL does
+  (`FORMULA.ARRAY(7)` over a whole array replaces it with 7s).
 * `DATA.SERIES(rows or columns, type, date unit, step, stop)` continues each row (1) or column (2) of the selection
   from its first cell, adding the step (type 1) or multiplying by it (type 2), each value entered as typed, until
   one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
@@ -890,8 +909,10 @@ above; `Tables`, whose commands are in `tests/Data/tables-1.00.txt`):
   of its first column, with the record spec §12.6 describes. A selection of one row or column gives #VALUE!; one of
   several ranges makes a table of each in turn, and a range of one row or column gives #VALUE! there, the tables
   before it kept (`Series And Tables`: H40:I41 made, then H45:I45 refused). `TABLE()` does nothing and gives TRUE.
-  An input of more than one cell, or one inside a range of the selection other than its first cell, gives #REF!, and
-  one at a range's first cell #VALUE! (`TABLE(!D1,!D3)` with D1:E2 selected; `Macro Sweep`, Excel 1.00). TABLE with
+  An input of more than one cell, or one inside a range of the selection other than its first cell, gives #REF!; one
+  at a range's first cell is taken (`TABLE(!D1,!D1)` with D1:E2 selected is `=TABLE(R1C4,R1C4)`; `Table Select`,
+  `Macro Probes`, Excel 1.00 and 1.5). The inputs are checked before the selection, so with a single cell selected a
+  number is #REF! and a cell #VALUE! (`TABLE(!D1,1000)` and `TABLE(!D1,!D3)`, `Macro Sweep`). TABLE with
   one argument reads the other from memory ([Excel bugs](ExcelBugs.md)), and Excel 1.5 stops with a system error,
   ID 02, on `TABLE()` and `TABLE(!D1)` run from a macro (`Macro Sweep`).
 * `FORMULA.GOTO(reference)` selects the reference, the first cell of its last area active, and scrolls the window
@@ -1142,12 +1163,15 @@ when carried out.
   that SELECT counts as whole (below); a page right the columns it shows whole, at least one, worked out
   again after each page; a page left goes back over the columns before the left one until their widths fill the
   pane less the row headings and the line after them, leaving out a last column that overruns by more than two
-  pixels, and at least one column.
+  pixels, and at least one column. A pane too small to show a whole row still scrolls by lines, and a page down or
+  up moves it no rows (`SIZE(5,5)`, `Tiny Scroll`, `Macro Probes`). With frozen panes (Excel 1.5) the lower-right pane
+  scrolls, and GET.WINDOW, which gives the upper-left pane's first row and column, shows no change (`Frozen
+  Scroll`).
 * `VSCROLL(position)` and `HSCROLL(position)` scroll to a place along the scroll bar, 0 to 1 (`18.02` and `18.03` in
   1.00): the top row becomes ⌊position × 16,383⌋ and the left column ⌊position × 255⌋ (0.5 gives row 8192 and column
   DX). A position outside 0 to 1 is #VALUE! and scrolls nothing. Excel 1.5 adds a second argument: TRUE takes the
   first as a row or column number, 1 to 16,384 or 256 as a word, scrolling to it, and anything outside that #VALUE!
-  (`Macro Sweep`).
+  (`Macro Sweep`); a position left out is #VALUE! (`VSCROLL(,100)`, `Scroll Args`, `Macro Probes`).
 * `SHOW.ACTIVE.CELL()` (`1e.0d` in 1.00) and `SELECT` (`1a.0c`) scroll a window to show the active cell (`1e.10`). A
   row out of view, above the top or past the rows shown whole, comes a quarter of those rows below the top: the top
   becomes the row less ⌊rows ÷ 4⌋, at least row 1. A column out of view, left of the left one or past the last

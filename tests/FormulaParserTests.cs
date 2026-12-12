@@ -288,14 +288,49 @@ public class FormulaParserTests
             Assert.True(
                 Normalize(name.Definition.Span, true).AsSpan().SequenceEqual(Normalize(parsed, true))
                     || DiffersOnlyInNumberPrecision(name.Definition.ToArray(), parsed, text, document)
-                    || IsStoredNumber(name.Definition.Span, text),
+                    || IsStoredNumber(name.Definition.Span, text)
+                    // SET.NAME given the error value #REF! stores the error constant, which no text compiles to (spec §15.4).
+                    || (text == "#REF!" && name.Definition.Span.SequenceEqual(RefErrorConstant)),
                 $"{name.Name} = {text}: {Convert.ToHexString(name.Definition.Span)} vs {Convert.ToHexString(parsed)}");
-            Assert.Equal(name.ArrayConstants.Select(a => ClearLeftovers(a.ToArray())), arrays.Select(ClearLeftovers));
+            var expectedArrays = name.ArrayConstants.Select(a => ClearLeftovers(a.ToArray())).ToList();
+            // An array's numbers decompile to their round-trip digits, of which Excel's digit reading keeps the first 14 (Macro Fuzz S50
+            // 24: -2/3), so such an array need only give back the same numbers to 14 significant digits.
+            if (!expectedArrays.SequenceEqual(arrays.Select(ClearLeftovers), ByteArrays))
+            {
+                Assert.Equal(expectedArrays.Select(a => a.Length), arrays.Select(a => a.Length));
+                Assert.True(SameTo14Digits(text, compiled.GetDefinitionText(document)), $"{name.Name} = {text}");
+            }
         }
     }
 
     // A name Excel gave a value while a macro ran (FOR's counter, spec §11) holds the number as it was worked out: a double
     // even when whole or negative (`n` is 3 and `j` −2 in Macro Loops), where its text compiles to an integer.
+    private static readonly byte[] RefErrorConstant = [0x1C, (byte)ExcelError.Reference];
+
+    private static readonly EqualityComparer<byte[]> ByteArrays = EqualityComparer<byte[]>.Create((a, b) => a.AsSpan().SequenceEqual(b), a => a.Length);
+
+    // Whether two formulas' texts are the same but for numbers that agree to 14 significant digits.
+    private static bool SameTo14Digits(string expected, string actual)
+    {
+        const string number = @"-?\d+(\.\d+)?(E[-+]?\d+)?";
+        var (left, right) = (System.Text.RegularExpressions.Regex.Matches(expected, number), System.Text.RegularExpressions.Regex.Matches(actual, number));
+        if (System.Text.RegularExpressions.Regex.Replace(expected, number, "0") != System.Text.RegularExpressions.Regex.Replace(actual, number, "0") || left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < left.Count; i++)
+        {
+            var (a, b) = (double.Parse(left[i].Value, System.Globalization.CultureInfo.InvariantCulture), double.Parse(right[i].Value, System.Globalization.CultureInfo.InvariantCulture));
+            if (Math.Abs(a - b) > Math.Abs(a) * 1e-13)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool IsStoredNumber(ReadOnlySpan<byte> definition, string text)
         => definition.Length == 9 && definition[0] == 0x1F
             && double.TryParse(text.TrimStart('='), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number)
