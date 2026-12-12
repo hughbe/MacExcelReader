@@ -19,7 +19,7 @@ sealed class CalcSweepSettings : CommandSettings
     public bool NoOperators { get; init; }
 
     [CommandOption("--random <SEED>")]
-    [Description("Write random formulas from this seed instead: functions nested in one another and in operators, their arguments the sweep's values and working calls.")]
+    [Description("Write random formulas from this seed instead: functions nested in one another and in operators, their arguments the sweep's values and working calls. With --macros, random macro commands one after another.")]
     public int? Random { get; init; }
 
     [CommandOption("--macros")]
@@ -337,10 +337,110 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
     // it with the setup's values and goes to column B, where each command or function is called with each argument
     // given each value in turn, after a SELECT that puts the selection back. Each sheet's .commands runs Go and then
     // closes the worksheet, so that Driver saves the macro sheet.
+    // The macro-sheet functions a random macro command can take as an argument, for the references and values they give.
+    private static readonly string[] s_nestedMacroFunctions =
+        ["OFFSET", "ABSREF", "RELREF", "DEREF", "ACTIVE.CELL", "SELECTION", "GET.FORMULA", "GET.NAME", "GET.CELL", "GET.DOCUMENT", "GET.WINDOW"];
+
+    // Left out of the random macro commands: UNDO, which the runner does not carry out, and FORMULA.GOTO and ACTIVATE,
+    // which can bring the macro sheet to the front, for the commands after them to edit the running macro.
+    private static readonly string[] s_notFuzzed = ["UNDO", "FORMULA.GOTO", "ACTIVATE"];
+
+    // The random macro commands select the same cells again after this many, so each run of them starts alike.
+    private const int FuzzReset = 10;
+
+    // Random macro commands one after another, each a command or macro-sheet function from the sweep's calls with as
+    // many arguments as its working call, one more or one fewer, each at random the working call's own, one of the
+    // values, a random worksheet expression or a macro-sheet function's call. Left out: those s_notFuzzed names, and
+    // TABLE with fewer than two arguments, which reads memory in Excel 1.00 and stops Excel 1.5.
+    private static void WriteMacroFuzz(Random random, ExcelVersion version, string[] values, StringBuilder text, Func<string, bool> add, int count)
+    {
+        var commands = new List<(ExcelFunction Function, string[] Call)>();
+        var nested = new List<(ExcelFunction Function, string[] Call)>();
+        var functions = new List<(ExcelFunction Function, string[] Call)>();
+        for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
+        {
+            if (ExcelFunctions.Get(number, version) is not { } function)
+            {
+                continue;
+            }
+
+            if (s_macroCalls.TryGetValue(function.Name, out var macroCall) && !s_notFuzzed.Contains(function.Name))
+            {
+                commands.Add((function, macroCall));
+                if (s_nestedMacroFunctions.Contains(function.Name))
+                {
+                    nested.Add((function, macroCall));
+                }
+            }
+            else if (!function.IsMacroOnly && !function.IsChartOnly && s_calls.TryGetValue(function.Name, out var call))
+            {
+                functions.Add((function, call));
+            }
+        }
+
+        string Argument(string[] call, int i) => random.Next(5) switch
+        {
+            0 => RandomExpression(random, functions, depth: 2),
+            1 when nested.Count > 0 => Call(nested[random.Next(nested.Count)], nestedCall: true),
+            2 => values[random.Next(values.Length)],
+            _ => i < call.Length ? call[i] : values[random.Next(values.Length)],
+        };
+
+        string Call((ExcelFunction Function, string[] Call) entry, bool nestedCall)
+        {
+            var (function, call) = entry;
+            int arguments = Math.Clamp(call.Length + random.Next(-1, 2), function.MinArguments, Math.Min(function.MaxArguments, call.Length + 1));
+            var parts = new string[arguments];
+            for (int i = 0; i < arguments; i++)
+            {
+                parts[i] = nestedCall ? (i < call.Length && random.Next(2) == 0 ? call[i] : values[random.Next(values.Length)]) : Argument(call, i);
+            }
+
+            return $"{function.Name}({string.Join(',', parts)})";
+        }
+
+        text.AppendLine("## Random");
+        int written = 0;
+        while (written < count)
+        {
+            if (written % FuzzReset == 0)
+            {
+                text.AppendLine("=SELECT(!D1:E2,!D1)");
+            }
+
+            var entry = commands[random.Next(commands.Count)];
+            string formula = "=" + Call(entry, nestedCall: false);
+            if (formula.Length > MaxFormulaText || entry.Function.Name == "TABLE" && !HasTwoArguments(formula))
+            {
+                continue;
+            }
+
+            if (add(formula))
+            {
+                written++;
+            }
+        }
+
+        // Whether a TABLE call has its two arguments, by its commas outside parentheses and braces.
+        static bool HasTwoArguments(string formula)
+        {
+            int depth = 0, commas = 0;
+            foreach (char c in formula.AsSpan("=TABLE(".Length, formula.Length - "=TABLE(".Length - 1))
+            {
+                depth += c is '(' or '{' ? 1 : c is ')' or '}' ? -1 : 0;
+                commas += depth == 0 && c == ',' ? 1 : 0;
+            }
+
+            return commas == 1;
+        }
+    }
+
     private static int WriteMacroSweep(CalcSweepSettings settings, ExcelVersion version)
     {
         var text = new StringBuilder();
-        text.AppendLine($"# The macro sweep of Excel {settings.Excel}'s macro commands and macro-sheet functions, written by dumper calc-sweep --macros (docs/Testing.md).");
+        text.AppendLine(settings.Random is { } header
+            ? $"# Random macro commands of Excel {settings.Excel} from seed {header}, written by dumper calc-sweep --macros --random (docs/Testing.md)."
+            : $"# The macro sweep of Excel {settings.Excel}'s macro commands and macro-sheet functions, written by dumper calc-sweep --macros (docs/Testing.md).");
         text.AppendLine("external !");
         text.AppendLine($"name Go =${GoColumn}$1 command g");
         // Excel 1.00 hangs when a macro runs off the end of its column.
@@ -369,6 +469,37 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
         int formulas = 0, refused = 0;
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        bool Add(string formula)
+        {
+            if (!seen.Add(formula))
+            {
+                return false;
+            }
+
+            try
+            {
+                ExcelFormula.Parse(formula, macros, version);
+            }
+            catch (ExcelFormulaSyntaxException exception)
+            {
+                text.AppendLine($"# refused: {formula}: {exception.Message}");
+                refused++;
+                return false;
+            }
+
+            text.AppendLine(formula);
+            formulas++;
+            return true;
+        }
+
+        if (settings.Random is { } seed)
+        {
+            WriteMacroFuzz(new Random(seed), version, values, text, Add, settings.Count);
+            File.WriteAllText(settings.Output, text.ToString());
+            AnsiConsole.MarkupLine($"{formulas} formulas written to {Markup.Escape(settings.Output)}; {refused} the compiler refused.");
+            return 0;
+        }
+
         for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
         {
             if (ExcelFunctions.Get(number, version) is not { } function || !s_macroCalls.TryGetValue(function.Name, out var call))
@@ -392,24 +523,7 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
             foreach (string formula in calls)
             {
-                if (!seen.Add(formula))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    ExcelFormula.Parse(formula, macros, version);
-                }
-                catch (ExcelFormulaSyntaxException exception)
-                {
-                    text.AppendLine($"# refused: {formula}: {exception.Message}");
-                    refused++;
-                    continue;
-                }
-
-                text.AppendLine(formula);
-                formulas++;
+                Add(formula);
             }
         }
 

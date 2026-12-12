@@ -335,6 +335,18 @@ public sealed class ExcelSheetState
     public const int MaxColumnWidth = 765;
 
     /// <summary>
+    /// Whether <see cref="SetColumnWidthInCharacters"/> takes a width: one from 0 to 765 pixels once in pixels.
+    /// </summary>
+    public bool IsColumnWidthInCharacters(double characters) => ColumnPixels(characters) is >= 0 and <= MaxColumnWidth;
+
+    // A width in characters as pixels: the digits' width each, rounded, and the padding unless it hides the column.
+    private double ColumnPixels(double characters)
+    {
+        double pixels = Math.Floor(characters * DigitWidth + 0.5);
+        return pixels > 0 ? pixels + ColumnPadding : pixels;
+    }
+
+    /// <summary>
     /// Sets the width of columns in characters as COLUMN.WIDTH does: <paramref name="characters"/> widths of <c>0</c>
     /// rounded to the nearest pixel (halves up), plus the <see cref="ColumnPadding"/>, or 0, which hides them, when that
     /// rounds to nothing. <see cref="LastVisibleColumn"/> follows. False, changing nothing, for a width over
@@ -345,12 +357,7 @@ public sealed class ExcelSheetState
         ArgumentOutOfRangeException.ThrowIfNegative(firstColumn);
         ArgumentOutOfRangeException.ThrowIfLessThan(lastColumn, firstColumn);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(lastColumn, ExcelCellGrid.MaxColumns);
-        double pixels = Math.Floor(characters * DigitWidth + 0.5);
-        if (pixels > 0)
-        {
-            pixels += ColumnPadding;
-        }
-
+        double pixels = ColumnPixels(characters);
         if (pixels is < 0 or > MaxColumnWidth)
         {
             return false;

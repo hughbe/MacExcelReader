@@ -79,15 +79,17 @@ internal readonly struct WindowPane
 
     /// <summary>
     /// Gets the window's active pane, as the window shows on the screen (its own rectangle, or the one FULL zoomed it to)
-    /// and in front or behind; false for a pane its splits do not make, or a frozen one Excel's experiments have not
-    /// scrolled.
+    /// and in front or behind; false for a pane its splits do not make. A pane too small to show a whole row is still
+    /// scrolled by lines (`Macro Fuzz`: VLINE(3) in a window SIZE(5,5) made).
     /// </summary>
     public static bool TryGet(ExcelWindow window, ExcelSheetState state, out WindowPane pane, WindowRect? screen = null, bool active = true)
     {
-        bool frozen = window.PanesFrozen;
+        // Panes frozen at one split scroll as the split's unfrozen pane does, its rows or columns shared with the frozen
+        // one (`Freeze Across` and `Freeze Down`, `Macro Probes`).
+        bool frozen = window.PanesFrozen && window.HorizontalSplit != 0 && window.VerticalSplit != 0;
         int index = window.ActivePane;
         bool exists = frozen
-            ? index == LowerRightPane && window.HorizontalSplit != 0 && window.VerticalSplit != 0
+            ? index == LowerRightPane
             : index <= LowerRightPane && (!IsLower(index) || window.HorizontalSplit != 0) && (!IsRight(index) || window.VerticalSplit != 0);
         if (state.CachedRowHeight == 0 || !exists)
         {
@@ -96,7 +98,7 @@ internal readonly struct WindowPane
         }
 
         pane = new WindowPane(window, state, frozen, screen ?? WindowRect.Of(window), active);
-        return pane.WholeRows > 0;
+        return true;
     }
 
     /// <summary>

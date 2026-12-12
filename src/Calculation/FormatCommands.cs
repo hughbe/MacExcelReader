@@ -28,7 +28,13 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        // Excel 1.5 checks the width before the columns (`Macro Fuzz`: COLUMN.WIDTH(255,-1) is #VALUE!, #REF! in 1.00).
         var state = active.Document.State;
+        if (e.Version >= ExcelVersion.Excel150 && !state.IsColumnWidthInCharacters(width))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (columnsArgument.IsGiven())
         {
             // Text naming no cells gives #REF! (`Reference Arguments`: COLUMN.WIDTH(12,"a")).
@@ -134,7 +140,7 @@ internal sealed partial class CommandSession
         // out of range gives #VALUE!.
         const int SmallestSize = 4, LargestSize = 127;
         var (nameArgument, sizeArgument) = arguments;
-        if (active is null || arguments.Length < 2)
+        if (active is null)
         {
             return Operand.Missing;
         }
@@ -279,6 +285,11 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        if (!valueArgument.IsGiven())
+        {
+            return Operand.Of(true);
+        }
+
         if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
         {
             return refused;
@@ -291,7 +302,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        var value = e.ToValue(valueArgument);
+        var value = EntryValue(e, valueArgument);
         foreach (var range in cells)
         {
             for (int row = range.FirstRow; row <= range.LastRow; row++)
@@ -309,6 +320,11 @@ internal sealed partial class CommandSession
                         document.Cells[address].SetFormula(formula);
                         Runner.GrowReferencedSheets(document, formula);
                     }
+                    else if (value.Kind == ExcelValueKind.Text && value.Text!.Length == 0)
+                    {
+                        // Empty text empties the cells, as FORMULA("") does (`Macro Fuzz`: FORMULA.FILL("")).
+                        document.Cells.Find(row, column)?.Clear();
+                    }
                     else
                     {
                         Enter(document.Cells[address], value, e.Version, e.LocalNow.Year);
@@ -322,8 +338,8 @@ internal sealed partial class CommandSession
     }
 
     // FORMULA.ARRAY(text): an array formula over the selection's first range (from Excel 1.5 the cells the second
-    // argument gives), its R1C1 references relative to the active cell. A constant is entered in each cell, as
-    // FORMULA.FILL enters it (`Macro Sweep`: FORMULA.ARRAY(5) is TRUE).
+    // argument gives), its R1C1 references relative to the active cell; an array constant makes one too. Any other
+    // constant is entered in each cell, as FORMULA.FILL enters it (`Macro Sweep`: FORMULA.ARRAY(5) is TRUE).
     private Operand FormulaArray(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
@@ -332,12 +348,17 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        if (!textArgument.IsGiven())
+        {
+            return Operand.Of(true);
+        }
+
         if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
         {
             return refused;
         }
 
-        var value = e.ToValue(textArgument);
+        var value = EntryValue(e, textArgument);
         if (value.Kind != ExcelValueKind.Text || !value.Text!.StartsWith('='))
         {
             return FormulaFill(e, arguments, active);

@@ -59,7 +59,7 @@ internal static partial class WorksheetFunctions
             FunctionNumber.Offset => Offset(e, arguments),
             FunctionNumber.Absref => AbsRef(e, arguments),
             FunctionNumber.Relref when arguments is [_, _] => RelRef(e, arguments[0], arguments[1]),
-            FunctionNumber.Deref when arguments is [_] => Operand.Of(e.ToValue(arguments[0])),
+            FunctionNumber.Deref when arguments is [_] => Deref(e, arguments[0]),
             FunctionNumber.GetFormula when arguments is [_] => GetFormula(e, arguments[0]),
             FunctionNumber.GetName when arguments is [_] => GetName(e, arguments[0]),
             FunctionNumber.Reftext => RefText(e, arguments),

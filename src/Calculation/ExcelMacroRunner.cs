@@ -507,9 +507,16 @@ public sealed class ExcelMacroRunner
         throw new ArgumentException($"The macro sheet has no macro named '{macroName}'.", nameof(macroName));
     }
 
+    /// <summary>
+    /// The cell of the macro sheet whose formula the last run stopped at, a command or function the runner does not carry
+    /// out; null when it ran to the end. The cell keeps the value it had.
+    /// </summary>
+    public ExcelCellAddress? StoppedAt { get; internal set; }
+
     /// <summary>Runs the macro that starts at a cell of the macro sheet.</summary>
     public bool Run(ExcelCellAddress start)
     {
+        StoppedAt = null;
         var session = new CommandSession(this);
         return _macros.TryRunFunctionMacro(start, [], caller: null, session, errorHandling: null, out _, out _);
     }

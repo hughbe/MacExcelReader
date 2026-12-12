@@ -72,7 +72,7 @@ internal static class R1C1Formula
     /// <summary>
     /// Rewrites R1C1 references (cells, areas, whole rows and columns) as A1 references, outside quoted text.
     /// </summary>
-    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references)
+    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references, bool bareLines = false)
     {
         var output = new TextBuffer(stackalloc char[256]);
         try
@@ -97,7 +97,7 @@ internal static class R1C1Formula
                 }
 
                 if (c is 'R' or 'r' or 'C' or 'c' && (i == 0 || !IsNameCharacter(text[i - 1]))
-                    && TryReference(text, ref i, cell, ref output, out bool onSheet))
+                    && TryReference(text, ref i, cell, ref output, out bool onSheet, bareLines))
                 {
                     if (!onSheet)
                     {
@@ -123,11 +123,11 @@ internal static class R1C1Formula
 
     // One reference at i: a cell or rows or columns, then optionally ':' and another of the same kind, written A1
     // style unless it is out of the sheet.
-    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet)
+    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet, bool bareLines)
     {
         onSheet = false;
         int at = i;
-        if (!TryPart(text, ref at, cell, out var first))
+        if (!TryPart(text, ref at, cell, bareLines, out var first))
         {
             return false;
         }
@@ -138,7 +138,7 @@ internal static class R1C1Formula
         if (at < text.Length && text[at] == ':')
         {
             int next = at + 1;
-            if (TryPart(text, ref next, cell, out var second) && second.Kind == first.Kind)
+            if (TryPart(text, ref next, cell, bareLines, out var second) && second.Kind == first.Kind)
             {
                 last = second;
                 end = next;
@@ -205,8 +205,9 @@ internal static class R1C1Formula
     }
 
     // R and C, each with a row or column number (absolute), [offset] (relative) or nothing (the cell's own), not
-    // followed by a name character. R alone with a number or offset is whole rows, C alone whole columns.
-    private static bool TryPart(string text, ref int i, ExcelCellAddress cell, out Part part)
+    // followed by a name character. R alone with a number or offset is whole rows, C alone whole columns; with bare lines,
+    // R or C with nothing is the cell's own row or column, as TEXTREF reads it (`Macro Fuzz`: TEXTREF("C") in 1.5).
+    private static bool TryPart(string text, ref int i, ExcelCellAddress cell, bool bareLines, out Part part)
     {
         part = default;
         int at = i;
@@ -221,11 +222,11 @@ internal static class R1C1Formula
         {
             part = new Part(PartKind.Cell, row, rowAbsolute, column, columnAbsolute);
         }
-        else if (hasRow && rowGiven)
+        else if (hasRow && (rowGiven || bareLines))
         {
             part = new Part(PartKind.Row, row, rowAbsolute, 0, false);
         }
-        else if (hasColumn && columnGiven)
+        else if (hasColumn && (columnGiven || bareLines))
         {
             part = new Part(PartKind.Column, 0, false, column, columnAbsolute);
         }

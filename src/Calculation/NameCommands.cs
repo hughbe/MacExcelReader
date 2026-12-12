@@ -8,7 +8,8 @@ internal sealed partial class CommandSession
 {
     /// <summary>
     /// DEFINE.NAME(name, refers to): defines a name on the active document as a reference (written absolute), R1C1
-    /// formula text, or a value.
+    /// formula text, or a value; with no refers-to, as the selection, each of its ranges (`Macro Fuzz`:
+    /// DEFINE.NAME("nu") with D1 and F3 selected defines R1C4,R3C6).
     /// </summary>
     private Operand DefineName(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
@@ -20,14 +21,14 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (active is null || arguments.Length < 2 || !e.TryText(e.ToValue(nameArgument), out string nameText, out _))
+        if (active is null)
         {
             return Operand.Missing;
         }
 
-        // Text that is not a name gives #VALUE! (`Reference Arguments`: DEFINE.NAME(99,1), DEFINE.NAME("",1)), and so
-        // does a macro's type, even 0 or left empty, on a worksheet, which has no macros (`Macro Sweep`).
-        if (!IsLabelName(nameText) || (arguments.Length > 2 && active.Document.Kind == ExcelDocumentKind.Worksheet))
+        // Text that is not a name gives #VALUE!, as does an error (`Reference Arguments`: DEFINE.NAME(99,1),
+        // DEFINE.NAME("",1); `Macro Fuzz`: DEFINE.NAME(#N/A)).
+        if (!e.TryText(e.ToValue(nameArgument), out string nameText, out _) || !IsLabelName(nameText))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -35,7 +36,18 @@ internal sealed partial class CommandSession
         var document = active.Document;
         string? definition = null;
         var value = default(ExcelValue);
-        if (refersTo.Kind == OperandKind.Reference)
+        if (arguments.Length < 2)
+        {
+            var parts = new string[Runner.Selection.Count];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var range = Runner.Selection[i];
+                parts[i] = Absolute(new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn));
+            }
+
+            definition = "=" + string.Join(',', parts);
+        }
+        else if (refersTo.Kind == OperandKind.Reference)
         {
             // Cells on another document give #REF!; a union defines the name as it (`Other Documents`).
             var parts = new string[refersTo.AreaCount];
@@ -70,6 +82,13 @@ internal sealed partial class CommandSession
                     return Operand.Of(ExcelError.Value);
                 }
             }
+        }
+
+        // A macro's type, even 0 or left empty, on a worksheet, which has no macros, gives #VALUE!, after the refers-to is
+        // read (`Macro Sweep`; `Macro Fuzz`: DEFINE.NAME("nm",D6,D6) is #REF!).
+        if (arguments.Length > 2 && document.Kind == ExcelDocumentKind.Worksheet)
+        {
+            return Operand.Of(ExcelError.Value);
         }
 
         var name = FindName(document, nameText);

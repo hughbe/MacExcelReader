@@ -270,6 +270,25 @@ internal sealed partial class CommandSession
 
         int at = rows ? range.FirstRow : range.FirstColumn;
         int count = rows ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
+        if (insert && !rows)
+        {
+            // INSERT moves cells right by the selected columns that are not hidden (4d.02 in 1.00, 54.02 in 1.5), and
+            // with every one hidden changes nothing: FALSE in Excel 1.5, a value left over from memory in 1.00 (`Insert
+            // Hidden`, `Macro Probes`).
+            for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+            {
+                if (active.Document.State.GetColumnWidth(column) == 0)
+                {
+                    count--;
+                }
+            }
+
+            if (count == 0)
+            {
+                return Operand.Of(false);
+            }
+        }
+
         var outcome = CellEditing.Shift(active.Document, rows, at, insert ? count : -count, bandFirst, bandLast);
         if (outcome != EditOutcome.Done)
         {

@@ -538,7 +538,7 @@ internal sealed partial class CommandSession
     private Operand ScrollBy(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical, bool pages)
     {
         var (countArgument, _) = arguments;
-        if (!countArgument.IsGiven() || !ScrollingPane(out var window, out var state, out _))
+        if (!countArgument.IsGiven() || !ScrollingPane(out var window, out var state, out _, frozen: true))
         {
             return Operand.Missing;
         }
@@ -597,8 +597,14 @@ internal sealed partial class CommandSession
     /// </summary>
     private Operand ScrollTo(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, bool vertical)
     {
+        // A position left out gives #VALUE! (`Macro Fuzz`: VSCROLL(,100) in 1.5).
         var (positionArgument, byNumberArgument) = arguments;
-        if (!positionArgument.IsGiven() || !ScrollingPane(out _, out _, out var pane))
+        if (!positionArgument.IsGiven())
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (!ScrollingPane(out _, out _, out var pane, frozen: true))
         {
             return Operand.Missing;
         }
@@ -696,8 +702,9 @@ internal sealed partial class CommandSession
     }
 
     // The active document's window and its active pane, when it is one the scroll commands are carried out on: a sheet's
-    // window in front, split or not, but not frozen.
-    private bool ScrollingPane(out ExcelWindow window, out ExcelSheetState state, out WindowPane pane)
+    // window in front, split or not, and with frozen panes its lower-right one for the scroll commands themselves
+    // (`Macro Fuzz`: VLINE(3) is TRUE), though not for what scrolls a cell into view, which no experiment has frozen.
+    private bool ScrollingPane(out ExcelWindow window, out ExcelSheetState state, out WindowPane pane, bool frozen = false)
     {
         (window, state, pane) = (null!, null!, default);
         if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var first, ..] } document)
@@ -706,7 +713,7 @@ internal sealed partial class CommandSession
         }
 
         (window, state) = (first, document.State);
-        return WindowPane.TryGet(window, state, out pane, Runner.ScreenRect(first)) && !pane.Frozen;
+        return WindowPane.TryGet(window, state, out pane, Runner.ScreenRect(first)) && (frozen || !pane.Frozen);
     }
 
     // Scrolls a pane by rows and columns, each kept to the sheet: false when that leaves it where it is.

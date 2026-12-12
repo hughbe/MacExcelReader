@@ -1,3 +1,4 @@
+using System.Text;
 using System.Runtime.InteropServices;
 using MacExcelReader.Internal;
 
@@ -105,6 +106,13 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
+        // A value left out enters nothing, before the cells are read (`Formula Missing`, `Macro Probes`: FORMULA(,-3)
+        // is TRUE in 1.5).
+        if (!valueArgument.IsGiven())
+        {
+            return Operand.Of(true);
+        }
+
         if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
         {
             return refused;
@@ -117,7 +125,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        var value = e.ToValue(valueArgument);
+        var value = EntryValue(e, valueArgument);
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
             // Text Excel cannot compile gives #VALUE! and leaves the cell as it was (`Uncompilable Text`).
@@ -148,9 +156,35 @@ internal sealed partial class CommandSession
         return Operand.Of(true);
     }
 
+    // What FORMULA, FORMULA.FILL and FORMULA.ARRAY enter: an array as the formula of its constant, so FORMULA.ARRAY makes
+    // an array formula of it (`Macro Fuzz`: FORMULA({1,2;3,4}) enters ={1,2;3,4}); anything else as its value.
+    private static ExcelValue EntryValue(FormulaEvaluator e, in Operand argument)
+    {
+        if (argument.Array is not { } array)
+        {
+            return e.ToValue(argument);
+        }
+
+        var text = new StringBuilder("={");
+        for (int row = 0; row < array.GetLength(0); row++)
+        {
+            for (int column = 0; column < array.GetLength(1); column++)
+            {
+                if (row > 0 || column > 0)
+                {
+                    text.Append(column == 0 ? ';' : ',');
+                }
+
+                text.Append(WorksheetFunctions.ConstantText(array[row, column], quoted: true));
+            }
+        }
+
+        return text.Append('}').ToString();
+    }
+
     // Where FORMULA, FORMULA.FILL and FORMULA.ARRAY enter: from Excel 1.5 the cells their second argument gives, on
-    // whichever sheet they are, else the active document's selection (null ranges). A value there, or the argument left
-    // empty, gives #REF! (`Macro Sweep`: FORMULA(5,0) and FORMULA(5,) in 1.5).
+    // whichever sheet they are, else the active document's selection (null ranges). Text naming no cells, a number, or
+    // the argument left empty, gives #REF! (`Macro Sweep`: FORMULA(5,0) and FORMULA(5,) in 1.5).
     private bool TryEntryCells(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator active, out ExcelCalculator target, out ExcelRange[]? ranges, out Operand refused)
     {
         target = active;
@@ -161,18 +195,19 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        var reference = arguments[1];
-        if (reference.Kind != OperandKind.Reference)
+        // Text is read as R1C1 text from the active cell (`Macro Fuzz`: FORMULA(44,"R[2]C[2]")).
+        var areas = new List<CellArea>();
+        if (!arguments[1].IsGiven() || !TryReferenceAreas(arguments[1], active, areas))
         {
             refused = Operand.Of(ExcelError.Reference);
             return false;
         }
 
-        target = reference.GetArea(0).Source ?? e.Calculator;
-        ranges = new ExcelRange[reference.AreaCount];
+        target = areas[0].Source ?? e.Calculator;
+        ranges = new ExcelRange[areas.Count];
         for (int i = 0; i < ranges.Length; i++)
         {
-            var area = reference.GetArea(i);
+            var area = areas[i];
             ranges[i] = new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn);
         }
 
