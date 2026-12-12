@@ -202,8 +202,31 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Reference);
         }
 
-        if (arguments.Length != 2 || !TryInput(rowAreas, active, out var rowInput) || !TryInput(columnAreas, active, out var columnInput)
-            || rowInput is null && columnInput is null)
+        // With no inputs TABLE does nothing (4b.05 in 1.00; `Macro Sweep`: TABLE() is TRUE). An input of more than one
+        // cell, or one in a range of the selection other than its first cell, gives #REF!; one that is a range's first
+        // cell gives #VALUE! before Excel 1.5, which takes it (`Macro Sweep`: TABLE(!D1,!D3) with D1:E2 selected).
+        if (arguments.Length == 0)
+        {
+            return Operand.Of(true);
+        }
+
+        if (!TryInput(rowAreas, active, out var rowInput) || !TryInput(columnAreas, active, out var columnInput)
+            || InTable(rowInput) || InTable(columnInput))
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
+        if (arguments.Length != 2)
+        {
+            return Operand.Missing;
+        }
+
+        if (Runner.Version < ExcelVersion.Excel150 && (IsCorner(rowInput) || IsCorner(columnInput)))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        if (rowInput is null && columnInput is null)
         {
             return Operand.Missing;
         }
@@ -233,6 +256,39 @@ internal sealed partial class CommandSession
 
         Recalculate(active);
         return Operand.Of(true);
+    }
+
+    // Whether a table input lies in a range of the selection, not at its first cell (4b.03 in 1.00).
+    private bool InTable(ExcelCellAddress? input)
+    {
+        if (input is not { } cell)
+        {
+            return false;
+        }
+
+        foreach (var range in Runner.Selection)
+        {
+            if (cell.Row >= range.FirstRow && cell.Row <= range.LastRow && cell.Column >= range.FirstColumn && cell.Column <= range.LastColumn
+                && (cell.Row != range.FirstRow || cell.Column != range.FirstColumn))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsCorner(ExcelCellAddress? input)
+    {
+        foreach (var range in Runner.Selection)
+        {
+            if (input is { } cell && cell.Row == range.FirstRow && cell.Column == range.FirstColumn)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A table input: a single cell on the active document, or none when left out.

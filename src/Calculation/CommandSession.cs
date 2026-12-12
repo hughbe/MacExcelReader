@@ -34,7 +34,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.Windows or FunctionNumber.Links or FunctionNumber.Alert or FunctionNumber.Input or FunctionNumber.DialogBox or
             FunctionNumber.Move or FunctionNumber.Size or FunctionNumber.ColumnWidth or FunctionNumber.Border or
             FunctionNumber.CellProtection or FunctionNumber.Font or FunctionNumber.DeleteFormat or FunctionNumber.PasteSpecial or
-            FunctionNumber.CancelCopy or FunctionNumber.FormulaFill or FunctionNumber.FormulaArray or FunctionNumber.DataSeries or
+            FunctionNumber.CancelCopy or FunctionNumber.CopyPicture or FunctionNumber.FormulaFill or FunctionNumber.FormulaArray or FunctionNumber.DataSeries or
             FunctionNumber.CreateNames or FunctionNumber.SetDatabase or FunctionNumber.SetCriteria or FunctionNumber.Calculation or
             FunctionNumber.Precision or FunctionNumber.A1R1C1 or FunctionNumber.Display or FunctionNumber.ProtectDocument or
             FunctionNumber.Sort or FunctionNumber.DataFind or FunctionNumber.DataFindNext or FunctionNumber.DataFindPrev or
@@ -206,11 +206,18 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return FormatNumber(e, arguments, active);
             case FunctionNumber.Alignment:
             {
-                // ALIGNMENT(1 general to 5 fill), taken as a word (07.11 in 1.00): one out of range gives #VALUE!.
+                // ALIGNMENT(1 general to 5 fill), taken as a word (07.11 in 1.00): one out of range gives #VALUE!. With no
+                // argument the dialog's own choice, the selection's alignment, is taken, which changes nothing
+                // (`Macro Sweep`: ALIGNMENT() is TRUE).
                 const int General = 1, Fill = 5;
-                if (active is null || arguments.Length == 0)
+                if (active is null)
                 {
                     return Operand.Missing;
+                }
+
+                if (arguments.Length == 0)
+                {
+                    return Operand.Of(true);
                 }
 
                 if (!TryWord(e, arguments[0], General, General, Fill, out int alignment))
@@ -261,6 +268,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.PasteSpecial:
                 return PasteSpecial(e, arguments, active);
             case FunctionNumber.CancelCopy:
+                Runner.Clipboard = null;
+                return Operand.Of(true);
+            case FunctionNumber.CopyPicture when arguments.Length == 0 && (active is not null || Runner.ActiveChart is not null):
+                // COPY.PICTURE() puts a picture of the selection or chart on the clipboard, in place of any cells cut or
+                // copied (`Macro Sweep`).
                 Runner.Clipboard = null;
                 return Operand.Of(true);
             case FunctionNumber.FormulaFill:

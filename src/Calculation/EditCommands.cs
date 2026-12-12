@@ -11,13 +11,16 @@ internal sealed partial class CommandSession
     {
         var (typeArgument, _) = arguments;
 
-        if (active is null || arguments.Length == 0)
+        if (active is null)
         {
             return Operand.Missing;
         }
 
-        // The type is taken as a word (24.02 in 1.00): CLEAR(2.5) clears formats, CLEAR(0.5) gives #VALUE!.
-        if (!TryWord(e, typeArgument, (int)ClearType.All, (int)ClearType.All, (int)ClearType.Formulas, out int typeNumber))
+        // The type is taken as a word (24.02 in 1.00): CLEAR(2.5) clears formats, CLEAR(0.5) gives #VALUE!. With no
+        // argument at all the Clear dialog's own choice, formulas, is taken (`Macro Sweep`: CLEAR()); an argument left
+        // out among others is all.
+        int typeNumber = (int)ClearType.Formulas;
+        if (arguments.Length > 0 && !TryWord(e, typeArgument, (int)ClearType.All, (int)ClearType.All, (int)ClearType.Formulas, out typeNumber))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -161,6 +164,63 @@ internal sealed partial class CommandSession
 
     // INSERT(shift) and EDIT.DELETE(shift): whole rows or columns, or cells shifted right or down (1 or 2) and left or
     // up.
+    // The way the Insert and Delete dialogs offer to shift cells that are not whole rows or columns (4d.08 in 1.00): the
+    // way that moves cells, the cells in the selection's columns from it down and those in its rows from it right (for a
+    // deletion, those below and those to the right of it); when both ways move cells, across for a selection taller than
+    // it is wide, else down; when neither does, down for an insertion and across for a deletion. An insertion that would
+    // push cells off the sheet's bottom or right edge cannot go that way, and with neither way open there is none.
+    private static ShiftDirection? OfferedShift(ExcelDocument document, ExcelRange range, bool insert)
+    {
+        var cells = document.Cells;
+        int rowsInUse = cells.RowCount, columnsInUse = cells.ColumnCount;
+        int lastRow = Math.Min(range.LastRow, rowsInUse - 1), lastColumn = Math.Min(range.LastColumn, columnsInUse - 1);
+        bool down, across;
+        if (insert)
+        {
+            // The first row and column whose cells an insertion would push off the sheet.
+            int pushedRow = ExcelCellGrid.MaxRows - 1 - range.LastRow + range.FirstRow;
+            int pushedColumn = ExcelCellGrid.MaxColumns - 1 - range.LastColumn + range.FirstColumn;
+            bool downBlocked = AnyCells(cells, pushedRow, rowsInUse - 1, range.FirstColumn, lastColumn);
+            bool acrossBlocked = AnyCells(cells, range.FirstRow, lastRow, pushedColumn, columnsInUse - 1);
+            if (downBlocked && acrossBlocked)
+            {
+                return null;
+            }
+
+            down = !downBlocked && AnyCells(cells, range.FirstRow, Math.Min(rowsInUse, pushedRow) - 1, range.FirstColumn, lastColumn);
+            across = !acrossBlocked && AnyCells(cells, range.FirstRow, lastRow, range.FirstColumn, Math.Min(columnsInUse, pushedColumn) - 1);
+        }
+        else
+        {
+            down = AnyCells(cells, lastRow + 1, rowsInUse - 1, range.FirstColumn, lastColumn);
+            across = AnyCells(cells, range.FirstRow, lastRow, lastColumn + 1, columnsInUse - 1);
+        }
+
+        return (down, across) switch
+        {
+            (true, true) => range.LastRow - range.FirstRow > range.LastColumn - range.FirstColumn ? ShiftDirection.Sideways : ShiftDirection.Vertically,
+            (true, false) => ShiftDirection.Vertically,
+            (false, true) => ShiftDirection.Sideways,
+            _ => insert ? ShiftDirection.Vertically : ShiftDirection.Sideways,
+        };
+
+        static bool AnyCells(ExcelCellGrid cells, int firstRow, int lastRow, int firstColumn, int lastColumn)
+        {
+            for (int row = firstRow; row <= lastRow; row++)
+            {
+                for (int column = firstColumn; column <= lastColumn; column++)
+                {
+                    if (cells.GetCellType(row, column) != ExcelCellType.Empty)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
     private Operand InsertOrDelete(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active, bool insert)
     {
         var (shiftArgument, _) = arguments;
@@ -181,20 +241,31 @@ internal sealed partial class CommandSession
             rows = !wholeColumns;
             (bandFirst, bandLast) = rows ? (0, ExcelCellGrid.MaxColumns - 1) : (0, ExcelCellGrid.MaxRows - 1);
         }
-        else if (shiftArgument.IsGiven())
+        else
         {
-            // The direction is taken as a word (4d.07 in 1.00): one out of range gives #VALUE!.
-            if (!TryWord(e, shiftArgument, (int)ShiftDirection.Sideways, (int)ShiftDirection.Sideways, (int)ShiftDirection.Vertically, out int shift))
+            // The direction is taken as a word (4d.07 in 1.00): one out of range gives #VALUE!. Left out, it is the one
+            // the Insert and Delete dialogs offer (`Macro Sweep`: INSERT() and EDIT.DELETE()).
+            ShiftDirection shift;
+            if (shiftArgument.IsGiven())
+            {
+                if (!TryWord(e, shiftArgument, (int)ShiftDirection.Sideways, (int)ShiftDirection.Sideways, (int)ShiftDirection.Vertically, out int given))
+                {
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                shift = (ShiftDirection)given;
+            }
+            else if (OfferedShift(active.Document, range, insert) is { } offered)
+            {
+                shift = offered;
+            }
+            else
             {
                 return Operand.Of(ExcelError.Value);
             }
 
-            rows = (ShiftDirection)shift == ShiftDirection.Vertically;
+            rows = shift == ShiftDirection.Vertically;
             (bandFirst, bandLast) = rows ? (range.FirstColumn, range.LastColumn) : (range.FirstRow, range.LastRow);
-        }
-        else
-        {
-            return Operand.Missing;
         }
 
         int at = rows ? range.FirstRow : range.FirstColumn;

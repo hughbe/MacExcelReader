@@ -226,7 +226,8 @@ internal sealed partial class FormulaEvaluator
                 run.Halted = true;
                 return Operand.Of(true);
             case FunctionNumber.Caller:
-                return Operand.Of(run.Caller);
+                // A macro started as a command has no calling cell (`Macro Sweep`: CALLER() in Go is #REF!).
+                return run.Caller is { } caller ? Operand.Of(caller) : Operand.Of(ExcelError.Reference);
             case FunctionNumber.Step or FunctionNumber.Wait:
                 // STEP shows Excel's single-step dialog and WAIT pauses until a time; neither changes anything.
                 return Operand.Of(true);
@@ -602,9 +603,15 @@ internal sealed partial class FormulaEvaluator
 
         bool given = valueArgument.IsGiven();
         string? reference = null;
-        if (given && (valueArgument.Kind == OperandKind.Reference ? (reference = ReferenceDefinition(run, valueArgument)) is null : valueArgument.IsArrayLike))
+        if (given && valueArgument.Kind == OperandKind.Reference && (reference = ReferenceDefinition(run, valueArgument)) is null)
         {
             return Operand.Missing;
+        }
+
+        // An array is defined as an array constant (`Macro Sweep`: SET.NAME("nm2",{1,2,3}) is TRUE).
+        if (given && valueArgument.Array is { } array)
+        {
+            reference = ArrayConstant(array);
         }
 
         var document = _calculator.Document;
@@ -635,22 +642,38 @@ internal sealed partial class FormulaEvaluator
         return Operand.Of(true);
     }
 
-    // A reference as a name's definition: absolute, and on another document named by the window it is in. Null for one
-    // the runner cannot name.
+    // An array as constant text: ={1,2;3,4}.
+    private static string ArrayConstant(ExcelValue[,] array)
+    {
+        var text = new System.Text.StringBuilder("={");
+        for (int row = 0; row < array.GetLength(0); row++)
+        {
+            for (int column = 0; column < array.GetLength(1); column++)
+            {
+                if (row + column > 0)
+                {
+                    text.Append(column == 0 ? ';' : ',');
+                }
+
+                text.Append(WorksheetFunctions.ConstantText(array[row, column], quoted: true));
+            }
+        }
+
+        return text.Append('}').ToString();
+    }
+
+    // A reference as a name's definition: absolute, and on another document named by the window it is in; a union as
+    // each of its areas in turn (`Macro Sweep`: SET.NAME("nm2",(D1,E1)) and SET.NAME("nm2",(!D1,!E1)) are TRUE). Null
+    // for one the runner cannot name.
     private string? ReferenceDefinition(MacroRun run, in Operand reference)
     {
-        if (reference.AreaCount != 1)
+        var source = reference.GetArea(0).Source ?? _calculator;
+        string prefix;
+        if (source == _calculator)
         {
-            return null;
+            prefix = "";
         }
-
-        var area = reference.GetArea(0);
-        if ((area.Source ?? _calculator) == _calculator)
-        {
-            return "=" + CommandSession.Absolute(area);
-        }
-
-        if (run.Session is { } session && area.Source == session.Active && session.Runner.Windows.Count > 0)
+        else if (run.Session is { } session && source == session.Active && session.Runner.Windows.Count > 0)
         {
             // The macro sheet links to the document, as the definition's external reference needs.
             string document = session.Runner.Windows[0];
@@ -660,10 +683,26 @@ internal sealed partial class FormulaEvaluator
                 links.Add(new ExcelExternalDocument(document));
             }
 
-            return "='" + document.Replace("'", "''") + "'!" + CommandSession.Absolute(area);
+            prefix = "'" + document.Replace("'", "''") + "'!";
+        }
+        else
+        {
+            return null;
         }
 
-        return null;
+        var text = new System.Text.StringBuilder("=");
+        for (int i = 0; i < reference.AreaCount; i++)
+        {
+            var area = reference.GetArea(i);
+            if ((area.Source ?? _calculator) != source)
+            {
+                return null;
+            }
+
+            text.Append(i > 0 ? "," : "").Append(prefix).Append(CommandSession.Absolute(area));
+        }
+
+        return text.ToString();
     }
 
     // ARGUMENT's and RESULT's type when none is given: a number, text or a logical value.
