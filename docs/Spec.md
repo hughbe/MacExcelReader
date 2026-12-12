@@ -1300,7 +1300,9 @@ is higher.
    Row & Column Headings", "Page Header", "Left Margin", "Print Width", "Top Margin", "Print Length", "Printer
    Message"). The samples agree: TTY settings 9, 80, 4 and 57, printable rectangles such as (42, 23, 510,
    707), header `&f` and footer `Page &p` (or all three strings absent in `MATRIX`), and `TPrint` versions 2
-   (1.00) and 3 (1.5).
+   (1.00) and 3 (1.5). The record is the chosen printer driver's, its device type in `wDev`'s high byte: the
+   ImageWriter's (1) in most samples, the LaserWriter's (3, 72 × 72 dots per inch) in Microsoft's `BEARINGS` and
+   `JAPAN` and the `Print Laser` samples.
 
    How Excel prints with these settings, and its defaults for a document with no print record, are in
    [Display](Display.md), "Printing and Print Preview", and for a TTY printer, whose defaults with no record are a

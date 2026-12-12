@@ -267,8 +267,17 @@ The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
 Display Card 8•24 at 640 × 480 and an ADB keyboard and mouse, whose ROMs, `3410868.bin` (32K, CRC-32 `57f925fa`) and
 `342s0440-b.bin` (1K, `cffb33eb`), `run` looks for in the ROM's folder and the folders above it. The Mac II needs
-System 4.0 or later, so give `--system` a disk with one, such as System 5.0's System Tools disk, with System 4.2 (`run` reads the System from an HFS disk's System Folder). System 4.2 and
-Excel 1.5 fill an 800K disk on their own, so the boot disk has no Finder and no help file. The screen tests render
+System 4.0 or later, so give `--system` a disk with one, such as System 5.0's System Tools disk, with System 4.2 (`run` reads the System from an HFS disk's System Folder).
+
+System 4.2, Excel 1.5 and a printer driver overflow an 800K floppy, so the Mac II starts from a SCSI hard disk,
+MAME's at SCSI ID 0 (`-hard`). `run` lays it out as Apple HD SC Setup does: a driver descriptor map in block 0, a
+partition map in blocks 1 to 3, Apple's driver from block 64, and a 4MB MFS volume, of type `Apple_HFS`, holding the
+System, the Finder, Excel, its help file and every printer driver on the `--system` disk with Laser Prep. The driver
+is resource `scsi` 1 of the HD SC Setup on that disk (System 5.0's has one). It takes a partition only when its map
+entry carries the long `0x139AD` at offset `0x88`, which HD SC Setup writes there followed by its drive model's
+transfer settings: `run` writes the mark with every setting 0, which has the driver read and write a block at a time.
+A floppy in the second drive from the start never mounts, so the script puts the test disk in once Excel is running.
+The screen tests render
 the Mac II's windows with System 3.2's fonts from `MACEXCEL_SYSTEM_1_5`, the same as System 4.2's in the sizes
 both have, and those needing Geneva above 12 or New York, which System 3.2 lacks, with System 4.2's from
 `MACEXCEL_SYSTEM_MACII` (the System 5.0 disk; `sheets-colour.txt` marks them). `run` writes the Mac II's
@@ -286,6 +295,12 @@ colour table as their palette (at 2 bits its four greys). MAME runs the Mac II a
 dotnet run --project dumper -- excel-test run Test.dsk --excel 1.5 --rom "MacII (800k v2).ROM" --system System5.dsk --capture "Test:Name saved"
 ```
 
+**The printer.** The Chooser has no printer to pick in MAME, so `--printer LaserWriter` names the printer the System
+starts with: it sets the System's `STR ` −8192, the current printer's file name, which the Chooser would. Excel 1.5's
+Page Setup then shows the LaserWriter's dialog (`--click "B5 Letter"` picks a paper), and Page Preview works with no
+printer attached; answering the Print dialog without Page Preview waits for one. On the Mac Plus, whose boot floppy
+has no room to spare, the name must be as long as the System's own.
+
 How it works:
 
 - **Boot disk.** Excel 1.00's copy protection checks the disk Excel runs from, so for 1.00 `run` keeps the
@@ -293,7 +308,7 @@ How it works:
   blocks with Excel as the startup application (`bbHelloName`). The later releases came on HFS disks, whose
   System looks for the startup application only in the System Folder, so `run` lifts Excel, its help file, the
   System and the Finder onto a new 800K MFS disk, which has no folders, with the boot blocks of the disk the
-  System came from. None of them checks for its master disk. The Mac boots straight into Excel, with the test
+  System came from, or on the Mac II onto its hard disk's MFS volume (above). None of them checks for its master disk. The Mac boots straight into Excel, with the test
   disk in the second drive. Excel 1.01's application, `Microsoft Excel 1.01F`, is renamed `Microsoft Excel` there,
   since the boot blocks hold 15 characters.
 - **Starting.** Excel 1.04, 1.06 and 1.5 ask for a name to personalize the copy every time, since the boot disk
@@ -677,6 +692,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.5 | The Mac II ROM's (`9779D2C4`) `StdText`, `DrText`, `MapRect` and `StretchBits` disassembled (68020 mode) with the trap table and System 4.2's patches read from the memory saved with the Mac II's Print Preview captures | The Mac II's `DrText` stretches only the text's own rectangle, from the pen plus kernMax to the pen plus its width (wider for italic), where the Mac Plus's adds 32 pixels; its `StretchBits` shrinks as the Mac Plus's. With `MacRom.MacII` the text in both shrunk preview windows matches pixel for pixel, leaving only the pointer (`preview-colour.txt`: 37 and 49). Display.md's open question is settled ([Display](Display.md)) |
 | Dec 2026 | 1.5 | Three sheet windows (`Render Sheet Colours`, `Gridlines Red`, `Gridlines Frozen`) and five charts (`Draw Colour Plot Most`, `Plot Black`, `Series Nine`, `Pie`, `Lines No Markers`) on MAME's Mac II at 16 colours, 4 greys and black and white under System 4.2 (`excel-test run --depth 4`, `2`, `1`), captured; then the line chart without markers on the Mac Plus | Excel 1.5 draws in colour from 3 bits a pixel up (`09.1a` in 1.5 reads the main screen's pixel size): at 16 colours every pixel is where it is at 256, in the 4-bit table's colours (red `DD0806`, green `006411`, blue `0000D4`, yellow `FCF305`, magenta `F20884`, cyan `02ABEA`); at 4 greys and in black and white it draws as on the Mac Plus, the same pixels at both depths. Counting two colours there, a line chart without markers gives each series' line the next pattern, on the Mac Plus too, which the library drew solid. `RenderColour` takes the depth and matches all 25 windows; Excel's saves differ from the samples only in the time and bytes left over from memory ([Display](Display.md); `depths.txt`) |
 | Dec 2026 | 1.5 | `Render Italic Geneva 10 1.5` and `Render Italic New York 12 1.5` printed with Page Preview on MAME's Mac II at 256 colours under System 4.2, shrunk and full size (`preview-colour.txt`); `Print Basic 1.5` split and scrolled a row or a column in one pane by a macro, the upper, lower or right pane left active, saved and printed again (`Print Split` samples); `07.1f`, `09.03` and `1a.03` in 1.00 and `0d.25` and `09.05` in 1.5 read | Shrunk italic follows the Mac II's widened rectangle: all four windows match but for the pointer. The New York 12 page's gridlines came out in the other grey (`55 AA`): Excel prints them in the grey it sets up for a pane on screen, rotated by the upper left pane's pattern phase (5 in that window) whichever pane is active or was active when the file opened. `ExcelPrintPreview` does the same and records every page byte for byte ([Display](Display.md)) |
+| Dec 2026 | 1.5 | `Print Basic 1.5` printed with Page Preview on MAME's Mac II at 256 colours with the LaserWriter chosen (above), on US Letter, A4, US Legal and B5, and `Print Geneva 14` on B5 and US Legal, shrunk and full size; `Render Geneva 11` opened on the Mac II; the Mac II ROM's `FMSwapFont` disassembled; Excel's gridline greys read from the global data's initial values | The LaserWriter's driver converts the saved ImageWriter print record to its own (72 × 72 dots, US Letter's page (0, 0, 730, 552)), and Excel lays out, records and previews pages as for the ImageWriter: every picture matches the library's byte for byte. B5 and US Legal shrink text at scales that are not whole 256ths, and the Mac II's `FMSwapFont` rounds the scale where the Mac Plus's truncates (it adds `0x80` before shifting), on screen too: Geneva 11 is 235/256 of Geneva 12. With that every window matches but for the pointer. Printing on a LaserWriter without the preview, Excel draws gridlines in a sparser grey, `00 00 00 11 00 00 00 11` ([Display](Display.md); `Print Laser … 1.5`, `Render Geneva 11 1.5`, `preview-colour.txt`) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

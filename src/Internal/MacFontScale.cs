@@ -2,9 +2,10 @@ namespace MacExcelReader.Internal;
 
 /// <summary>
 /// How the ROM scales a font size the System has no bitmap for (docs/Display.md). <c>FMSwapFont</c> picks another size
-/// of the family and returns the scale as numer ÷ denom, with denom 256 and numer the size ratio as a <c>Fixed</c>
-/// shifted right 8 bits, which the 64K ROM then rounds to a multiple of 16: Geneva 11 drawn from Geneva 12 is 234/256
-/// on the Mac Plus and 240/256 on the 64K ROM, not 11/12. QuickDraw measures and draws with that ratio.
+/// of the family and returns the scale as numer ÷ denom, with denom 256 and numer the scale as a <c>Fixed</c> in 256ths:
+/// the Mac Plus shifts it right 8 bits, the 64K ROM then rounds that to a multiple of 16, and the Mac II rounds it to the
+/// nearest 256th. Geneva 11 drawn from Geneva 12 is 234/256 on the Mac Plus, 240/256 on the 64K ROM and 235/256 on the
+/// Mac II, not 11/12. QuickDraw measures and draws with that ratio.
 /// </summary>
 internal static class MacFontScale
 {
@@ -12,17 +13,25 @@ internal static class MacFontScale
     public const int Denom = 256;
 
     /// <summary>
-    /// Gets the numerator <c>FMSwapFont</c> returns for <paramref name="size"/> drawn from a bitmap of
-    /// <paramref name="bitmapSize"/>: <c>FixRatio(size, bitmapSize)</c> shifted right 8 bits.
+    /// Gets the numerator <c>FMSwapFont</c> returns on <paramref name="rom"/> for <paramref name="size"/> drawn from a
+    /// bitmap of <paramref name="bitmapSize"/>.
     /// </summary>
-    public static int Numer(int size, int bitmapSize) => (int)(FixRatio(size, bitmapSize) >> 8);
+    public static int Numer(int size, int bitmapSize, Rendering.MacRom rom) => Numer(FixRatio(size, bitmapSize), rom);
 
     /// <summary>
-    /// Gets the numerator for <paramref name="size"/> drawn from a bitmap of <paramref name="bitmapSize"/> on a ROM:
-    /// the 64K ROM's <c>FMSwapFont</c> adds 8 to the Mac Plus's and clears the low 4 bits.
+    /// Gets the numerator <c>FMSwapFont</c> returns on <paramref name="rom"/> for a scale held as a <c>Fixed</c>: shifted
+    /// right 8 bits, then rounded to a multiple of 16 by the 64K ROM (it adds 8 and clears the low 4 bits); the Mac II
+    /// rounds to the nearest 256th instead.
     /// </summary>
-    public static int Numer(int size, int bitmapSize, Rendering.MacRom rom)
-        => rom == Rendering.MacRom.Rom64K ? (Numer(size, bitmapSize) + Sixteenth / 2) & ~(Sixteenth - 1) : Numer(size, bitmapSize);
+    public static int Numer(long scale, Rendering.MacRom rom) => rom switch
+    {
+        Rendering.MacRom.Rom64K => ((int)(scale >> FixedToDenom) + Sixteenth / 2) & ~(Sixteenth - 1),
+        Rendering.MacRom.MacII => (int)((scale + (1 << (FixedToDenom - 1))) >> FixedToDenom),
+        _ => (int)(scale >> FixedToDenom),
+    };
+
+    // A Fixed counts 65536ths, denom 256ths: 8 bits fewer.
+    private const int FixedToDenom = 8;
 
     // The 64K ROM's scale is a whole number of sixteenths of denom.
     private const int Sixteenth = Denom / 16;

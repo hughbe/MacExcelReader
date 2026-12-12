@@ -63,16 +63,16 @@ The library targets .NET 9 and has no dependencies.
   captured from Excel 1.00 pixel for pixel, and all those captured from the later releases: 5 from the French 1.01,
   108 from 1.03, 8 each from 1.04 and 1.06, and 119 from 1.5. `ChartRenderer.RenderColour` draws a chart as Excel 1.5 does on
   a colour screen, its automatic series in Excel's colours in turn, and matches all 18 windows captured from MAME's
-  Mac II at 256 colours pixel for pixel. `ExcelRenderer.RenderColour` draws a sheet's window in colour the same way, each value in its number format's colour and the gridlines and headings in the window's, and matches 17 windows captured from the Mac II pixel for pixel, italic in six fonts among them. Both take the screen's
+  Mac II at 256 colours pixel for pixel. `ExcelRenderer.RenderColour` draws a sheet's window in colour the same way, each value in its number format's colour and the gridlines and headings in the window's, and matches 18 windows captured from the Mac II pixel for pixel, italic in six fonts and a size the System has no bitmap for among them. Both take the screen's
   depth: at 16 colours they match 8 windows in the 4-bit table's colours, and at 4 greys and in black and white 16
   more, which Excel draws in black and white. `ExcelPrintPreview` splits a sheet into printed pages as Excel 1.00
   does and draws its Print Preview window, shrunk or full size: header and footer codes, margins, headings,
-  gridlines (their dots placed by the upper left pane's pattern phase), manual breaks, print areas, print titles, text running on, and the ImageWriter's papers, orientations
-  and 50% reduction, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
+  gridlines (their dots placed by the upper left pane's pattern phase), manual breaks, print areas, print titles, text running on, the ImageWriter's papers, orientations
+  and 50% reduction, and the LaserWriter's papers, as Excel 1.00, 1.03 and 1.5 each draw it. Each page's QuickDraw picture is the same byte for
   byte as the one Excel records, and the window matches 49 preview pages captured from Excel 1.00, 39 from 1.03 and
-  42 from 1.5 pixel for pixel, and 7 from 1.5 on the Mac II's colour screen (Excel 1.5 prints every colour black and
+  42 from 1.5 pixel for pixel, and 19 from 1.5 on the Mac II's colour screen, 12 of them with the LaserWriter (Excel 1.5 prints every colour black and
   leaves white values out there as on the Mac Plus, and the Mac II's ROM stretches shrunk text, italic too, from its
-  own width). `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
+  own width, at a scale it rounds). `GetPrintedPage` gives the page as the ImageWriter driver spools it when Excel
   prints, the same byte for byte as six pages Excel 1.00 printed. `ExcelTtyPrinter` prints a sheet as text for a TTY printer on a serial port, byte
   for byte as Excel 1.00, 1.03 and 1.5 sent it in 13 prints.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
