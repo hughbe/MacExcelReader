@@ -25,7 +25,15 @@ internal sealed partial class CommandSession
         var activeAreas = _selectActiveAreas;
         areas.Clear();
         activeAreas.Clear();
-        if (!TryReferenceAreas(cells, active, areas))
+        if (!cells.IsGiven() && activeCellArgument.IsGiven())
+        {
+            // Cells left out keep the selection, the active cell moving within it (`Macro Sweep`: SELECT(,!D1)).
+            foreach (var range in Runner.Selection)
+            {
+                areas.Add(new CellArea(range.FirstRow, range.LastRow, range.FirstColumn, range.LastColumn) { Source = active });
+            }
+        }
+        else if (!TryReferenceAreas(cells, active, areas))
         {
             return Operand.Of(ExcelError.Reference);
         }
@@ -47,14 +55,8 @@ internal sealed partial class CommandSession
             }
         }
 
-        foreach (var area in CollectionsMarshal.AsSpan(activeAreas))
-        {
-            if (!IsOn(e, area, active))
-            {
-                return Operand.Of(ExcelError.Reference);
-            }
-        }
-
+        // The active cell is taken by its place alone, so one on another document, the macro sheet's own among them, is
+        // the active document's cell there (`Macro Sweep`: SELECT(!D1:E2,D1) is TRUE).
         if (areas.Count == 0)
         {
             return Operand.Missing;
@@ -103,8 +105,14 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var document = active.Document;
-        if (ChangesPartOfShared(document, [new ExcelRange(Runner.ActiveCell, Runner.ActiveCell)]))
+        if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
+        {
+            return refused;
+        }
+
+        var document = target.Document;
+        var cell = ranges is null ? Runner.ActiveCell : new ExcelCellAddress(ranges[0].FirstRow, ranges[0].FirstColumn);
+        if (ChangesPartOfShared(document, [new ExcelRange(cell, cell)]))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -113,31 +121,62 @@ internal sealed partial class CommandSession
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
             // Text Excel cannot compile gives #VALUE! and leaves the cell as it was (`Uncompilable Text`).
-            if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true) is not { } formula)
+            if (R1C1Formula.TryParse(value.Text, cell, document, addExternalDocuments: true) is not { } formula)
             {
                 return Operand.Of(ExcelError.Value);
             }
 
-            document.Cells[Runner.ActiveCell].SetFormula(formula);
+            document.Cells[cell].SetFormula(formula);
             Runner.GrowReferencedSheets(document, formula);
-            Runner.Entered(document, Runner.ActiveCell);
-            Recalculate(active);
+            Runner.Entered(document, cell);
+            Recalculate(target);
             return Operand.Of(true);
         }
 
         // Empty text empties the cell, its formats kept, as typing nothing does (`Name Removal`: FORMULA("") on =Used*3).
         if (value.Kind == ExcelValueKind.Text && value.Text!.Length == 0)
         {
-            document.Cells.Find(Runner.ActiveCell.Row, Runner.ActiveCell.Column)?.Clear();
+            document.Cells.Find(cell.Row, cell.Column)?.Clear();
         }
         else
         {
-            Enter(document.Cells[Runner.ActiveCell], value, e.Version, e.LocalNow.Year);
+            Enter(document.Cells[cell], value, e.Version, e.LocalNow.Year);
         }
 
-        Runner.Entered(document, Runner.ActiveCell);
-        Recalculate(active);
+        Runner.Entered(document, cell);
+        Recalculate(target);
         return Operand.Of(true);
+    }
+
+    // Where FORMULA, FORMULA.FILL and FORMULA.ARRAY enter: from Excel 1.5 the cells their second argument gives, on
+    // whichever sheet they are, else the active document's selection (null ranges). A value there, or the argument left
+    // empty, gives #REF! (`Macro Sweep`: FORMULA(5,0) and FORMULA(5,) in 1.5).
+    private bool TryEntryCells(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator active, out ExcelCalculator target, out ExcelRange[]? ranges, out Operand refused)
+    {
+        target = active;
+        ranges = null;
+        refused = default;
+        if (e.Version < ExcelVersion.Excel150 || arguments.Length < 2)
+        {
+            return true;
+        }
+
+        var reference = arguments[1];
+        if (reference.Kind != OperandKind.Reference)
+        {
+            refused = Operand.Of(ExcelError.Reference);
+            return false;
+        }
+
+        target = reference.GetArea(0).Source ?? e.Calculator;
+        ranges = new ExcelRange[reference.AreaCount];
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            var area = reference.GetArea(i);
+            ranges[i] = new ExcelRange(area.FirstRow, area.FirstColumn, area.LastRow, area.LastColumn);
+        }
+
+        return true;
     }
 
     // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in.

@@ -61,8 +61,30 @@ internal sealed partial class CommandSession
             rows = by == 1;
         }
 
-        // The keys: a cell's column when sorting rows, its row when sorting columns, inside the range.
+        // The keys: a cell's column when sorting rows, its row when sorting columns, inside the range. Every key is read
+        // as a reference before any is checked against the selection, so a later key that names no cells gives #REF!
+        // even after an earlier one outside it (`Macro Sweep` 30).
         var keys = new List<SortKey> { new(rows ? range.FirstColumn : range.FirstRow, false) };
+        var cells = new CellArea?[3];
+        for (int i = 1; i < 7; i += 2)
+        {
+            var key = i < arguments.Length ? arguments[i] : Operand.Missing;
+            if (!key.IsGiven())
+            {
+                continue;
+            }
+
+            // A key is read as SELECT reads its cells (2c.02 in 1.00): text as an R1C1 reference from the active cell or a
+            // name, and one naming no cells gives #REF!, as does one on another document (`Other Documents`).
+            var areas = new List<CellArea>();
+            if (!TryReferenceAreas(key, active, areas) || !IsOn(e, areas[0], active))
+            {
+                return Operand.Of(ExcelError.Reference);
+            }
+
+            cells[i / 2] = areas[0];
+        }
+
         for (int i = 1; i < 7; i += 2)
         {
             var key = i < arguments.Length ? arguments[i] : Operand.Missing;
@@ -89,21 +111,8 @@ internal sealed partial class CommandSession
                 continue;
             }
 
-            // A key is read as SELECT reads its cells (2c.02 in 1.00): text as an R1C1 reference from the active cell or a
-            // name, and one naming no cells gives #REF!. A key outside the selection gives #VALUE! (2c.03).
-            var areas = new List<CellArea>();
-            if (!TryReferenceAreas(key, active, areas))
-            {
-                return Operand.Of(ExcelError.Reference);
-            }
-
-            // A key on another document gives #REF! (`Other Documents`).
-            var cell = areas[0];
-            if (!IsOn(e, cell, active))
-            {
-                return Operand.Of(ExcelError.Reference);
-            }
-
+            // A key outside the selection gives #VALUE! (2c.03 in 1.00).
+            var cell = cells[slot]!.Value;
             int line = rows ? cell.FirstColumn : cell.FirstRow;
             if (rows ? line < range.FirstColumn || line > range.LastColumn : line < range.FirstRow || line > range.LastRow)
             {
@@ -322,6 +331,12 @@ internal sealed partial class CommandSession
     // there is none. Out of find mode NEXT finds as DATA.FIND does (`Database Commands`, `Edge Commands`).
     private Operand DataFindNext(FormulaEvaluator e, ExcelCalculator? active, bool forward)
     {
+        // A sheet without a database gives #VALUE!, as DATA.FIND does (`Macro Sweep`).
+        if (active is not null && NoDatabase(active))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         if (active is null || !TryFindRecord(e, active, forward, out bool found))
         {
             return Operand.Missing;

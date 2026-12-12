@@ -10,8 +10,8 @@ internal static partial class WorksheetFunctions
     private const int MaxRow = 16383, MaxColumn = 255;
 
     /// <summary>
-    /// OFFSET(reference, rows, columns): the reference moved by whole rows and columns (truncated); a cell past the
-    /// sheet's edge is #REF!.
+    /// OFFSET(reference, rows, columns): the reference moved by whole rows and columns, each rounded down (−0.5 is −1,
+    /// `Macro Sweep`); a cell past the sheet's edge is #REF!.
     /// </summary>
     private static Operand Offset(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
@@ -27,8 +27,8 @@ internal static partial class WorksheetFunctions
         }
 
         var area = reference.GetArea(0);
-        double firstRow = area.FirstRow + Math.Truncate(rows), lastRow = area.LastRow + Math.Truncate(rows);
-        double firstColumn = area.FirstColumn + Math.Truncate(columns), lastColumn = area.LastColumn + Math.Truncate(columns);
+        double firstRow = area.FirstRow + Math.Floor(rows), lastRow = area.LastRow + Math.Floor(rows);
+        double firstColumn = area.FirstColumn + Math.Floor(columns), lastColumn = area.LastColumn + Math.Floor(columns);
         if (firstRow < 0 || lastRow > MaxRow || firstColumn < 0 || lastColumn > MaxColumn)
         {
             return Operand.Of(ExcelError.Reference);
@@ -37,10 +37,18 @@ internal static partial class WorksheetFunctions
         return Operand.Of(new CellArea((int)firstRow, (int)lastRow, (int)firstColumn, (int)lastColumn) { Source = area.Source });
     }
 
-    /// <summary>ABSREF(text, reference): R1C1 text (<c>R[1]C:R[2]C</c>) read relative to the reference's first cell.</summary>
+    /// <summary>
+    /// ABSREF(text, reference): R1C1 text (<c>R[1]C:R[2]C</c>) read relative to the reference's first cell. Text that
+    /// is no reference, a number, a logical value or nothing among them, is #REF! (`Macro Sweep`).
+    /// </summary>
     private static Operand AbsRef(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (textArgument, reference) = arguments;
+        if (!textArgument.IsGiven())
+        {
+            return Operand.Of(ExcelError.Reference);
+        }
+
         if (!TryText(e, textArgument, out string text, out var error))
         {
             return error;
@@ -55,13 +63,13 @@ internal static partial class WorksheetFunctions
         var parts = text.Split(':');
         if (parts.Length > 2 || !TryR1C1Cell(parts[0], origin, out int firstRow, out int firstColumn))
         {
-            return Operand.Of(ExcelError.Value);
+            return Operand.Of(ExcelError.Reference);
         }
 
         int lastRow = firstRow, lastColumn = firstColumn;
         if (parts.Length == 2 && !TryR1C1Cell(parts[1], origin, out lastRow, out lastColumn))
         {
-            return Operand.Of(ExcelError.Value);
+            return Operand.Of(ExcelError.Reference);
         }
 
         if (Math.Min(firstRow, lastRow) < 0 || Math.Max(firstRow, lastRow) > MaxRow || Math.Min(firstColumn, lastColumn) < 0 || Math.Max(firstColumn, lastColumn) > MaxColumn)
@@ -117,19 +125,66 @@ internal static partial class WorksheetFunctions
         }
     }
 
-    /// <summary>RELREF(reference, relative to): the reference as R1C1 text relative to the other's first cell.</summary>
-    private static Operand RelRef(in Operand reference, in Operand relativeTo)
+    /// <summary>
+    /// RELREF(reference, relative to): the reference as R1C1 text relative to the other's first cell, a union's areas
+    /// joined by commas (<c>RC,RC[1]</c>). Either one on another document, the active sheet's `!` cells among them, is
+    /// #VALUE! (`Macro Sweep`).
+    /// </summary>
+    private static Operand RelRef(FormulaEvaluator e, in Operand reference, in Operand relativeTo)
     {
         if (reference.Kind != OperandKind.Reference || relativeTo.Kind != OperandKind.Reference)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        var area = reference.GetArea(0);
         var origin = relativeTo.GetArea(0);
-        string Cell(int row, int column)
-            => (row == origin.FirstRow ? "R" : $"R[{row - origin.FirstRow}]") + (column == origin.FirstColumn ? "C" : $"C[{column - origin.FirstColumn}]");
-        return Operand.Of(area.IsCell ? Cell(area.FirstRow, area.FirstColumn) : Cell(area.FirstRow, area.FirstColumn) + ":" + Cell(area.LastRow, area.LastColumn));
+        for (int i = 0; i < reference.AreaCount; i++)
+        {
+            if (IsElsewhere(reference.GetArea(i)))
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+        }
+
+        if (IsElsewhere(origin))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < reference.AreaCount; i++)
+        {
+            var area = reference.GetArea(i);
+            if (i > 0)
+            {
+                text.Append(',');
+            }
+
+            Cell(text, area.FirstRow, area.FirstColumn);
+            if (!area.IsCell)
+            {
+                Cell(text.Append(':'), area.LastRow, area.LastColumn);
+            }
+        }
+
+        return Operand.Of(text.ToString());
+
+        bool IsElsewhere(CellArea area) => area.Source is { } source && source != e.Calculator;
+
+        void Cell(System.Text.StringBuilder text, int row, int column)
+        {
+            text.Append('R');
+            if (row != origin.FirstRow)
+            {
+                text.Append('[').Append(row - origin.FirstRow).Append(']');
+            }
+
+            text.Append('C');
+            if (column != origin.FirstColumn)
+            {
+                text.Append('[').Append(column - origin.FirstColumn).Append(']');
+            }
+        }
     }
 
     /// <summary>
@@ -141,9 +196,10 @@ internal static partial class WorksheetFunctions
     // A formula as text, R1C1 style (relative to its cell) or A1 style, as GET.FORMULA and GET.CELL(6) give it.
     private static Operand GetFormula(FormulaEvaluator e, in Operand operand, bool r1c1)
     {
+        // An error is passed on (`Macro Sweep`: GET.FORMULA(#N/A) is #N/A).
         if (operand.Kind != OperandKind.Reference)
         {
-            return Operand.Of(ExcelError.Value);
+            return operand.IsError ? operand : Operand.Of(ExcelError.Value);
         }
 
         var area = operand.GetArea(0);
@@ -234,9 +290,9 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>
-    /// REFTEXT(reference, a1): the reference's first area as absolute text, R1C1 style (<c>R1C25:R2C25</c>) unless
-    /// <i>a1</i> is TRUE (<c>$Y$1:$Y$2</c>), with its document's name in front when it is on another
-    /// (<c>LW!R1C5</c>).
+    /// REFTEXT(reference, a1): the reference as absolute text, R1C1 style (<c>R1C25:R2C25</c>) unless <i>a1</i> is TRUE
+    /// (<c>$Y$1:$Y$2</c>), a union's areas joined by commas (<c>$D$1,$E$1</c>, `Macro Sweep`), with its document's
+    /// name in front once when it is on another (<c>LW!R1C5</c>).
     /// </summary>
     private static Operand RefText(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
@@ -253,6 +309,12 @@ internal static partial class WorksheetFunctions
 
         var area = reference.GetArea(0);
         string text = a1 ? AbsoluteA1(area) : AbsoluteR1C1(area);
+        for (int i = 1; i < reference.AreaCount; i++)
+        {
+            var next = reference.GetArea(i);
+            text += "," + (a1 ? AbsoluteA1(next) : AbsoluteR1C1(next));
+        }
+
         if ((area.Source ?? e.Calculator) != e.Calculator)
         {
             if (DocumentName(e, area.Source!) is not { } name)
@@ -372,8 +434,9 @@ internal static partial class WorksheetFunctions
         }
 
         CellArea area;
-        if (reference.IsGiven())
+        if (reference.IsGiven() || arguments.Length > 1)
         {
+            // A reference left empty is no reference (`Macro Sweep`: GET.CELL(1,) is #VALUE!).
             if (reference.Kind != OperandKind.Reference)
             {
                 return reference.IsError ? reference : Operand.Of(ExcelError.Value);
@@ -494,7 +557,7 @@ internal static partial class WorksheetFunctions
         ExcelCalculator? source;
         string? name;
         var session = e.Session;
-        if (nameArgument.IsGiven())
+        if (nameArgument.IsGiven() || arguments.Length > 1)
         {
             if (!TryText(e, nameArgument, out string text, out error))
             {
@@ -514,9 +577,10 @@ internal static partial class WorksheetFunctions
                 }
             }
 
+            // A document that is not open gives #N/A (`Macro Sweep`: GET.DOCUMENT(3,0) and GET.DOCUMENT(3,)).
             if (source is null)
             {
-                return Operand.Of(ExcelError.Value);
+                return Operand.Of(ExcelError.NotAvailable);
             }
         }
         else if (session is { Active: { } active } && session.Runner.Windows.Count > 0)
@@ -536,6 +600,9 @@ internal static partial class WorksheetFunctions
         {
             case DocumentInfo.Name:
                 return Operand.Of(name);
+            case DocumentInfo.Folder when session?.Runner.Unsaved.Contains(document) == true:
+                // A document never saved is in no folder (`Macro Sweep`: GET.DOCUMENT(2) of NEW's worksheet).
+                return Operand.Of(ExcelError.NotAvailable);
             case DocumentInfo.Folder when session?.Runner.Mac.DocumentFolder?.Invoke(name) is { } folder:
                 return Operand.Of(folder);
             case DocumentInfo.Kind:
@@ -545,6 +612,9 @@ internal static partial class WorksheetFunctions
                 // edited by one of the runner's commands; SET.VALUE does not count.
                 return Operand.Of(state.RecalculationState != ExcelRecalculationState.Clean
                     || (session is not null && session.Runner.Changed.Contains(document)));
+            case DocumentInfo.ReadOnly when session?.Runner.Unsaved.Contains(document) == true:
+                // A document never saved counts as read-only (`Macro Sweep`: GET.DOCUMENT(5) of NEW's worksheet).
+                return Operand.Of(true);
             case DocumentInfo.ReadOnly or DocumentInfo.Password or DocumentInfo.WindowsProtected or DocumentInfo.UpdatesRemoteReferences:
                 // Read-only (a document in memory is not), and three Excel 1.5 always gives FALSE (4e.01): a password,
                 // protected windows, and remote references updating.
@@ -612,7 +682,7 @@ internal static partial class WorksheetFunctions
     }
 
     /// <summary>
-    /// GET.WINDOW(type, name): of the active window (the runner's first), 1 its title, 2 its number (1, the runner
+    /// GET.WINDOW(type, name): of the window named, or the active window (the runner's first), 1 its title, 2 its number (1, the runner
     /// knowing one window per document), 3 to 6 its place and size, 7 hidden (FALSE), 8 whether it shows formulas, 9
     /// gridlines, 10 headings, 11 zeros (TRUE), 12 the gridline colour, 13 and 14 its first column and row showing, 16
     /// the last row showing with its fraction, 17 the active pane, 18 and 19 whether it is split, from the window the
@@ -633,18 +703,65 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0 || (nameArgument.IsGiven())
-            || active.Document.Windows.Count == 0)
+        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0)
         {
             e.Unsupported();
             return Operand.Of(ExcelError.Value);
         }
 
-        var window = active.Document.Windows[0];
+        var runner = session.Runner;
+        var document = active.Document;
+        string title = runner.Windows[0];
+        if (arguments.Length > 1)
+        {
+            // A window named: an error is passed on and a range of cells is #VALUE!; anything else is read as text,
+            // which an empty argument takes from the last call that named one (left over from memory). A name that
+            // is no open window gives 0 whatever the type (`Get Window Names`).
+            string? name = runner.LastWindowName;
+            if (nameArgument.IsGiven())
+            {
+                if (nameArgument.Kind == OperandKind.Reference && (nameArgument.AreaCount != 1 || !nameArgument.GetArea(0).IsCell))
+                {
+                    return Operand.Of(ExcelError.Value);
+                }
+
+                if (!e.TryText(e.ToValue(nameArgument), out string text, out var textError))
+                {
+                    return Operand.Of(textError);
+                }
+
+                name = text;
+
+                runner.LastWindowName = name;
+            }
+
+            int colon = name?.LastIndexOf(':') ?? -1;
+            string? documentName = colon > 0 && int.TryParse(name.AsSpan(colon + 1), out _) ? name![..colon] : name;
+            if (documentName is null || runner.Windows.Find(open => ExcelText.Equal(runner.DocumentNameOf(open), documentName)) is not { } open)
+            {
+                return Operand.Of(0.0);
+            }
+
+            if (runner.DocumentTitled(open) is not { Windows.Count: > 0 } named)
+            {
+                e.Unsupported();
+                return Operand.Of(ExcelError.Value);
+            }
+
+            (document, title) = (named, open);
+        }
+
+        if (document.Windows.Count == 0)
+        {
+            e.Unsupported();
+            return Operand.Of(ExcelError.Value);
+        }
+
+        var window = document.Windows[0];
         switch (type)
         {
             case WindowInfo.Title:
-                return Operand.Of(session.Runner.Windows[0]);
+                return Operand.Of(title);
             case WindowInfo.Number:
                 return Operand.Of(1.0);
             case WindowInfo.Formulas:
@@ -677,7 +794,7 @@ internal static partial class WorksheetFunctions
                 // only across; then lower left and lower right (`Split Windows`). Excel counts the panes from splits it
                 // clears while the panes are frozen, so a frozen window gives the upper-left pane's value alone, up to
                 // the frozen lines (`Formula Gaps`: columns I to K and rows 6 to 9 give 9, 6, 11 and 9).
-                if (type is WindowInfo.LastColumn or WindowInfo.LastRow && active.Document.State.CachedRowHeight == 0)
+                if (type is WindowInfo.LastColumn or WindowInfo.LastRow && document.State.CachedRowHeight == 0)
                 {
                     e.Unsupported();
                     return Operand.Of(ExcelError.Value);
@@ -687,14 +804,14 @@ internal static partial class WorksheetFunctions
                 int panes = (across ? 2 : 1) * (down ? 2 : 1);
                 if (panes == 1)
                 {
-                    return Operand.Of(PaneValue(window, active.Document.State, type, right: false, lower: false));
+                    return Operand.Of(PaneValue(window, document.State, type, right: false, lower: false));
                 }
 
                 var values = new ExcelValue[1, panes];
                 for (int pane = 0; pane < panes; pane++)
                 {
                     var (right, lower) = pane switch { 0 => (false, false), 1 => down ? (true, false) : (false, true), 2 => (false, true), _ => (true, true) };
-                    values[0, pane] = PaneValue(window, active.Document.State, type, right, lower);
+                    values[0, pane] = PaneValue(window, document.State, type, right, lower);
                 }
 
                 return Operand.Of(values);

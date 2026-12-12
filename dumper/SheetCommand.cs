@@ -74,10 +74,23 @@ sealed class SheetCommand : Command<SheetSettings>
             row++;
         }
 
+        // The list's end formulas go after each sheet's last formula.
+        void EndSheet()
+        {
+            foreach (string end in list.Ends)
+            {
+                var formula = ExcelFormula.Parse(end, document, version);
+                formula.SetResult(0);
+                document.Cells[row, 1].SetFormula(formula);
+                document.Cells[row++, 0].SetText(end);
+            }
+        }
+
         void MakeRoom(int needed)
         {
             if (settings.Split > 0 && partFormulas > 0 && partFormulas + needed > settings.Split)
             {
+                EndSheet();
                 parts.Add((document, partFormulas, typing));
                 typing = [];
                 StartSheet();
@@ -137,6 +150,7 @@ sealed class SheetCommand : Command<SheetSettings>
             total += Math.Max(rows, 1);
         }
 
+        EndSheet();
         parts.Add((document, partFormulas, typing));
         for (int i = 0; i < parts.Count; i++)
         {
@@ -205,6 +219,9 @@ sealed class FormulaList
     /// <summary>Constant cells: a number, TRUE or FALSE, or text (the rest of the line, quotes kept).</summary>
     public List<(string Address, string Text)> Values { get; } = [];
     public ushort? RecalculationState { get; private set; }
+
+    /// <summary>Formulas written in column B after each sheet's last formula, such as a macro's RETURN.</summary>
+    public List<string> Ends { get; } = [];
     public List<Line> Lines { get; } = [];
 
     public sealed record Line(string? Heading, string? Formula, int ArrayRows, int ArrayColumns = 1);
@@ -267,6 +284,9 @@ sealed class FormulaList
                     }
 
                     list.Names.Add((words[1], words[2], kind, key));
+                    break;
+                case "end" when words.Count >= 2:
+                    list.Ends.Add(line[3..].Trim());
                     break;
                 case "recalc" when words.Count == 2:
                     list.RecalculationState = ushort.Parse(words[1]);

@@ -1,0 +1,7 @@
+# Cells of the Macro Sweep samples whose results ExcelMacroRunner does not give as Excel saved them: sample, cell and
+# why. MacroSweepTests checks that every other formula cell matches bit for bit, and that every one listed still differs,
+# so a fix removes its line. A reason starting "stops" is a command the runner does not carry out: the run must stop at
+# that cell, and the cells below it in its column go unchecked.
+Excel 1.00/Macro Sweep/Macro Sweep 23	B66	stops: UNDO() takes back the last command, which the runner keeps no record of
+Excel 1.00/Macro Sweep/Macro Sweep 33	B36	stops: TABLE with one argument reads its second input from what is left over in memory (docs/ExcelBugs.md)
+Excel 1.5/Macro Sweep/Macro Sweep 1.5 25	B37	stops: UNDO() takes back the last command, which the runner keeps no record of

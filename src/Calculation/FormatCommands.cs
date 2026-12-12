@@ -144,10 +144,17 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        // A font the System does not have gives #VALUE! (`Command Arguments`: FONT("Nowhere",10)).
-        if (!e.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } font)
+        // A font the System does not have gives #VALUE! (`Command Arguments`: FONT("Nowhere",10)); one left out keeps the
+        // standard font (`Macro Sweep`: FONT(,10) is TRUE).
+        int font = active.Document.State.StandardFont;
+        if (nameArgument.IsGiven())
         {
-            return Operand.Of(ExcelError.Value);
+            if (!e.TryText(e.ToValue(nameArgument), out string name, out _) || MacFont.FamilyNumber(name) is not { } named)
+            {
+                return Operand.Of(ExcelError.Value);
+            }
+
+            font = named;
         }
 
         if (!active.Document.State.SetStandardFont(font, size, active.Document.Fonts, Runner.Mac.ScreenWidth ?? MacFont.MacPlusScreenWidth))
@@ -176,24 +183,32 @@ internal sealed partial class CommandSession
     private Operand DeleteFormat(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
-        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(textArgument), out string text, out _))
+        if (active is null || !e.TryText(e.ToValue(textArgument), out string text, out _))
         {
             return Operand.Missing;
         }
 
-        // Text Excel 1.00 does not take as a format gives #VALUE!, and in Excel 1.5 a format the document lacks gives
-        // TRUE and removes nothing (`Command Arguments`: DELETE.FORMAT(99) and DELETE.FORMAT("a")).
+        // No format, or empty text, removes nothing (`Macro Sweep`: DELETE.FORMAT() and DELETE.FORMAT("") are TRUE). Text
+        // that is not a format gives #VALUE!, and so does a built-in format, or in Excel 1.00 any the document lacks;
+        // Excel 1.5 gives TRUE for another it lacks and removes nothing (`Command Arguments`: DELETE.FORMAT(99) and
+        // DELETE.FORMAT("a"); `Macro Sweep`: DELETE.FORMAT("0.00") in 1.00, DELETE.FORMAT(0) and DELETE.FORMAT("TRUE")
+        // in 1.5).
+        if (text.Length == 0)
+        {
+            return Operand.Of(true);
+        }
+
         bool is15 = Runner.Version >= ExcelVersion.Excel150;
         if (!TryParseFormat(text, out var format))
         {
-            return is15 ? Operand.Missing : Operand.Of(ExcelError.Value);
+            return Operand.Of(ExcelError.Value);
         }
 
         var document = active.Document;
         int index = document.NumberFormats.FindIndex(f => f.Equals(format));
         if (index < 0)
         {
-            return is15 && !ExcelNumberFormat.BuiltIn.Contains(format) ? Operand.Of(true) : Operand.Missing;
+            return !is15 || IsBuiltIn(text) ? Operand.Of(ExcelError.Value) : Operand.Of(true);
         }
 
         int deleted = ExcelNumberFormat.BuiltIn.Count + index;
@@ -264,14 +279,20 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var document = active.Document;
-        if (ChangesPartOfShared(document, Runner.Selection))
+        if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
+        {
+            return refused;
+        }
+
+        var document = target.Document;
+        ReadOnlySpan<ExcelRange> cells = ranges ?? [.. Runner.Selection];
+        if (ChangesPartOfShared(document, cells))
         {
             return Operand.Of(ExcelError.Value);
         }
 
         var value = e.ToValue(valueArgument);
-        foreach (var range in Runner.Selection)
+        foreach (var range in cells)
         {
             for (int row = range.FirstRow; row <= range.LastRow; row++)
             {
@@ -296,37 +317,55 @@ internal sealed partial class CommandSession
             }
         }
 
-        Recalculate(active);
+        Recalculate(target);
         return Operand.Of(true);
     }
 
-    // FORMULA.ARRAY(text): an array formula over the selection's first range, its R1C1 references relative to the
-    // active cell.
+    // FORMULA.ARRAY(text): an array formula over the selection's first range (from Excel 1.5 the cells the second
+    // argument gives), its R1C1 references relative to the active cell. A constant is entered in each cell, as
+    // FORMULA.FILL enters it (`Macro Sweep`: FORMULA.ARRAY(5) is TRUE).
     private Operand FormulaArray(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
         var (textArgument, _) = arguments;
-        if (active is null || arguments.Length != 1 || !e.TryText(e.ToValue(textArgument), out string text, out _)
-            || !text.StartsWith('=') || !R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _))
+        if (active is null || arguments.Length == 0)
         {
             return Operand.Missing;
         }
 
-        if (ChangesPartOfShared(active.Document, [Runner.Selection[0]]))
+        if (!TryEntryCells(e, arguments, active, out var target, out var ranges, out var refused))
+        {
+            return refused;
+        }
+
+        var value = e.ToValue(textArgument);
+        if (value.Kind != ExcelValueKind.Text || !value.Text!.StartsWith('='))
+        {
+            return FormulaFill(e, arguments, active);
+        }
+
+        var range = ranges is null ? Runner.Selection[0] : ranges[0];
+        var origin = ranges is null ? Runner.ActiveCell : new ExcelCellAddress(range.FirstRow, range.FirstColumn);
+        if (!R1C1Formula.TryToA1(value.Text, origin, out string a1, out _))
+        {
+            return Operand.Missing;
+        }
+
+        if (ChangesPartOfShared(target.Document, [range]))
         {
             return Operand.Of(ExcelError.Value);
         }
 
         try
         {
-            active.Document.SetArrayFormula(Runner.Selection[0], a1, active.Version);
-            Runner.Entered(active.Document, Runner.Selection[0]);
+            target.Document.SetArrayFormula(range, a1, target.Version);
+            Runner.Entered(target.Document, range);
         }
         catch (ExcelFormulaSyntaxException)
         {
             return Operand.Of(ExcelError.Value);
         }
 
-        Recalculate(active);
+        Recalculate(target);
         return Operand.Of(true);
     }
 
@@ -747,24 +786,52 @@ internal sealed partial class CommandSession
     }
 
     // DISPLAY(formulas, gridlines, headings): the active window's, one left out unchanged; the window then shows the
-    // rows and columns that fit without headings or with formulas' double columns (`Window Commands`, P01, P08).
+    // rows and columns that fit without headings or with formulas' double columns (`Window Commands`, P01, P08). Excel
+    // 1.5 (0d.1f) reads the gridlines and headings as numbers, so text such as "TRUE" gives #VALUE!; it checks a
+    // fourth argument is a number and then ignores it, and takes a fifth as the gridline colour, 0 automatic and 1 to 8
+    // the colours (`Macro Sweep`).
     private Operand Display(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        var (formulasArgument, gridlinesArgument, headingsArgument) = arguments;
-        if (active is null || active.Document.Windows.Count == 0 || arguments.Length == 0 || arguments.Length > 3)
+        const int AutomaticColor = 0, LastColor = 8;
+        var (formulasArgument, gridlinesArgument, headingsArgument, ignoredArgument, colorArgument) = arguments;
+        bool is15 = e.Version >= ExcelVersion.Excel150;
+        if (active is null || active.Document.Windows.Count == 0 || arguments.Length == 0 || arguments.Length > (is15 ? 5 : 3))
         {
             return Operand.Missing;
         }
 
+        bool? gridlines = Logical(e, gridlinesArgument), headings = Logical(e, headingsArgument);
+        if (is15 && (IsLogicalText(e, gridlinesArgument) || IsLogicalText(e, headingsArgument) || IsLogicalText(e, ignoredArgument)))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
+        int color = AutomaticColor;
+        if (is15 && colorArgument.IsGiven() && !TryWord(e, colorArgument, AutomaticColor, AutomaticColor, LastColor, out color))
+        {
+            return Operand.Of(ExcelError.Value);
+        }
+
         var window = active.Document.Windows[0];
         window.DisplayFormulas = Logical(e, formulasArgument) ?? window.DisplayFormulas;
-        window.DisplayGridlines = Logical(e, gridlinesArgument) ?? window.DisplayGridlines;
-        window.DisplayHeadings = Logical(e, headingsArgument) ?? window.DisplayHeadings;
+        window.DisplayGridlines = gridlines ?? window.DisplayGridlines;
+        window.DisplayHeadings = headings ?? window.DisplayHeadings;
+        if (is15 && colorArgument.IsGiven())
+        {
+            window.GridlineColor = color == AutomaticColor ? null : (ExcelColor)(color - 1);
+        }
         WindowPane.Refresh(window, active.Document.State, Runner.ScreenRect(window));
         Refreeze(active.Document);
         Runner.Changed.Add(active.Document);
         return Operand.Of(true);
     }
+
+    // Whether an argument is text that reads as a logical value but not as a number ("TRUE"), which Excel 1.5 refuses
+    // where it reads a number.
+    private static bool IsLogicalText(FormulaEvaluator e, in Operand argument)
+        => argument.IsGiven() && e.ToValue(argument) is { Kind: ExcelValueKind.Text } value
+            && BooleanText.TryParse(value.Text!, e.Version, out _)
+            && !ExcelNumberText.TryParse(value.Text!, e.Version, e.LocalNow.Year, out _, out _);
 
     // PROTECT.DOCUMENT(protect): protects the active document's contents, with no password, or takes the protection
     // off.
@@ -806,7 +873,14 @@ internal sealed partial class CommandSession
     // as a format gives #VALUE! (`Command Arguments`: FORMAT.NUMBER(99) in 1.00; Excel 1.5 takes 99 as a format).
     private Operand FormatNumber(FormulaEvaluator e, ReadOnlySpan<Operand> arguments, ExcelCalculator? active)
     {
-        if (active is null || arguments.Length == 0 || !e.TryText(e.ToValue(arguments[0]), out string text, out _))
+        // With no argument the dialog's own choice, the selection's format, is taken, which changes nothing
+        // (`Macro Sweep`: FORMAT.NUMBER() is TRUE).
+        if (active is not null && arguments.Length == 0)
+        {
+            return Operand.Of(true);
+        }
+
+        if (active is null || !e.TryText(e.ToValue(arguments[0]), out string text, out _))
         {
             return Operand.Missing;
         }
@@ -830,6 +904,25 @@ internal sealed partial class CommandSession
     }
 
     // Format text as the running release's Format Number compiles it, or false when it refuses the text.
+    // Whether format text is one of the built-in formats, compared as the release compiles both.
+    private bool IsBuiltIn(string text)
+    {
+        if (!TryParseFormat(text, out var format))
+        {
+            return false;
+        }
+
+        foreach (var builtIn in ExcelNumberFormat.GetBuiltIn(Runner.Version))
+        {
+            if (TryParseFormat(builtIn.ToText(Runner.Version), out var compiled) && compiled.Equals(format))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool TryParseFormat(string text, out ExcelNumberFormat format)
     {
         try

@@ -293,6 +293,10 @@ every time in Excel 1.03's tests; in Excel 1.00 no table as the first TABLE of a
 `TABLE(!$Y$7,!$X$5)` (`Table One Argument First`, `Table One Argument After`). Write `=TABLE(!Y7,)` for a table
 with only a row input. `ExcelMacroRunner` does not carry it out.
 
+In Excel 1.5 run from a macro, `TABLE(!D1)` and `TABLE()` with D1:E2 selected stop Excel with "Sorry, a system error
+occurred", ID 02, an address error (`Macro Sweep` sheet 35, December 2026: each alone on a sheet stops it, and the
+sheet's 57 calls with two arguments run). Excel 1.00 gives TRUE for `TABLE()`, so the runner does too.
+
 ## Old fixed-argument tokens in Excel 1.5 (deliberate)
 
 Not a bug, but it looks like one. It was read from Excel 1.5's Save code, and the samples bear it out. Excel
@@ -397,6 +401,22 @@ Seen in Excel 1.5 under MAME, December 2026 (`Split Panes` SP05).
 `SPLIT(columns, rows)` works out the columns first and, in a window not split down, sets the column the right panes
 start at, then gives #VALUE! for a negative row count (`0f.47` in 1.5) without splitting: `SPLIT(2,-1)` on an
 unsplit window leaves it unsplit but its right panes starting at column C, where a later split down shows them from.
+The runner does the same.
+
+## SPLIT works out the rows' pixels in 16 bits (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, December 2026 (`Macro Sweep`), and read from its code (`0f.44`). SPLIT multiplies the
+rows by the row height, cuts the product's size to a whole number, gives it the product's sign and keeps only the low
+word, refusing a size past what a word holds. So `SPLIT(1,32767)` gives #VALUE!, while `SPLIT(1,-1E+300)`, whose
+size wraps round to a small number, splits a pixel down rather than giving #VALUE! as other negative counts do. The
+runner does the same.
+
+## GET.WINDOW with an empty name reads the last name again (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, December 2026 (`Get Window Names`). `GET.WINDOW(type, name)` keeps the name it was last
+given, from call to call, and a call with the name left empty, `GET.WINDOW(3,)`, reads it again rather than the
+active window: after `GET.WINDOW(3,"Worksheet2")` it reports Worksheet2, after a name that is no open window 0, and
+before any call named one 0. A name that is no open window gives 0 whatever the type, a title and logical values too.
 The runner does the same.
 
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)

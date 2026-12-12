@@ -51,6 +51,7 @@ internal sealed partial class CommandSession
         }
 
         string title = macro ? MacroSheetTitle + ++Runner.MacroSheetsCreated : WorksheetTitle + ++Runner.WorksheetsCreated;
+        Runner.Unsaved.Add(document);
         Bring(title, document);
         return Operand.Of(true);
     }

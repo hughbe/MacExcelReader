@@ -22,6 +22,10 @@ sealed class CalcSweepSettings : CommandSettings
     [Description("Write random formulas from this seed instead: functions nested in one another and in operators, their arguments the sweep's values and working calls.")]
     public int? Random { get; init; }
 
+    [CommandOption("--macros")]
+    [Description("Sweep the macro commands and macro-sheet functions instead, on a macro sheet whose Go macro opens a new worksheet for them to act on.")]
+    public bool Macros { get; init; }
+
     [CommandOption("--count <N>")]
     [Description("How many random formulas to write (600).")]
     public int Count { get; init; } = 600;
@@ -159,6 +163,115 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
         ["CELL"] = ["\"type\"", "D1"],
     };
 
+    // A call of each macro command and macro-sheet function that works, for --macros. `!` references are to the new
+    // worksheet Go opens, others to the macro sheet's own cells, which hold the same values. Left out: the macro's own
+    // flow (GOTO, RETURN, FOR and the like), anything that asks the user, waits, opens, closes, saves, prints or deletes
+    // files, changes the menus Driver is run from, switches the active window or sets a global (A1.R1C1, CALCULATION,
+    // PRECISION), SET.VALUE, which would change the cells the sweep refers to, PROTECT.DOCUMENT, after which every
+    // command fails, and WINDOWS, DOCUMENTS, FILES and DIRECTORY, which depend on the disk the run is on.
+    private static readonly Dictionary<string, string[]> s_macroCalls = new(StringComparer.Ordinal)
+    {
+        ["COLUMN.WIDTH"] = ["10"],
+        ["FORMULA"] = ["5"],
+        ["OFFSET"] = ["D1", "1", "1"],
+        ["ABSREF"] = ["\"R[1]C[1]\"", "D1"],
+        ["RELREF"] = ["E2", "D1"],
+        ["FORMAT.NUMBER"] = ["\"0.00\""],
+        ["ALIGNMENT"] = ["2"],
+        ["STYLE"] = ["TRUE", "FALSE"],
+        ["BORDER"] = ["1", "0", "0", "0", "0"],
+        ["CELL.PROTECTION"] = ["TRUE", "FALSE"],
+        ["CLEAR"] = ["2"],
+        ["EDIT.DELETE"] = ["1"],
+        ["INSERT"] = ["1"],
+        ["CUT"] = [],
+        ["COPY"] = [],
+        ["PASTE"] = [],
+        ["FILL.RIGHT"] = [],
+        ["FILL.DOWN"] = [],
+        ["SELECT"] = ["!D1:E2", "!D1"],
+        ["DEFINE.NAME"] = ["\"nm\"", "!D1"],
+        ["ECHO"] = ["TRUE"],
+        ["DELETE.NAME"] = ["\"nm\""],
+        ["SELECT.LAST.CELL"] = [],
+        ["SHOW.ACTIVE.CELL"] = [],
+        ["DISPLAY"] = ["FALSE", "TRUE", "TRUE"],
+        ["FONT"] = ["\"Geneva\"", "10"],
+        ["ACTIVATE"] = ["\"Nope\""],
+        ["SET.NAME"] = ["\"nm2\"", "1"],
+        ["CALLER"] = [],
+        ["PASTE.SPECIAL"] = ["1", "1", "FALSE"],
+        ["UNDO"] = [],
+        ["CREATE.NAMES"] = ["TRUE", "FALSE"],
+        ["FORMULA.FIND"] = ["\"abc\"", "1", "2", "1", "1"],
+        ["EXTRACT"] = ["FALSE"],
+        ["SET.DATABASE"] = [],
+        ["SET.CRITERIA"] = [],
+        ["SORT"] = ["1", "!D1", "1"],
+        ["DATA.SERIES"] = ["2", "1", "1", "1"],
+        ["TABLE"] = ["!D1"],
+        ["CALCULATE.NOW"] = [],
+        ["FORMULA.GOTO"] = ["!D1"],
+        ["SET.PRINT.AREA"] = [],
+        ["SET.PRINT.TITLES"] = [],
+        ["SET.PAGE.BREAK"] = [],
+        ["REMOVE.PAGE.BREAK"] = [],
+        ["DELETE.FORMAT"] = ["\"0.00\""],
+        ["DEREF"] = ["D1"],
+        ["MESSAGE"] = ["TRUE", "\"x\""],
+        ["HLINE"] = ["1"],
+        ["VLINE"] = ["1"],
+        ["HPAGE"] = ["1"],
+        ["VPAGE"] = ["1"],
+        ["VSCROLL"] = ["0.5"],
+        ["HSCROLL"] = ["0.5"],
+        ["FORMULA.FIND.NEXT"] = [],
+        ["FORMULA.FIND.PREV"] = [],
+        ["DATA.FIND.NEXT"] = [],
+        ["DATA.FIND.PREV"] = [],
+        ["GALLERY.AREA"] = ["1"],
+        ["GALLERY.LINE"] = ["1"],
+        ["GALLERY.SCATTER"] = ["1"],
+        ["GALLERY.COLUMN"] = ["1"],
+        ["GALLERY.BAR"] = ["1"],
+        ["GALLERY.PIE"] = ["1"],
+        ["COMBINATION"] = ["1"],
+        ["MAIN.CHART.TYPE"] = ["1"],
+        ["OVERLAY.CHART.TYPE"] = ["1"],
+        ["COPY.CHART"] = ["1"],
+        ["COPY.PICTURE"] = [],
+        ["LEGEND"] = ["TRUE"],
+        ["PREFERRED"] = [],
+        ["SELECT.CHART"] = [],
+        ["ACTIVE.CELL"] = [],
+        ["SELECTION"] = [],
+        ["LINKS"] = [],
+        ["BEEP"] = [],
+        ["GET.FORMULA"] = ["!D1"],
+        ["GET.NAME"] = ["\"nm2\""],
+        ["FORMULA.ARRAY"] = ["5"],
+        ["FORMULA.FILL"] = ["5"],
+        ["MOVE"] = ["10", "40"],
+        ["SIZE"] = ["300", "200"],
+        ["FULL"] = ["FALSE"],
+        ["CANCEL.COPY"] = [],
+        ["UNLOCKED.NEXT"] = [],
+        ["UNLOCKED.PREV"] = [],
+        ["GET.CELL"] = ["1", "!D1"],
+        ["GET.DOCUMENT"] = ["3"],
+        ["GET.WINDOW"] = ["3"],
+        ["GET.WORKSPACE"] = ["1"],
+        ["GET.DEF"] = ["\"=$D$1\""],
+        ["GET.BAR"] = [],
+        ["SPLIT"] = ["1", "1"],
+        ["FREEZE.PANES"] = ["FALSE"],
+        ["REFTEXT"] = ["!D1", "TRUE"],
+        ["TEXTREF"] = ["\"D1\"", "TRUE"],
+    };
+
+    // Go's first cell, in a column the sweep's cells leave free.
+    private const string GoColumn = "T";
+
     // The values each argument is given in turn: numbers at the edges the functions test (zero, signs, halves,
     // the integer limits of 8, 15, 16 and 31 bits, overflow and underflow), text of each kind, logical and error
     // values, references to a number, text, a logical value, zero and an empty cell, ranges of one and two
@@ -220,9 +333,99 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
             ? $"({RandomExpression(random, functions, depth + 1)})"
             : s_operands[random.Next(s_operands.Length)];
 
+    // Writes the macro sweep: Go (in column T) turns off error checking, opens a new worksheet, notes its title, fills
+    // it with the setup's values and goes to column B, where each command or function is called with each argument
+    // given each value in turn, after a SELECT that puts the selection back. Each sheet's .commands runs Go and then
+    // closes the worksheet, so that Driver saves the macro sheet.
+    private static int WriteMacroSweep(CalcSweepSettings settings, ExcelVersion version)
+    {
+        var text = new StringBuilder();
+        text.AppendLine($"# The macro sweep of Excel {settings.Excel}'s macro commands and macro-sheet functions, written by dumper calc-sweep --macros (docs/Testing.md).");
+        text.AppendLine("external !");
+        text.AppendLine($"name Go =${GoColumn}$1 command g");
+        // Excel 1.00 hangs when a macro runs off the end of its column.
+        text.AppendLine("end =RETURN()");
+        var go = new List<string> { "=ERROR(FALSE)", "=NEW(1)", "=INDEX(WINDOWS(),1)" };
+        foreach (string line in s_setup)
+        {
+            text.AppendLine(line);
+            if (line.StartsWith("value ", StringComparison.Ordinal))
+            {
+                var parts = line.Split(' ', 3);
+                go.Add($"=SELECT(!{parts[1]})");
+                go.Add($"=FORMULA(\"{parts[2]}\")");
+            }
+        }
+
+        go.Add("=GOTO(B2)");
+        for (int i = 0; i < go.Count; i++)
+        {
+            text.AppendLine($"cell {GoColumn}{i + 1} {go[i]}");
+        }
+
+        // The worksheet sweep's values, and references to the new worksheet's cells.
+        string[] values = [.. s_values[..^1], "!D1", "!D3", "!H1", "!D1:E2", "(!D1,!E1)", ""];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int formulas = 0, refused = 0;
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
+        {
+            if (ExcelFunctions.Get(number, version) is not { } function || !s_macroCalls.TryGetValue(function.Name, out var call))
+            {
+                continue;
+            }
+
+            text.AppendLine($"## {function.Name}");
+            text.AppendLine("=SELECT(!D1:E2,!D1)");
+            var calls = new List<string> { $"={function.Name}({string.Join(',', call)})" };
+            int positions = Math.Min(function.MaxArguments, call.Length + 1);
+            for (int position = 0; position < positions; position++)
+            {
+                foreach (string value in values)
+                {
+                    var arguments = position < call.Length ? (string[])call.Clone() : [.. call, value];
+                    arguments[position] = value;
+                    calls.Add($"={function.Name}({string.Join(',', arguments)})");
+                }
+            }
+
+            foreach (string formula in calls)
+            {
+                if (!seen.Add(formula))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    ExcelFormula.Parse(formula, macros, version);
+                }
+                catch (ExcelFormulaSyntaxException exception)
+                {
+                    text.AppendLine($"# refused: {formula}: {exception.Message}");
+                    refused++;
+                    continue;
+                }
+
+                text.AppendLine(formula);
+                formulas++;
+            }
+        }
+
+        File.WriteAllText(settings.Output, text.ToString());
+        AnsiConsole.MarkupLine($"{formulas} formulas written to {Markup.Escape(settings.Output)}; {refused} the compiler refused.");
+        return 0;
+    }
+
     public override int Execute(CommandContext context, CalcSweepSettings settings, CancellationToken cancellationToken)
     {
         var version = settings.Excel == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        if (settings.Macros)
+        {
+            return WriteMacroSweep(settings, version);
+        }
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var text = new StringBuilder();
         text.AppendLine(settings.Random is { } header

@@ -139,6 +139,7 @@ cell D1 =ARGUMENT("x")          a cell outside columns A and B, such as the macr
 value D2 >=5                    a constant cell: a number, TRUE or FALSE, or else the text as written
 {=TRANSPOSE(A1:B1)} 2           an array formula over 2 rows of column B (2x3: 2 rows of columns B to D)
 recalc 1                        state word 0x018 (1 marks the sheet as needing recalculation)
+end =RETURN()                   a formula after each sheet's last one, such as the end of a macro running down B
 ```
 
 The same format works for any new experiment: write a list and build it.
@@ -164,6 +165,25 @@ a sample, where `CalculatorTests` compares every formula with what Excel saved f
 `--random SEED` writes random formulas instead, `--count` of them (600): each is a call of a random function whose
 arguments are, at random, another such call (down to three deep), one of the sweep's values or the working call's
 own, or an operator over two of them. A seed always gives the same list.
+
+`--macros` sweeps the macro commands and macro-sheet functions instead: a macro sheet whose `Go`, in column T, turns
+error checking off, makes a worksheet with NEW and fills it with the sweep's values, then runs each command and
+function with each argument given each of 57 values in turn: the worksheet sweep's 52 and five references to the new
+worksheet's cells. It leaves out what would stop or hang the run: the macro's own flow (GOTO, RETURN, FOR), anything
+that asks the user, opens, closes, saves or prints a file or changes the menus, the global switches A1.R1C1,
+CALCULATION and PRECISION, PROTECT.DOCUMENT, and WINDOWS, DOCUMENTS, FILES and DIRECTORY, whose results depend on
+the disk. Each file runs `=RUN(!$T$1)` then `=ACTIVATE.NEXT()`, which brings the macro sheet back to the front for
+Driver to save, and `end =RETURN()` closes each sheet's column, since Excel 1.00 hangs when a macro runs off its end.
+
+```bash
+dotnet run --project dumper -- calc-sweep out/macros-1.0.txt --macros --excel 1.0
+dotnet run --project dumper -- sheet out/macros-1.0.txt "out/Macro Sweep" --split 100
+```
+
+Each saved macro sheet becomes a sample, where `MacroSweepTests` runs Go again with `ExcelMacroRunner` and compares
+every cell with what Excel saved, but for `tests/Data/macro-differences.txt`. A batch of files runs in one Excel, so
+the worksheets its earlier files made are still open, which moves where NEW puts the next one's window; the test opens
+them first, as Go's `INDEX(WINDOWS(),1)` cell names the worksheet made.
 
 ## Running an experiment in one go
 
@@ -727,6 +747,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.00, 1.5 | 5,000 random formulas of each release's functions from seeds 12 and 22 (`calc-fuzz-s12-1.00.txt`, `calc-fuzz-s22-1.5.txt`; `Calc Fuzz S12 01`–`50`, `Calc Fuzz 1.5 S22 01`–`50`), then `MATCH(2,E1:E3,0)` after the formulas before it and lookups over an error (`Match After Dollar`), and the sheet before the `MATCH` cut in halves (`Match Bisect`, not kept) | Excel 1.5 differed only in the harness's `CELL`. Excel 1.00 differed in five: a lookup over an error gives the error before its index or type (`HLOOKUP(2,#N/A,#DIV/0!)` is #N/A), now fixed; the `LOGEST` flag three formulas on, `LOOKUP` reading past a one-element result, and a `MATCH` giving #N/A that no sheet of its own reproduced (Excel bugs) |
 | Dec 2026 | 1.01, 1.03, 1.04 | The calculator sweep's 11,729 formulas (`Calc Sweep/Calc Sweep 01`–`118`) and 3,000 random formulas from seed 13 (`calc-fuzz-s13-1.0x.txt`, `Calc Fuzz S13 01`–`30`) in each, then texts around typed times and −0 as a lookup value (`Time Suffix Lookup Zero`, also in 1.00 and 1.5), what may follow a time (`Time Then Date`, in every release), month spellings and two numbers that are no day (`Month Spellings`), and numbers and dates around times (`Text Around Times`), the last two in 1.00, 1.01, 1.03 and 1.5 | Excel 1.01 matched all 14,759 formulas, 1.03 and 1.04 all but the `LOOKUP` that reads past a result. Lookups keep −0's sign as Excel 1.00 and 1.5 do. From 1.01 a time may be followed by a year, a month's name or a date, which is added to it (`1:30-5/6` is 6 May at 1:30 from 1.03); a month's name is the start of its full name (`Janx` is none, in every release); from 1.03 two numbers that are no day are m/yy (`5/32` May 1932); Excel 1.00 reads a time, a space and a date. The two cases left open are settled by the typed-date code (next row) |
 | Dec 2026 | 1.00, 1.01, 1.03, 1.04, 1.5 | The typed-date readers traced in the p-code (`11.1d` in 1.00, `11.20` in 1.01, `0f.20` in 1.04, `14.21` in 1.5), then 29 texts where the code predicts the releases differ (`Typed Date Code`) and 18 with time parts out of range and repeated words (`Typed Time Range`) in each | 1.00 reads one pass of groups that the separator after each number chooses, so `5/6 1:30 PM-5` is 6 May 1905; later releases read up to seven tokens, so `1/3/84 1:30-1-3-84` (eight) is text. The calculator ports both and matched all but five of the 235 results first time: 1.01 to 1.04 roll a time's parts over (`24:00` is 1) where 1.00 and 1.5 refuse them, and 1.01 and 1.03 take repeated months' names and AMs or PMs as numbers in the wrong place (`Jan Feb` is 29 December in 1.03; Excel bugs); 1.04 takes one of each. Every probe text now matches in every release |
+| Dec 2026 | 1.00, 1.5 | The macro sweep (`calc-sweep --macros`, above): every macro command and macro-sheet function the sweep can run given each of 57 values in each argument, 5,260 formulas in Excel 1.00 (`Macro Sweep 01`–`53`) and 6,535 in Excel 1.5 (`Macro Sweep 1.5 01`–`66`), then GET.WINDOW with a window named (`Get Window Names`, `Get Window Missing`) and TABLE's calls in 1.5 (`Macro Sweep 1.5 35 Two Arguments`) | Hundreds of cells differed at first in each release, many below commands the runner stopped at. They showed: a macro started as a command has no CALLER (#REF!); SORT reads every key before checking any; SELECT with its cells left out moves the active cell; FORMULA, FORMULA.FILL and FORMULA.ARRAY take the cells to enter into in 1.5; CLEAR(), FORMAT.NUMBER(), ALIGNMENT(), TABLE() and DELETE.FORMAT() do nothing or the default; INSERT and EDIT.DELETE with no direction shift the way their dialogs offer (`4d.08` in 1.00); HLINE and HPAGE stop at 256; 1.5's DISPLAY takes a gridline colour and VSCROLL and HSCROLL a row or column number; GET.WINDOW's name and the empty name that reads the last one again; RELREF, REFTEXT and SET.NAME of unions; and SPLIT's rows in 16 bits (Excel bugs). Every cell now agrees but for the runs that stop at UNDO, which the runner does not carry out, and at TABLE with one argument, which reads memory. Excel 1.5 stops with a system error on `TABLE()` and `TABLE(!D1)` (Excel bugs), so sheet 35 has no save: its sample is the sheet less those calls. 1.5's sheet 36 saved the worksheet FORMULA.GOTO left in front, and ran again with `RUN` alone; 1.00's sheet 34 ran again on its own. The batch's earlier worksheets, still open, step GET.WINDOW's window (477 wide, not 485), which the test reproduces |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every
