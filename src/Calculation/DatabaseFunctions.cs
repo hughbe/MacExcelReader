@@ -33,10 +33,14 @@ internal static partial class WorksheetFunctions
     {
         var (databaseArgument, fieldArgument, criteriaArgument) = arguments;
 
-        // An error given as the criteria is the result (`Calc Sweep`: DSUM(J1:L5,"Price",#N/A) is #N/A).
-        if (criteriaArgument.Kind == OperandKind.Value && criteriaArgument.Value.Kind == ExcelValueKind.Error)
+        // An error given as an argument is the result, the first from the left: DSUM(J1:L5,"Price",#N/A) is #N/A
+        // (`Calc Sweep`), and DSUM(J1:L5,#N/A,5) #N/A (`Calc Fuzz S9`).
+        foreach (var argument in arguments)
         {
-            return criteriaArgument;
+            if (argument.Kind == OperandKind.Value && argument.Value.Kind == ExcelValueKind.Error)
+            {
+                return argument;
+            }
         }
 
         if (databaseArgument.Kind != OperandKind.Reference || databaseArgument.AreaCount != 1 || criteriaArgument.Kind != OperandKind.Reference || criteriaArgument.AreaCount != 1)

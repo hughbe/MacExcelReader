@@ -7011,10 +7011,58 @@ public class ExperimentTests
     [InlineData("1.5", "=VLOOKUP(3,K2:L5,{1,2,3})", "3")]                // an array index's first element
     [InlineData("1.5", "=PPMT(0.1,2,10,0,0,0)", "0")]
     public void CalcSweep_ExcelGaveWhatTheCalculatorGives(string release, string text, string expected)
+        => AssertExcelGave(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, "Calc Sweep")), release, text, expected);
+
+    // The sweep's two open questions, settled: Excel 1.5's SUBSTITUTE refuses an instance from 32767, and Excel 1.03
+    // and 1.04 refuse an array as VLOOKUP's and HLOOKUP's index as 1.00 does, where 1.5 takes its first element.
+    [Theory]
+    [InlineData("1.5", "Substitute Instance", "=SUBSTITUTE(\"abcabc\",\"b\",\"x\",32766)", "abcabc")]
+    [InlineData("1.5", "Substitute Instance", "=SUBSTITUTE(\"abcabc\",\"\",\"x\",32767)", "#VALUE!")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{2,1})", "4")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{TRUE,2})", "3")]
+    [InlineData("1.5", "Substitute Instance", "=VLOOKUP(3,K2:L5,{0,1})", "#VALUE!")]
+    [InlineData("1.03", "Lookup Array Index", "=VLOOKUP(3,K2:L5,{2,1})", "#REF!")]
+    [InlineData("1.03", "Lookup Array Index", "=HLOOKUP(2,P1:R2,{2;1})", "#REF!")]
+    [InlineData("1.04", "Lookup Array Index", "=VLOOKUP(3,K2:L5,{2,1})", "#REF!")]
+    // The fuzz round's questions: an error index is the result whether or not the value is found.
+    [InlineData("1.00", "Lookup Error Index", "=HLOOKUP(TRUE,P1:R2,#DIV/0!)", "#DIV/0!")]
+    [InlineData("1.00", "Lookup Error Index", "=VLOOKUP(TRUE,K2:L5,D3)", "#N/A")]
+    [InlineData("1.5", "Lookup Error Index", "=MATCH(0,E1:E3,#DIV/0!)", "#DIV/0!")]
+    public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
+        => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
+
+    [Fact]
+    public void LeftoverFlag_LogestLeavesTheOverflowFlagForTheNextFormula()
     {
-        string folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, "Calc Sweep");
-        var version = release == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
-        foreach (string path in Directory.GetFiles(folder))
+        // LOGEST(D1:D8) takes ln of -2.5 in D2, then stops at the text in D3 with #VALUE!, leaving the overflow flag
+        // set; the next formula's first operator reports it, so =1+1 is #NUM!, and clears it (docs/ExcelBugs.md).
+        var document = Load(Path.Combine("Excel 1.00", "Leftover Flag"));
+        Assert.Equal("=LOGEST(D1:D8)", document.Cells[6, 1].Formula!.ToText(document));
+        Assert.Equal(ExcelValue.FromError(ExcelError.Number), document.Cells[7, 1].Formula!.Result);
+        Assert.Equal(ExcelValue.FromError(ExcelError.DivideByZero), document.Cells[8, 1].Formula!.Result);
+    }
+
+    [Fact]
+    public void CellNoReference_ReadsTheActiveWindowWhichIsDriversInTheHarness()
+    {
+        // CELL with no reference reads the active window's active cell: recalculated on opening under Driver, that is
+        // Driver's A1 (`Cell No Reference`, Excel 1.5), so the calculator, which reads the document's own, differs.
+        var document = Load(Path.Combine("Excel 1.5", "Cell No Reference"));
+        Assert.Equal("=CELL(\"address\")", document.Cells[2, 1].Formula!.ToText(document));
+        Assert.Equal(ExcelValue.FromText("Driver!$A$1"), document.Cells[2, 1].Formula!.Result);
+    }
+
+    // Finds the formula among the samples, and checks Excel's saved result and the calculator's against the expected.
+    private static void AssertExcelGave(string[] paths, string release, string text, string expected)
+    {
+        var version = release switch
+        {
+            "1.03" => ExcelVersion.Excel103,
+            "1.04" => ExcelVersion.Excel104,
+            "1.5" => ExcelVersion.Excel150,
+            _ => ExcelVersion.Excel100,
+        };
+        foreach (string path in paths)
         {
             var document = ExcelDocument.Load(path);
             foreach (var cell in document.Cells.NonEmptyCells)
@@ -7031,7 +7079,7 @@ public class ExperimentTests
             }
         }
 
-        Assert.Fail($"No Calc Sweep sample of Excel {release} holds {text}.");
+        Assert.Fail($"No sample of Excel {release} holds {text}.");
 
         static string Show(ExcelValue value) => value.Kind switch
         {

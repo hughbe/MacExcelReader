@@ -675,6 +675,7 @@ internal sealed partial class FormulaEvaluator
     {
         result = default;
         ExcelFunction? function = null;
+        Operand? firstError = null;
         for (int i = 0; i < argumentCount; i++)
         {
             ref var argument = ref _stack[start + i];
@@ -706,8 +707,14 @@ internal sealed partial class FormulaEvaluator
             if ((type & (ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical)) == 0
                 && (type & (ExcelValueTypes.Reference | ExcelValueTypes.Array)) != 0)
             {
-                result = argument.Value.Kind == ExcelValueKind.Error ? argument : Operand.Of(ExcelError.Value);
+                // An error given to an earlier argument comes first: LOOKUP(#N/A,E1:E3,"x") is #N/A (`Calc Fuzz S9`).
+                result = firstError ?? (argument.Value.Kind == ExcelValueKind.Error ? argument : Operand.Of(ExcelError.Value));
                 return true;
+            }
+
+            if (argument.Value.Kind == ExcelValueKind.Error)
+            {
+                firstError ??= argument;
             }
         }
 

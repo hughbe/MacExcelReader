@@ -118,7 +118,7 @@ internal static partial class WorksheetFunctions
                 return error;
             }
 
-            // 1000 passes and 32767 is #VALUE! (`Calc Sweep`); where between them the limit falls is not known.
+            // 32766 passes and 32767 is #VALUE!, whatever the texts (`Substitute Instance`).
             instance = Math.Truncate(instance);
             if (instance < 1 || instance >= short.MaxValue)
             {

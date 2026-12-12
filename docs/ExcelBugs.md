@@ -225,6 +225,15 @@ does not stop: it goes on with whatever type is left in memory. In Excel 1.00's 
 text cell, a range or an array of text, acted as 1; in Excel 1.5 `MATCH(2,E1:E3,{"a",TRUE,3})` over 1, 2, 3 was
 #N/A, as for a type of −1 (`Calc Sweep`, docs/Calculation.md, "Lookups").
 
+## LOGEST leaves the overflow flag for the next formula (Excel 1.00)
+
+`LOGEST` takes ln of each y as it reads it. Where a y at or below 0 comes before one that is not a number,
+`LOGEST(D1:D8)` over 5, −2.5, `abc`, … , ln raises the interpreter's overflow flag and `LOGEST` then stops with
+#VALUE! without clearing it. The flag outlives the formula: the next formula's first operator or function that checks
+it gives #NUM! and clears it, so `=1+1` after it is #NUM! and `HLOOKUP(NOT(FALSE),P1:R2,#DIV/0!)` #NUM! rather than
+#DIV/0!, while a formula with no such check is unharmed (`Leftover Flag`, `Calc Fuzz S9 06`). The library works each
+formula out on its own and gives 2.
+
 ## A lookup's column wraps past the sheet (Excel 1.00 to 1.5)
 
 `VLOOKUP`, `HLOOKUP`, `INDEX` and the database functions work out the row or column they read as a 16-bit word, the

@@ -34,7 +34,12 @@ the other arguments a working call's; and every operator each of 16 operands (`d
 Excel 1.00 calculated 11,729 such formulas (`Calc Sweep 01`–`118`) and Excel 1.5 16,320 (the 1.5 `Calc Sweep 01`–`164`).
 `ExcelCalculator` gives every one as Excel did but three that read memory (Excel bugs); the 400 it did not at first
 led to the rules on arguments below, and to the limits of `ROUND`, `DATE`, `MID`, `REPT`, `FIXED`, the lookups,
-`INDEX`, the database functions, `LINEST`, `PV` and `NPER`, and Excel 1.5's text functions.
+`INDEX`, the database functions, `LINEST`, `PV` and `NPER`, and Excel 1.5's text functions. Then 1,000 random formulas
+of each release's functions nested three deep from the sweep's values (`calc-sweep --random`, seeds 9 and 19;
+`tests/Data/calc-fuzz-s9-1.00.txt` and `calc-fuzz-s19-1.5.txt`, the `Calc Fuzz` samples) differed in nine: they showed
+that an error in an earlier argument comes before a later one's refusal, the order of `TEXT`'s and the database
+functions' arguments, and that `TREND` and `GROWTH` compare shapes first; the other two are a `CELL` that reads the
+harness's window and a flag `LOGEST` leaves set for the next formula (Excel bugs).
 
 ## Arguments
 
@@ -47,7 +52,8 @@ array.
   mean left out when empty, and the arguments of a macro-only function stay empty.
 * A plain value, not a reference or an array, where an argument takes only references or arrays (`LOOKUP`'s vectors,
   `IRR`'s and `MIRR`'s values, `LINEST`'s y and x, `ROWS`) refuses the call: an error is the result and anything
-  else #VALUE! (`LOOKUP(2,3,F1:F3)`). `MATCH`, `HLOOKUP` and `VLOOKUP` take a plain value as their array to search
+  else #VALUE! (`LOOKUP(2,3,F1:F3)`), unless an earlier argument was given an error, which comes first:
+  `LOOKUP(#N/A,E1:E3,"x")` is #N/A (`Calc Fuzz S9`). `MATCH`, `HLOOKUP` and `VLOOKUP` take a plain value as their array to search
   but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A.
 * A number a function takes as a count or place is cut toward zero to a word, a 16-bit signed integer, in one of two
   ways. The word routine (`13.0f` in 1.00) takes the floor and holds it within −32768 to 32767, as commands do
@@ -227,7 +233,8 @@ array.
   and 6 (spec §7), `#,##0.00` and `$#,##0.00;($#,##0.00)`, with as many decimals as asked, so the French 1.01's
   `DOLLAR` takes its own format 6: `DOLLAR(-100)` is `-100.00 $` (`Calc Random 1.01 S7`). As in `TEXT`, a result
   past 255 characters is #VALUE! (`FIXED(1E+300,1)`, `FIXED(1234.567,255)`, `Calc Sweep`).
-* `TEXT` takes a logical value as its format in no release, and a number as its text, which Excel 1.00's compiler
+* `TEXT` reads its value first, so an error there comes before anything wrong with the format (`Calc Fuzz S9`). It
+  takes a logical value as its format in no release, and a number as its text, which Excel 1.00's compiler
   refuses when it holds a digit outside a placeholder: `TEXT(1234.5,0)` is `1235` in every release, `TEXT(1,5)` is
   `5` in 1.01 and later and #VALUE! in 1.00 (`Calc Sweep`). A point with no digit placeholders still prints, so
   Excel 1.5's `TEXT(1234.5,2.5)` is `2.5`. Up to Excel 1.04 it formats only a number: TRUE and FALSE as 1 and 0 (from a
@@ -1287,8 +1294,10 @@ each operand is taken:
   `LOGEST` give {m, b}; `TREND` gives x·m + b and `GROWTH` b·mˣ for each new x (the last argument, or the x values),
   each element #NUM! on its own overflow. A y or x that is not a number, empty cells among them, is #VALUE!, as is
   a plain value where a range or array belongs (`LINEST(5)`) or a left-out x before a new x; a union or x values of
-  another shape are #REF!. `LINEST` and `LOGEST` compare the shapes before reading the values, so `LINEST(D3,E1:E3)`
-  of a text cell is #REF!, where `TREND` and `GROWTH` read the y values first (`Calc Sweep`). A new x that is not a number makes the whole result #VALUE! in an array formula or an
+  another shape are #REF!. All four compare the shapes before reading the values, so `LINEST(D3,E1:E3)` of a text
+  cell and `GROWTH(H1,E1:E3,{"a",TRUE,3})` are #REF! (`Calc Sweep`, `Calc Fuzz S9`). `LOGEST` takes ln of each y as
+  it reads it, and stopping at a y that is not a number after one at or below 0 leaves the overflow flag set for the
+  next formula (Excel bugs). A new x that is not a number makes the whole result #VALUE! in an array formula or an
   array-class call, but a normal formula works out only the first element, so `=TREND(…,{8,"a"})` gives the
   value at 8 (`Array Formulas`, `Array Formulas 2`).
 
@@ -1307,7 +1316,8 @@ out too (`Database 01`–`04`, `Database Headers`).
   regard to case (`4c.12`), or a cell holding either; anything else, 0 or past the last column is #VALUE!. The
   column is worked out in a word, as `VLOOKUP`'s is (Arguments, above): 32768 or more is #VALUE!, and a field far
   enough past the database wraps negative, passes and names no cell, so `DSUM(J1:L5,32767,N1:N2)` is 0 and `DAVERAGE`
-  of it #DIV/0!. An error given as the criteria is the result (`DSUM(J1:L5,"Price",#N/A)` is #N/A, `Calc Sweep`). Leaving it
+  of it #DIV/0!. An error given as an argument is the result, the first from the left (`DSUM(J1:L5,"Price",#N/A)`
+  and `DSUM(J1:L5,#N/A,5)` are #N/A, `Calc Sweep`, `Calc Fuzz S9`). Leaving it
   out (`DCOUNT(db,,crit)`) counts the matching records; for the other six it is #VALUE!.
 * A criteria name is matched to a field the same way (`4c.11`). An empty criteria cell matches every record.
 * A number, TRUE, FALSE or an error in a criteria cell matches a record holding the same: numbers compare by their
@@ -1346,8 +1356,8 @@ on opening, and `IS Functions`):
   between 1 and the length + 1, where empty text is found; anything else, or text not found, is #VALUE!.
   `REPLACE(old, start, n, new)` replaces n characters from start, appending past the end; a start below 1 or past
   255, or an n that is negative or past 255, is #VALUE!. `SUBSTITUTE` replaces each occurrence left to right without
-  overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th (truncated, below 1 #VALUE!, and 32767
-  #VALUE! where 1000 is not), matching case; empty old text changes nothing. The function table types `FIND`'s start,
+  overlapping (`SUBSTITUTE("aaa","aa","b")` is `ba`), or the instance'th (truncated, below 1 or from 32767
+  #VALUE!, whatever the texts: `Substitute Instance`), matching case; empty old text changes nothing. The function table types `FIND`'s start,
   `REPLACE`'s start and n and `SUBSTITUTE`'s instance as text, so each is taken as text and then read as a number,
   as `SEARCH`'s start is: TRUE and an empty cell are #VALUE! (`Calc Sweep`). `EXACT` compares exactly.
 * `CODE` is the first character's Mac Roman code (`é` is 142; empty text is #VALUE!) and `CHAR(n)` its character
@@ -1383,7 +1393,9 @@ on opening, and `IS Functions`):
   and `STDEVP` its square root; no numbers is #DIV/0!. `COUNTA` counts every value but an empty cell, errors and
   empty text included. `DPRODUCT`, `DCOUNTA`, `DSTDEVP` and `DVARP` work as the other database functions; `DCOUNTA`
   counts the field's values of any kind, and with no field it is 0.
-* `CELL(type, reference)` reports the reference's first cell, or the window's active cell: `address` (`$D$1`),
+* `CELL(type, reference)` reports the reference's first cell, or the active window's active cell, whichever document
+  that is: recalculated on opening under the harness it is Driver's A1 (`CELL("address")` is `Driver!$A$1`, `Cell No
+  Reference`), where the library reads the document's own. It gives: `address` (`$D$1`),
   `col`, `row`, `contents` (0 when empty), `protect` (1 locked), `type` (`b` empty, `l` text, `v` otherwise),
   `width` in whole characters as `GET.CELL(16)`, `prefix` (for text `'`, `^` centred, `"` right, `\` fill; nothing
   for other values), and `format`: `G` for General, `D1` d-mmm-yy, `D2` d-mmm, `D3` mmm-yy, `D4` m/d/yy (with or
@@ -1450,8 +1462,9 @@ as 1.03), the same in every release but for `MATCH`:
   there.
 * `VLOOKUP` and `HLOOKUP` search first, so a value not found is #N/A whatever the index; then an index below 1 is
   #VALUE! and one past the table #REF!, for a reference as for an array. The index (`45.05` in 1.00) is a number or a
-  cell holding a number, a logical value or nothing; a text cell, a range or a union is #REF!, and so is an array in
-  Excel 1.00, where Excel 1.5 takes its first element (`VLOOKUP(3,K2:L5,{1,2,3})` is the first column's value). The
+  cell holding a number, a logical value or nothing; a text cell, a range or a union is #REF!, and so is an array up
+  to Excel 1.04 (`Lookup Array Index` in 1.03 and 1.04), where Excel 1.5 takes its first element
+  (`VLOOKUP(3,K2:L5,{2,1})` is the second column's value, `{TRUE,2}` the first's and `{0,1}` #VALUE!). The
   index goes through the word routine and the row or column through a word (Arguments, above), so
   `VLOOKUP(3,K2:L5,32767)` and `VLOOKUP(3,K2:L5,-1E+300)`, whose −32768 less 1 wraps to 32767, are 0 (`Calc Sweep`).
 * `INDEX`'s row, column and area are words the same way: a negative row or column is #VALUE!, an area below 1
@@ -1582,9 +1595,5 @@ A cell set back to what it held is no change.
 
 ## Open questions
 
-What `ExcelCalculator` does not yet work out as Excel does (`tests/Data/calc-differences.txt`):
-
-* Where between 1000 and 32767 Excel 1.5's `SUBSTITUTE` begins refusing an instance. The library refuses 32767 and up.
-* Whether Excel 1.03 and 1.04 take an array index in `VLOOKUP` and `HLOOKUP` as 1.00 or as 1.5 does. The library
-  follows 1.00 before 1.5.
-
+None. What `ExcelCalculator` does not work out as Excel does (`tests/Data/calc-differences.txt`) is Excel's own bugs,
+which read memory or an earlier formula's leftovers (Excel bugs), and formulas Excel saved without working them out.

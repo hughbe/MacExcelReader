@@ -17,6 +17,14 @@ sealed class CalcSweepSettings : CommandSettings
     [CommandOption("--no-operators")]
     [Description("Leave out the operators, swept over every pair of a smaller set of values.")]
     public bool NoOperators { get; init; }
+
+    [CommandOption("--random <SEED>")]
+    [Description("Write random formulas from this seed instead: functions nested in one another and in operators, their arguments the sweep's values and working calls.")]
+    public int? Random { get; init; }
+
+    [CommandOption("--count <N>")]
+    [Description("How many random formulas to write (600).")]
+    public int Count { get; init; } = 600;
 }
 
 /// <summary>
@@ -175,12 +183,51 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
     private static readonly string[] s_binaryOperators = ["+", "-", "*", "/", "^", "&", "=", "<>", "<", ">", "<=", ">="];
 
+    // Formula text longer than this is left out of the random formulas, well inside what Excel's formula bar takes.
+    private const int MaxFormulaText = 200;
+
+    // Nested calls go at most this deep.
+    private const int MaxDepth = 3;
+
+    // A random expression: a call of a random function whose arguments, each in turn, are another such expression
+    // (less often the deeper it is), one of the sweep's values or the working call's own; or an operator over two.
+    private static string RandomExpression(Random random, List<(ExcelFunction Function, string[] Call)> functions, int depth)
+    {
+        if (random.Next(8) == 0)
+        {
+            string left = RandomOperand(random, functions, depth), right = RandomOperand(random, functions, depth);
+            return random.Next(6) == 0 ? $"-{left}" : $"{left}{s_binaryOperators[random.Next(s_binaryOperators.Length)]}{right}";
+        }
+
+        var (function, call) = functions[random.Next(functions.Count)];
+        int count = Math.Clamp(call.Length + random.Next(-1, 2), function.MinArguments, Math.Min(function.MaxArguments, call.Length + 1));
+        var arguments = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            arguments[i] = random.Next(4) switch
+            {
+                0 when depth < MaxDepth => RandomExpression(random, functions, depth + 1),
+                1 => s_values[random.Next(s_values.Length - 1)],
+                _ => i < call.Length ? call[i] : s_values[random.Next(s_values.Length)],
+            };
+        }
+
+        return $"{function.Name}({string.Join(',', arguments)})";
+    }
+
+    private static string RandomOperand(Random random, List<(ExcelFunction Function, string[] Call)> functions, int depth)
+        => depth < MaxDepth && random.Next(2) == 0
+            ? $"({RandomExpression(random, functions, depth + 1)})"
+            : s_operands[random.Next(s_operands.Length)];
+
     public override int Execute(CommandContext context, CalcSweepSettings settings, CancellationToken cancellationToken)
     {
         var version = settings.Excel == "1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var text = new StringBuilder();
-        text.AppendLine($"# The calculator sweep of Excel {settings.Excel}'s worksheet functions, written by dumper calc-sweep (docs/Testing.md).");
+        text.AppendLine(settings.Random is { } header
+            ? $"# Random formulas of Excel {settings.Excel}'s worksheet functions from seed {header}, written by dumper calc-sweep --random (docs/Testing.md)."
+            : $"# The calculator sweep of Excel {settings.Excel}'s worksheet functions, written by dumper calc-sweep (docs/Testing.md).");
         foreach (string line in s_setup)
         {
             text.AppendLine(line);
@@ -210,13 +257,31 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
             formulas++;
         }
 
+        var functions = new List<(ExcelFunction Function, string[] Call)>();
         for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
         {
-            if (ExcelFunctions.Get(number, version) is not { } function || function.IsMacroOnly || function.IsChartOnly || !s_calls.TryGetValue(function.Name, out var call))
+            if (ExcelFunctions.Get(number, version) is { } function && !function.IsMacroOnly && !function.IsChartOnly && s_calls.TryGetValue(function.Name, out var call))
             {
-                continue;
+                functions.Add((function, call));
             }
+        }
 
+        if (settings.Random is { } seed)
+        {
+            var random = new Random(seed);
+            text.AppendLine($"## Seed {seed}");
+            while (formulas < settings.Count)
+            {
+                string formula = "=" + RandomExpression(random, functions, depth: 0);
+                if (formula.Length <= MaxFormulaText)
+                {
+                    Add(formula);
+                }
+            }
+        }
+
+        foreach (var (function, call) in settings.Random is null ? functions : [])
+        {
             text.AppendLine($"## {function.Name}");
             int positions = Math.Min(function.MaxArguments, call.Length + 1);
             for (int position = 0; position < positions; position++)
@@ -231,7 +296,7 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
             }
         }
 
-        if (!settings.NoOperators)
+        if (!settings.NoOperators && settings.Random is null)
         {
             text.AppendLine("## Operators");
             foreach (string left in s_operands)

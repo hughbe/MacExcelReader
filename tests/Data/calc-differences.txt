@@ -11,10 +11,12 @@
 # The Calc Random and Lookups LOOKUP lines are Excel's bug: LOOKUP reads a result array past its end, or down one of one row, from what is left over in memory (docs/ExcelBugs.md).
 # The Lookups MATCH lines are Excel's bug: MATCH of empty text reads whether the criteria matcher's last piece began with * from what is left over in memory (docs/ExcelBugs.md).
 # The Calc Sweep LOOKUP lines are the same LOOKUP bug, and its MATCH line Excel's bug: a type that is not a number leaves MATCH's type to what is left over in memory (docs/ExcelBugs.md).
+# The Calc Fuzz S9 HLOOKUP and Leftover Flag lines are Excel's bug: LOGEST stops at text after taking ln of a negative and leaves the overflow flag set, which the next formula's first operator or function that checks it reports as #NUM! (docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A5	{=#REF!*2}	ours #REF!	Excel 4018000000000000 6
+Excel 1.00/Calc Fuzz S9 06	B42	=HLOOKUP(NOT(FALSE),P1:R2,#DIV/0!)	ours #DIV/0!	Excel #NUM!
 Excel 1.00/Calc Random S3 01	B99	=REPT(FIXED(LOOKUP(AVERAGE(3.14159,100,{"a","b","c"}),{2,4,8,16},{10,20,30}),0),0)	ours #VALUE!	Excel ""
 Excel 1.00/Calc Random S3 02	B44	=DOLLAR(LOOKUP(NPV(-0.5,{1,2,3},0),{2,4,8,16},{10,20,30}))	ours #VALUE!	Excel "$2.00"
 Excel 1.00/Calc Random S3 03	B38	=LOOKUP(D1,E1:E3,{10,20,30})	ours #VALUE!	Excel text left over in memory
@@ -88,6 +90,7 @@ Excel 1.00/Last Commands/Goto Visible	B4	=1	ours 3FF0000000000000 1	Excel 000000
 Excel 1.00/Last Commands/Names From Labels	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Last Commands/Table One Argument After	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Last Commands/Table One Argument First	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.00/Leftover Flag	B8	=1+1	ours 4000000000000000 2	Excel #NUM!
 Excel 1.00/Link Open	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Literals	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Lookups/Lookup Extra	B3	=LOOKUP(2,{1,2},{5;6})	ours #VALUE!	Excel 4000000000000000 2

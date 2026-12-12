@@ -279,8 +279,8 @@ internal static partial class WorksheetFunctions
         place = 0;
         ExcelValue value;
 
-        // Excel 1.00 refuses an array; Excel 1.5 takes its first element, so VLOOKUP(3,K2:L5,{1,2,3}) is the first
-        // column (`Calc Sweep`; 1.03 is not known).
+        // Excel 1.00 to 1.04 refuse an array; Excel 1.5 takes its first element, so VLOOKUP(3,K2:L5,{2,1}) is the
+        // second column (`Calc Sweep`, `Lookup Array Index`).
         bool arrayElement = operand.Kind == OperandKind.Array && e.Version >= ExcelVersion.Excel150;
         if (operand.Kind == OperandKind.Array && !arrayElement
             || operand.Kind == OperandKind.Reference && (operand.AreaCount != 1 || !operand.GetArea(0).IsCell))

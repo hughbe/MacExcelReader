@@ -133,6 +133,12 @@ internal static partial class WorksheetFunctions
         // TEXT("abc","0") "abc" and TEXT(TRUE,"0") "TRUE" (`Calc Types`).
         var (valueArgument, formatArgument) = arguments;
         var value = e.ToValue(valueArgument);
+        if (value.Kind == ExcelValueKind.Error)
+        {
+            // The value is read first, so its error comes before anything wrong with the format (`Calc Fuzz S9`).
+            return Operand.Of(value.Error);
+        }
+
         bool excel15 = e.Version >= ExcelVersion.Excel150;
         if (e.ToValue(formatArgument).Kind is var formatKind && (formatKind == ExcelValueKind.Boolean))
         {
