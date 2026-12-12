@@ -7071,6 +7071,29 @@ public class ExperimentTests
     [InlineData("1.03", "Fuzz Questions 3", "=VALUE(\"-1:30\")", "-0.0625")]
     [InlineData("1.04", "Fuzz Questions 3", "=VALUE(\"1:30--\")", "#VALUE!")]
     [InlineData("1.5", "Fuzz Questions 3", "=VALUE(\"-1:30-\")", "-0.0625")]
+    // The third fuzz round's questions: number text of any length, Excel 1.5's commas before three or more digits, an
+    // array a function returns where an argument takes values and references but no array, INDEX of one row, and CHOOSE
+    // with an array of indexes.
+    [InlineData("1.00", "Long Number Text", "=VALUE(REPT(1,255))", "1.1111111111111E+254")]
+    [InlineData("1.5", "Long Number Text", "=VALUE(REPT(0,254)&\"1\")", "1")]
+    [InlineData("1.00", "Long Number Text", "=TIME(0,REPT(2147483648,30),15)", "0.7550347222222222")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"1,2345\")", "12345")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"1,1111,111\")", "11111111")]
+    [InlineData("1.5", "Commas 1.5", "=VALUE(\"12,34\")", "#VALUE!")]
+    [InlineData("1.5", "If Array Condition", "=N(IF({1,2,3},5))", "#VALUE!")]
+    [InlineData("1.5", "If Array Condition", "=N({1,2,3})", "1")]
+    [InlineData("1.5", "If Array Condition", "=T(IF({1,2,3},\"a\"))", "#VALUE!")]
+    [InlineData("1.00", "If Array Condition", "=SUM(IF({1,2,3},5))", "15")]
+    [InlineData("1.5", "Array To Reference Argument", "=ISNUMBER(CHOOSE({1,2},5,6))", "#VALUE!")]
+    [InlineData("1.5", "Array To Reference Argument", "=ISNUMBER({1,2,3})", "TRUE")]
+    [InlineData("1.00", "Array To Reference Argument", "=DSUM(J1:L5,IF({1,2},\"Price\"),J1:J2)", "#VALUE!")]
+    [InlineData("1.00", "Array To Reference Argument", "=DSUM(J1:L5,{3,2},J1:J2)", "2.5")]
+    [InlineData("1.00", "Index Row Choose", "=COLUMNS(INDEX({1,2},1))", "1")]
+    [InlineData("1.5", "Index Row Choose", "=N(INDEX({1,2},2))", "#VALUE!")]
+    [InlineData("1.5", "Index Row Choose", "=N(INDEX({1,2},1,1))", "1")]
+    [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({2,1},D1,D5))", "17")]
+    [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({1,3},5,6))", "#VALUE!")]
+    [InlineData("1.5", "Index Row Choose", "=COLUMNS(CHOOSE({1,2},5,6))", "2")]
     public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
         => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
 

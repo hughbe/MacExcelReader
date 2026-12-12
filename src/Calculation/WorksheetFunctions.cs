@@ -463,6 +463,11 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
+        if (indexArgument.IsArrayLike)
+        {
+            return ChooseEach(e, arguments);
+        }
+
         if (!TryNumber(e, indexArgument, out double index, out var error))
         {
             return error;
@@ -470,6 +475,38 @@ internal static partial class WorksheetFunctions
 
         int i = (int)Math.Truncate(index);
         return i >= 1 && i < arguments.Length ? arguments[i] : Operand.Of(ExcelError.Value);
+    }
+
+    // CHOOSE with an array of indexes, as IF with an array of conditions: each element picks from the matching element
+    // of its choice, one out of range #VALUE!, so SUM(CHOOSE({2,1},D1,D5)) is D5+D1 and CHOOSE({1},5,6) the array {5}
+    // (`Index Row Choose`, Excel 1.00 and 1.5).
+    private static Operand ChooseEach(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
+    {
+        int rows = 1, columns = 1;
+        foreach (var operand in arguments)
+        {
+            var (r, c) = FormulaEvaluator.Dimensions(operand);
+            rows = Math.Max(rows, r);
+            columns = Math.Max(columns, c);
+        }
+
+        var result = new ExcelValue[rows, columns];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < columns; c++)
+            {
+                if (!e.TryNumber(e.Element(arguments[0], r, c), out double index, out var error))
+                {
+                    result[r, c] = ExcelValue.FromError(error);
+                    continue;
+                }
+
+                int i = (int)Math.Truncate(index);
+                result[r, c] = i >= 1 && i < arguments.Length ? e.Element(arguments[i], r, c) : ExcelValue.FromError(ExcelError.Value);
+            }
+        }
+
+        return Operand.Of(result);
     }
 
     // ---- Numbers ------------------------------------------------------------------------------------------------

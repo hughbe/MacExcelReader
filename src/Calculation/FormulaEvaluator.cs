@@ -686,7 +686,7 @@ internal sealed partial class FormulaEvaluator
         for (int i = 0; i < argumentCount; i++)
         {
             ref var argument = ref _stack[start + i];
-            if (argument.Kind is not (OperandKind.Missing or OperandKind.Value))
+            if (argument.Kind is not (OperandKind.Missing or OperandKind.Value or OperandKind.Array))
             {
                 continue;
             }
@@ -698,6 +698,22 @@ internal sealed partial class FormulaEvaluator
             }
 
             var type = function.GetArgumentType(i);
+            if (argument.Kind == OperandKind.Array)
+            {
+                // An array a function gave back, where the argument takes values and references but no array, refuses
+                // the call: N(IF({1,2,3},5)), ISNUMBER(CHOOSE({1,2},5,6)) and DSUM(J1:L5,IF({1,2},"Price"),J1:J2) are
+                // #VALUE!. An array constant there has already become its first element, so N({1,2,3}) is 1
+                // (`If Array Condition`, `Array To Reference Argument`, Excel 1.00 and 1.5).
+                if ((type & ExcelValueTypes.Reference) != 0 && (type & ExcelValueTypes.Array) == 0
+                    && (type & (ExcelValueTypes.Number | ExcelValueTypes.Text | ExcelValueTypes.Logical)) != 0)
+                {
+                    result = firstError ?? Operand.Of(ExcelError.Value);
+                    return true;
+                }
+
+                continue;
+            }
+
             if (argument.Kind == OperandKind.Missing)
             {
                 if ((type & ExcelValueTypes.EmptyMeansOmitted) == 0)

@@ -163,7 +163,8 @@ internal static partial class WorksheetFunctions
         // (TryPlaceInArea), so INDEX(D1:E3,2,32767) reads B2 (`Calc Sweep`).
         var grid = new Grid(e, array);
         int r = CommandSession.ToWord(row), c = CommandSession.ToWord(column);
-        if (grid.Rows == 1 && arguments.Length == 2)
+        bool rowAsColumn = grid.Rows == 1 && arguments.Length == 2;
+        if (rowAsColumn)
         {
             (r, c) = (1, r);
         }
@@ -186,9 +187,11 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Reference);
         }
 
+        // A one-row array's single number, taken as its column, gives that element as an array of one: COLUMNS(INDEX({1,2},1))
+        // is 1 and N(INDEX({1,2},2)) #VALUE!, where INDEX({1,2},1,1) is the value (`Index Row Choose`, Excel 1.00 and 1.5).
         if (r > 0 && c > 0)
         {
-            return grid.Cell(r - 1, c - 1);
+            return rowAsColumn ? Operand.Of(new[,] { { grid[0, c - 1] } }) : grid.Cell(r - 1, c - 1);
         }
 
         // A row or column of 0 is every row or column: INDEX(D1:E4,0,2) is E1:E4 and INDEX({1,2;3,4},0,2) {2;4}, in every

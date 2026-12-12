@@ -84,14 +84,14 @@ internal static class ExcelNumberText
         return true;
     }
 
-    // Excel 1.5 refuses a comma not followed by three digits and then no more (`1,23`, `Value Typed 1.5`).
+    // Excel 1.5 refuses a comma not followed by at least three digits: `1,23` and `1,2` are text, `1,2345` is 12345
+    // (`Value Typed 1.5`, `Commas 1.5`).
     private static bool CommasGroupThousands(ReadOnlySpan<char> span)
     {
         for (int i = span.IndexOf(','); i >= 0; i = span.IndexOf(','))
         {
             span = span[(i + 1)..];
-            if (span.Length < 3 || !char.IsAsciiDigit(span[0]) || !char.IsAsciiDigit(span[1]) || !char.IsAsciiDigit(span[2])
-                || (span.Length > 3 && char.IsAsciiDigit(span[3])))
+            if (span.Length < 3 || !char.IsAsciiDigit(span[0]) || !char.IsAsciiDigit(span[1]) || !char.IsAsciiDigit(span[2]))
             {
                 return false;
             }
@@ -105,9 +105,6 @@ internal static class ExcelNumberText
         DayMonthYear = 11, DayMonth = 12, MonthYear = 13, HourMinuteAmPm = 14, HourMinuteSecondAmPm = 15, HourMinute = 16,
         HourMinuteSecond = 17, DateAndTime = 18;
 
-    // The longest text a cell holds.
-    private const int MaxText = 255;
-
     /// <summary>
     /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
     /// is in <paramref name="year"/>.
@@ -119,7 +116,7 @@ internal static class ExcelNumberText
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
     // sign, each of them followed by any spaces; then what Excel's scanner reads (11.0d): digits with commas among them,
-    // a decimal point, an exponent, the digits past the 14th dropped and the double worked out by its str2num; then a
+    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past the 14th dropped and the double worked out by its str2num; then a
     // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
     // where a decimal point was typed.
     private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
@@ -156,7 +153,7 @@ internal static class ExcelNumberText
             span = span[..^1].TrimEnd(' ');
         }
 
-        if (span.IsEmpty || span.Length >= MaxText || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
+        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
         {
             return false;
         }

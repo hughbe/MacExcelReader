@@ -43,7 +43,11 @@ harness's window and a flag `LOGEST` leaves set for the next formula (Excel bugs
 10 and 20, `calc-fuzz-s10-1.00.txt` and `calc-fuzz-s20-1.5.txt`) differed in eighteen, and the probes that followed
 (`Fuzz Questions`, `2` and `3`, in 1.00, 1.01, 1.03, 1.04 and 1.5) settled what lay behind them: the negative zero of a
 `-0` constant, `VALUE` of a number, an overflow inside a function, a lookup over a single value, `REPLACE`'s errors,
-and dates and times with a sign or a separator around them. All now agree but the harness's `CELL`.
+and dates and times with a sign or a separator around them. All now agree but the harness's `CELL`. A third round of
+4,000 each (seeds 11 and 21, `calc-fuzz-s11-1.00.txt` and `calc-fuzz-s21-1.5.txt`) differed in two, and their probes
+(`Long Number Text`, `Commas 1.5`, `If Array Condition`, `Array To Reference Argument`, `Index Row Choose`) showed that
+number text may be any length, how Excel 1.5 reads commas, and the arrays `INDEX` and `CHOOSE` return and the
+arguments that refuse them.
 
 ## Arguments
 
@@ -61,6 +65,12 @@ array.
   but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A once
   `HLOOKUP`'s and `VLOOKUP`'s index, given as a plain value, has been read: `VLOOKUP(3,3,#DIV/0!)` is #DIV/0! and
   `VLOOKUP(3,3,"a")` #VALUE!, where `VLOOKUP(3,3,0)` is #N/A and `VLOOKUP(3,"x",#DIV/0!)` #VALUE! (`Fuzz Questions`).
+* An array that a function gives back (`IF` or `CHOOSE` with an array of conditions or indexes, `INDEX` of one row)
+  where an argument takes values and references but no array (`N`'s, `T`'s and the IS functions' value, the database
+  functions' field and criteria) refuses the call with #VALUE!: `N(IF({1,2,3},5))`, `ISNUMBER(CHOOSE({1,2},5,6))` and
+  `DSUM(J1:L5,IF({1,2},"Price"),J1:J2)`. An array constant there is already its first element, so `N({1,2,3})` is 1
+  and `DSUM(J1:L5,{3,2},J1:J2)` reads field 3; an argument that takes values alone takes the first element of either
+  (`LEN(IF({1,2,3},"ab"))` is 2). `If Array Condition`, `Array To Reference Argument`, Excel 1.00 and 1.5.
 * A number a function takes as a count or place is cut toward zero to a word, a 16-bit signed integer, in one of two
   ways. The word routine (`13.0f` in 1.00) takes the floor and holds it within −32768 to 32767, as commands do
   (Command macros, below); the interpreter's own conversion drops the sign, holds the magnitude at 65535 and reads it
@@ -448,8 +458,9 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `Sort` samples), a date or time (Text and conversion, below), or else text. A number or logical value given as such
   is entered as it is. Typed, a number is (`Typed Entries`): in parentheses or after a sign, negative or not, then a
   dollar sign, or after it a sign, each followed by any spaces (`- 5`, `$ 5`, `$-5`, `($5)`; `-(5)` is text); then
-  digits with commas anywhere among them (`1,23` is 123; Excel 1.5 takes a comma only before three digits, so `1,23`
-  is text), a decimal point and an exponent; then, without a dollar
+  digits with commas anywhere among them (`1,23` is 123; Excel 1.5 takes a comma only before three or more digits, so `1,23`
+  is text and `1,2345` 12345, `Commas 1.5`), a decimal point and an exponent, however long the text (255 digits are
+  a number, `Long Number Text`); then, without a dollar
   sign, a percent sign after any spaces (`5 %`; `5%%` and `$12%` are text). A dollar sign gives it the built-in format
   `$#,##0 ;($#,##0)`, or `$#,##0.00 ;($#,##0.00)` when typed with a decimal point (`$5.00`, `$5.`); a percent sign
   `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
@@ -1453,7 +1464,11 @@ on opening, and `IS Functions`):
   is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
   is a range or array in an array formula takes every branch (Arrays, above).
-* `CHOOSE` truncates its index; `MATCH` and `SEARCH` ignore case. `SEARCH`'s start (1 left out) is typed as text,
+* `CHOOSE` truncates its index, and with an array of indexes chooses element by element as `IF` does with an array
+  of conditions, an index out of range giving #VALUE! there: `SUM(CHOOSE({2,1},D1,D5))` is D5 + D1, `CHOOSE({1},5,6)`
+  the array {5} (`Index Row Choose`). `INDEX` of a one-row array with one number takes it as the column and gives
+  that element as an array of one (`COLUMNS(INDEX({1,2},1))` is 1), where with a row and a column it gives the value.
+  `MATCH` and `SEARCH` ignore case; `MATCH` and `SEARCH` ignore case. `SEARCH`'s start (1 left out) is typed as text,
   so it is taken as text and read as a number (`SEARCH("b","abc",TRUE)` is #VALUE!, `Calc Sweep`), and must be a
   character of the text, so `SEARCH("","abc",3)` is 3 but `SEARCH("","abc",4)` and `SEARCH("","")` are #VALUE! (`Search
   Empty`, the same in 1.5). `?` and `*` are wildcards, as in a criterion: `SEARCH("*","abc",2)` is 2,
