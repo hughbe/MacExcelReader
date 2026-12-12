@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 
 namespace MacExcelReader;
@@ -8,7 +9,13 @@ namespace MacExcelReader;
 /// </summary>
 internal static class ExcelNumberText
 {
-    private static readonly string[] s_months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+    private static readonly string[] s_months =
+        ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+
+    private static readonly SearchValues<char> s_letters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+
+    // The fewest letters of a month's name a date may give.
+    private const int MinMonthLetters = 3;
 
     public static bool TryParse(string text, out double value) => TryParse(text, out value, out int _);
 
@@ -71,7 +78,7 @@ internal static class ExcelNumberText
             span = span[1..];
         }
 
-        if (span.IsEmpty || span[0] == ' ' || !TryParseDateTime101(span, year, version, out value, out format))
+        if (span.IsEmpty || span[0] == ' ' || !TryParseDateTime101(span, year, version, timeAllowed: true, out value, out format))
         {
             return false;
         }
@@ -116,7 +123,8 @@ internal static class ExcelNumberText
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
     // sign, each of them followed by any spaces; then what Excel's scanner reads (11.0d): digits with commas among them,
-    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past the 14th dropped and the double worked out by its str2num; then a
+    // a decimal point, an exponent, however long the text (`Long Number Text`: 255 digits are a number), the digits past
+    // the 14th dropped and the double worked out by its str2num; then a
     // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
     // where a decimal point was typed.
     private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
@@ -190,7 +198,7 @@ internal static class ExcelNumberText
                 return true;
             }
 
-            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), separatorAfter: false, out double time, out _))
+            if (span[length] == ' ' && TryParseTime(span[length..].TrimStart(' '), out double time, out _))
             {
                 value += time;
                 format = DateAndTime;
@@ -198,9 +206,28 @@ internal static class ExcelNumberText
             }
         }
 
-        if (TryParseTime(span, separatorAfter: false, out value, out format))
+        if (TryParseTime(span, out value, out format))
         {
             return true;
+        }
+
+        // A time, spaces and then a date: "1:30 5/6/84" is 6 May 1984 at 1:30, "1:30-5/6/84" and "1:30 Jan" text (`Text
+        // Around Times`, `Time Then Date`).
+        for (int cut = 1; cut < span.Length; cut++)
+        {
+            if (span[cut] != ' ')
+            {
+                continue;
+            }
+
+            var rest = span[cut..].TrimStart(' ');
+            if (TryParseTime(span[..cut], out double time, out _) && TryParseDate(rest, defaultYear, out int dateLength, out value, out _)
+                && dateLength == rest.Length)
+            {
+                value += time;
+                format = DateAndTime;
+                return true;
+            }
         }
 
         (value, format) = (0, 0);
@@ -327,8 +354,8 @@ internal static class ExcelNumberText
     // number, but for a comma between them, the year (`Dec 99`, `Jan 1984`). From 1.03 (dayInYear) two numbers are m/d
     // in the clock's year (`1/31`), and a month and a number that day in the clock's year when it is one (`Jan 31`,
     // `Jan 1`). FORMULA gives a month and a day d-mmm, and two numbers m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries
-    // 1.03`, `1.5`).
-    private static bool TryParseDateTime101(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, out double value, out int format)
+    // 1.03`, `1.5`). A time may also come first, a date after it (TryParseTimeThenDate).
+    private static bool TryParseDateTime101(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, bool timeAllowed, out double value, out int format)
     {
         Span<Part> parts = stackalloc Part[3];
         int count = 0, at = 0;
@@ -398,7 +425,7 @@ internal static class ExcelNumberText
         {
             int end = parts[n - 1].End;
             double time = 0;
-            if (end != span.Length && (span[end] != ' ' || !TryParseTime(span[end..].TrimStart(' '), separatorAfter: true, out time, out _)))
+            if (end != span.Length && (!timeAllowed || span[end] != ' ' || !TryParseTimeAfterDate(span[end..].TrimStart(' '), defaultYear, version, out time)))
             {
                 continue;
             }
@@ -415,9 +442,107 @@ internal static class ExcelNumberText
             }
         }
 
-        if (TryParseTime(span, separatorAfter: true, out value, out format))
+        // A number or a month's name alone before a time, as after one, adds nothing: "5 1:30 6", "5 1:30-6-84" and
+        // "Jan 1:30 5" are 1:30 (`Text Around Times`).
+        if (timeAllowed && count >= 1 && parts[0].End < span.Length && span[parts[0].End] == ' '
+            && TryParseTimeAfterDate(span[parts[0].End..].TrimStart(' '), defaultYear, version, out value))
+        {
+            format = HourMinute;
+            return true;
+        }
+
+        if (timeAllowed && TryParseTimeThenDate(span, defaultYear, version, afterDate: false, out value, out format))
         {
             return true;
+        }
+
+        (value, format) = (0, 0);
+        return false;
+    }
+
+    // A number after a time is read as a year: of up to two digits, or three or four worth 100 or more ("1:30-05",
+    // "1:30-0100" and "1:30-9999" are 1:30, "1:30-099", "1:30-0001" and "1:30-10000" text; `Time Then Date`, `Text
+    // Around Times`).
+    private static bool IsYearText(ReadOnlySpan<char> span)
+        => !span.IsEmpty && span.Length <= MaxYearDigits && !span.ContainsAnyExceptInRange('0', '9')
+            && (span.Length <= ShortYearDigits || int.Parse(span, NumberStyles.None, CultureInfo.InvariantCulture) >= FirstLongYear);
+
+    private const int MaxYearDigits = 4, ShortYearDigits = 2, FirstLongYear = 100;
+
+    // Numbers joined by slashes or hyphens, each read as a year.
+    private static bool AreYearTexts(ReadOnlySpan<char> span)
+    {
+        foreach (var part in span.SplitAny('/', '-'))
+        {
+            if (!IsYearText(span[part]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // A time after a date and a space may be followed as a time alone is (TryParseTimeThenDate) by numbers joined by
+    // slashes or hyphens, each read as a year, which add nothing: "1-3 1:30-5/6", "1-3 1:30-13/6", "1-3 1:30-5/6/84" and
+    // "1-3 1:30 5" are 3 January at 1:30 from 1.03, "5/6/84 1:30-5" 6 May 1984 at 1:30 from 1.01; "1-3 1:30-Jan",
+    // "1-3 1:30-5 Jan", "1-3 1:30-0000" and "1-3 1:30-10000" are text (`Month Spellings`, `Text Around Times`). That any
+    // such numbers may follow is inferred: "1/3/84 1:30-1-3-84" is text (docs/Calculation.md, "Open questions").
+    private static bool TryParseTimeAfterDate(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, out double time)
+        => TryParseTimeThenDate(span, defaultYear, version, afterDate: true, out time, out _);
+
+    // From 1.01 a time may be followed, after any spaces, by a hyphen or a slash, or by the spaces alone, and then by
+    // nothing, by a number read as a year or a month's name, which add nothing, or by a date as the release reads
+    // one, which is added to it: "1:30-9999", "1:30 Jan" and "1:30-" are 1:30, "1:30-1-3-84" 3 January 1984 at 1:30,
+    // and from 1.03 "1:30-5/6" and "1:30 5/6" 6 May at 1:30; "1:30-10000", "1:30-099", "1:30-Janx", "1:30- 5",
+    // "1:30,5/6", "1:30-5/6-" and "1:30-5/6 1:00" are text (`Time Then Date`, `Month Spellings`). The format of a time
+    // with a date after it is assumed to be a date and time's.
+    private static bool TryParseTimeThenDate(ReadOnlySpan<char> span, int defaultYear, ExcelVersion version, bool afterDate, out double value, out int format)
+    {
+        for (int cut = 1; cut <= span.Length; cut++)
+        {
+            if (cut < span.Length && span[cut] is not ('-' or '/' or ' '))
+            {
+                continue;
+            }
+
+            if (!TryParseTime(span[..cut].TrimEnd(' '), out value, out format))
+            {
+                continue;
+            }
+
+            var rest = span[cut..].TrimStart(' ');
+            if (!rest.IsEmpty && rest[0] is '-' or '/')
+            {
+                rest = rest[1..];
+            }
+
+            if (rest.IsEmpty || IsYearText(rest))
+            {
+                return true;
+            }
+
+            if (afterDate)
+            {
+                if (AreYearTexts(rest))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (!rest.ContainsAnyExcept(s_letters) && TryMonth(rest, out _))
+            {
+                return true;
+            }
+
+            if (TryParseDateTime101(rest, defaultYear, version, timeAllowed: false, out double date, out _))
+            {
+                value += date;
+                format = DateAndTime;
+                return true;
+            }
         }
 
         (value, format) = (0, 0);
@@ -454,7 +579,15 @@ internal static class ExcelNumberText
             switch (first.Kind, second.Kind)
             {
                 case (DatePart.Number, DatePart.Number) when dayInYear && first.Separator is '/' or '-':
-                    (month, day, format) = (first.Value, second.Value, version >= ExcelVersion.Excel150 ? DayMonth : MonthDayYear);
+                    // Two numbers that are no day of the month are a month and a year (`5/32` May 1932, `12/99` December
+                    // 1999, `1/1984`; `Month Spellings`).
+                    if (TryDate(defaultYear, first.Value, second.Value, out serial))
+                    {
+                        format = version >= ExcelVersion.Excel150 ? DayMonth : MonthDayYear;
+                        return true;
+                    }
+
+                    (month, day, year, format) = (first.Value, 1, second.Value, MonthYear);
                     break;
                 case (DatePart.Number, DatePart.Month) when first.Separator != ',':
                     (day, month, format) = (first.Value, second.Value, DayMonth);
@@ -500,22 +633,10 @@ internal static class ExcelNumberText
         return true;
     }
 
-    private static bool TryParseTime(ReadOnlySpan<char> span, bool separatorAfter, out double time, out int format)
+    private static bool TryParseTime(ReadOnlySpan<char> span, out double time, out int format)
     {
         time = 0;
         format = HourMinute;
-
-        // Excel 1.01 reads a time up to a hyphen or slash after it, digits or nothing following: "1:30-", "1:30 -" and
-        // "1:30-5" are 1:30, "1:30--" no time (`Fuzz Questions 3`; the digits allowed are inferred).
-        if (separatorAfter && span.IndexOfAny('-', '/') is >= 0 and int cut)
-        {
-            if (span[(cut + 1)..].ContainsAnyExceptInRange('0', '9'))
-            {
-                return false;
-            }
-
-            span = span[..cut].TrimEnd(' ');
-        }
 
         int hourOffset = 0;
         if (span.EndsWith("AM", StringComparison.OrdinalIgnoreCase) || span.EndsWith("PM", StringComparison.OrdinalIgnoreCase))
@@ -566,12 +687,13 @@ internal static class ExcelNumberText
     private static bool TryInt(ReadOnlySpan<char> span, out int value)
         => int.TryParse(span.Trim(' '), NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    // A month's name: its first three letters, then any letters (`Janu`, `January`; `Jax` is none).
+    // A month's name: the start of its full name, three letters or more (`Jan`, `Janu`, `Sept`, `January`; `Ja`, `Janx`
+    // and `Januaryx` are none, in every release: `Month Spellings`).
     private static bool TryMonth(ReadOnlySpan<char> span, out int month)
     {
         for (month = 1; month <= 12; month++)
         {
-            if (span.Length >= 3 && span.StartsWith(s_months[month - 1], StringComparison.OrdinalIgnoreCase))
+            if (span.Length >= MinMonthLetters && s_months[month - 1].AsSpan().StartsWith(span, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

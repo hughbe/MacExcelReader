@@ -7099,6 +7099,39 @@ public class ExperimentTests
     [InlineData("1.00", "Match After Dollar", "=MATCH(2,#N/A,#DIV/0!)", "#N/A")]
     [InlineData("1.00", "Match After Dollar", "=VLOOKUP(2,#VALUE!,\"a\")", "#VALUE!")]
     [InlineData("1.00", "Match After Dollar", "=MATCH(2,{1,2,3},0)", "2")]
+    // What may come before and after a typed time, how month names are spelled, and two numbers that are no day.
+    [InlineData("1.00", "Time Suffix Lookup Zero", "=VALUE(\"1:30 PM-5\")", "#VALUE!")]
+    [InlineData("1.00", "Text Around Times", "=VALUE(\"1:30 5/6/84\")", "29346.0625")]
+    [InlineData("1.01", "Time Then Date", "=VALUE(\"1:30-9999\")", "0.0625")]
+    [InlineData("1.01", "Time Then Date", "=VALUE(\"1:30-10000\")", "#VALUE!")]
+    [InlineData("1.01", "Time Then Date", "=VALUE(\"1:30-Jan\")", "0.0625")]
+    [InlineData("1.01", "Time Then Date", "=VALUE(\"1:30-1-3-84\")", "29222.0625")]
+    [InlineData("1.01", "Time Then Date", "=VALUE(\"1:30-5/6\")", "#VALUE!")]
+    [InlineData("1.03", "Time Then Date", "=VALUE(\"1:30-5/6\")", "44686.0625")]
+    [InlineData("1.04", "Time Then Date", "=VALUE(\"1:30 5/6\")", "44686.0625")]
+    [InlineData("1.5", "Time Then Date", "=VALUE(\"1:30-5/6\")", "44686.0625")]
+    [InlineData("1.5", "Time Suffix Lookup Zero", "=VALUE(\"1:30- 5\")", "#VALUE!")]
+    [InlineData("1.5", "Time Then Date", "=VALUE(\"1:30-5/6 1:00\")", "#VALUE!")]
+    [InlineData("1.5", "Time Then Date", "=VALUE(\"12 AM-5/6\")", "44686")]
+    [InlineData("1.5", "Time Then Date", "=VALUE(\"-1:30-5/6\")", "-44686.0625")]
+    [InlineData("1.00", "Month Spellings", "=VALUE(\"Janx 5\")", "#VALUE!")]
+    [InlineData("1.00", "Month Spellings", "=VALUE(\"Sept 5\")", "609")]
+    [InlineData("1.5", "Month Spellings", "=VALUE(\"Januaryx 5\")", "#VALUE!")]
+    [InlineData("1.5", "Month Spellings", "=VALUE(\"Janua 5\")", "44565")]
+    [InlineData("1.01", "Month Spellings", "=VALUE(\"5/32\")", "#VALUE!")]
+    [InlineData("1.03", "Month Spellings", "=VALUE(\"5/32\")", "10348")]
+    [InlineData("1.5", "Month Spellings", "=VALUE(\"12/99\")", "35033")]
+    [InlineData("1.5", "Month Spellings", "=VALUE(\"5/0\")", "#VALUE!")]
+    [InlineData("1.5", "Text Around Times", "=VALUE(\"1:30-099\")", "#VALUE!")]
+    [InlineData("1.5", "Text Around Times", "=VALUE(\"1:30-0100\")", "0.0625")]
+    [InlineData("1.5", "Text Around Times", "=VALUE(\"1:30-05\")", "0.0625")]
+    [InlineData("1.03", "Text Around Times", "=VALUE(\"1-3 1:30-13/6\")", "44563.0625")]
+    [InlineData("1.03", "Text Around Times", "=VALUE(\"1-3 1:30-5 Jan\")", "#VALUE!")]
+    [InlineData("1.01", "Text Around Times", "=VALUE(\"5/6/84 1:30-5\")", "29346.0625")]
+    [InlineData("1.5", "Text Around Times", "=VALUE(\"5 1:30-6-84\")", "0.0625")]
+    [InlineData("1.5", "Text Around Times", "=VALUE(\"Jan 1:30 5\")", "0.0625")]
+    [InlineData("1.00", "Time Suffix Lookup Zero", "=VLOOKUP(0,{-0,5;1,6},2)", "5")]
+    [InlineData("1.5", "Time Suffix Lookup Zero", "=MATCH(0,{-0},0)", "#N/A")]
     public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
         => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
 
@@ -7146,7 +7179,9 @@ public class ExperimentTests
                 }
 
                 Assert.Equal(expected, Show(formula.Result));
-                Assert.True(new ExcelCalculator(document, version).TryEvaluate(new ExcelCellAddress(cell.Row, cell.Column), out var value));
+                // The year Excel's clock gave the experiments, for dates typed without one.
+                var calculator = new ExcelCalculator(document, version) { TimeProvider = new FixedClock(new DateTime(2026, 12, 12)) };
+                Assert.True(calculator.TryEvaluate(new ExcelCellAddress(cell.Row, cell.Column), out var value));
                 Assert.Equal(expected, Show(value));
                 return;
             }
