@@ -7094,6 +7094,11 @@ public class ExperimentTests
     [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({2,1},D1,D5))", "17")]
     [InlineData("1.00", "Index Row Choose", "=SUM(CHOOSE({1,3},5,6))", "#VALUE!")]
     [InlineData("1.5", "Index Row Choose", "=COLUMNS(CHOOSE({1,2},5,6))", "2")]
+    // The fourth fuzz round's question: a lookup over an error gives that error before reading its index or type.
+    [InlineData("1.00", "Match After Dollar", "=HLOOKUP(2,#N/A,#DIV/0!)", "#N/A")]
+    [InlineData("1.00", "Match After Dollar", "=MATCH(2,#N/A,#DIV/0!)", "#N/A")]
+    [InlineData("1.00", "Match After Dollar", "=VLOOKUP(2,#VALUE!,\"a\")", "#VALUE!")]
+    [InlineData("1.00", "Match After Dollar", "=MATCH(2,{1,2,3},0)", "2")]
     public void CalcSweepQuestions_ExcelGaveWhatTheCalculatorGives(string release, string sample, string text, string expected)
         => AssertExcelGave([Path.Combine(AppContext.BaseDirectory, "Samples", "Excel " + release, sample)], release, text, expected);
 

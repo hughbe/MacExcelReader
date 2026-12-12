@@ -47,7 +47,10 @@ and dates and times with a sign or a separator around them. All now agree but th
 4,000 each (seeds 11 and 21, `calc-fuzz-s11-1.00.txt` and `calc-fuzz-s21-1.5.txt`) differed in two, and their probes
 (`Long Number Text`, `Commas 1.5`, `If Array Condition`, `Array To Reference Argument`, `Index Row Choose`) showed that
 number text may be any length, how Excel 1.5 reads commas, and the arrays `INDEX` and `CHOOSE` return and the
-arguments that refuse them.
+arguments that refuse them. A fourth of 5,000 each (seeds 12 and 22, `calc-fuzz-s12-1.00.txt` and
+`calc-fuzz-s22-1.5.txt`) differed in Excel 1.5 only in the harness's `CELL`, and in Excel 1.00 in five: a lookup over
+an error (`Match After Dollar`), and three of Excel's bugs, the `LOGEST` flag, `LOOKUP` reading past a result and a
+`MATCH` that read memory.
 
 ## Arguments
 
@@ -65,6 +68,8 @@ array.
   but find nothing in it: an error is the result, text that is not a number #VALUE!, and anything else #N/A once
   `HLOOKUP`'s and `VLOOKUP`'s index, given as a plain value, has been read: `VLOOKUP(3,3,#DIV/0!)` is #DIV/0! and
   `VLOOKUP(3,3,"a")` #VALUE!, where `VLOOKUP(3,3,0)` is #N/A and `VLOOKUP(3,"x",#DIV/0!)` #VALUE! (`Fuzz Questions`).
+  An error there is the result before anything else is read: `HLOOKUP(2,#N/A,#DIV/0!)` and `MATCH(2,#N/A,#DIV/0!)`
+  are #N/A (`Match After Dollar`).
 * An array that a function gives back (`IF` or `CHOOSE` with an array of conditions or indexes, `INDEX` of one row)
   where an argument takes values and references but no array (`N`'s, `T`'s and the IS functions' value, the database
   functions' field and criteria) refuses the call with #VALUE!: `N(IF({1,2,3},5))`, `ISNUMBER(CHOOSE({1,2},5,6))` and

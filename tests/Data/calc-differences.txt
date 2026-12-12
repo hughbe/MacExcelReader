@@ -12,10 +12,14 @@
 # The Lookups MATCH lines are Excel's bug: MATCH of empty text reads whether the criteria matcher's last piece began with * from what is left over in memory (docs/ExcelBugs.md).
 # The Calc Sweep LOOKUP lines are the same LOOKUP bug, and its MATCH line Excel's bug: a type that is not a number leaves MATCH's type to what is left over in memory (docs/ExcelBugs.md).
 # The Calc Fuzz S9 HLOOKUP and Leftover Flag lines are Excel's bug: LOGEST stops at text after taking ln of a negative and leaves the overflow flag set, which the next formula's first operator or function that checks it reports as #NUM! (docs/ExcelBugs.md).
+# The Calc Fuzz S12 lines are the LOGEST flag (S12 12, three formulas after LOGEST(D1:D8)) and LOOKUP bugs above, and S12 02's MATCH Excel 1.00 reading memory: alone, and after every formula before it on its sheet, it gave 2 (`Match After Dollar`, docs/ExcelBugs.md).
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A4	{=#REF!*2}	ours #REF!	Excel 4010000000000000 4
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A5	{=#REF!*2}	ours #REF!	Excel 4018000000000000 6
+Excel 1.00/Calc Fuzz S12 02	B76	=MATCH(2,E1:E3,0)	ours 4000000000000000 2	Excel #N/A
+Excel 1.00/Calc Fuzz S12 12	B72	=IF(HOUR(30000.75),1,255)	ours 3FF0000000000000 1	Excel #NUM!
+Excel 1.00/Calc Fuzz S12 40	B64	=LOOKUP(2,E1:E3,{5})	ours #VALUE!	Excel 000000000000F907 3.1497E-319
 Excel 1.00/Calc Fuzz S9 06	B42	=HLOOKUP(NOT(FALSE),P1:R2,#DIV/0!)	ours #DIV/0!	Excel #NUM!
 Excel 1.00/Calc Random S3 01	B99	=REPT(FIXED(LOOKUP(AVERAGE(3.14159,100,{"a","b","c"}),{2,4,8,16},{10,20,30}),0),0)	ours #VALUE!	Excel ""
 Excel 1.00/Calc Random S3 02	B44	=DOLLAR(LOOKUP(NPV(-0.5,{1,2,3},0),{2,4,8,16},{10,20,30}))	ours #VALUE!	Excel "$2.00"

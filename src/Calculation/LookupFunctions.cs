@@ -408,9 +408,10 @@ internal static partial class WorksheetFunctions
 
         // A table that is a single value is an error as itself and text #VALUE!; a number or logical value is #N/A, but
         // only once a plain value given as the index has been converted, as the function table's type says, so
-        // VLOOKUP(3,3,#DIV/0!) is #DIV/0! and VLOOKUP(3,3,"a") #VALUE! (`Fuzz Questions`).
+        // VLOOKUP(3,3,#DIV/0!) is #DIV/0!, VLOOKUP(3,3,"a") #VALUE! and HLOOKUP(2,#N/A,#DIV/0!) #N/A (`Fuzz Questions`,
+        // `Match After Dollar`).
         bool singleTable = TrySingleValueArray(e, tableArgument, takesNumber: true, out var single);
-        if (singleTable && single.Value.Error != ExcelError.NotAvailable)
+        if (singleTable && (single.Value.Error != ExcelError.NotAvailable || e.ToValue(tableArgument).Kind == ExcelValueKind.Error))
         {
             return single;
         }
@@ -467,6 +468,12 @@ internal static partial class WorksheetFunctions
         if (value.Kind == ExcelValueKind.Error)
         {
             return Operand.Of(value);
+        }
+
+        // An error given as the array comes before the type: MATCH(2,#N/A,#DIV/0!) is #N/A (`Match After Dollar`).
+        if (lookupArray.IsError)
+        {
+            return lookupArray;
         }
 
         double type = 1;

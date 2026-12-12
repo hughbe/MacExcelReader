@@ -226,6 +226,10 @@ does not stop: it goes on with whatever type is left in memory. In Excel 1.00's 
 text cell, a range or an array of text, acted as 1; in Excel 1.5 `MATCH(2,E1:E3,{"a",TRUE,3})` over 1, 2, 3 was
 #N/A, as for a type of −1 (`Calc Sweep`, docs/Calculation.md, "Lookups").
 
+
+In one sheet of the fourth fuzz round Excel 1.00 gave `MATCH(2,E1:E3,0)` #N/A over E1:E3 holding 1, 2 and 3 (`Calc
+Fuzz S12 02`); alone, after every formula before it on its sheet, and after the `DOLLAR` just before it, it gave 2
+(`Match After Dollar`). What it read from the files opened earlier in the run is **(unknown)**.
 ## LOGEST leaves the overflow flag for the next formula (Excel 1.00)
 
 `LOGEST` takes ln of each y as it reads it. Where a y at or below 0 comes before one that is not a number,
