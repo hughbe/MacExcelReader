@@ -520,6 +520,17 @@ public sealed class ExcelSheetState
     }
 
     /// <summary>
+    /// Stores the extent words in the count form (word 0x020 = 0, spec §6.1): a table of exactly this size, with no
+    /// blank margin, as Excel's Open leaves a file it imported.
+    /// </summary>
+    internal void SetCountForm(int rows, int columns)
+    {
+        SetWord(LastRowOffset, (ushort)rows);
+        SetWord(LastColumnOffset, (ushort)columns);
+        SetWord(NonEmptyOffset, 0);
+    }
+
+    /// <summary>
     /// Creates the state block of a new, empty sheet, using the values Excel 1.03 writes for one.
     /// </summary>
     public static ExcelSheetState CreateDefault()

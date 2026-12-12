@@ -1,0 +1,1 @@
+Intended formula (text)	Formula		1	=D1+1	29221				1.5	=SUM(D1:D3)		W			-2	"=""a""&""b"""		=1	=1		1E+20	=D2*2					hi there	0.125					TRUE						=NA()															far

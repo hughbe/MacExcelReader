@@ -115,7 +115,7 @@ public sealed class ExcelCalculator
             foreach (var cell in _document.Cells.NonEmptyCells)
             {
                 var address = new ExcelCellAddress(cell.Row, cell.Column);
-                if (_document.Cells[cell.Row, cell.Column].Formula is not null && Compute(address, out _))
+                if (cell.GetCell().Formula is not null && Compute(address, out _))
                 {
                     count++;
                 }

@@ -394,7 +394,7 @@ public sealed class ExcelCellGrid
     // the last row and column in use, even after row 16384 (spec §6.1).
     internal void Grow(int rows, int columns)
     {
-        Debug.Assert(rows <= MaxRows + 1 && columns <= MaxColumns + 1);
+        Debug.Assert(rows <= MaxTableSize && columns <= MaxTableSize);
         if (columns > ColumnCount)
         {
             // A row's array can be longer than the grid is wide. Doubling it keeps filling a sheet column by column
@@ -421,6 +421,18 @@ public sealed class ExcelCellGrid
 
             _rowCount = rows;
         }
+    }
+
+    // The most rows or columns a file's table can hold (word counts, spec §6.1). Excel's text and SYLK readers put cells
+    // past the sheet's last row and column there without checking (docs/Import.md).
+    internal const int MaxTableSize = ushort.MaxValue;
+
+    // A cell anywhere the table can hold, past the sheet's edge included, growing the grid to it.
+    internal ExcelCell GetCellPastSheet(int row, int column)
+    {
+        Debug.Assert((uint)row < MaxTableSize && (uint)column < MaxTableSize);
+        Grow(row + 1, column + 1);
+        return GetCell(row, column);
     }
 
     // The cell at a position, created on first access. Readers on several threads may create one at once: each

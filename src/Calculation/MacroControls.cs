@@ -422,9 +422,9 @@ internal sealed partial class FormulaEvaluator
 
     // Whether a name reads as a reference, which Excel 1.5 refuses as a name to set (15.08 there): a cell in A1 style
     // (R2) or rows, columns or a cell in R1C1 style (R, R2, C3, R1C1, R[-1]C).
-    internal static bool ReadsAsReference(string name)
+    internal static bool ReadsAsReference(ReadOnlySpan<char> name)
     {
-        var span = name.AsSpan();
+        var span = name;
         int letters = 0;
         while (letters < span.Length && char.IsAsciiLetter(span[letters]))
         {

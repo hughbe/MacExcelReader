@@ -870,7 +870,10 @@ The defined names, then the data of the array constants their definitions contai
 the index `0x23` tokens use, so Save numbers the names in this order.
 
 A name cannot read as a reference in A1 or R1C1 style (`R2`, `r`, `C3`, `R1C1`): Excel 1.5 refuses one as a name to
-set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one.
+set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one. A formula
+typed in A1 style may use a name that reads as an R1C1 reference only once it is defined (`=SUM(r)` after
+`ARGUMENT("r")`, `FM saved`), and a name must start with a letter: Excel will not compile `=r`, `=R1C24`, `=_x` or
+`=$5` otherwise, where `=Q1x`, `=IW1` and `=A0` are names (`Names` in the `Imports` samples, [Import](Import.md)).
 
 A name a macro gives a value (FOR's counter, SET.NAME) holds it as a number constant (§15.2): `1E` for a whole
 number from 0 to 65535 worked out from whole numbers, `1F` otherwise, even when whole: a counter stepped by 0.5

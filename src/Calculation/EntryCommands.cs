@@ -218,28 +218,11 @@ internal sealed partial class CommandSession
     private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, int year)
     {
         int format = 0;
-        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedValue(value.Text!, version, year, out format) : value);
+        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedEntry.Value(value.Text!, version, year, out format) : value);
         if (format != 0)
         {
             cell.NumberFormat = format;
         }
     }
 
-    // Text typed into a cell or a dialog: TRUE or FALSE, an error value (`Sort`: FORMULA("#N/A")), a number, a date or
-    // a time with the built-in format of the form it was typed in (`Typed Formats`), or else the text.
-    private static ExcelValue TypedValue(string text, ExcelVersion version, int year, out int format)
-    {
-        format = 0;
-        if (BooleanText.TryParse(text, version, out bool logical))
-        {
-            return logical;
-        }
-
-        if (ExcelErrorExtensions.TryParse(text, out var error))
-        {
-            return ExcelValue.FromError(error);
-        }
-
-        return ExcelNumberText.TryParse(text, version, year, out double number, out format) ? number : text;
-    }
 }

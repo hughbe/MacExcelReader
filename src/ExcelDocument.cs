@@ -272,6 +272,16 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Reads a text file as Excel's Open does (docs/Import.md, "Text"): fields separated by tabs, a row per line (CR, LF
+    /// or CR LF), each field read as typing it into the cell would read it, so <c>=A1+1</c> is a formula, <c>5%</c> 0.05
+    /// in the format 0% and <c>1/2/84</c> a date. A file whose formulas use a macro-only function opens as a macro sheet.
+    /// </summary>
+    /// <param name="data">The file's bytes, in Mac OS Roman.</param>
+    /// <param name="options">The release to follow, the reference style and the clock; null for Excel 1.00's defaults.</param>
+    public static ExcelDocument ImportText(ReadOnlySpan<byte> data, ExcelImportOptions? options = null)
+        => Import.TextImporter.Read(data, options ?? ExcelImportOptions.Default);
+
+    /// <summary>
     /// Reads a document from a file.
     /// </summary>
     public static ExcelDocument Load(string path) => ReadOwned(File.ReadAllBytes(path));

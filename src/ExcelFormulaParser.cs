@@ -1350,6 +1350,15 @@ internal static class ExcelFormulaParser
                 return Add(new Node { Kind = NodeKind.Ref, Position = token.Position, Row1 = rowWord, Column1 = column, External = external });
             }
 
+            // A name starts with a letter, and one that reads as an R1C1 reference (R, RC, R1C24) must already exist:
+            // Excel keeps =$5, =_x, =r and =R1C24 typed in A1 style as text, where =Q1x, =IW1 and =A0 are #NAME?
+            // (`Names`), and =SUM(r) compiles once ARGUMENT has defined r (`FM saved`).
+            if (!(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]))
+                || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
+            {
+                throw new ExcelFormulaSyntaxException($"'{text}' is not a name", token.Position);
+            }
+
             int index = external != 0 ? ResolveExternalName(external, text, token.Position) : ResolveName(text, token.Position);
             return Add(new Node { Kind = NodeKind.Name, Position = token.Position, A = index, External = external });
         }

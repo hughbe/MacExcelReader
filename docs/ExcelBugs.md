@@ -428,6 +428,28 @@ pushing a result, so the macro gets whatever was left on Excel's stack: `COLUMN.
 gave error code 18, which no Excel error value uses, and changed nothing. Excel 1.5 returns FALSE there (`54.02`). The
 runner gives FALSE in both, and lists the 1.00 cells as known differences.
 
+## Text import puts cells past the sheet's edge (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Wide` and `Tall` in the `Imports` samples). The text reader (`6e.02`)
+moves to the next column for every tab and the next row for every line end without checking either against the
+sheet's last, so a line of 300 fields fills columns 1 to 300 and a file of 16,390 lines rows 1 to 16,390. Excel saves
+the cells past column IV and row 16,384 in the file, in a table larger than the sheet, and reads them back, though
+no window can show them. The importer keeps them too.
+
+## A text file calling TABLE is not calculated (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Table Abort 1`–`3` and the `TT` and `TV` probes in the `Imports`
+samples, and Excel's own export `Text Tables`). A text file's formulas are compiled as typed, so `=TABLE(,X1)` becomes
+a call to TABLE in an ordinary cell, which typing could not enter. When any formula of the file calls it, Excel
+works out none of them after reading: every formula keeps 0, those before the TABLE cell too, as in
+`3⇥=A1*2↵=TABLE(,A1)`, where `=A1*2` is saved as 0. A file of the same formulas without TABLE is calculated.
+
+## Importing text in R1C1 style stops at an A1 reference (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026. With the workspace in R1C1 style, a text file with `=A1+1` in a field
+brings up the Define Name dialog and the alert "Illegal name" partway through the import, as if the text had been
+typed into Define Name: `A1` is not a name Excel can define in R1C1 style. In A1 style the same field is a formula.
+
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).

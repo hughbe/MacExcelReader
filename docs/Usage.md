@@ -613,6 +613,23 @@ Editing a file you read is safe: only the cells you touch are re-encoded, and ev
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
 document read and saved without changes is byte-for-byte identical to the original.
 
+## Importing text
+
+`ImportText` reads a text file as Excel's Open does ([Import](Import.md)): fields separated by tabs, a row per
+line, each field read as typing it into the cell reads it, so formulas are compiled, numbers, dates and percentages
+take the formats their forms imply, and a file whose formulas use a macro-only function becomes a macro sheet. Every
+formula is then worked out.
+
+```csharp
+var document = ExcelDocument.ImportText(File.ReadAllBytes("Prices.txt"));
+var r1c1 = ExcelDocument.ImportText(data, new ExcelImportOptions
+{
+    Version = ExcelVersion.Excel150,          // the release to follow
+    R1C1References = true,                    // formulas in R1C1 style, as Excel reads them in an R1C1 workspace
+    TimeProvider = clock,                     // the year a date typed without one falls in
+});
+```
+
 ## Exporting SYLK
 
 `ExportSylk` writes a worksheet or macro sheet as SYLK, the text format Excel's Save As offers, with the bytes

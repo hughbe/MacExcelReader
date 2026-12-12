@@ -303,6 +303,12 @@ public class DisplayTests
         var document = ExcelDocument.Read(TestData.Sample(sample));
         foreach (var cell in document.Cells.NonEmptyCells)
         {
+            // A text import keeps cells past the sheet's edge, which no window shows (`Wide`, `Tall`).
+            if (cell.Row >= ExcelCellGrid.MaxRows || cell.Column >= ExcelCellGrid.MaxColumns)
+            {
+                continue;
+            }
+
             var display = ExcelValueFormatter.LayoutCell(document, cell.Row, cell.Column);
             if (display is { } shown)
             {

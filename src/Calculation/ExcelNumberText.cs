@@ -43,8 +43,12 @@ internal static class ExcelNumberText
     /// groups of three digits.
     /// </summary>
     public static bool TryParse(string text, ExcelVersion version, int year, out double value, out int format)
+        => TryParse(text.AsSpan(), version, year, out value, out format);
+
+    /// <inheritdoc cref="TryParse(string, ExcelVersion, int, out double, out int)"/>
+    public static bool TryParse(ReadOnlySpan<char> text, ExcelVersion version, int year, out double value, out int format)
     {
-        var span = text.AsSpan().Trim(' ');
+        var span = text.Trim(' ');
         value = 0;
         format = 0;
         if (span.IsEmpty)
@@ -60,7 +64,7 @@ internal static class ExcelNumberText
         return version switch
         {
             ExcelVersion.Excel100 => TryReadDateTime100(span, year, out value, out format),
-            _ => TryReadDateTime(text.AsSpan().TrimEnd(' '), year, version, out value, out format),
+            _ => TryReadDateTime(text.TrimEnd(' '), year, version, out value, out format),
         };
     }
 
