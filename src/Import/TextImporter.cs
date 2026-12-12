@@ -195,7 +195,7 @@ internal static class TextImporter
             return;
         }
 
-        // The value parser stops at a NUL, but text keeps it (`Nul`: 12, NUL, A is the number 12; x, NUL is two characters).
+        // The value parser stops at a NUL, but text keeps it (`Nul Byte`: 12, NUL, A is the number 12; x, NUL is two characters).
         var constant = text[..Math.Min(text.Length, MaxText)];
         int nul = constant.IndexOf('\0');
         var value = TypedEntry.Value(nul < 0 ? constant : constant[..nul], options.Version, year, out int format);

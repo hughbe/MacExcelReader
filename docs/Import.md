@@ -74,7 +74,7 @@ kept. Quotes never make a field text: `"123"` is the number 123 and `"=1+2"` a f
 * A constant keeps its first 255 characters. A formula is compiled from all 1,024: a 600-character formula is entered
   whole (`Long Formula`).
 * A NUL byte ends the field for reading a value, but text keeps it: `12`, NUL, `A` is the number 12, and `x`, NUL is
-  two characters of text (`Nul`).
+  two characters of text (`Nul Byte`).
 * An empty field leaves the cell empty.
 
 A formula's names follow the compiler's rules (spec §11): a name must start with a letter, and one that reads as an
