@@ -499,6 +499,8 @@ runner.Mac.ScreenHeight = 305;                             // the workspace, wit
 runner.Mac.DocumentFolder = name => "Test";
 runner.Mac.ListFolder = folder => folder is "" ? [new("Budget"), new("Old", IsFolder: true)] : null;   // FILES (1.5)
 runner.Mac.CurrentFolder = path => path is null or ":" ? "Test" : null;                              // DIRECTORY (1.5)
+runner.Mac.DefaultPrintRecord = record;                    // the printer driver's default print record, 62 bytes, that
+                                                           // COPY.CHART(2) gives a chart with no page setup; the ImageWriter's when null
 runner.Printer = workspace.Printer;                        // PRINTER.SETUP's choice, from a workspace; Default otherwise
 runner.Print = job =>                                      // PRINT: the pages in range, each copy in turn
 {
@@ -840,7 +842,7 @@ foreach (var series in chart.Series)
 Arrows are text objects with `ArrowTip`, `HeadStyle`, `HeadWidth`, `HeadLength` and `ArrowLine`; a scatter chart's
 X scale is `XScale`, which `AddXScale` and `RemoveXScale` add and remove. The window (`WindowTop`, `WindowLeft`,
 `WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: the left and top margins, `PrintWidth` and `PrintHeight`, header,
-footer) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
+footer; `ChartPageSetup.CreateDefault(printRecord)` makes the one Excel gives a chart it first prints) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
 
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.

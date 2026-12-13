@@ -461,6 +461,10 @@ public sealed class ExcelMacroRunner
     // zoomed on the screen, which may be more than one, as FULL on another window zooms that one too.
     internal bool Zoomed { get; set; }
 
+    // The Gallery format last chosen, which the Gallery dialogs come up with: Excel keeps one for the session, starting
+    // at the first.
+    internal int LastGalleryFormat { get; set; } = 1;
+
     internal ExcelWindow? ZoomedWindow { get; set; }
 
     internal HashSet<ExcelWindow> ZoomedWindows { get; } = [];

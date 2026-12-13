@@ -282,7 +282,8 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   every macro command and macro-sheet function it can run, each argument given 57 values, 5,260 formulas in Excel 1.00
   and 6,535 in 1.5, agrees with what Excel saved but where a run stops at TABLE with one argument, which reads memory, and so do 4,000 random macro commands run one after another, in
   2,000 of each release, but for Excel 1.00's INSERT on hidden columns, which reads memory too
-  (`tests/Data/macro-differences.txt`). Set
+  (`tests/Data/macro-differences.txt`), and a sweep of the chart commands with a chart in front, 1,036 formulas in
+  Excel 1.00 and 1,299 in 1.5, agrees in every cell and every chart it saves. Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when
   it opens it.
 - **Formulas from pre-release builds.** Of the 1,282 formulas in Microsoft's samples, 1,243 recompile to the

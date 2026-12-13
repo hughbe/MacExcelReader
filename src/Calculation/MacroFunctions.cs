@@ -562,6 +562,12 @@ internal static partial class WorksheetFunctions
     /// whether its windows are protected and whether remote references update (2, 4, 5, 8, 18) are Excel's to know.
     /// Any other type is #VALUE!.
     /// </summary>
+    private static Operand UnsupportedValue(FormulaEvaluator e)
+    {
+        e.Unsupported();
+        return Operand.Of(ExcelError.Value);
+    }
+
     private static Operand GetDocument(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (typeArgument, nameArgument) = arguments;
@@ -603,6 +609,22 @@ internal static partial class WorksheetFunctions
         {
             source = active;
             name = session.Runner.DocumentNameOf(session.Runner.Windows[0]);
+        }
+        else if (session is { Active: null, Runner.ActiveChart: not null } && session.Runner.Windows.Count > 0)
+        {
+            // A chart in front (`Chart Sweep 1.5`): its name, kind 2, no folder while it was never saved, read-only
+            // as a document never saved is, and its contents not protected.
+            string chartName = session.Runner.DocumentNameOf(session.Runner.Windows[0]);
+            return (DocumentInfo)Math.Truncate(typeNumber) switch
+            {
+                DocumentInfo.Name => Operand.Of(chartName),
+                DocumentInfo.Folder => Operand.Of(ExcelError.NotAvailable),
+                DocumentInfo.Kind => Operand.Of(2.0),
+                DocumentInfo.ReadOnly => Operand.Of(true),
+                DocumentInfo.ContentsProtected => Operand.Of(false),
+                < DocumentInfo.Name or > DocumentInfo.StrikeThrough => Operand.Of(ExcelError.Value),
+                _ => UnsupportedValue(e),
+            };
         }
         else
         {
@@ -719,14 +741,14 @@ internal static partial class WorksheetFunctions
             return Operand.Of(ExcelError.Value);
         }
 
-        if (e.Session is not { Active: { } active } session || session.Runner.Windows.Count == 0)
+        if (e.Session is not { } session || session.Runner.Windows.Count == 0 || (session.Active is null && session.Runner.ActiveChart is null))
         {
             e.Unsupported();
             return Operand.Of(ExcelError.Value);
         }
 
         var runner = session.Runner;
-        var document = active.Document;
+        var document = session.Active?.Document;
         string title = runner.Windows[0];
         if (arguments.Length > 1)
         {
@@ -765,6 +787,29 @@ internal static partial class WorksheetFunctions
             }
 
             (document, title) = (named, open);
+        }
+
+        // A chart in front (`Chart Sweep 1.5`): its title and number, never hidden, and a place and width that are the
+        // screen's, the left edge at 1 and the width 512 on a Mac Plus (inferred from that sweep alone; the chart's
+        // file keeps its own smaller window).
+        if (document is null)
+        {
+            switch (type)
+            {
+                case WindowInfo.Title:
+                    return Operand.Of(title);
+                case WindowInfo.Number:
+                    return Operand.Of(1.0);
+                case WindowInfo.X:
+                    return Operand.Of(1.0);
+                case WindowInfo.Width when runner.Mac.ScreenWidth is int screenWidth:
+                    return Operand.Of((double)screenWidth);
+                case WindowInfo.Hidden:
+                    return Operand.Of(false);
+                default:
+                    e.Unsupported();
+                    return Operand.Of(ExcelError.Value);
+            }
         }
 
         if (document.Windows.Count == 0)

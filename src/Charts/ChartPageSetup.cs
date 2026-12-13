@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 namespace MacExcelReader.Charts;
 
 /// <summary>
@@ -23,6 +24,35 @@ public sealed class ChartPageSetup
     }
 
     internal ChartPageSetup(byte[] body) => _data = body;
+
+    /// <summary>
+    /// Creates the page setup Excel gives a chart that has none when it first prints it or copies it as printed (spec
+    /// §16.6): the printer's default print record, Fit to Page, a top margin of 1 inch and a left of 0.75, the paper
+    /// less those and the same again below and right to print in (9 by 7 inches on US Letter), and the header
+    /// <c>&amp;f</c> and footer <c>Page &amp;p</c> (`Chart Sweep`: COPY.CHART(2)).
+    /// </summary>
+    /// <param name="printRecord">The start of the printer's default print record, 62 bytes; the ImageWriter's when
+    /// omitted.</param>
+    public static ChartPageSetup CreateDefault(ReadOnlySpan<byte> printRecord = default)
+    {
+        const double TopMargin = 1, LeftMargin = 0.75;
+        var record = printRecord.IsEmpty ? Rendering.ExcelPrintPreview.DefaultPrintRecord : printRecord;
+        var setup = new ChartPageSetup();
+        setup.SetPrintRecord(record);
+        setup.FitToPage = true;
+
+        // The paper rectangle (rPaper, bytes 16–23) in the record's dots, and its resolution (iVRes, iHRes).
+        int verticalResolution = BinaryPrimitives.ReadInt16BigEndian(record[4..]), horizontalResolution = BinaryPrimitives.ReadInt16BigEndian(record[6..]);
+        int top = BinaryPrimitives.ReadInt16BigEndian(record[16..]), left = BinaryPrimitives.ReadInt16BigEndian(record[18..]);
+        int bottom = BinaryPrimitives.ReadInt16BigEndian(record[20..]), right = BinaryPrimitives.ReadInt16BigEndian(record[22..]);
+        setup.TopMargin = TopMargin;
+        setup.LeftMargin = LeftMargin;
+        setup.PrintHeight = (double)(bottom - top) / verticalResolution - 2 * TopMargin;
+        setup.PrintWidth = (double)(right - left) / horizontalResolution - 2 * LeftMargin;
+        setup.Header = "&f";
+        setup.Footer = "Page &p";
+        return setup;
+    }
 
     /// <summary>
     /// Gets the first 62 bytes of the Toolbox print record (<c>TPrint</c>), which Excel copies in and out around the
