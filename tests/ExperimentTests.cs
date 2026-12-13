@@ -7225,4 +7225,22 @@ public class ExperimentTests
             _ => value.ToString(),
         };
     }
+
+    [Fact]
+    public void LookupTextIndex_AReferenceToTextIsRefAndAValueIsValue()
+    {
+        // Excel 1.00 worked out HLOOKUP(D1,$D$1:$M$3,E1) with "Formula" in E1 as #REF!, the index cell compiled
+        // reference-class, and with the text itself as #VALUE!; a WKS import, which leaves the cell value-class, gives
+        // #VALUE! for the same formula (docs/Calculation.md, "Arrays").
+        var excel = Load("Excel 1.00/Lookup Text Index");
+        Assert.Equal(ExcelError.Reference, excel.Cells["B2"].Value.Error);
+        Assert.Equal(ExcelError.Value, excel.Cells["B5"].Value.Error);
+
+        var sheet = Load("Excel 1.00/Lookup Text Index");
+        new ExcelCalculator(sheet).Recalculate();
+        for (int row = 1; row < sheet.Cells.RowCount; row++)
+        {
+            Assert.Equal(excel.Cells[row, 1].Value, sheet.Cells[row, 1].Value);
+        }
+    }
 }

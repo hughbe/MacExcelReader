@@ -870,7 +870,10 @@ The defined names, then the data of the array constants their definitions contai
 the index `0x23` tokens use, so Save numbers the names in this order.
 
 A name cannot read as a reference in A1 or R1C1 style (`R2`, `r`, `C3`, `R1C1`): Excel 1.5 refuses one as a name to
-set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one.
+set, so a macro's FOR or SET.NAME of `r` does nothing (`Macro Open Items`). A writer should not define one. A formula
+typed in A1 style may use a name that reads as an R1C1 reference only once it is defined (`=SUM(r)` after
+`ARGUMENT("r")`, `FM saved`), and a name must start with a letter: Excel will not compile `=r`, `=R1C24`, `=_x` or
+`=$5` otherwise, where `=Q1x`, `=IW1` and `=A0` are names (`Names` in the `Imports` samples, [Import](Import.md)).
 
 A name a macro gives a value (FOR's counter, SET.NAME) holds it as a number constant (§15.2): `1E` for a whole
 number from 0 to 65535 worked out from whole numbers, `1F` otherwise, even when whole: a counter stepped by 0.5
@@ -1728,7 +1731,11 @@ no text compiles to.
 **External references.**
 
 * `1A`, then the operand, then `1B` (operand bytes in §15.2).
-* `Budget!A1` names an entry in §8. `!A1` names the entry called `00`, which stands for the active sheet (§8).
+* `Budget!A1` names an entry in §8. `!A1` names the entry called `00`, which stands for the active sheet (§8). Only
+  a macro sheet's formula may name the active sheet: on a worksheet `=!A1` is refused (a text import that uses it
+  opens as a macro sheet, `Bang Names`; a SYLK worksheet refuses `!R1C1`, `S Sheet Ref 03`–`05`).
+* In R1C1 text whatever follows the `!` that is not an R1C1 reference is a name in that document, unchecked, so
+  `Other!A1` is the name `A1` in Other, not a cell, and `Other!$B$2` is refused (`S Sheet Ref`).
 * A name after the `!` (`!DATABASE`) is looked up in that document's list in section 3, not in this sheet's
   names (§10).
 * A call to a user-defined function on another sheet, `'COMMISSION MACROS'!Bonus(SALES)`, is `1A`, the macro's

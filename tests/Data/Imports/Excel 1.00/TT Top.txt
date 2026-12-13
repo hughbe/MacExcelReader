@@ -1,0 +1,1 @@
+Intended formula (text)	Formula																						3	=X1*2	=SUM(E11:E12)																							4	=Y1+X2	=E31Tables																								=SUM(X1:X2)	=1	=1																																															=7																																																																																																										=Y1	=X1^2	txt	=Y2	=1/(X1-2)	5																

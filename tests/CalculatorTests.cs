@@ -75,7 +75,7 @@ public class CalculatorTests
             };
             foreach (var cell in document.Cells.NonEmptyCells)
             {
-                if (document.Cells[cell.Row, cell.Column].Formula is not { } formula
+                if (cell.GetCell().Formula is not { } formula
                     || formula.Reserved[..2] is not ([0, 0] or [0xFF, 0xFE]))
                 {
                     continue;

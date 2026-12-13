@@ -411,6 +411,11 @@ public sealed class ExcelCell
         Word2 = (ushort)((Word2 & arrayFunction) | (source.Word2 & ~arrayFunction));
     }
 
+    // Whether the cell has formatting other than a new cell's (General, no style or borders, locked, not hidden).
+    internal bool HasFormats
+        => (Word1 & (CellWords.AlignmentMask | CellWords.NumberFormatMask)) != 0
+            || (Word2 & ~(1 << CellWords.ArrayFunctionBit)) != (1 << CellWords.LockedBit);
+
     // Puts the formatting back to a new cell's: General, no style or borders, locked.
     internal void ClearFormats()
     {

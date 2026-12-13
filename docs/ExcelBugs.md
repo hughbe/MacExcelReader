@@ -160,7 +160,9 @@ Excel 1.00 does the same for any whole rows or columns with a relative end: `C[-
 to one area. GET.FORMULA shows `$B:B`, whose ends are the same column, as one column (`C2`), which compiles
 back as `$B:$B`, and `E:$E` in B8 as `C[3]` (`Typed Columns`). Typed A1 text has none of this: `=D:E`, `=$D:E` and `=E:$E` are
 each one area (spec §15.4). So `excel-test --recompile`, which enters GET.FORMULA's text, does not show how Excel
-compiles typed A1 text for these; typing them does (`sheet --type`, docs/Testing.md).
+compiles typed A1 text for these; typing them does (`sheet --type`, docs/Testing.md). SYLK import compiles its R1C1
+formulas the same way (`S Row Ranges`: `R[-1]:R[1]` in row 21 is `20:20:22:22`, `R1:R16384` one area), and so does
+the library wherever it reads R1C1 text: SYLK, FORMULA and the other macro commands.
 
 ## Some refused ranges crash the compiler (Excel 1.00)
 
@@ -427,6 +429,79 @@ width 0 out (`4d.02` in 1.00). When every selected column is hidden the count is
 pushing a result, so the macro gets whatever was left on Excel's stack: `COLUMN.WIDTH(0)` then `INSERT(1)` over D1:E2
 gave error code 18, which no Excel error value uses, and changed nothing. Excel 1.5 returns FALSE there (`54.02`). The
 runner gives FALSE in both, and lists the 1.00 cells as known differences.
+
+## Text import puts cells past the sheet's edge (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Wide` and `Tall` in the `Imports` samples). The text reader (`6e.02`)
+moves to the next column for every tab and the next row for every line end without checking either against the
+sheet's last, so a line of 300 fields fills columns 1 to 300 and a file of 16,390 lines rows 1 to 16,390. Excel saves
+the cells past column IV and row 16,384 in the file, in a table larger than the sheet, and reads them back, though
+no window can show them. The importer keeps them too.
+
+## A text file calling TABLE is not calculated (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Table Abort 1`–`3` and the `TT` and `TV` probes in the `Imports`
+samples, and Excel's own export `Text Tables`). A text file's formulas are compiled as typed, so `=TABLE(,X1)` becomes
+a call to TABLE in an ordinary cell, which typing could not enter. When any formula of the file calls it, Excel
+works out none of them after reading: every formula keeps 0, those before the TABLE cell too, as in
+`3⇥=A1*2↵=TABLE(,A1)`, where `=A1*2` is saved as 0. A file of the same formulas without TABLE is calculated.
+
+## Importing text in R1C1 style stops at an A1 reference (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026. With the workspace in R1C1 style, a text file with `=A1+1` in a field
+brings up the Define Name dialog and the alert "Illegal name" partway through the import, as if the text had been
+typed into Define Name: `A1` is not a name Excel can define in R1C1 style. In A1 style the same field is a formula.
+SYLK formulas are always read in R1C1 style, so a SYLK file with `C;Y2;X1;K0;EA2` stops the same way, whatever the
+workspace shows (`S Formula Forms` in tests/Data/Imports, which Excel never finished opening).
+
+## O;E after a table crashes SYLK import (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`S O After Table` in tests/Data/Imports). A SYLK file that builds a
+table (`C;…;T…`) and then gives `O;E`, which makes the import a macro sheet, stops Excel with a system error (ID
+02) instead of refusing the `O` record. A macro sheet cannot hold a table, and nothing checks for one already made.
+The importer refuses `O;E` once the sheet holds an array or table.
+
+## A SYLK formula naming a name defined later points at another name (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`S Names` in the `Imports` samples). A formula that uses a name before
+the `NN` record defining it makes Excel add the name, undefined, as typing it would. The `NN` record then defines the
+name, but the formula no longer finds it: Excel saved `C;Y2;X1;K0;ETwo*2` followed by `NN;NTwo;E2` as `=Recorder*2`,
+#NAME?, pointing at one of the built-in names Excel adds to every sheet. Names used before their definition by
+another `NN` record are not affected (`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel's own
+exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
+the cell as a known difference.
+
+## A WKS formula shows without a parenthesis it still calculates with (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Lost Parentheses` in tests/Data/Imports). Excel's WKS reader adds
+the parentheses Lotus's formulas leave implicit by comparing each operator with the byte that made each of its
+operands, through pointers into the tokens it is building ([Import](Import.md#wks-formulas)). Adding one parenthesis
+moves the pointer for the next operand into the middle of a token, so a second one can be left out: Lotus's
+`((A1+B1)*(C1+D1))^2` comes in as `=($A$1+$B$1)*($C$1+$D$1)^2`. The tokens are in the right order, so the cell still
+shows 441, but the formula reads as 147 and gives 147 once edited. Rearranging a function's arguments leaves the
+pointers stale too, which adds parentheses that do no harm (`=(PMT(A1,A2,A3))^2`, `CHOOSE(($A$1+1),10,20,30)`). The
+importer keeps the same pointers, and so Excel's extra parentheses, but puts back any parenthesis the tokens need, so
+the formula reads as it calculates: `=(($A$1+$B$1)*($C$1+$D$1))^2`. The test lists the cell as a known difference.
+
+## A WKS formula with a NaN value formats every cell made after it (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Positive NaN`, `W C1 Sequence` in tests/Data/Imports). A FORMULA
+record Excel cannot translate keeps the value Lotus saved with it, but a positive NaN gives no value: the cell is
+made with only its format. From then on, every cell Excel makes takes that number format, unlocked: the cells the
+table grows into, and the cells of records whose format byte is Lotus's default (`0xFF`), which keep the format a
+new cell has. Cells made before keep theirs. The format outlasts the file: every WKS file imported afterwards in the
+same session starts with it (`C2 Next File`, `C4 After Window`, `C6 After Fixed Window` came out in `0.00`
+throughout), and a WINDOW1 record's sheet format does not end it. The importer gives the cells made after such a
+record its format; it cannot know what an earlier import in Excel left.
+
+## WKS records read memory past their end (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`W Formula Overrun`, `W Label Prefixes` in tests/Data/Imports). A
+FORMULA record whose formula is longer than the record holds gives an error constant whose code is left over from
+memory (`#ERR2` in the probe, a code that is no error), not the value Lotus saved. A LABEL record of six bytes, with
+no prefix and no text, is read as text of 255 bytes, the length one less than the 0 it found, so the cell holds 255
+bytes left over from memory. The importer keeps Lotus's value for the first and gives empty text for the second; the
+tests list both cells as known differences.
 
 ## PAGE.SETUP's gridlines argument also sets the printer message (Excel 1.00)
 

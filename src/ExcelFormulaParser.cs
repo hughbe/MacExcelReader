@@ -57,7 +57,7 @@ internal static class ExcelFormulaParser
     /// would have after the document's names.
     /// </summary>
     internal static ExcelFormula Parse(string text, ExcelDocument? document, ExcelVersion version, bool addExternalDocuments,
-        out List<string>? newNames)
+        out List<string>? newNames, bool quotedNames = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         newNames = null;
@@ -65,6 +65,7 @@ internal static class ExcelFormulaParser
         {
             AddExternalDocuments = addExternalDocuments && document is not null,
             NewNames = addExternalDocuments && document is not null ? [] : null,
+            QuotedNames = quotedNames,
         };
         int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
@@ -131,13 +132,37 @@ internal static class ExcelFormulaParser
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
     internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+        => ParseNameDefinition(text, document, version, addNames: false);
+
+    /// <summary>
+    /// Parses a name definition as <see cref="ParseNameDefinition(string, ExcelDocument?, ExcelVersion)"/> does; with
+    /// <paramref name="addNames"/>, the names and other documents it uses that the document lacks are added to it, as
+    /// Excel adds them when a definition is entered (spec §11).
+    /// </summary>
+    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document, ExcelVersion version, bool addNames)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: true, arrayFormula: false);
+        addNames &= document is not null;
+        var compiler = new Compiler(text, document, version, definition: true, arrayFormula: false)
+        {
+            AddExternalDocuments = addNames,
+            NewNames = addNames ? [] : null,
+        };
+        int[]? names = addNames ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
+            if (compiler.NewNames is { Count: > 0 } added)
+            {
+                AddNewNames(document!, added);
+            }
+
             return (compiler.Expression.ToArray(), compiler.ArrayConstants ?? []);
+        }
+        catch when (names is not null)
+        {
+            RestoreExternalNames(document!, names);
+            throw;
         }
         finally
         {
@@ -645,6 +670,10 @@ internal static class ExcelFormulaParser
 
         // Whether an external document or name the document lacks is added to its list rather than refused.
         public bool AddExternalDocuments;
+
+        // Whether a quoted name after '!' is a name in that document: R1C1 text has no A1 references, so Excel reads
+        // whatever follows a sheet name that is not an R1C1 reference as a name (R1C1Formula writes it quoted).
+        public bool QuotedNames;
 
         // The names the text uses and the document lacks, when it is entered: each takes the index after the
         // document's names and those before it here, for AddNewNames to put in place.
@@ -1164,6 +1193,13 @@ internal static class ExcelFormulaParser
 
                 case TokenKind.Bang:
                 {
+                    // Only a macro sheet names the active document with a bare '!': a text import using one opens as a
+                    // macro sheet, and a SYLK worksheet's !A1 or !R1C1 is refused (`Bang Names`, `S Sheet Ref`).
+                    if (_document?.Kind == ExcelDocumentKind.Worksheet)
+                    {
+                        throw new ExcelFormulaSyntaxException("Only a macro sheet can refer to the active document with '!'", token.Position);
+                    }
+
                     Advance();
                     return ParsePrimaryReference(ResolveExternal(token));
                 }
@@ -1304,6 +1340,14 @@ internal static class ExcelFormulaParser
                 return whole;
             }
 
+            if (QuotedNames && _current.Kind == TokenKind.QuotedName)
+            {
+                var token = _current;
+                Advance();
+                int index = external != 0 ? ResolveExternalName(external, Unescape(TextOf(token), '\''), token.Position) : throw new ExcelFormulaSyntaxException("Expected a reference or name after '!'", token.Position);
+                return Add(new Node { Kind = NodeKind.Name, Position = token.Position, A = index, External = external });
+            }
+
             if (_current.Kind != TokenKind.Identifier)
             {
                 throw new ExcelFormulaSyntaxException("Expected a reference or name after '!'", _current.Position);
@@ -1348,6 +1392,15 @@ internal static class ExcelFormulaParser
             if (TryParseReference(text, out ushort rowWord, out byte column))
             {
                 return Add(new Node { Kind = NodeKind.Ref, Position = token.Position, Row1 = rowWord, Column1 = column, External = external });
+            }
+
+            // A name starts with a letter, and one that reads as an R1C1 reference (R, RC, R1C24) must already exist:
+            // Excel keeps =$5, =_x, =r and =R1C24 typed in A1 style as text, where =Q1x, =IW1 and =A0 are #NAME?
+            // (`Names`), and =SUM(r) compiles once ARGUMENT has defined r (`FM saved`).
+            if (!(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]))
+                || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
+            {
+                throw new ExcelFormulaSyntaxException($"'{text}' is not a name", token.Position);
             }
 
             int index = external != 0 ? ResolveExternalName(external, text, token.Position) : ResolveName(text, token.Position);

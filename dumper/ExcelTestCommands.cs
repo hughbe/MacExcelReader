@@ -102,11 +102,26 @@ static class ExcelTest
     // The suffix keeps names within the 31 characters Excel's dialogs allow.
     public static string SavedName(string name) => (name.Length + SavedSuffix.Length > 31 ? name[..(31 - SavedSuffix.Length)] : name) + SavedSuffix;
 
+    // Finder type of a Multiplan document, which Open hands to its Multiplan reader.
+    public const string MultiplanType = "MPBN";
+
+    // The Finder type to give a file in another format that Open imports, by its extension: SYLK, text, WKS or
+    // Multiplan (.mp); null for anything else.
+    public static string? ImportType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".slk" or ".txt" or ".wks" => "TEXT",
+        ".mp" => MultiplanType,
+        _ => null,
+    };
+
     public static bool IsChart(byte[] data) => data.Length >= 2 && data[0] == 0x01 && data[1] == 0x8C;
 }
 
 sealed class PackCommand : Command<PackSettings>
 {
+    // SAVE.AS's type for Excel's own format.
+    private const int NormalSaveType = 1;
+
     public override int Execute(CommandContext context, PackSettings settings, CancellationToken cancellationToken)
     {
         var version = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, _ => ExcelVersion.Excel100 };
@@ -115,6 +130,7 @@ sealed class PackCommand : Command<PackSettings>
         var commands = new Dictionary<string, string[]>();
         var typing = new List<(string File, string Cell, string Text)>();
         var typed = new HashSet<string>();
+        var imports = new HashSet<string>();
         foreach (string path in settings.Files)
         {
             string name = Path.GetFileName(path).Replace(':', '-');
@@ -146,7 +162,14 @@ sealed class PackCommand : Command<PackSettings>
                 typed.Add(name);
             }
 
-            if (ExcelTest.IsChart(data))
+            if (ExcelTest.ImportType(path) is { } import)
+            {
+                // A file in another format, for Open to import (72.00 in 1.00): saved back in Excel's own format.
+                files.Add(new MfsFile(name, import, import == ExcelTest.MultiplanType ? "MPNT" : "dumr", data, []));
+                targets.Add((name, null));
+                imports.Add(name);
+            }
+            else if (ExcelTest.IsChart(data))
             {
                 files.Add(new MfsFile(name, "MCBN", "XCEL", data, []));
                 targets.Add((name, null));
@@ -189,7 +212,7 @@ sealed class PackCommand : Command<PackSettings>
             }
         }
 
-        var (driver, probes) = BuildDriver(settings, version, targets, commands, typed);
+        var (driver, probes) = BuildDriver(settings, version, targets, commands, typed, imports);
         files.Insert(0, new MfsFile(ExcelTest.DriverName, "XLPG", "XCEL", driver.ToArray(), []));
         if (typing.Count > 0)
         {
@@ -299,7 +322,7 @@ sealed class PackCommand : Command<PackSettings>
         }
     }
 
-    private static (ExcelDocument Driver, int Probes) BuildDriver(PackSettings settings, ExcelVersion version, List<(string Name, ExcelDocument? Sheet)> targets, Dictionary<string, string[]> commands, HashSet<string> typed)
+    private static (ExcelDocument Driver, int Probes) BuildDriver(PackSettings settings, ExcelVersion version, List<(string Name, ExcelDocument? Sheet)> targets, Dictionary<string, string[]> commands, HashSet<string> typed, HashSet<string> imports)
     {
         var driver = ExcelDocument.CreateMacroSheet();
         driver.State.SetColumnWidth(0, 200);
@@ -386,7 +409,7 @@ sealed class PackCommand : Command<PackSettings>
                 block.Add((command.Trim(), "command " + name));
             }
 
-            block.Add(settings.SaveAsType is { } type
+            block.Add((imports.Contains(name) ? NormalSaveType : settings.SaveAsType) is { } type
                 ? ($"=SAVE.AS({Quote(settings.Volume + ":" + ExcelTest.SavedName(name))},{type})", "save " + name)
                 : ($"=SAVE.AS({Quote(settings.Volume + ":" + ExcelTest.SavedName(name))})", "save " + name));
             // A file to type into stays open for excel-test run, which saves it again when it has typed.

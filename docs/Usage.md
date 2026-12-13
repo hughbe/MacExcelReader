@@ -613,6 +613,55 @@ Editing a file you read is safe: only the cells you touch are re-encoded, and ev
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
 document read and saved without changes is byte-for-byte identical to the original.
 
+## Importing text
+
+`ImportText` reads a text file as Excel's Open does ([Import](Import.md)): fields separated by tabs, a row per
+line, each field read as typing it into the cell reads it, so formulas are compiled, numbers, dates and percentages
+take the formats their forms imply, and a file whose formulas use a macro-only function becomes a macro sheet. Every
+formula is then worked out.
+
+```csharp
+var document = ExcelDocument.ImportText(File.ReadAllBytes("Prices.txt"));
+var r1c1 = ExcelDocument.ImportText(data, new ExcelImportOptions
+{
+    Version = ExcelVersion.Excel150,          // the release to follow
+    R1C1References = true,                    // formulas in R1C1 style, as Excel reads them in an R1C1 workspace
+    TimeProvider = clock,                     // the year a date typed without one falls in
+});
+```
+
+## Importing SYLK
+
+`ImportSylk` reads a SYLK file as Excel's Open does ([Import](Import.md)): cells, formulas (R1C1, compiled from the
+cell they are in), arrays and tables, number formats, styles, column widths, fonts, names, links and settings, then
+works out every formula on a worksheet. A file that does not start with `ID` throws `ExcelFormatException`; every
+record Excel would report in its "Can't read record" alert comes back as an `ExcelImportError` with the line, and the
+cell or name when there is one.
+
+```csharp
+var document = ExcelDocument.ImportSylk(File.ReadAllBytes("Budget.slk"), out var errors);
+foreach (var error in errors)
+{
+    Console.WriteLine($"line {error.Line}: {error.Cell?.ToString() ?? error.Name}");
+}
+```
+
+## Importing WKS
+
+`ImportWks` reads a Lotus 1-2-3 worksheet (WKS, WK1 or Symphony) as Excel's Open does ([Import](Import.md#4-wks)):
+cells, Lotus's formulas translated into Excel's (parentheses and all), number formats, protection, column widths and
+range names, in the A1 style with gridlines off, then works out every formula. A file that does not start with a BOF
+record throws `ExcelFormatException`. A formula Excel cannot translate keeps the value Lotus saved with it and comes
+back as an `ExcelImportError` naming its cell, whose `Line` is the record's number.
+
+```csharp
+var document = ExcelDocument.ImportWks(File.ReadAllBytes("BUDGET.WKS"), out var errors);
+foreach (var error in errors)
+{
+    Console.WriteLine($"record {error.Line}: {error.Cell?.ToString() ?? error.Name}");
+}
+```
+
 ## Exporting SYLK
 
 `ExportSylk` writes a worksheet or macro sheet as SYLK, the text format Excel's Save As offers, with the bytes

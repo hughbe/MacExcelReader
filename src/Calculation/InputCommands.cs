@@ -110,7 +110,7 @@ internal sealed partial class CommandSession
             return Typed(e.ConvertToType(worked, type), worked);
         }
 
-        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedValue(answer, e.Version, e.LocalNow.Year, out _);
+        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedEntry.Value(answer, e.Version, e.LocalNow.Year, out _);
         if (type == ExcelValueTypes.None)
         {
             // Type 0 makes any other answer a formula of its typed value: `5` is `=5` and `abc` is `="abc"`, in Excel
@@ -167,7 +167,7 @@ internal sealed partial class CommandSession
                 string element = cells[r][c].Trim(' ');
                 array[r, c] = element.Length >= 2 && element[0] == '"' && element[^1] == '"' ? element[1..^1].Replace("\"\"", "\"")
                     : ExcelErrorExtensions.TryParse(element, out var error) ? ExcelValue.FromError(error)
-                    : TypedValue(element, version, year, out _);
+                    : TypedEntry.Value(element, version, year, out _);
             }
         }
 

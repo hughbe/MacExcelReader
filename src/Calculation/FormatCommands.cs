@@ -959,41 +959,6 @@ internal sealed partial class CommandSession
     }
 
     // The index of a number format: a built-in one, one the document has, or a new one added to it; null when the
-    // document can hold no more, or not one only Excel 1.5 reads.
-    private int? FormatIndex(ExcelDocument document, string text)
-    {
-        var format = ExcelNumberFormat.Parse(text, Runner.Version, document.Version >= ExcelFormatVersion.Version18);
-        var builtIn = ExcelNumberFormat.BuiltIn;
-        for (int i = 0; i < builtIn.Count; i++)
-        {
-            if (builtIn[i].Equals(format))
-            {
-                return i;
-            }
-        }
-
-        for (int i = 0; i < document.NumberFormats.Count; i++)
-        {
-            if (document.NumberFormats[i].Equals(format))
-            {
-                return builtIn.Count + i;
-            }
-        }
-
-        // Excel 1.5 keeps any format it reads, and a document holding one only 1.5 reads saves as version 18 (spec §2.1).
-        if (Runner.Version >= ExcelVersion.Excel150 && document.Version < ExcelFormatVersion.Version18
-            && ExcelNumberFormat.Parse(text, Runner.Version).RequiresVersion18)
-        {
-            document.Version = ExcelFormatVersion.Version18;
-        }
-
-        try
-        {
-            return document.AddNumberFormat(text, Runner.Version);
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
+    // document can hold no more.
+    private int? FormatIndex(ExcelDocument document, string text) => document.FindOrAddNumberFormat(text, Runner.Version);
 }

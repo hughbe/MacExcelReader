@@ -363,6 +363,13 @@ public sealed class ExcelSheetState
             return false;
         }
 
+        SetColumnWidthInPixels(firstColumn, lastColumn, (int)pixels);
+        return true;
+    }
+
+    // Sets columns' width in pixels, 0 hiding them, and moves LastVisibleColumn as COLUMN.WIDTH does.
+    internal void SetColumnWidthInPixels(int firstColumn, int lastColumn, int pixels)
+    {
         for (int column = firstColumn; column <= lastColumn; column++)
         {
             SetColumnWidth(column, (ushort)pixels);
@@ -379,7 +386,6 @@ public sealed class ExcelSheetState
             LastVisibleColumn = (ushort)Math.Max(0, Math.Min(firstColumn - 1, LastVisibleColumn));
         }
 
-        return true;
     }
 
     /// <summary>
@@ -517,6 +523,17 @@ public sealed class ExcelSheetState
             SetWord(LastColumnOffset, (ushort)(columns - 1));
             SetWord(NonEmptyOffset, 1);
         }
+    }
+
+    /// <summary>
+    /// Stores the extent words in the count form (word 0x020 = 0, spec §6.1): a table of exactly this size, with no
+    /// blank margin, as Excel's Open leaves a file it imported.
+    /// </summary>
+    internal void SetCountForm(int rows, int columns)
+    {
+        SetWord(LastRowOffset, (ushort)rows);
+        SetWord(LastColumnOffset, (ushort)columns);
+        SetWord(NonEmptyOffset, 0);
     }
 
     /// <summary>

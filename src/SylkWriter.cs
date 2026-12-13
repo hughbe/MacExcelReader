@@ -21,9 +21,6 @@ internal sealed class SylkWriter : IDisposable
 
     // Characters that Excel writes as ESC, 'N' and a letter (docs/Sylk.md): each pair is the letter and the Mac
     // OS Roman character, from Excel 1.00's table at PCOD 0 offset 0x2CB6.
-    private static ReadOnlySpan<byte> PlainLetters =>
-        [(byte)'`', 0xBD, (byte)'a', 0xAE, (byte)'c', 0xBB, (byte)'i', 0xAF, (byte)'j', 0xCE, (byte)'k', 0xBC, (byte)'q', 0xBE, (byte)'x', 0xA0, (byte)'y', 0xBF, (byte)'z', 0xCF, (byte)'{', 0xA7];
-
     private readonly ExcelDocument _document;
     private readonly IBufferWriter<byte> _output;
 
@@ -873,7 +870,7 @@ internal sealed class SylkWriter : IDisposable
             }
 
             destination[n++] = 0x1B;
-            if (TryGetEscapeLetters(b, out byte accent, out byte letter))
+            if (SylkEscapes.TryGetLetters(b, out byte accent, out byte letter))
             {
                 destination[n++] = (byte)'N';
                 if (accent != 0)
@@ -893,51 +890,6 @@ internal sealed class SylkWriter : IDisposable
         destination[n++] = (byte)'\r';
         _output.Advance(n);
     }
-
-    // Excel's ESC N forms: a letter alone for a character from its first table, or an accent (A grave, B acute,
-    // C circumflex, D tilde, H umlaut, J ring, K cedilla) and the letter it sits on.
-    private static bool TryGetEscapeLetters(byte character, out byte accent, out byte letter)
-    {
-        var plain = PlainLetters;
-        for (int i = 0; i < plain.Length; i += 2)
-        {
-            if (plain[i + 1] == character)
-            {
-                accent = 0;
-                letter = plain[i];
-                return true;
-            }
-        }
-
-        foreach (var (code, pairs) in s_accents)
-        {
-            for (int i = 0; i < pairs.Length; i += 2)
-            {
-                if (pairs[i + 1] == character)
-                {
-                    accent = code;
-                    letter = pairs[i];
-                    return true;
-                }
-            }
-        }
-
-        accent = letter = 0;
-        return false;
-    }
-
-    // Excel 1.00's accent table (PCOD 0 offset 0x2CA5): for each accent letter, pairs of the base letter and the Mac
-    // OS Roman character.
-    private static readonly (byte Code, byte[] Pairs)[] s_accents =
-    [
-        ((byte)'A', [(byte)'A', 0xCB, (byte)'a', 0x88, (byte)'e', 0x8F, (byte)'i', 0x93, (byte)'o', 0x98, (byte)'u', 0x9D]),
-        ((byte)'B', [(byte)' ', 0xAB, (byte)'E', 0x83, (byte)'a', 0x87, (byte)'e', 0x8E, (byte)'i', 0x92, (byte)'o', 0x97, (byte)'u', 0x9C]),
-        ((byte)'C', [(byte)'a', 0x89, (byte)'e', 0x90, (byte)'i', 0x94, (byte)'o', 0x99, (byte)'u', 0x9E]),
-        ((byte)'D', [(byte)'A', 0xCC, (byte)'N', 0x84, (byte)'O', 0xCD, (byte)'a', 0x8B, (byte)'n', 0x96, (byte)'o', 0x9B]),
-        ((byte)'H', [(byte)' ', 0xAC, (byte)'A', 0x80, (byte)'O', 0x85, (byte)'U', 0x86, (byte)'a', 0x8A, (byte)'e', 0x91, (byte)'i', 0x95, (byte)'o', 0x9A, (byte)'u', 0x9F, (byte)'y', 0xD8]),
-        ((byte)'J', [(byte)' ', 0xA1, (byte)'A', 0x81, (byte)'a', 0x8C]),
-        ((byte)'K', [(byte)'C', 0x82, (byte)'c', 0x8D]),
-    ];
 
     private CellFormat GetFormat(int row, int column)
     {
