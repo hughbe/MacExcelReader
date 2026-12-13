@@ -258,7 +258,7 @@ internal static class TextImporter
         return macroFormula;
     }
 
-    private static ExcelFormula? TryCompile(ExcelDocument document, ExcelCellAddress address, string text, ExcelImportOptions options)
+    internal static ExcelFormula? TryCompile(ExcelDocument document, ExcelCellAddress address, string text, ExcelImportOptions options)
     {
         if (options.R1C1References)
         {

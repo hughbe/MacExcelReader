@@ -98,6 +98,13 @@ sealed class RunSettings : CommandSettings
     [Description("Show MAME's window, at real speed, to watch the run.")]
     public bool Show { get; init; }
 
+    [CommandOption("--then <STEP>")]
+    [Description("After Driver has run, and before any typing, drag or capture, a step, in the order given. Repeatable. " +
+        "A letter presses Option-Command and the letter, to run the macro with that shortcut in a sheet Driver left open, and waits for it to show ALERT(\"Driver finished\",2) as Driver does. " +
+        "suspend sends Excel a suspend event that asks it to convert the clipboard, then a resume, as Switcher does when it switches away and back: Excel writes its own clipboard to the Mac's (the desk scrap) without the large-clipboard dialog. " +
+        "The scrap as the suspend leaves it goes to scrapN.bin in --output.")]
+    public string[] Then { get; init; } = [];
+
     [CommandOption("--work <DIR>")]
     [Description("Keep MAME's working files (boot disk, ROMs, script, log) in this folder instead of a temporary one.")]
     public string? Work { get; init; }
@@ -250,6 +257,14 @@ sealed class RunCommand : Command<RunSettings>
                 {
                     File.Copy(raw + ".ram", png + ".ram", overwrite: true);
                 }
+            }
+
+            // The desk scrap after each --then suspend.
+            for (int i = 1; File.Exists(Path.Combine(work, $"scrap{i}.bin")); i++)
+            {
+                string scrap = Path.Combine(settings.Output, $"scrap{i}.bin");
+                File.Copy(Path.Combine(work, $"scrap{i}.bin"), scrap, overwrite: true);
+                AnsiConsole.MarkupLine($"The desk scrap after suspend {i} is in [bold]{Markup.Escape(scrap)}[/].");
             }
 
             AnsiConsole.MarkupLine($"Driver ran; Excel's saves are on [bold]{Markup.Escape(settings.Disk)}[/]. Next: [bold]excel-test check[/].");
@@ -655,6 +670,27 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
+        config.AppendLine("  steps = {");
+        foreach (string step in settings.Then)
+        {
+            if (step == "suspend")
+            {
+                config.AppendLine("    { suspend = true },");
+            }
+            else if (step.Length == 1 && char.IsAsciiLetter(step[0]))
+            {
+                // Excel takes a macro's shortcut by the character Option makes of the letter on the US keyboard.
+                char letter = char.ToLowerInvariant(step[0]);
+                config.AppendLine($"    {{ key = {Quote(letter.ToString())}, char = {Quote(((char)OptionCharacters[letter - 'a']).ToString())} }},");
+            }
+            else
+            {
+                throw new ArgumentException($"--then takes a letter or suspend, not {step}.");
+            }
+        }
+
+        config.AppendLine("  },");
+
         config.AppendLine($"  tty = {(settings.Tty is null ? "false" : "true")},");
         config.AppendLine($"  clicks = {{ {string.Join(", ", settings.Click.Select(c => Quote(MacRoman(c))))} }},");
         config.AppendLine($"  answers = {{ {string.Join(", ", settings.Answer.Select(c => Quote(MacRoman(c))))} }},");
@@ -678,6 +714,14 @@ sealed class RunCommand : Command<RunSettings>
         using var reader = new StreamReader(stream);
         return config + reader.ReadToEnd();
     }
+
+    // The Mac Roman character Option and each letter a to z make on the US keyboard (the accents' dead keys give the
+    // accent itself).
+    private static ReadOnlySpan<byte> OptionCharacters =>
+    [
+        0x8C, 0xBA, 0x8D, 0xB6, 0xAB, 0xC4, 0xA9, 0xFA, 0xF6, 0xC6, 0xFB, 0xC2, 0xB5,
+        0xF7, 0xBF, 0xB9, 0xCF, 0xA8, 0xA7, 0xA0, 0xAC, 0xC3, 0xB7, 0xC5, 0xB4, 0xBD,
+    ];
 
     // Lua strings are bytes: the titles go in as Mac Roman, as the Mac holds them.
     private static string MacRoman(string text)

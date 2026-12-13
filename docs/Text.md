@@ -15,8 +15,11 @@ formula's reference can give it, is written as empty cells; nothing past the gri
 
 **Cells.** Each cell is the text Excel displays for it (`6b.03`, the routine that draws cells; docs/Display.md):
 a number in its number format (`3.00`, `13%`, `1E+20`, `1/2/84`), text as it is, TRUE, FALSE and errors by name
-(`#N/A`), and a formula its value the same way. The text is not cut to the column's width. An empty cell is
-nothing.
+(`#N/A`), and a formula its value the same way. A number, logical value or error is fitted to its column as the
+screen shows it: General cut to the digits that fit, and a row of `#` for what does not fit; text is whole. So 1/3 is
+`0.3` in a column 3 characters wide, `0.33333333` in one of the standard width and `0.33333333333333` in one 30 wide,
+and 12345 and TRUE are `##` in the narrow one (`Text Width` and `Text Width 1.5` in `tests/Data/Excel Exports`, the
+sheet `tests/Data/Text Width Input` saved by Excel 1.00 and 1.5, which write the same). An empty cell is nothing.
 
 **Formulas shown.** The writer passes the cell routine the front window's formula display (offset 209 of its
 record, the window's offset 26 in the file; docs/Display.md, "Formulas shown"), so with formulas shown each cell is

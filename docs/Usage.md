@@ -714,7 +714,7 @@ so its own export shows whatever was in effect when it ran.
 
 ## Exporting text and WKS
 
-`ExportText` writes what Save As's text type writes ([Text](Text.md)): each row's values as displayed, separated by
+`ExportText` writes what Save As's text type writes ([Text](Text.md)): each row's values as displayed in their columns, separated by
 tabs, rows ending in carriage returns; when the document's first window shows formulas, each cell as it shows there. `ExportWks` writes what its WKS type writes ([WKS](Wks.md)): a Lotus 1-2-3
 worksheet, with formulas translated into Lotus's where Lotus has the functions and written as their values where it
 does not. It returns false when something could not be written as it is, where Excel warns.
@@ -728,6 +728,27 @@ var wks = new ArrayBufferWriter<byte>();
 bool complete = document.ExportWks(wks);      // give it Finder type LWKS; false if a formula became its value,
                                               // a label was cut or a name was left out
 document.ExportWks(wks, ExcelVersion.Excel150);    // as Excel 1.5 writes it: its own functions, folding and cursor
+```
+
+## The clipboard
+
+`CopyToClipboard` makes what Excel writes to the Mac's clipboard for copied cells ([Clipboard](Clipboard.md)): `TEXT`,
+each cell as displayed in its column, tab-separated with a return after every row; `VALU`, each number in General;
+and for Excel 1.5, given the document's name, `LINK`. With the first window showing formulas there is only `TEXT`.
+`ToScrap` and `FromScrap` write and read the desk scrap's bytes (type, length, data padded to even). `Paste` pastes
+the desk scrap into a selection as Excel's Paste does, `VALU` first, and `PasteText` pastes text alone; both read
+each field as typed and recalculate, and say whether the selection's size matched.
+
+```csharp
+var area = new ExcelRange(0, 0, 7, 2);                                  // A1:C8
+ExcelClipboardData data = document.CopyToClipboard(area, ExcelVersion.Excel150, "Test:Budget");
+byte[] scrap = data.ToScrap();                                          // TEXT, VALU, LINK entries
+
+var other = ExcelDocument.CreateWorksheet();
+var options = new ExcelImportOptions { Version = ExcelVersion.Excel150 };
+ExcelPasteResult result = other.Paste(ExcelClipboardData.FromScrap(scrap), new ExcelRange(0, 0, 0, 0), options);
+// Pasted; SizeMismatch when the selection's shape differs (pasted as OK does);
+// NotPasted when the document is protected or the text would run off the sheet
 ```
 
 ## Charts

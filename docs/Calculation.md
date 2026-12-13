@@ -350,7 +350,9 @@ Excel 1.5 saved.
 
 A call to a function macro (`'COMMISSION MACROS'!Bonus(SALES)`, spec §15.4) runs its macro sheet from the cell the
 name points at, down the column, working out each formula in turn; a cell without one, blank or constant, is passed
-over. The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, with the macro sheet `FM saved`):
+over. A formula entered with a function Excel does not have is such a call, to a name added undefined as a name typed
+in a formula is (spec §11), and its value is the name's #NAME? until the name is defined (`Clip Shown`: Excel 1.00,
+which has no CHAR, enters `="a"&CHAR(9)&"b"` so, and adds the name `CHAR`). The rules are the same in Excel 1.00, 1.03 and 1.5 (`Function Macros`, with the macro sheet `FM saved`):
 
 * `ARGUMENT(name, type)` binds the name to the call's next argument: a value of a kind the type accepts (1 number,
   2 text, 4 logical, added together; 7 when left out) as it is, anything else converted to the first accepted kind
@@ -523,7 +525,9 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   a number, `Long Number Text`); then, without a dollar
   sign, a percent sign after any spaces (`5 %`; `5%%` and `$12%` are text). A dollar sign gives it the built-in format
   `$#,##0 ;($#,##0)`, or `$#,##0.00 ;($#,##0.00)` when typed with a decimal point (`$5.00`, `$5.`); a percent sign
-  `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. A date or
+  `0%`, or `0.00%` with a decimal point (`12.0%`, `1.5E1%`); a number otherwise General, commas or none. These
+  formats go only into a General cell: a cell with a number format of its own keeps it (`1d.02` in 1.00, the store
+  typing, FORMULA and Paste share; `Clip Shape`, where `1/2/84` pasted over `0.00` shows 29221.00). A date or
   time gets the built-in format of the form it was typed in (`Typed Formats`): `1/2/84` m/d/yy, `1-Jan-84` and
   `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
   typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. The later releases'

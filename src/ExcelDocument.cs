@@ -7,7 +7,7 @@ namespace MacExcelReader;
 /// <summary>
 /// An Excel 1.x for Macintosh worksheet or macro sheet.
 /// </summary>
-public sealed class ExcelDocument
+public sealed partial class ExcelDocument
 {
     /// <summary>The magic number at the start of every worksheet and macro sheet.</summary>
     public const ushort Magic = 0x5327;
@@ -851,8 +851,9 @@ public sealed class ExcelDocument
 
     /// <summary>
     /// Writes the document as text, byte for byte as Excel 1.00's Save As does with the Text type (docs/Text.md): every
-    /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed (as
-    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument?)"/> gives it), or, when the front window shows
+    /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed in its column (as
+    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion)"/> gives it: General cut
+    /// to fit, a row of <c>#</c> for a number too wide), or, when the front window shows
     /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView(ExcelCellRef, ExcelDocument, ExcelVersion)"/>), in quotes with its quotes
     /// doubled when it holds a quote or a comma, the cells of a row separated by tabs and the rows by carriage returns
     /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
@@ -874,7 +875,6 @@ public sealed class ExcelDocument
         // With the front window showing formulas, each cell is what it shows there (docs/Text.md).
         bool formulas = Windows.Count > 0 ? Windows[0].DisplayFormulas : Kind == ExcelDocumentKind.MacroSheet;
         Span<byte> one = stackalloc byte[1];
-        Span<char> buffer = stackalloc char[256];
         for (int row = 0; row <= lastRow; row++)
         {
             if (row > 0)
@@ -891,12 +891,10 @@ public sealed class ExcelDocument
                     output.Write(one);
                 }
 
+                // Each cell as it is displayed in its column: General cut to fit, ## for what does not fit (`Text Width`).
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    ReadOnlySpan<char> text = formulas ? FormulaViewText(row, column, version)
-                        : ExcelValueFormatter.TryFormatCell(cell, this, buffer, out int length) ? buffer[..length]
-                        : ExcelValueFormatter.FormatCell(cell, this);
-                    WriteTextField(output, text);
+                    WriteTextField(output, formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this, column, version));
                 }
             }
         }

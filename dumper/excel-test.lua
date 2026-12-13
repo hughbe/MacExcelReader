@@ -33,6 +33,8 @@ local Ticks, SFSaveDisk, VCBQHdr, ScrnBase, Mouse = 0x16A, 0x214, 0x356, 0x824, 
 local CurApName, WindowList, DAStrings = 0x910, 0x9D6, 0xAA0
 local MTemp, RawMouse, CrsrNew, MBState = 0x828, 0x82C, 0x8CE, 0x172
 local MainDevice = 0x8A4
+local ScrapSize, ScrapHandle, ScrapCount = 0x960, 0x964, 0x968
+local suspends = 0
 
 -- TTY printing (`run --tty`): Excel writes to the serial port itself, with CTS handshaking, and the Mac's serial
 -- driver sends nothing until an interrupt reports CTS changing. MAME's patch box on each port holds CTS deasserted
@@ -693,6 +695,37 @@ local function run()
   key("\r")
   wait(3)
   say("driver finished; windows " .. windows())
+
+  -- The --then steps. A suspend event asking Excel to convert the clipboard (app4Evt, message 0x01000002:
+  -- suspend/resume, with convertClipboard), then a resume (0x01000001), as Switcher sends them: Excel writes its
+  -- clipboard to the desk scrap on the first and takes the scrap back on the second. Or a macro run by its shortcut,
+  -- Option-Command and the letter, which shows Driver's alert when it has done.
+  for _, step in ipairs(CONFIG.steps) do
+    if step.suspend then
+      if (r16(SysEvtMask) >> 15) & 1 == 0 then say("the system event mask leaves out app4Evt") end
+      pending[#pending + 1] = { what = 15, message = 0x01000002, modifiers = 0 }
+      wait(5)
+      say(string.format("suspended; scrap %d bytes, count %d", r32(ScrapSize), s16(ScrapCount)))
+      -- The scrap as it stands, its entries (type, length, data padded to even), for run to copy out.
+      suspends = suspends + 1
+      local size, handle = r32(ScrapSize), r32(ScrapHandle) & 0xFFFFFF
+      local f = io.open("scrap" .. suspends .. ".bin", "wb")
+      if size > 0 and handle ~= 0 then
+        local data = r32(handle) & 0xFFFFFF
+        for a = data, data + size - 1 do f:write(string.char(r8(a))) end
+      end
+      f:close()
+      pending[#pending + 1] = { what = 15, message = 0x01000001, modifiers = 0 }
+      wait(3)
+      say("resumed")
+    else
+      key(step.key, CMD | OPTION, step.char)
+      wait_for_alert(CONFIG.finished, CONFIG.timeout)
+      key("\r")
+      wait(3)
+      say("the " .. step.key .. " macro finished; windows " .. windows())
+    end
+  end
 
   -- Each formula to type, after bringing its window to the front; each window is saved in place (Command-S) after
   -- its last formula. A file whose window is missing (Driver could not open it) is skipped.
