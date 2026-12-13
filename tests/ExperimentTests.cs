@@ -6207,6 +6207,163 @@ public class ExperimentTests
     }
 
     [Theory]
+    [InlineData("Excel 1.00", "Text Width")]
+    [InlineData("Excel 1.5", "Text Width 1.5")]
+    public void ExportText_FitsEachCellToItsColumn(string release, string export)
+    {
+        // Excel 1.00 and 1.5 saved as text a sheet of numbers, text, TRUE and an error in a column 3 characters wide, one
+        // of the standard width and one 30 wide (tests/Data/Text Width Input): each cell as the screen shows it, General
+        // cut to the column (0.3, 0.33333333, 0.33333333333333) and ## for what does not fit; text whole.
+        var version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var document = ExcelDocument.Load(Path.Combine(AppContext.BaseDirectory, "Data", "Text Width Input"));
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        document.ExportText(buffer, version);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export)), buffer.WrittenSpan.ToArray());
+
+        // The same sheet as the clipboard probe copied, saved as text by Excel 1.00 (`Clip Text`).
+        var source = Load("Excel 1.00/Clipboard/Clip Source saved");
+        var text = new System.Buffers.ArrayBufferWriter<byte>();
+        source.ExportText(text);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", "Clip Text")), text.WrittenSpan.ToArray());
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00", "Clip Scrap")]
+    [InlineData("Excel 1.5", "Clip Scrap 1.5")]
+    public void CopyToClipboard_IsWhatExcelWroteToTheMacClipboard(string release, string scrap)
+    {
+        // Excel copied A1:C8 of Clip Source saved, then took a suspend event with convertClipboard (excel-test run --then
+        // c --then suspend --then p), which wrote its clipboard to the desk scrap (tests/Data/Clipboard): TEXT, each cell
+        // as displayed in its column, tab-separated, a return after every row, nothing quoted; VALU, each number in
+        // General with room for 21 characters; and in 1.5 LINK, Excel!, the document and the area in R1C1 style.
+        var version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        byte[] bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Clipboard", scrap));
+        var excel = ExcelClipboardData.FromScrap(bytes);
+        var ours = Load($"{release}/Clipboard/Clip Source saved").CopyToClipboard(new ExcelRange(0, 0, 7, 2), version, "Test:Clip Source saved");
+        Assert.Equal(excel.Text, ours.Text);
+        Assert.Equal(excel.Link, ours.Link);
+        Assert.Equal(version == ExcelVersion.Excel150, excel.Link is not null);
+        if (version == ExcelVersion.Excel150)
+        {
+            Assert.Equal(excel.Values, ours.Values);
+            Assert.Equal(bytes, ours.ToScrap());
+        }
+        else
+        {
+            // Excel 1.00 drops a negative number's minus sign in VALU (-7 is 7, -0.5 is 0.5; docs/ExcelBugs.md), which
+            // the library does not copy.
+            Assert.Equal(MacRoman.GetString(excel.Values!), MacRoman.GetString(ours.Values!).Replace("\t-7\r", "\t7\r").Replace("\t-0.5\t", "\t0.5\t"));
+
+            // The scrap pads the odd-length TEXT and VALU each with a byte left over from memory (0xFF here); ToScrap
+            // pads with 0.
+            byte[] again = ExcelClipboardData.FromScrap(bytes).ToScrap();
+            Assert.Equal(bytes.Length, again.Length);
+            Assert.Equal([155, 333], Enumerable.Range(0, bytes.Length).Where(i => bytes[i] != again[i]));
+        }
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00", "Clip Scrap Shown")]
+    [InlineData("Excel 1.5", "Clip Scrap Shown 1.5")]
+    public void CopyToClipboard_WithFormulasShown_IsWhatExcelWrote(string release, string scrap)
+    {
+        // Clip Shown: the same copy after DISPLAY(TRUE). Excel wrote only TEXT, each cell as the window then shows it
+        // (formulas, numbers in General, a date in 1.5 as its date), and in 1.5 LINK. Pasted back at A1 and E1 (Clip
+        // Shown Pasted), the formulas compile in their new cells; Excel 1.00, which has no CHAR function, enters
+        // ="a"&CHAR(9)&"b" as a call to a name CHAR it adds undefined, so #NAME?.
+        var version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var excel = ExcelClipboardData.FromScrap(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Clipboard", scrap)));
+        var source = Load($"{release}/Clipboard/Clip Source saved");
+        source.Windows[0].DisplayFormulas = true;
+        var ours = source.CopyToClipboard(new ExcelRange(0, 0, 7, 2), version, "Test:Clip Source saved");
+        Assert.Equal(excel.Text, ours.Text);
+        Assert.Null(excel.Values);
+        Assert.Null(ours.Values);
+        Assert.Equal(excel.Link, ours.Link);
+
+        var pasted = ExcelDocument.CreateWorksheet();
+        var options = new ExcelImportOptions { Version = version };
+        Assert.Equal(ExcelPasteResult.Pasted, pasted.Paste(excel, new ExcelRange(0, 0, 0, 0), options));
+        Assert.Equal(ExcelPasteResult.Pasted, pasted.Paste(excel, new ExcelRange(0, 4, 0, 4), options));
+        var saved = Load($"{release}/Clipboard/Clip Shown Pasted");
+        for (int row = 0; row < 11; row++)
+        {
+            for (int column = 0; column < 8; column++)
+            {
+                Assert.Equal(Describe(saved, saved.Cells.Find(row, column)), Describe(pasted, pasted.Cells.Find(row, column)));
+            }
+        }
+
+        Assert.Equal(saved.Names.Select(name => name.Name).Order(), pasted.Names.Select(name => name.Name).Order());
+
+        static string Describe(ExcelDocument document, ExcelCell? cell)
+            => cell is { HasValue: true } ? $"{cell.Value} {cell.NumberFormat} {cell.Formula?.ToText(document)}" : "";
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00", "Clip Scrap")]
+    [InlineData("Excel 1.5", "Clip Scrap 1.5")]
+    public void Paste_OfTheMacClipboard_IsWhatExcelPasted(string release, string scrap)
+    {
+        // After the suspend, Paste (Option-Command-P) pasted the desk scrap at A1 and at E1 of a new sheet (Clip Paste
+        // saved): VALU, so the values unformatted but for a typed date; quotes off both ends of a field; =1+2 a
+        // formula; in 1.5 the tab and return inside cells splitting them, a line feed kept. A12 and B12 note that both
+        // PASTE() calls gave TRUE.
+        var version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        var data = ExcelClipboardData.FromScrap(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Clipboard", scrap)));
+        var options = new ExcelImportOptions { Version = version };
+        var ours = ExcelDocument.CreateWorksheet();
+        Assert.Equal(ExcelPasteResult.Pasted, ours.Paste(data, new ExcelRange(0, 0, 0, 0), options));
+        Assert.Equal(ExcelPasteResult.Pasted, ours.Paste(data, new ExcelRange(0, 4, 0, 4), options));
+        AssertSameCells(Load($"{release}/Clipboard/Clip Paste saved"), ours, new ExcelRange(0, 0, 9, 7));
+
+        // Clip Shapes Pasted: the same scrap pasted at E30 over cells formatted 0.00, which keep the format, a typed
+        // date's included; into A1:C3, smaller than the text, which takes its first rows; A20:C20, one row high, which
+        // takes the text's rows; K1:K8, one column wide, which takes its columns; M1:N1, which takes the rows and drops
+        // the third column; and at A16380, where the text would run off the sheet and nothing is pasted (Z1 to Z6).
+        var shapes = ExcelDocument.CreateWorksheet();
+        for (int row = 29; row <= 39; row++)
+        {
+            for (int column = 4; column <= 6; column++)
+            {
+                shapes.Cells[row, column].SetInteger(9);
+                shapes.Cells[row, column].NumberFormat = 2;
+            }
+        }
+
+        Assert.Equal(ExcelPasteResult.Pasted, shapes.Paste(data, new ExcelRange(29, 4, 29, 4), options));
+        Assert.Equal(ExcelPasteResult.SizeMismatch, shapes.Paste(data, new ExcelRange(0, 0, 2, 2), options));
+        Assert.Equal(ExcelPasteResult.Pasted, shapes.Paste(data, new ExcelRange(19, 0, 19, 2), options));
+        // Excel 1.00's text is 8 rows (it has no CHAR to make the tabs and returns), which K1:K8 matches.
+        Assert.Equal(version == ExcelVersion.Excel150 ? ExcelPasteResult.SizeMismatch : ExcelPasteResult.Pasted, shapes.Paste(data, new ExcelRange(0, 10, 7, 10), options));
+        Assert.Equal(ExcelPasteResult.SizeMismatch, shapes.Paste(data, new ExcelRange(0, 12, 0, 13), options));
+        Assert.Equal(ExcelPasteResult.NotPasted, shapes.Paste(data, new ExcelRange(16379, 0, 16379, 0), options));
+        var excel = Load($"{release}/Clipboard/Clip Shapes Pasted");
+        AssertSameCells(excel, shapes, new ExcelRange(0, 0, 39, 17));
+        AssertSameCells(excel, shapes, new ExcelRange(16379, 0, 16383, 2));
+
+        static void AssertSameCells(ExcelDocument excel, ExcelDocument ours, ExcelRange area)
+        {
+            for (int row = area.FirstRow; row <= area.LastRow; row++)
+            {
+                for (int column = area.FirstColumn; column <= area.LastColumn; column++)
+                {
+                    // Column Z and A12:B12 hold what the probe noted, not what it pasted.
+                    if (row == 11 && column < 2)
+                    {
+                        continue;
+                    }
+
+                    Assert.Equal(Describe(excel, excel.Cells.Find(row, column)), Describe(ours, ours.Cells.Find(row, column)));
+                }
+            }
+        }
+
+        static string Describe(ExcelDocument document, ExcelCell? cell)
+            => cell is { HasValue: true } ? $"{cell.Value} {cell.NumberFormat} {cell.Formula?.ToText(document)}" : "";
+    }
+
+    [Theory]
     [InlineData("File Commands/Save As Source", "Text Formulas", false)]
     [InlineData("File Commands/Save As Source", "Text Formulas R1C1", true)]
     [InlineData("Array Formulas", "Text Arrays", false)]

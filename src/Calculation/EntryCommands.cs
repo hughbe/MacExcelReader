@@ -214,12 +214,13 @@ internal sealed partial class CommandSession
         return true;
     }
 
-    // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in.
+    // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in
+    // when the cell's format is General; a cell with a format of its own keeps it (1d.02, `Clip Shape`).
     private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, int year)
     {
         int format = 0;
         cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedEntry.Value(value.Text!, version, year, out format) : value);
-        if (format != 0)
+        if (format != 0 && cell.NumberFormat == 0)
         {
             cell.NumberFormat = format;
         }

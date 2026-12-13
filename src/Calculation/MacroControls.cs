@@ -23,6 +23,15 @@ internal sealed partial class FormulaEvaluator
             return;
         }
 
+        // A call to a name with no definition is the name's #NAME? (`Clip Shown`: Excel 1.00, which has no CHAR function,
+        // gives ="a"&CHAR(9)&"b" #NAME?, CHAR an undefined name).
+        if (target.Kind != OperandKind.Reference && ToValue(target) is { Kind: ExcelValueKind.Error } error)
+        {
+            _count = start;
+            Push(Operand.Of(error));
+            return;
+        }
+
         if (target.Kind != OperandKind.Reference || target.AreaCount != 1)
         {
             Unsupported();

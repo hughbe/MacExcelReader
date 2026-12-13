@@ -527,3 +527,12 @@ which stops at the next `&l` or `&p` and returns past it (`6d.05` in 1.00), so t
 `&lZ&p]` makes every line end with `Z` and sends `]`, leaving pages ending with a form feed. The digits after `\h`
 are read the same way, but the first is taken as its character less `0` before it is checked as a hex digit, so `\hb`
 sends `2` (50) rather than 11. The printer does the same.
+
+## VALU leaves out the minus sign (Excel 1.00)
+
+Seen in Excel 1.00 under MAME, December 2026 (`Clip Suspend` in tests/Samples/Excel 1.00/Clipboard; the desk scrap
+is tests/Data/Clipboard/Clip Scrap). When Excel writes copied cells to the Mac's clipboard, the unformatted values
+(`VALU`) hold each number in General without its minus sign: −7 is `7` and −0.5 is `0.5`
+([Clipboard](Clipboard.md#copied-cells)). Excel reads `VALU` first when it pastes, so a negative number copied
+through the Mac's clipboard pastes back positive. Excel 1.5 writes the sign. `CopyToClipboard` writes it in every
+release.

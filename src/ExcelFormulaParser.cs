@@ -1415,8 +1415,7 @@ internal static class ExcelFormulaParser
             // R1C24) must already exist: Excel keeps =$5, =r and =R1C24 typed in A1 style as text, and 1.00 =_x too,
             // where =Q1x, =IW1 and =A0 are #NAME? (`Names`, imported in 1.00 and 1.5), and =SUM(r) compiles once ARGUMENT
             // has defined r (`FM saved`).
-            if (!(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || text[0] == '_' && _version >= ExcelVersion.Excel150)
-                || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
+            if (!StartsAsName(text) || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
             {
                 throw new ExcelFormulaSyntaxException($"'{text}' is not a name", token.Position);
             }
@@ -1476,14 +1475,17 @@ internal static class ExcelFormulaParser
                 return Add(new Node { Kind = NodeKind.Function, Position = name.Position, A = number, B = first, C = count, D = -1, Flag = dialog });
             }
 
-            if (TryFindName(text, out int index))
+            // A call to a name: a custom function. When names may be added, as Excel's own entry adds them, a name
+            // the document lacks becomes an undefined name, so the call is #NAME? until it is defined (`Clip Shown`:
+            // Excel 1.00, which has no CHAR function, enters ="a"&CHAR(9)&"b" with a name CHAR).
+            if (TryFindName(text, out int index) || (NewNames is not null && CanBeNewName(text)))
             {
                 if (count > 254)
                 {
                     throw new ExcelFormulaSyntaxException("Too many arguments", name.Position);
                 }
 
-                int macro = Add(new Node { Kind = NodeKind.Name, Position = name.Position, A = index });
+                int macro = Add(new Node { Kind = NodeKind.Name, Position = name.Position, A = index != 0 ? index : ResolveName(text, name.Position) });
                 return Add(new Node { Kind = NodeKind.Function, Position = name.Position, A = 255, B = first, C = count, D = macro });
             }
 
@@ -1561,6 +1563,12 @@ internal static class ExcelFormulaParser
 
             Advance();
         }
+
+        // A name starts with a letter, or in Excel 1.5 an underscore, and does not read as an R1C1 reference.
+        private readonly bool StartsAsName(ReadOnlySpan<char> text)
+            => char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || text[0] == '_' && _version >= ExcelVersion.Excel150;
+
+        private readonly bool CanBeNewName(ReadOnlySpan<char> text) => StartsAsName(text) && !FormulaEvaluator.ReadsAsReference(text);
 
         private readonly bool TryFindName(ReadOnlySpan<char> name, out int index)
         {
