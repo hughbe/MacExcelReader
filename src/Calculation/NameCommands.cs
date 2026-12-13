@@ -77,7 +77,7 @@ internal sealed partial class CommandSession
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 // Text Excel cannot compile, such as A1 references, gives #VALUE! (`Recalculation` R08: "=$D$2").
-                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
+                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true, Runner.Version) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
                 {
                     return Operand.Of(ExcelError.Value);
                 }

@@ -468,7 +468,7 @@ internal sealed class MultiplanImporter
         var anchor = new ExcelCellAddress(destination.FirstRow, destination.FirstColumn);
         if (destination.FirstRow == destination.LastRow && destination.FirstColumn == destination.LastColumn)
         {
-            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true) is not { } formula)
+            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version) is not { } formula)
             {
                 _errors.Add(new ExcelImportError(0, null, null));
                 return;

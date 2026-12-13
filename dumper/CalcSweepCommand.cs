@@ -26,6 +26,10 @@ sealed class CalcSweepSettings : CommandSettings
     [Description("Sweep the macro commands and macro-sheet functions instead, on a macro sheet whose Go macro opens a new worksheet for them to act on.")]
     public bool Macros { get; init; }
 
+    [CommandOption("--charts")]
+    [Description("With --macros, sweep the chart commands instead, with a chart of the new worksheet's J1:L5 in front; each sheet saves the chart as Chart NN saved once its commands have run.")]
+    public bool Charts { get; init; }
+
     [CommandOption("--count <N>")]
     [Description("How many random formulas to write (600).")]
     public int Count { get; init; } = 600;
@@ -333,6 +337,15 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
             ? $"({RandomExpression(random, functions, depth + 1)})"
             : s_operands[random.Next(s_operands.Length)];
 
+    // The commands the chart sweep runs with a chart in front: the chart commands, and the window and selection
+    // commands that act on a chart too.
+    private static readonly HashSet<string> s_chartCalls =
+    [
+        "GALLERY.AREA", "GALLERY.BAR", "GALLERY.COLUMN", "GALLERY.LINE", "GALLERY.PIE", "GALLERY.SCATTER", "COMBINATION",
+        "MAIN.CHART.TYPE", "OVERLAY.CHART.TYPE", "PREFERRED", "LEGEND", "SELECT.CHART", "COPY.CHART", "COPY.PICTURE",
+        "SELECTION", "ACTIVE.CELL", "MOVE", "SIZE", "FULL", "GET.WINDOW", "GET.DOCUMENT", "CALCULATE.DOCUMENT", "CALCULATE.NOW",
+    ];
+
     // Writes the macro sweep: Go (in column T) turns off error checking, opens a new worksheet, notes its title, fills
     // it with the setup's values and goes to column B, where each command or function is called with each argument
     // given each value in turn, after a SELECT that puts the selection back. Each sheet's .commands runs Go and then
@@ -444,6 +457,13 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
         text.AppendLine("external !");
         text.AppendLine($"name Go =${GoColumn}$1 command g");
         // Excel 1.00 hangs when a macro runs off the end of its column.
+        if (settings.Charts)
+        {
+            // The chart is saved and closed, leaving the worksheet in front as the macro sweep does.
+            text.AppendLine("end =SAVE.AS(\"Chart {part} saved\")");
+            text.AppendLine("end =CLOSE()");
+        }
+
         text.AppendLine("end =RETURN()");
         var go = new List<string> { "=ERROR(FALSE)", "=NEW(1)", "=INDEX(WINDOWS(),1)" };
         foreach (string line in s_setup)
@@ -455,6 +475,12 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
                 go.Add($"=SELECT(!{parts[1]})");
                 go.Add($"=FORMULA(\"{parts[2]}\")");
             }
+        }
+
+        if (settings.Charts)
+        {
+            go.Add("=SELECT(!J1:L5)");
+            go.Add("=NEW(2)");
         }
 
         go.Add("=GOTO(B2)");
@@ -502,13 +528,17 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
         for (int number = 0; number <= ExcelFunctions.MaxNumber; number++)
         {
-            if (ExcelFunctions.Get(number, version) is not { } function || !s_macroCalls.TryGetValue(function.Name, out var call))
+            if (ExcelFunctions.Get(number, version) is not { } function || !s_macroCalls.TryGetValue(function.Name, out var call)
+                || settings.Charts && !s_chartCalls.Contains(function.Name))
             {
                 continue;
             }
 
             text.AppendLine($"## {function.Name}");
-            text.AppendLine("=SELECT(!D1:E2,!D1)");
+            if (!settings.Charts)
+            {
+                text.AppendLine("=SELECT(!D1:E2,!D1)");
+            }
             var calls = new List<string> { $"={function.Name}({string.Join(',', call)})" };
             int positions = Math.Min(function.MaxArguments, call.Length + 1);
             for (int position = 0; position < positions; position++)

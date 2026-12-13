@@ -54,7 +54,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             FunctionNumber.OverlayChartType or FunctionNumber.Preferred or FunctionNumber.Legend or FunctionNumber.SelectChart or
             FunctionNumber.CopyChart or FunctionNumber.AddBar or FunctionNumber.ShowBar or FunctionNumber.DeleteBar or
             FunctionNumber.GetBar or FunctionNumber.AddMenu or FunctionNumber.DeleteMenu or FunctionNumber.AddCommand or
-            FunctionNumber.EnableCommand or FunctionNumber.CheckCommand or FunctionNumber.RenameCommand or FunctionNumber.DeleteCommand;
+            FunctionNumber.EnableCommand or FunctionNumber.CheckCommand or FunctionNumber.RenameCommand or FunctionNumber.DeleteCommand or
+            FunctionNumber.Undo;
 
     /// <summary>
     /// Whether Excel runs a function as a command, whose failure a macro reports (docs/Calculation.md, "Error
@@ -72,6 +73,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
     /// </summary>
     public Operand Command(FormulaEvaluator e, FunctionNumber number, ReadOnlySpan<Operand> arguments)
     {
+        PrepareUndo(number, arguments);
         var result = CarryOut(e, number, arguments);
         Runner.UpdateUnusedNames();
         return result;
@@ -331,6 +333,8 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return ActivateNext(next: number == FunctionNumber.ActivateNext);
             case FunctionNumber.ShowClipboard:
                 return ShowClipboard();
+            case FunctionNumber.Undo:
+                return Undo();
             case FunctionNumber.Vline or FunctionNumber.Hline:
                 return ScrollBy(e, arguments, vertical: number == FunctionNumber.Vline, pages: false);
             case FunctionNumber.Vpage or FunctionNumber.Hpage:

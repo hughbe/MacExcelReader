@@ -280,9 +280,22 @@ public class MacroRunnerTests
     [Fact]
     public void Run_IsFalseForCommandsTheRunnerDoesNotCarryOut()
     {
-        var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=UNDO()", "=FORMULA(\"after\")", "=RETURN()");
+        var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"before\")", "=TABLE(!$C$1)", "=FORMULA(\"after\")", "=RETURN()");
         Assert.False(runner.Run("Go"));
         Assert.Equal("before", sheet.Cells["B1"].Value.ToString());
+    }
+
+    [Fact]
+    public void Undo_TakesBackTheLastCommandAndThenRedoesIt()
+    {
+        // One level: UNDO puts the cell back, a second UNDO enters it again, and the command's selection comes back
+        // (`Undo Probes`, Excel 1.00 and 1.5).
+        var (runner, sheet) = Build("=SELECT(!$B$1)", "=FORMULA(\"1\")", "=FORMULA(\"2\")", "=SELECT(!$D$4)", "=UNDO()",
+            "=SET.VALUE($Z$1,GET.FORMULA(!$B$1))", "=UNDO()", "=RETURN()");
+        Assert.True(runner.Run("Go"));
+        Assert.Equal("1", runner.GetMacroValue(ExcelCellAddress.Parse("Z1")).ToString());
+        Assert.Equal("2", sheet.Cells["B1"].Value.ToString());
+        Assert.Equal(ExcelCellAddress.Parse("B1"), runner.ActiveCell);
     }
 
     [Fact]

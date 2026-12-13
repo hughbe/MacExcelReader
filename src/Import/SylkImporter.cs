@@ -315,7 +315,7 @@ internal sealed class SylkImporter
     private ExcelFormula? Compile(ReadOnlySpan<byte> text, ExcelCellAddress cell)
     {
         string formula = MacRoman.GetString(text);
-        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true);
+        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true, _options.Version);
     }
 
     // M: an array formula over the cell to R and C.
@@ -439,7 +439,7 @@ internal sealed class SylkImporter
             FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, _document, new ExcelCellAddress(_r - 1, _c - 1));
             string r1c1 = text.ToString();
             text.Dispose();
-            if (R1C1Formula.TryParse(r1c1, cell, _document) is not { } copy)
+            if (R1C1Formula.TryParse(r1c1, cell, _document, version: _options.Version) is not { } copy)
             {
                 Error(cell);
                 return false;
@@ -1071,7 +1071,7 @@ internal sealed class SylkImporter
         var anchor = new ExcelCellAddress(range.FirstRow, range.FirstColumn);
         if (range.FirstRow == range.LastRow && range.FirstColumn == range.LastColumn)
         {
-            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true) is not { } formula)
+            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version) is not { } formula)
             {
                 Error(anchor);
                 return;

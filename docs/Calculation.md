@@ -550,7 +550,7 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `CALCULATE.NOW()` recalculates.
 * `ERROR`, `ECHO`, `MESSAGE` and `BEEP` change nothing; a macro called by name (`=Sub()`) runs in turn.
   `COPY.PICTURE()` puts a picture of the selection on the clipboard, so what COPY or CUT put there is gone. `UNDO()`
-  takes back the last command; the runner keeps no record of commands and does not carry it out.
+  takes back the last command (Undo, below).
 * A command takes most of its numbers as a word, through one routine (`15.0b` and `13.0f` in 1.00): the number's
   floor, held within −32768 to 32767, then checked against the command's range, the setting kept when the argument is
   left out. So `ALIGNMENT(1.5)` is `ALIGNMENT(1)` and `CLEAR(2.5)` `CLEAR(2)`, `CLEAR(0.5)` and `PRINT(2,-0.5)` give
@@ -1040,6 +1040,31 @@ a function macro runs under its caller's checking.
 
 `ExcelMacroRunner` asks its `MacroError` hook with the cell and the alert; true continues and false halts, and
 without the hook a failing command halts the macro. Step is not offered.
+
+### Undo
+
+Excel keeps one level of undo: a record of what the last undoable command replaced (`0e.0d` and `0e.04` in 1.00).
+`UNDO()` (`0e.03`) swaps it back and recalculates, and the record then holds what the undo replaced, so a second
+`UNDO()` redoes the command and a third undoes it again (`Undo Probes`, in 1.00 and 1.5, which agree). It gives TRUE,
+also when there is nothing to undo. Each command's function-table entry says what it does to the record (byte 6,
+read by `61.06`):
+
+| Effect | Commands |
+|--------|----------|
+| Records a new undo | `FORMULA`, `FORMULA.ARRAY`, `FORMULA.FILL`, `CLEAR`, `FILL.RIGHT`, `FILL.DOWN`, `CUT`, `COPY`, `PASTE`, `PASTE.SPECIAL`, `INSERT`, `EDIT.DELETE`, `COPY.CHART`, `COPY.PICTURE` |
+| Keeps the undo | `SELECT`, `SELECT.LAST.CELL`, `SHOW.ACTIVE.CELL`, `ACTIVATE`, `ACTIVATE.NEXT`, `ACTIVATE.PREV`, `FORMULA.FIND` (and `NEXT`, `PREV`), `FORMULA.GOTO`, `MESSAGE`, `ALERT`, `BEEP`, the scroll commands, `MOVE`, `SIZE`, `FULL`, `UNLOCKED.NEXT`, `UNLOCKED.PREV`, `CANCEL.COPY` (unless cells were copied), `UNDO` |
+| Frees the undo | Every other command, before it runs, even when it then fails: `FORMAT.NUMBER`, `ALIGNMENT`, `COLUMN.WIDTH`, `DEFINE.NAME`, `CALCULATE.NOW`, the file, data and chart commands, `RUN` |
+
+The macro functions that are not commands (`SET.VALUE`, `SET.NAME`, the control functions) leave the record alone:
+`CLEAR(1)`, `SET.VALUE(Z1,7)`, `UNDO()` puts the cleared cell back and leaves Z1 at 7.
+
+A recording command first keeps the selection and active cell, before it checks its arguments, so `CLEAR(5)`
+(#VALUE!) followed by `SELECT` elsewhere and `UNDO()` selects the cell again and changes nothing else. It then keeps
+what it replaces: the cells it enters or clears; the whole cells of a paste, fill or `PASTE.SPECIAL`'s destination,
+whatever part was pasted; the clipboard for `COPY`, `CUT`, `PASTE` and the picture commands, so undoing `COPY` puts
+back what was copied before; and for `INSERT`, `EDIT.DELETE` and a paste after `CUT` the moved cells and every
+reference that followed them, with the column widths of whole columns. Undoing and redoing select the command's
+selection again, with its active cell, whatever was selected since.
 
 ### Chart commands
 
