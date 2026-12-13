@@ -5,7 +5,7 @@ namespace MacExcelReader.Rendering;
 /// <summary>
 /// Draws a chart's window as Excel 1.00 shows it on a Macintosh screen (docs/Display.md, "Drawing a chart"): the frame,
 /// the axes and their ticks, labels and titles, the legend and the series, laid out as
-/// <see cref="ChartDocument.LayOut(Chart, MacFontSet, ExcelVersion)"/> gives.
+/// <see cref="ChartDocument.LayOut(Chart, MacFontSet, ExcelVersion, ExcelLanguage?)"/> gives.
 /// </summary>
 public static class ChartRenderer
 {
@@ -21,8 +21,10 @@ public static class ChartRenderer
     /// <param name="title">The window's title.</param>
     /// <param name="version">The release that draws it: from 1.03 on, a chart titled automatically is titled in
     /// Geneva 10 rather than 1.00's Geneva 9, and the window has a zoom box (docs/Display.md).</param>
-    public static MonoBitmap Render(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, ExcelVersion version = ExcelVersion.Excel100)
-        => Draw(document, fonts, frame, title, version, colour: false);
+    /// <param name="language">The language whose built-in formats its numbers are shown in; null for the release's own.</param>
+    public static MonoBitmap Render(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
+        => Draw(document, fonts, frame, title, version, language ?? ExcelLanguage.For(version), colour: false);
 
     /// <summary>
     /// Draws a chart's window as Excel 1.5 shows it on a Macintosh II's screen, of 256 colours by default (docs/Display.md,
@@ -39,7 +41,7 @@ public static class ChartRenderer
     public static ColourBitmap RenderColour(ChartDocument document, MacFontSet fonts, bool frame = true, string? title = null, int depth = ColourBitmap.DefaultDepth)
     {
         ColourBitmap.CheckDepth(depth);
-        var bitmap = Draw(document, fonts, frame, title, ExcelVersion.Excel150, colour: depth >= ColourBitmap.ColourDepth);
+        var bitmap = Draw(document, fonts, frame, title, ExcelVersion.Excel150, ExcelLanguage.English, colour: depth >= ColourBitmap.ColourDepth);
         if (bitmap.Colours is null)
         {
             bitmap.KeepColours();
@@ -48,7 +50,7 @@ public static class ChartRenderer
         return new ColourBitmap(bitmap.Width, bitmap.Height, bitmap.Colours!, depth);
     }
 
-    private static MonoBitmap Draw(ChartDocument document, MacFontSet fonts, bool frame, string? title, ExcelVersion version, bool colour)
+    private static MonoBitmap Draw(ChartDocument document, MacFontSet fonts, bool frame, string? title, ExcelVersion version, ExcelLanguage language, bool colour)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
@@ -62,10 +64,10 @@ public static class ChartRenderer
 
         var canvas = new Canvas(bitmap, x0, y0, document, width, height);
         // The main chart, then the overlay over it.
-        new ChartPainter(document, document.MainChart, fonts, canvas, version, ChartDevice.Screen).Paint();
+        new ChartPainter(document, document.MainChart, fonts, canvas, version, ChartDevice.Screen, language).Paint();
         if (document.OverlayChart is { } overlay && document.GetSeries(overlay).Count > 0)
         {
-            new ChartPainter(document, overlay, fonts, canvas, version, ChartDevice.Screen).Paint();
+            new ChartPainter(document, overlay, fonts, canvas, version, ChartDevice.Screen, language).Paint();
         }
 
         DrawGrowBox(canvas, width, height);
@@ -80,7 +82,7 @@ public static class ChartRenderer
     /// <summary>
     /// Records a chart as Excel 1.00 draws it for the printer, as the QuickDraw picture COPY.CHART(2) puts on the
     /// Clipboard (docs/Display.md, "Printing a chart"): the chart laid out for the printer (<see
-    /// cref="ChartDocument.UpdateLayout(MacFontSet, ChartPrinting, ExcelVersion)"/>, on a copy) and drawn in the dots of
+    /// cref="ChartDocument.UpdateLayout(MacFontSet, ChartPrinting, ExcelVersion, ExcelLanguage?)"/>, on a copy) and drawn in the dots of
     /// <see cref="ChartPrinting.Rectangle"/>, its fonts at the sizes <see cref="ChartPrinting.FontSize"/> gives. The
     /// picture's frame is the rectangle moved to 0, 0.
     /// </summary>
@@ -88,9 +90,11 @@ public static class ChartRenderer
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">The printer and page, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release that draws it.</param>
-    public static byte[] GetPrintedPicture(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are shown in; null for the release's own.</param>
+    public static byte[] GetPrintedPicture(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
     {
-        var (_, picture) = DrawPrinted(document, fonts, printing, version);
+        var (_, picture) = DrawPrinted(document, fonts, printing, version, language ?? ExcelLanguage.For(version));
         return picture;
     }
 
@@ -102,9 +106,11 @@ public static class ChartRenderer
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">The printer and page, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release that draws it.</param>
-    public static MonoBitmap RenderPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are shown in; null for the release's own.</param>
+    public static MonoBitmap RenderPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
     {
-        var (bitmap, _) = DrawPrinted(document, fonts, printing, version);
+        var (bitmap, _) = DrawPrinted(document, fonts, printing, version, language ?? ExcelLanguage.For(version));
         return bitmap;
     }
 
@@ -120,9 +126,13 @@ public static class ChartRenderer
     /// <param name="title">The window title the header and footer print for <c>&amp;f</c>.</param>
     /// <param name="time">The time they print for <c>&amp;d</c> and <c>&amp;t</c>.</param>
     /// <param name="version">The release that draws it.</param>
-    public static byte[] GetPrintedPage(ChartDocument document, MacFontSet fonts, ChartPrinting printing, string title, DateTime time, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers, and the header's and footer's date and
+    /// time, are shown in; null for the release's own.</param>
+    public static byte[] GetPrintedPage(ChartDocument document, MacFontSet fonts, ChartPrinting printing, string title, DateTime time, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(title);
+        language ??= ExcelLanguage.For(version);
         var recorder = new PictureRecorder();
         var (page, paper, horizontal, vertical) = ExcelPrintLayout.Geometry(printing.PrintRecord);
         recorder.SpoolPage(page);
@@ -132,13 +142,13 @@ public static class ChartRenderer
         ArgumentNullException.ThrowIfNull(fonts);
         var font = fonts.GetFont(Geneva, DefaultFontSize);
         var headerFooter = new PrintHeaderFooter(paper.Inset(horizontal * 3 / 4, vertical / 2).Intersect(page), font?.Ascent ?? 0, font?.Descent ?? 0,
-            DefaultFontSize, (text, face) => font?.MeasureText(text, (face & 1) != 0) ?? 0, ExcelLanguage.For(version));
+            DefaultFontSize, (text, face) => font?.MeasureText(text, (face & 1) != 0) ?? 0, language);
         recorder.TextFont(ApplicationFont);
         recorder.TextSize(0);
         headerFooter.Draw(recorder, printing.Header, true, 1, title, time);
         var (top, left, _, _) = printing.Rectangle;
         recorder.SetOrigin(left, top);
-        DrawPrinted(document, fonts, printing, version, recorder);
+        DrawPrinted(document, fonts, printing, version, language, recorder);
         recorder.SetOrigin(0, 0);
         recorder.TextFont(ApplicationFont);
         recorder.TextSize(0);
@@ -149,29 +159,29 @@ public static class ChartRenderer
     // The application font, Geneva, and the size 0 stands for.
     private const int ApplicationFont = 1, Geneva = 3, DefaultFontSize = 12;
 
-    private static (MonoBitmap Bitmap, byte[] Picture) DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version)
+    private static (MonoBitmap Bitmap, byte[] Picture) DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version, ExcelLanguage language)
     {
         var recorder = new PictureRecorder();
-        var bitmap = DrawPrinted(document, fonts, printing, version, recorder);
+        var bitmap = DrawPrinted(document, fonts, printing, version, language, recorder);
         return (bitmap, recorder.ToPicture(new QdRect(0, 0, bitmap.Height, bitmap.Width)));
     }
 
-    private static MonoBitmap DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version, PictureRecorder recorder)
+    private static MonoBitmap DrawPrinted(ChartDocument document, MacFontSet fonts, ChartPrinting printing, ExcelVersion version, ExcelLanguage language, PictureRecorder recorder)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fonts);
         ArgumentNullException.ThrowIfNull(printing);
         var copy = ChartDocument.Read(document.ToArray());
         copy.NumberFormatSource = document.NumberFormatSource;
-        copy.UpdateLayout(fonts, printing.Device, version);
+        copy.UpdateLayout(fonts, printing.Device, version, language);
         var (top, left, bottom, right) = printing.Rectangle;
         int width = Math.Max(1, right - left), height = Math.Max(1, bottom - top);
         var bitmap = new MonoBitmap(width, height);
         var canvas = new Canvas(bitmap, 0, 0, width, height, copy.ChartWidth, copy.ChartHeight) { Recorder = recorder };
-        new ChartPainter(copy, copy.MainChart, fonts, canvas, version, printing.Device).Paint();
+        new ChartPainter(copy, copy.MainChart, fonts, canvas, version, printing.Device, language).Paint();
         if (copy.OverlayChart is { } overlay && copy.GetSeries(overlay).Count > 0)
         {
-            new ChartPainter(copy, overlay, fonts, canvas, version, printing.Device).Paint();
+            new ChartPainter(copy, overlay, fonts, canvas, version, printing.Device, language).Paint();
         }
 
         return bitmap;
@@ -836,7 +846,7 @@ public static class ChartRenderer
     }
 
     // Draws one chart (the main chart or the overlay) into the canvas.
-    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas, ExcelVersion version, ChartDevice device)
+    private sealed class ChartPainter(ChartDocument document, Chart chart, MacFontSet fonts, Canvas canvas, ExcelVersion version, ChartDevice device, ExcelLanguage language)
     {
         // Chart coordinates are the chart area's, inside the drawing's margins.
         private readonly int _left = chart.DrawingMargins.Left;
@@ -851,7 +861,7 @@ public static class ChartRenderer
             canvas.Clip(null);
             if (chart.Type == ChartType.Pie)
             {
-                _engine = new ChartLayoutEngine(document, chart, fonts, version, device);
+                _engine = new ChartLayoutEngine(document, chart, fonts, version, device, language);
                 DrawChartAndPlotAreas();
                 DrawPie();
                 DrawLegend();
@@ -860,7 +870,7 @@ public static class ChartRenderer
                 return;
             }
 
-            _engine = new ChartLayoutEngine(document, chart, fonts, version, device);
+            _engine = new ChartLayoutEngine(document, chart, fonts, version, device, language);
             DrawChartAndPlotAreas();
             DrawGridlines();
             DrawAxes();
@@ -1219,7 +1229,7 @@ public static class ChartRenderer
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
-                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource, version);
+                int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource, language);
                 if (chart.IsBar)
                 {
                     DrawLabelBelow(text[..length], plot.Left + (int)((long)plot.Width * i / count), chart.ValueAxis, style);
@@ -1255,7 +1265,7 @@ public static class ChartRenderer
                 int format = _engine.NumberLabelFormatFor(xAxis: true);
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, device.DotsAcross(plot.Width / Math.Max(1, ticks)), style, format, number, document.NumberFormatSource, version);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, device.DotsAcross(plot.Width / Math.Max(1, ticks)), style, format, number, document.NumberFormatSource, language);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -1975,7 +1985,7 @@ public static class ChartRenderer
         private string ValueLabel(double value, ChartText template, ChartSeries series, int point)
         {
             Span<char> number = stackalloc char[256];
-            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), _engine.LabelFormat(series, point, categories: false), number, document.NumberFormatSource, version);
+            int length = ChartLayoutEngine.FormatNumberLabel(value, 1000, _engine.TextFont(template), _engine.LabelFormat(series, point, categories: false), number, document.NumberFormatSource, language);
             return number[..length].ToString();
         }
 

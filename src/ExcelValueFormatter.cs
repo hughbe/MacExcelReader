@@ -47,10 +47,16 @@ public static class ExcelValueFormatter
     /// Formats a number as <see cref="Format(double, int, ExcelDocument?)"/> does into <paramref name="destination"/>
     /// without allocating.
     /// </summary>
+    /// <param name="value">The number.</param>
+    /// <param name="formatIndex">The cell's number format index.</param>
+    /// <param name="document">The document whose user-defined formats the index is into.</param>
+    /// <param name="destination">Where the text goes.</param>
+    /// <param name="charsWritten">How many characters were written.</param>
+    /// <param name="language">The language whose built-in formats the index is into; null for English.</param>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public static bool TryFormat(double value, int formatIndex, ExcelDocument? document, Span<char> destination, out int charsWritten)
+    public static bool TryFormat(double value, int formatIndex, ExcelDocument? document, Span<char> destination, out int charsWritten, ExcelLanguage? language = null)
     {
-        if (FindFormat(formatIndex, document, ExcelLanguage.English) is { } format)
+        if (FindFormat(formatIndex, document, language ?? ExcelLanguage.English) is { } format)
         {
             return format.TryFormat(value, destination, out charsWritten);
         }
@@ -59,17 +65,22 @@ public static class ExcelValueFormatter
     }
 
     /// <summary>
-    /// Formats a cell's value for display as <see cref="FormatCell(ExcelCellRef, ExcelDocument?)"/> does, into
+    /// Formats a cell's value for display as <see cref="FormatCell(ExcelCellRef, ExcelDocument?, ExcelLanguage?)"/> does, into
     /// <paramref name="destination"/> without allocating: text is copied straight from the file.
     /// </summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="document">The document whose user-defined formats the cell's index is into.</param>
+    /// <param name="destination">Where the text goes.</param>
+    /// <param name="charsWritten">How many characters were written.</param>
+    /// <param name="language">The language of the built-in formats, TRUE, FALSE and the errors; null for English.</param>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public static bool TryFormatCell(ExcelCellRef cell, ExcelDocument? document, Span<char> destination, out int charsWritten)
+    public static bool TryFormatCell(ExcelCellRef cell, ExcelDocument? document, Span<char> destination, out int charsWritten, ExcelLanguage? language = null)
     {
         switch (cell.Type)
         {
             case ExcelCellType.Integer or ExcelCellType.Number:
                 cell.TryGetNumber(out double number);
-                return TryFormat(number, cell.NumberFormat, document, destination, out charsWritten);
+                return TryFormat(number, cell.NumberFormat, document, destination, out charsWritten, language);
             case ExcelCellType.Text when document?.GetNumberFormat(cell.NumberFormat) is not { SectionCount: 4 }:
                 return cell.TryGetText(destination, out charsWritten);
             case ExcelCellType.Formula when document?.GetNumberFormat(cell.NumberFormat) is not { SectionCount: 4 }
@@ -77,31 +88,40 @@ public static class ExcelValueFormatter
                 charsWritten = text.Length <= destination.Length ? MacRoman.GetChars(text, destination) : 0;
                 return charsWritten == text.Length;
             default:
-                return TryFormatValue(cell.Value, cell.NumberFormat, document, destination, out charsWritten);
+                return TryFormatValue(cell.Value, cell.NumberFormat, document, destination, out charsWritten, language);
         }
     }
 
     /// <summary>
-    /// Formats a cell's value for display as <see cref="FormatCell(ExcelCell, ExcelDocument?)"/> does, into
+    /// Formats a cell's value for display as <see cref="FormatCell(ExcelCell, ExcelDocument?, ExcelLanguage?)"/> does, into
     /// <paramref name="destination"/>.
     /// </summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="document">The document whose user-defined formats the cell's index is into.</param>
+    /// <param name="destination">Where the text goes.</param>
+    /// <param name="charsWritten">How many characters were written.</param>
+    /// <param name="language">The language of the built-in formats, TRUE, FALSE and the errors; null for English.</param>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public static bool TryFormatCell(ExcelCell cell, ExcelDocument? document, Span<char> destination, out int charsWritten)
+    public static bool TryFormatCell(ExcelCell cell, ExcelDocument? document, Span<char> destination, out int charsWritten, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(cell);
-        return TryFormatValue(cell.Value, cell.NumberFormat, document, destination, out charsWritten);
+        return TryFormatValue(cell.Value, cell.NumberFormat, document, destination, out charsWritten, language);
     }
 
-    private static bool TryFormatValue(ExcelValue value, int numberFormat, ExcelDocument? document, Span<char> destination, out int charsWritten)
+    private static bool TryFormatValue(ExcelValue value, int numberFormat, ExcelDocument? document, Span<char> destination, out int charsWritten, ExcelLanguage? language)
     {
         switch (value.Kind)
         {
             case ExcelValueKind.Number:
-                return TryFormat(value.Number, numberFormat, document, destination, out charsWritten);
+                return TryFormat(value.Number, numberFormat, document, destination, out charsWritten, language);
             case ExcelValueKind.Text when document?.GetNumberFormat(numberFormat) is { SectionCount: 4 } format:
                 string text = format.Format(value.Text);
                 charsWritten = text.TryCopyTo(destination) ? text.Length : 0;
                 return charsWritten == text.Length;
+            case ExcelValueKind.Boolean or ExcelValueKind.Error when language is not null:
+                string shown = language.ValueText(value);
+                charsWritten = shown.TryCopyTo(destination) ? shown.Length : 0;
+                return charsWritten == shown.Length;
             default:
                 return value.TryFormat(destination, out charsWritten);
         }
@@ -498,20 +518,21 @@ public static class ExcelValueFormatter
 
     /// <summary>
     /// Formats a cell's value for display using its number format; TRUE, FALSE and errors show as they are. Pass the
-    /// document to use its user-defined formats, including Excel 1.5's text sections.
+    /// document to use its user-defined formats, including Excel 1.5's text sections, and a language for a translated
+    /// release's built-in formats, TRUE, FALSE and errors (<c>VRAI</c> in French); null for English.
     /// </summary>
-    public static string FormatCell(ExcelCell cell, ExcelDocument? document = null)
+    public static string FormatCell(ExcelCell cell, ExcelDocument? document = null, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(cell);
-        return FormatValue(cell.Value, cell.NumberFormat, document);
+        return FormatValue(cell.Value, cell.NumberFormat, document, language ?? ExcelLanguage.English);
     }
 
     /// <summary>
-    /// Formats a cell's value for display, as <see cref="FormatCell(ExcelCell, ExcelDocument?)"/> does, without
+    /// Formats a cell's value for display, as <see cref="FormatCell(ExcelCell, ExcelDocument?, ExcelLanguage?)"/> does, without
     /// creating the cell.
     /// </summary>
-    public static string FormatCell(ExcelCellRef cell, ExcelDocument? document = null)
-        => FormatValue(cell.Value, cell.NumberFormat, document);
+    public static string FormatCell(ExcelCellRef cell, ExcelDocument? document = null, ExcelLanguage? language = null)
+        => FormatValue(cell.Value, cell.NumberFormat, document, language ?? ExcelLanguage.English);
 
     /// <summary>
     /// Gets the text Excel gives a number entered as a constant, as its formula bar shows it, GET.FORMULA gives it and a
@@ -550,7 +571,7 @@ public static class ExcelValueFormatter
     /// <summary>
     /// Gets what a cell shows when its window shows formulas (docs/Display.md, "Formulas shown"), and what the text
     /// export then writes for it: a formula's text, as
-    /// <see cref="ExcelFormula.ToDisplayText(ExcelDocument, ExcelCellAddress, ExcelReferenceStyle)"/> gives it, a
+    /// <see cref="ExcelFormula.ToDisplayText(ExcelDocument, ExcelCellAddress, ExcelReferenceStyle, ExcelLanguage?)"/> gives it, a
     /// number in General, and text, TRUE, FALSE and errors as they are. An empty cell shows nothing.
     /// </summary>
     public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document)
@@ -880,20 +901,20 @@ public static class ExcelValueFormatter
         }
     }
 
-    private static string FormatValue(ExcelValue value, int numberFormat, ExcelDocument? document)
+    private static string FormatValue(ExcelValue value, int numberFormat, ExcelDocument? document, ExcelLanguage language)
     {
         switch (value.Kind)
         {
             case ExcelValueKind.Number:
-                return Format(value.Number, numberFormat, document);
+                return Format(value.Number, numberFormat, document, ExcelVersion.Excel100, language);
             case ExcelValueKind.Text:
                 // Excel 1.5's text section, when the format has one.
                 return document?.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text;
             case ExcelValueKind.Empty:
                 return string.Empty;
             default:
-                // TRUE, FALSE and errors show as they are, whatever the cell's format.
-                return value.ToString();
+                // TRUE, FALSE and errors show as they are, whatever the cell's format, in the language's words.
+                return language.ValueText(value);
         }
     }
 }

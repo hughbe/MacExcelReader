@@ -196,7 +196,7 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.Clear:
                 return Clear(e, arguments, active);
             case FunctionNumber.FillRight or FunctionNumber.FillDown:
-                return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == FunctionNumber.FillDown));
+                return active is null ? Operand.Missing : Done(active, CellEditing.Fill(active.Document, Runner.Selection[0], down: number == FunctionNumber.FillDown, Runner.Version));
             case FunctionNumber.Cut or FunctionNumber.Copy:
                 if (active is null)
                 {

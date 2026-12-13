@@ -72,8 +72,9 @@ public class LanguageTests
     {
         var french = ExcelLanguage.French;
         // STR# 257 lists TRUE and FALSE (functions 34 and 35) first, then the other functions in order.
-        var names = new List<string> { french.FunctionName(34), french.FunctionName(35) };
-        names.AddRange(Enumerable.Range(0, 208).Where(n => n is not (34 or 35)).Select(french.FunctionName));
+        // Numbers Excel 1.01 has no name for (Excel 1.5's) are left empty, as unused slots are in the resource.
+        var names = new List<string> { french.FunctionName(34) ?? "", french.FunctionName(35) ?? "" };
+        names.AddRange(Enumerable.Range(0, 208).Where(n => n is not (34 or 35)).Select(n => french.FunctionName(n) ?? ""));
         var strings = Enumerable.Repeat("?", 125).ToArray();
         string[] builtIn = [french.DatabaseName, french.CriteriaName, french.PrintAreaName, french.PrintTitlesName, french.RecorderName];
         builtIn.CopyTo(strings, 29);

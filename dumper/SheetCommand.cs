@@ -80,7 +80,7 @@ sealed class SheetCommand : Command<SheetSettings>
             foreach (string ending in list.Ends)
             {
                 string end = ending.Replace("{part}", $"{parts.Count + 1:D2}", StringComparison.Ordinal);
-                var formula = ExcelFormula.Parse(end, document, version);
+                var formula = ExcelFormula.Parse(end, document, version, language: ExcelLanguage.English);
                 formula.SetResult(0);
                 document.Cells[row, 1].SetFormula(formula);
                 document.Cells[row++, 0].SetText(end);
@@ -129,11 +129,11 @@ sealed class SheetCommand : Command<SheetSettings>
                 {
                     if (rows > 0)
                     {
-                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, line.ArrayColumns), line.Formula!, version);
+                        document.SetArrayFormula(new ExcelRange(row, 1, row + rows - 1, line.ArrayColumns), line.Formula!, version, ExcelLanguage.English);
                     }
                     else
                     {
-                        var formula = ExcelFormula.Parse(line.Formula!, document, version);
+                        var formula = ExcelFormula.Parse(line.Formula!, document, version, language: ExcelLanguage.English);
                         formula.SetResult(0);
                         document.Cells[row, 1].SetFormula(formula);
                     }
@@ -311,7 +311,7 @@ sealed class FormulaList
     /// </summary>
     public ExcelDocument CreateDocument(bool worksheet, ExcelVersion version)
     {
-        var document = worksheet ? ExcelDocument.CreateWorksheet() : ExcelDocument.CreateMacroSheet();
+        var document = worksheet ? ExcelDocument.CreateWorksheet(ExcelLanguage.For(version)) : ExcelDocument.CreateMacroSheet(ExcelLanguage.For(version));
         foreach (var (column, width) in Widths)
         {
             document.State.SetColumnWidth(ExcelCellAddress.Parse(column + "1").Column, width);
@@ -338,12 +338,12 @@ sealed class FormulaList
         document.Names.Sort((a, b) => string.CompareOrdinal(a.Name.ToUpperInvariant(), b.Name.ToUpperInvariant()));
         foreach (var (name, definition, _, _) in Names)
         {
-            document.Names.Single(n => n.Name == name).SetDefinition(definition, document, version);
+            document.Names.Single(n => n.Name == name).SetDefinition(definition, document, version, ExcelLanguage.English);
         }
 
         foreach (var (address, text) in Cells)
         {
-            var formula = ExcelFormula.Parse(text, document, version);
+            var formula = ExcelFormula.Parse(text, document, version, language: ExcelLanguage.English);
             formula.SetResult(0);
             document.Cells[address].SetFormula(formula);
         }

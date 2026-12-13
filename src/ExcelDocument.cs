@@ -863,9 +863,9 @@ public sealed partial class ExcelDocument
     /// <summary>
     /// Writes the document as text, byte for byte as Excel 1.00's Save As does with the Text type (docs/Text.md): every
     /// row and column of the grid but its margin (spec §6.1), each cell's value as it is displayed in its column (as
-    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion)"/> gives it: General cut
+    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion, ExcelLanguage?)"/> gives it: General cut
     /// to fit, a row of <c>#</c> for a number too wide), or, when the front window shows
-    /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView(ExcelCellRef, ExcelDocument, ExcelVersion)"/>), in quotes with its quotes
+    /// formulas, what the cell shows there (<see cref="ExcelValueFormatter.FormatFormulaView(ExcelCellRef, ExcelDocument, ExcelVersion, ExcelLanguage?)"/>), in quotes with its quotes
     /// doubled when it holds a quote or a comma, the cells of a row separated by tabs and the rows by carriage returns
     /// with none after the last, in Mac OS Roman. Give the file Finder type <c>TEXT</c>.
     /// </summary>
@@ -964,13 +964,14 @@ public sealed partial class ExcelDocument
 
     /// <summary>
     /// Writes the document as a Lotus 1-2-3 worksheet as <see cref="ExportWks(IBufferWriter{byte})"/> does, as the
-    /// release given writes it (docs/Wks.md, "Excel 1.5").
+    /// release given writes it (docs/Wks.md, "Excel 1.5"), its query range from the database and criteria built-in
+    /// names of the language (<c>Base_de_données</c> and <c>Critères</c> in French); null for the release's own.
     /// </summary>
     /// <returns>False when something could not be written as it is.</returns>
-    public bool ExportWks(IBufferWriter<byte> output, ExcelVersion version)
+    public bool ExportWks(IBufferWriter<byte> output, ExcelVersion version, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(output);
-        var writer = new WksWriter(this, output, version);
+        var writer = new WksWriter(this, output, version, language ?? ExcelLanguage.For(version));
         writer.Write();
         return writer.Complete;
     }

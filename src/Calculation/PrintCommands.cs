@@ -251,7 +251,7 @@ internal sealed partial class CommandSession
         (setup.PrintHeadings, setup.PrintGridlines) = (headings, gridlines);
         if (gridlinesArgument.IsGiven())
         {
-            setup.PrinterMessage = gridlines ? "TRUE" : "FALSE";
+            setup.PrinterMessage = Runner.Language.BooleanText(gridlines);
         }
 
         document.PrintSetup = setup;

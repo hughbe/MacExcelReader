@@ -1342,7 +1342,8 @@ case but for the printer driver's version in a new print record, docs/Display.md
   text is no header. A negative margin, margins that leave no room (left 8 inches on US Letter, or 4.3 each side), a
   margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
   document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
-  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15). With a TTY printer chosen it is
+  text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15), which in the French 1.01 is `VRAI` or `FAUX`, as a logical
+  value taken as text is (Text and conversion, above) **(inferred)**. With a TTY printer chosen it is
   `PAGE.SETUP(header, footer, left, width, top, length, headings, message)` (`51.05`): the third to sixth arguments
   set the print record's TTY left margin, print width, top margin and print length, numbers taken whole from −32767
   to 32767, and the eighth the printer message, leaving the margins in inches and the gridlines as they were (`TTY
@@ -1523,7 +1524,9 @@ out too (`Database 01`–`04`, `Database Headers`).
   error never match each other, and nothing matches an empty record.
 * Text (`4c.20`) starts with an optional operator, `<`, `>`, `<=`, `>=`, `=` or `<>`, and the rest is read as a typed
   entry is when it can be: a number with spaces, a sign, `$`, commas or `%`, a date or time, TRUE, FALSE or an error
-  (`> -1`, `>$1,000`, `>5%`, `>1/1/84` and `true` all do). Otherwise it is text, which matches only text, compared
+  (`> -1`, `>$1,000`, `>5%`, `>1/1/84` and `true` all do), the logical values and errors in the release's words, so
+  the French 1.01 reads `vrai` and `#VALEUR!` and keeps `true` as text, as its typed entry does (Text and conversion,
+  above). Otherwise it is text, which matches only text, compared
   without regard to case or accents. With no operator a record need only start with it (`ap` matches `apple`), and
   with no operator, `=` or `<>` the characters `?` and `*` are wildcards (`4c.1f`; `*e` matches any text with an
   `e`), while after `<`, `>`, `<=` or `>=` they are characters (`>a*` matches every name starting `a`, then a letter).

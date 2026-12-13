@@ -504,7 +504,7 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
             try
             {
-                ExcelFormula.Parse(formula, macros, version);
+                ExcelFormula.Parse(formula, macros, version, language: ExcelLanguage.English);
             }
             catch (ExcelFormulaSyntaxException exception)
             {
@@ -590,7 +590,7 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
             try
             {
-                ExcelFormula.Parse(formula, null, version);
+                ExcelFormula.Parse(formula, null, version, language: ExcelLanguage.English);
             }
             catch (ExcelFormulaSyntaxException exception)
             {
@@ -678,7 +678,7 @@ sealed class CalcSweepCommand : Command<CalcSweepSettings>
 
             try
             {
-                if (!calculator.TryEvaluate(ExcelFormula.Parse(formula, document, version), new ExcelCellAddress(1, 1), out _))
+                if (!calculator.TryEvaluate(ExcelFormula.Parse(formula, document, version, language: ExcelLanguage.English), new ExcelCellAddress(1, 1), out _))
                 {
                     AnsiConsole.MarkupLine($"[yellow]Not calculated:[/] {Markup.Escape(formula)}");
                     failed++;

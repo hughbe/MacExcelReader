@@ -543,10 +543,17 @@ the error values, General and the format letters, the R1C1 letters, the punctuat
 names and formats, and the codes of print headers. The bytes a document stores are the same in every language, so
 only text changes: the French 1.01 shows `=SOMME(L1C1:L2C1)` and `VRAI` where the English releases show
 `=SUM(R1C1:R2C1)` and `TRUE`. `ExcelLanguage` holds those words. `ExcelLanguage.For(version)` is a release's own,
-French for `ExcelVersion.Excel101` and English for the rest, and it is the default wherever a method takes a version;
-pass a language to read or show text in another. SYLK is always English, as Excel writes and reads it, and so are WKS
-and Multiplan formulas; `ExcelImportOptions.Language` decides how a text file's formulas read and which built-in
-names and formats an imported sheet gets (docs/Import.md).
+French for `ExcelVersion.Excel101` and English for the rest. Every method that reads or writes text takes an optional
+`language`, and a null one follows one rule: it is the release's own where the method also takes a version, and English
+where it does not. So `ExcelFormula.Parse(text, sheet, ExcelVersion.Excel101)` reads French, while `ToText`,
+`GetDefinitionText`, `FormatCell(cell, document)` and `CreateWorksheet()` write English unless given a language; to
+read back what `ToText` wrote, pass the same language to both. The calculator, the macro runner, the renderers, print
+preview, charts (`ChartRenderer`, `ChartDocument.LayOut` and `CreateFromRange`), the exports and the clipboard all take
+one, for the built-in formats, built-in names and words they show; a runner given a language uses it everywhere:
+FORMULA, GET.FORMULA, TEXT, database criteria (`VRAI` typed as a criterion is TRUE), PAGE.SETUP's printer message,
+and the query range a WKS export writes from the language's database and criteria names. SYLK is always English, as
+Excel writes and reads it, and so are WKS and Multiplan formulas; `ExcelImportOptions.Language` decides how a text
+file's formulas read and which built-in names and formats an imported sheet gets (docs/Import.md).
 
 ```csharp
 var french = ExcelLanguage.French;

@@ -276,7 +276,7 @@ internal static partial class WorksheetFunctions
     }
 
     // Text read as one constant as a typed entry is (11.13): a number or date as the release's VALUE reads it (spaces, a
-    // sign, $, commas, %; `Criteria Typed` in 1.00, 1.01, 1.03 and 1.5), TRUE, FALSE or an error.
+    // sign, $, commas, %; `Criteria Typed` in 1.00, 1.01, 1.03 and 1.5), TRUE, FALSE or an error in the language's words.
     private static bool TryConstant(FormulaEvaluator e, ReadOnlySpan<char> text, out ExcelValue value)
     {
         value = default;
@@ -294,19 +294,16 @@ internal static partial class WorksheetFunctions
 
         text = trimmed;
 
-        if (text.Equals("TRUE", StringComparison.OrdinalIgnoreCase) || text.Equals("FALSE", StringComparison.OrdinalIgnoreCase))
+        if (e.Language.TryParseBoolean(text, out bool logical))
         {
-            value = ExcelValue.FromBoolean(text[0] is 'T' or 't');
+            value = ExcelValue.FromBoolean(logical);
             return true;
         }
 
-        foreach (var error in (ReadOnlySpan<ExcelError>)[ExcelError.Null, ExcelError.DivideByZero, ExcelError.Value, ExcelError.Reference, ExcelError.Name, ExcelError.Number, ExcelError.NotAvailable])
+        if (e.Language.TryParseError(text, out var error))
         {
-            if (text.Equals(ExcelValue.FromError(error).ToString(), StringComparison.OrdinalIgnoreCase))
-            {
-                value = ExcelValue.FromError(error);
-                return true;
-            }
+            value = ExcelValue.FromError(error);
+            return true;
         }
 
         return false;

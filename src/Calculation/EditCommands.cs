@@ -127,7 +127,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var done = CellEditing.Paste(source, range, Runner.Selection[0], cut);
+        var done = CellEditing.Paste(source, range, Runner.Selection[0], cut, Runner.Version);
         if (cut)
         {
             // Moving cells moves the names' references, the print names' among them (4e.04 in 1.00).

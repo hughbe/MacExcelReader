@@ -74,7 +74,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0], Runner.Version);
+        var chart = Charts.ChartDocument.CreateFromRange(document, area, Runner.Windows[0], Runner.Version, Runner.Language);
         PlaceNewChart(chart);
         StoreSelection();
         Runner.ShowChart(ChartTitle + ++Runner.ChartsCreated, chart);
@@ -263,7 +263,7 @@ internal sealed partial class CommandSession
                     document.ExportText(buffer, Runner.Version, Runner.Language);
                     break;
                 default:
-                    document.ExportWks(buffer, Runner.Version);
+                    document.ExportWks(buffer, Runner.Version, Runner.Language);
                     break;
             }
 

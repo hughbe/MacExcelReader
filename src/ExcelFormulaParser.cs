@@ -38,6 +38,7 @@ internal static class ExcelFormulaParser
     /// Whether a document or a name in one that the document's external-document list lacks is added to it, as Excel
     /// adds it when a formula naming it is entered (spec §10); nothing is added when the text does not compile.
     /// </param>
+    /// <param name="language">The language the text is in; null for the release's own.</param>
     internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
         bool addExternalDocuments = false, ExcelLanguage? language = null)
     {
@@ -172,7 +173,7 @@ internal static class ExcelFormulaParser
 
     /// <summary>
     /// Parses the formula of an array formula (without the braces) into the shared expression and its fix-ups.
-    /// Use <see cref="ExcelDocument.SetArrayFormula"/> to put an array formula on a sheet.
+    /// Use <see cref="ExcelDocument.SetArrayFormula(ExcelRange, string, ExcelVersion, ExcelLanguage?)"/> to put an array formula on a sheet.
     /// </summary>
     internal static (byte[] Expression, byte[] Fixups) ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
         bool addExternalDocuments = false, ExcelLanguage? language = null)

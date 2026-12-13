@@ -50,7 +50,7 @@ internal static class FormulaDecompiler
 
     /// <summary>
     /// Writes a cell formula's expression into <paramref name="text"/> between <paramref name="prefix"/> and
-    /// <paramref name="suffix"/>, as <see cref="Decompile(ReadOnlySpan{byte}, ReadOnlySpan{byte}, ExcelDocument?, string, string)"/> does.
+    /// <paramref name="suffix"/>, as <see cref="Decompile(ReadOnlySpan{byte}, ReadOnlySpan{byte}, ExcelDocument?, string, string, ExcelLanguage)"/> does.
     /// </summary>
     internal static void Append(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, scoped ReadOnlySpan<char> prefix, scoped ReadOnlySpan<char> suffix, ExcelLanguage language)
     {

@@ -550,7 +550,7 @@ internal sealed partial class FormulaEvaluator
 
         try
         {
-            return _calculator.TryEvaluate(ExcelFormula.Parse("=" + name, _calculator.Document), Cell, out var value) ? value : ExcelValue.FromError(ExcelError.Name);
+            return _calculator.TryEvaluate(ExcelFormula.Parse("=" + name, _calculator.Document, _calculator.Version, language: _calculator.Language), Cell, out var value) ? value : ExcelValue.FromError(ExcelError.Name);
         }
         catch (ExcelFormulaSyntaxException)
         {

@@ -273,7 +273,7 @@ internal sealed partial class CommandSession
         }
 
         ref var arithmetic = ref e.Arithmetic;
-        return Done(active, CellEditing.PasteSpecial(source, range, Runner.Selection[0], part, operation, ref arithmetic));
+        return Done(active, CellEditing.PasteSpecial(source, range, Runner.Selection[0], part, operation, Runner.Version, ref arithmetic));
     }
 
     // FORMULA.FILL(text): FORMULA's entry in every selected cell, an R1C1 formula's relative references from each.

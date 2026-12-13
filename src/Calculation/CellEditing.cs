@@ -36,7 +36,7 @@ internal static class CellEditing
     /// table cell its value (R03). Filling over part of an array or table is refused, the command still giving TRUE
     /// (A16, I13); filling over the whole of one overwrites it (I14, P12).
     /// </summary>
-    public static EditOutcome Fill(ExcelDocument document, ExcelRange range, bool down)
+    public static EditOutcome Fill(ExcelDocument document, ExcelRange range, bool down, ExcelVersion version)
     {
         int lines = down ? range.LastRow - range.FirstRow : range.LastColumn - range.FirstColumn;
         var target = down
@@ -56,7 +56,7 @@ internal static class CellEditing
         for (int line = 1; line <= lines; line++)
         {
             PasteOnce(document, source, cells, arrays, down ? range.FirstRow + line : range.FirstRow, down ? range.FirstColumn : range.FirstColumn + line,
-                PastePart.All, PasteOperation.None, ref arithmetic);
+                PastePart.All, PasteOperation.None, version, ref arithmetic);
         }
 
         return EditOutcome.Done;
@@ -67,10 +67,10 @@ internal static class CellEditing
     /// at its first cell, relative references moving with each; a cut moves the cells to the selection's first cell,
     /// and every reference to them follows (see <see cref="Cut"/>).
     /// </summary>
-    public static EditOutcome Paste(ExcelDocument document, ExcelRange source, ExcelRange target, bool cut)
+    public static EditOutcome Paste(ExcelDocument document, ExcelRange source, ExcelRange target, bool cut, ExcelVersion version)
     {
         var arithmetic = default(ExcelArithmetic);
-        return cut ? Cut(document, source, target) : Copy(document, source, target, PastePart.All, PasteOperation.None, ref arithmetic);
+        return cut ? Cut(document, source, target) : Copy(document, source, target, PastePart.All, PasteOperation.None, version, ref arithmetic);
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ internal static class CellEditing
     /// cell when more than one cell was copied (`2c.08` in 1.00; R10). A combined formula too long to enter stops the
     /// paste with #VALUE!, the cells pasted before it staying (W26, W37, W38).
     /// </summary>
-    private static EditOutcome Copy(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
+    private static EditOutcome Copy(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ExcelVersion version, ref ExcelArithmetic arithmetic)
     {
         int rows = source.LastRow - source.FirstRow + 1, columns = source.LastColumn - source.FirstColumn + 1;
         int targetRows = target.LastRow - target.FirstRow + 1, targetColumns = target.LastColumn - target.FirstColumn + 1;
@@ -127,7 +127,7 @@ internal static class CellEditing
                     return pasted ? EditOutcome.Done : EditOutcome.Abandoned;
                 }
 
-                if (!PasteOnce(document, source, cells, arrays, firstRow, firstColumn, part, operation, ref arithmetic))
+                if (!PasteOnce(document, source, cells, arrays, firstRow, firstColumn, part, operation, version, ref arithmetic))
                 {
                     return EditOutcome.Stopped;
                 }
@@ -204,7 +204,7 @@ internal static class CellEditing
     // table cell is its value (P25, R09). An operation landing on an array's first cell combines the array's formula
     // (R28, R30: 1 added to {=A3:A5*2} is {=(A3:A5*2)+1}); landing on its other cells it changes nothing (R11).
     private static bool PasteOnce(ExcelDocument document, ExcelRange source, ExcelCell?[,] cells, List<(SharedFormulas.Block Block, ExcelFormula Anchor)> arrays,
-        int firstRow, int firstColumn, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
+        int firstRow, int firstColumn, PastePart part, PasteOperation operation, ExcelVersion version, ref ExcelArithmetic arithmetic)
     {
         bool formulas = part is PastePart.All or PastePart.Formulas;
         int rowOffset = firstRow - source.FirstRow, columnOffset = firstColumn - source.FirstColumn;
@@ -242,7 +242,7 @@ internal static class CellEditing
                 if (operation != PasteOperation.None && document.Cells.Find(row, column)?.Formula is { IsArrayFormula: true } member)
                 {
                     if (member.IsSharedAnchor && cell is { HasValue: true } && member.SharedRange is { } range
-                        && !CombineArray(document, member, range, cell, part, operation, rowOffset, columnOffset))
+                        && !CombineArray(document, member, range, cell, part, operation, rowOffset, columnOffset, version))
                     {
                         return false;
                     }
@@ -254,7 +254,7 @@ internal static class CellEditing
                 {
                     Put(document, row, column, cell, rowOffset, columnOffset);
                 }
-                else if (!PutPart(document, row, column, cell, part, operation, rowOffset, columnOffset, ref arithmetic))
+                else if (!PutPart(document, row, column, cell, part, operation, rowOffset, columnOffset, version, ref arithmetic))
                 {
                     return false;
                 }
@@ -279,10 +279,13 @@ internal static class CellEditing
         return true;
     }
 
+    // The combined formulas are built as text and compiled again, in English whatever the document's language, which
+    // gives back every token (French text can not: docs/ExcelBugs.md), and with the release's functions.
+    //
     // An operation landing on an array formula's first cell: the array's formula in parentheses, the sign, and the
     // copied number or (pasting formulas or everything) the copied formula moved, in parentheses. Copied text, a
     // logical value or an error leaves it.
-    private static bool CombineArray(ExcelDocument document, ExcelFormula anchor, ExcelRange range, ExcelCell source, PastePart part, PasteOperation operation, int rows, int columns)
+    private static bool CombineArray(ExcelDocument document, ExcelFormula anchor, ExcelRange range, ExcelCell source, PastePart part, PasteOperation operation, int rows, int columns, ExcelVersion version)
     {
         string right;
         if (part != PastePart.Values && source.Formula is { } copied)
@@ -292,7 +295,7 @@ internal static class CellEditing
                 return false;
             }
 
-            right = "(" + moved.ToText(document)[1..] + ")";
+            right = "(" + moved.ToText(document, ExcelLanguage.English)[1..] + ")";
         }
         else
         {
@@ -305,10 +308,10 @@ internal static class CellEditing
             right = ExcelValueFormatter.FormatGeneral(value.Number);
         }
 
-        string text = anchor.ToText(document);
+        string text = anchor.ToText(document, ExcelLanguage.English);
         try
         {
-            document.SetArrayFormula(range, "=(" + text[2..^1] + ")" + Sign(operation) + right);
+            document.SetArrayFormula(range, "=(" + text[2..^1] + ")" + Sign(operation) + right, version, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -388,10 +391,10 @@ internal static class CellEditing
     /// Pasting everything takes the copied formats.
     /// </para>
     /// </summary>
-    public static EditOutcome PasteSpecial(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ref ExcelArithmetic arithmetic)
-        => Copy(document, source, target, part, operation, ref arithmetic);
+    public static EditOutcome PasteSpecial(ExcelDocument document, ExcelRange source, ExcelRange target, PastePart part, PasteOperation operation, ExcelVersion version, ref ExcelArithmetic arithmetic)
+        => Copy(document, source, target, part, operation, version, ref arithmetic);
 
-    private static bool PutPart(ExcelDocument document, int row, int column, ExcelCell? source, PastePart part, PasteOperation operation, int rows, int columns, ref ExcelArithmetic arithmetic)
+    private static bool PutPart(ExcelDocument document, int row, int column, ExcelCell? source, PastePart part, PasteOperation operation, int rows, int columns, ExcelVersion version, ref ExcelArithmetic arithmetic)
     {
         if (part == PastePart.Formats)
         {
@@ -432,7 +435,7 @@ internal static class CellEditing
         var target = document.Cells[row, column];
         if (operation != PasteOperation.None && target.HasValue)
         {
-            return Combine(document, target, source, part, operation, rows, columns, ref arithmetic);
+            return Combine(document, target, source, part, operation, rows, columns, version, ref arithmetic);
         }
 
         if (part == PastePart.All)
@@ -467,7 +470,7 @@ internal static class CellEditing
     // and a formula on either side (the target's, or a copied one when pasting formulas or everything) making a new
     // formula, each formula in parentheses: =(1+1)+5, =3+(D8+1). Text on either side, or a logical value or error
     // target, leaves the target. Pasting everything takes the copied formats.
-    private static bool Combine(ExcelDocument document, ExcelCell target, ExcelCell source, PastePart part, PasteOperation operation, int rows, int columns, ref ExcelArithmetic arithmetic)
+    private static bool Combine(ExcelDocument document, ExcelCell target, ExcelCell source, PastePart part, PasteOperation operation, int rows, int columns, ExcelVersion version, ref ExcelArithmetic arithmetic)
     {
         var copiedFormula = part == PastePart.Values ? null : source.Formula;
         var copied = copiedFormula is null ? source.Formula?.Result ?? source.Value : default;
@@ -486,7 +489,7 @@ internal static class CellEditing
 
         if (target.Formula is not null || copiedFormula is not null)
         {
-            string left = target.Formula is { } own ? "(" + own.ToText(document)[1..] + ")" : ExcelValueFormatter.FormatGeneral(target.Value.Number);
+            string left = target.Formula is { } own ? "(" + own.ToText(document, ExcelLanguage.English)[1..] + ")" : ExcelValueFormatter.FormatGeneral(target.Value.Number);
             string right;
             if (copiedFormula is not null)
             {
@@ -495,7 +498,7 @@ internal static class CellEditing
                     return false;
                 }
 
-                right = "(" + moved.ToText(document)[1..] + ")";
+                right = "(" + moved.ToText(document, ExcelLanguage.English)[1..] + ")";
             }
             else
             {
@@ -505,7 +508,7 @@ internal static class CellEditing
             char sign = Sign(operation);
             try
             {
-                target.SetFormula(ExcelFormula.Parse("=" + left + sign + right, document));
+                target.SetFormula(ExcelFormula.Parse("=" + left + sign + right, document, version, language: ExcelLanguage.English));
             }
             catch (ExcelFormulaSyntaxException)
             {

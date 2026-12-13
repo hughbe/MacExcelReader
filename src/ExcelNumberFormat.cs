@@ -358,7 +358,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// <c>19.0d</c> and <c>19.0e</c> in Excel 1.00): General gets the characters the rest of the text leaves, a fill
     /// repeats into the room left, and text that does not fit becomes a row of <c>#</c>. Excel measures in pixels;
     /// this counts every character as one digit width, an approximation. For the pixel-exact result use
-    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion)"/> (docs/Display.md).
+    /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion, ExcelLanguage?)"/> (docs/Display.md).
     /// </summary>
     public string Format(double value, int width) => Format(value, width, TextMeasure.Characters);
 
