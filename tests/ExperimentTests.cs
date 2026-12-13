@@ -4545,6 +4545,9 @@ public class ExperimentTests
         // 82 high (`Move And Size`).
         ["Chart Size Zero"] = 1, ["Chart Size Small"] = 1, ["Chart Size Fractions"] = 1, ["Chart Size Zero Height"] = 1,
         ["Chart Size Height Only"] = 3, ["Chart Size Short"] = 3,
+        // The chart sweep's SIZE calls leave Chart 09 40 pixels high, with room for one interval (`Chart Sweep`);
+        // keyed by sample, as the Gallery probes' charts of the same name have room for 10.
+        ["Excel 1.00/Chart Sweep/Chart 09 saved"] = 1, ["Excel 1.5/Chart Sweep/Chart 09 saved"] = 1,
     };
 
     public static TheoryData<string> AxisCharts() => new(AllSamples()
@@ -4563,9 +4566,10 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         // A later release's save of a 1.00 sample has the same room as the 1.00 chart it was, or under System 3.2 as
         // 1.03's save of it.
+        // The table's keys separate folders with '/', where Windows gives the path with backslashes.
         string file = Path.GetFileName(path);
         var origin = SampleOrigin(path);
-        int labelSpaces = s_scaleLabelSpaces.TryGetValue(file, out int spaces) ? spaces
+        int labelSpaces = s_scaleLabelSpaces.TryGetValue(path.Replace('\\', '/'), out int spaces) || s_scaleLabelSpaces.TryGetValue(file, out spaces) ? spaces
             : origin.UnderSystem32 && s_scaleLabelSpaces.TryGetValue(origin.Original + " 1.03", out spaces) ? spaces
             : s_scaleLabelSpaces.GetValueOrDefault(origin.Original, 10);
         var saved = Scales(document);

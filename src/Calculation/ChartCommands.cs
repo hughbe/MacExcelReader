@@ -56,12 +56,6 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (!formatArgument.IsGiven())
-        {
-            // Without a format the command shows the Gallery's dialog.
-            return Operand.Missing;
-        }
-
         int formats = number switch
         {
             FunctionNumber.GalleryArea => AreaFormats,
@@ -72,10 +66,22 @@ internal sealed partial class CommandSession
             FunctionNumber.GalleryScatter => ScatterFormats,
             _ => CombinationFormats,
         };
-        if (Runner.ActiveChart is not { } document || !TryFormat(e, formatArgument, formats, out int format))
+        // Without a format the Gallery's dialog comes up with the last format any Gallery command chose selected, in
+        // whatever gallery, or the first when this gallery has fewer; its OK applies it (`Gallery Three`: COLUMN(6) then
+        // PIE() is Pie 6, COLUMN(7) then AREA() Area 1; MAIN.CHART.TYPE, OVERLAY.CHART.TYPE and PREFERRED leave the
+        // number as it is; 1.00 and 1.5 alike).
+        int format;
+        var document = Runner.ActiveChart;
+        if (!formatArgument.IsGiven())
+        {
+            format = Runner.LastGalleryFormat <= formats ? Runner.LastGalleryFormat : 1;
+        }
+        else if (!TryFormat(e, formatArgument, formats, out format))
         {
             return Operand.Of(ExcelError.Value);
         }
+
+        Runner.LastGalleryFormat = format;
 
         if (number == FunctionNumber.Combination)
         {
@@ -340,16 +346,19 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
+        // Without a type the dialog's OK keeps the chart's own kind (`Gallery Two`: MAIN.CHART.TYPE() after
+        // MAIN.CHART.TYPE(3) leaves a line chart, in 1.00 and 1.5).
+        int type;
         if (!typeArgument.IsGiven())
         {
-            return Operand.Missing;
+            type = (int)KindOf(Runner.ActiveChart.MainChart);
         }
-
-        if (Runner.ActiveChart is not { } document || !TryFormat(e, typeArgument, (int)MainChartType.Scatter, out int type))
+        else if (!TryFormat(e, typeArgument, (int)MainChartType.Scatter, out type))
         {
             return Operand.Of(ExcelError.Value);
         }
 
+        var document = Runner.ActiveChart;
         SetKind(document.MainChart, (MainChartType)type);
         PlotSeries(document);
         Redrawn(document);
@@ -366,12 +375,15 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
+        // Without a type the dialog's OK keeps the overlay's kind, or None, which with no overlay is FALSE (`Gallery
+        // Probe`, `Gallery Two`: OVERLAY.CHART.TYPE() in 1.00 and 1.5).
+        var document = Runner.ActiveChart;
+        int type;
         if (!typeArgument.IsGiven())
         {
-            return Operand.Missing;
+            type = document.OverlayChart is { } current ? (int)KindOf(current) + 1 : (int)OverlayChartType.None;
         }
-
-        if (Runner.ActiveChart is not { } document || !TryFormat(e, typeArgument, (int)OverlayChartType.Scatter, out int type))
+        else if (!TryFormat(e, typeArgument, (int)OverlayChartType.Scatter, out type))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -448,15 +460,19 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        if (number == FunctionNumber.CopyChart && !asArgument.IsGiven())
-        {
-            return Operand.Missing;
-        }
-
-        if (Runner.ActiveChart is null
-            || number == FunctionNumber.CopyChart && !TryFormat(e, asArgument, (int)CopyChartAs.Printed, out _))
+        // Without an argument COPY.CHART's dialog comes up and its OK copies the chart as shown (`Chart Sweep`:
+        // COPY.CHART() is TRUE).
+        int copyAs = (int)CopyChartAs.Shown;
+        if (number == FunctionNumber.CopyChart && asArgument.IsGiven() && !TryFormat(e, asArgument, (int)CopyChartAs.Printed, out copyAs))
         {
             return Operand.Of(ExcelError.Value);
+        }
+
+        // Copying as printed lays the chart out for the printer, which gives a chart with no page setup Page Setup's
+        // defaults (`Chart Sweep`: COPY.CHART(2) leaves Chart 06 with a page setup).
+        if (number == FunctionNumber.CopyChart && copyAs == (int)CopyChartAs.Printed && Runner.ActiveChart is { PageSetup: null } chart)
+        {
+            chart.PageSetup = ChartPageSetup.CreateDefault(Runner.Mac.DefaultPrintRecord);
         }
 
         return Operand.Of(true);
@@ -474,6 +490,16 @@ internal sealed partial class CommandSession
         format = (int)number;
         return true;
     }
+
+    // A chart's kind as the Main Chart Type dialog lists it.
+    private static MainChartType KindOf(Chart chart) => chart.Type switch
+    {
+        ChartType.Area => MainChartType.Area,
+        ChartType.ColumnOrBar => chart.IsBar ? MainChartType.Bar : MainChartType.Column,
+        ChartType.Line => MainChartType.Line,
+        ChartType.Pie => MainChartType.Pie,
+        _ => MainChartType.Scatter,
+    };
 
     private static ChartType KindType(MainChartType kind) => kind switch
     {
@@ -567,5 +593,21 @@ internal sealed partial class CommandSession
 
     // What Excel works out about an overlay each time it draws the chart, as it does after every chart command: which
     // axes it shares with the main chart (docs/Display.md, "Overlays").
-    private static void Redrawn(ChartDocument document) => document.UpdateSharedScales();
+    private void Redrawn(ChartDocument document)
+    {
+        document.UpdateSharedScales();
+
+        // Excel 1.5 clears a pie's plot area's automatic-area bit when it draws it, as it does after every command
+        // (spec §16.10; `Gallery Two 1.5`: GALLERY.PIE(4)).
+        if (Runner.Version >= ExcelVersion.Excel150)
+        {
+            foreach (var chart in document.Charts)
+            {
+                if (chart.Type == ChartType.Pie)
+                {
+                    chart.PlotArea.AutomaticArea = false;
+                }
+            }
+        }
+    }
 }

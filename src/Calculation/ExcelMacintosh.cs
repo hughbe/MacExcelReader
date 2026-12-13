@@ -27,6 +27,14 @@ public sealed class ExcelMacintosh
     public bool? Coprocessor { get; set; }
 
     /// <summary>
+    /// Gets or sets the start of the print record the current printer driver gives by default (PrintDefault), which a
+    /// page setup Excel makes itself starts from; <see langword="null"/> for the ImageWriter driver of Excel 1.00's
+    /// System, whose record is version 2 (the System of Excel 1.04's disk, which the test harness runs 1.5 under, gives
+    /// version 3).
+    /// </summary>
+    public byte[]? DefaultPrintRecord { get; set; }
+
+    /// <summary>
     /// Gets or sets the folder a document is in, given the name its window has, for GET.DOCUMENT(2): <c>Test</c> for a
     /// document on the disk named Test. Null, or null for a document, when it is not known.
     /// </summary>

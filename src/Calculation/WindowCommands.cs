@@ -421,6 +421,15 @@ internal sealed partial class CommandSession
     private Operand Full(FormulaEvaluator e, ReadOnlySpan<Operand> arguments)
     {
         var (fullArgument, _) = arguments;
+
+        // A chart window zooms too, but its file keeps the window's own size, so only the argument shows (`Gallery
+        // Probe`: FULL(FALSE), FULL("TRUE") and FULL() are TRUE and FULL("x") #VALUE! with a chart in front, in 1.00
+        // and 1.5).
+        if (!Runner.ClipboardShown && Runner.ActiveChart is not null)
+        {
+            return fullArgument.IsGiven() && Logical(e, fullArgument) is null ? Operand.Of(ExcelError.Value) : Operand.Of(true);
+        }
+
         if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var window, ..] } document || Runner.Mac.ScreenWidth is null || Runner.Mac.ScreenHeight is null)
         {
             return Operand.Missing;

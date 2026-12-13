@@ -1078,6 +1078,32 @@ change the chart the same way, from their own new chart, but for what 1.5's Line
 the runner makes each release's chart, all 488 as Excel saved them but for a plot-area bit 1.5 changes as it draws
 pies.
 
+The chart sweep (`calc-sweep --macros --charts`, `tests/Data/chart-sweep-*.txt`) ran each chart command, and the window
+and selection commands that act on a chart, with a chart of a new worksheet in front, each argument given each of the
+macro sweep's values: 1,036 formulas in Excel 1.00 (`Chart Sweep`) and 1,299 in 1.5, saving the chart after each sheet.
+Three rounds of probes into what the runner had wrong followed (`Gallery Probe`, `Gallery Two`, `Gallery Three`, 62
+sheets in each release). The runner gives every result Excel gave and saves every chart with Excel's settings, page
+setup included. 1.00 and 1.5 agree on everything both have.
+
+* Without its argument a command does what its dialog's OK would. `GALLERY.AREA()` and the other Gallery commands and
+  `COMBINATION()` give the format last chosen in any Gallery dialog, one number for the session that starts at 1, or 1
+  when this gallery has fewer formats (column 6 then `GALLERY.PIE()` is pie 6; column 7 then `GALLERY.AREA()` is area
+  1). Each Gallery command and COMBINATION sets the number, MAIN.CHART.TYPE, OVERLAY.CHART.TYPE and PREFERRED leave
+  it. `MAIN.CHART.TYPE()` keeps the main chart's kind, and `OVERLAY.CHART.TYPE()` the overlay's, or with none means
+  none, which gives FALSE. A cell reference as the format or type gives #VALUE! (`GALLERY.AREA(!D1)`).
+* `COPY.CHART()` copies the chart as shown and gives TRUE. Copying it as printed lays it out for the printer, which
+  gives a chart with no page setup Page Setup's defaults (spec §16.6), so `COPY.CHART(2)` changes the chart Excel
+  saves. `COPY.PICTURE()` gives #VALUE! with a chart in front: a chart is copied with COPY.CHART.
+* With a chart in front there is no cell: `ACTIVE.CELL()` and `SELECTION()` give #REF!. `FULL(full)` gives TRUE for a
+  logical value, a number, logical text or no argument, and #VALUE! for other text, and leaves the window the chart's
+  file keeps unchanged.
+* Excel 1.5's `GET.DOCUMENT(type)` of a chart gives its name (1), #N/A for its folder while it was never saved (2),
+  2 for a chart (3), TRUE for read-only (5) and FALSE for contents protected (7); a type below 1 or past the last gives
+  #VALUE!, and with a document's name, `GET.DOCUMENT(type, name)`, #N/A for any name. `GET.WINDOW(type)` gives the
+  window's title (1), number 1 (2), 1 for its left edge (3), 512 for its width (5) and FALSE for hidden (7); with a
+  window's name it gives 0 for any name, as a missing window does. The left edge and width are the screen's, where the
+  chart's file keeps a window 310 wide at 33 **(unknown)** why.
+
 * `GALLERY.AREA(n)`, `GALLERY.BAR`, `GALLERY.COLUMN`, `GALLERY.LINE`, `GALLERY.PIE`, `GALLERY.SCATTER` and
   `COMBINATION(n)` give the main chart Gallery format *n* (spec §16.10) and TRUE: Area has 5 formats, Bar, Column and
   Line 7, Pie 6, Scatter 5 and Combination 4, one more than the Gallery's dialog shows for each but Pie, Area and
@@ -1092,8 +1118,8 @@ pies.
   preferred format until Chart > Set Preferred Format changes it.
 * `LEGEND(show)` adds the legend (TRUE) or deletes it (FALSE), and without the argument turns it over; text gives
   #VALUE!. Excel works out the legend's box when it draws the chart.
-* `SELECT.CHART()` and `COPY.CHART(as)` change nothing and give TRUE; COPY.CHART takes 1 (as shown) or 2 (as
-  printed).
+* `SELECT.CHART()` and `COPY.CHART(as)` give TRUE; COPY.CHART takes 1 (as shown) or 2 (as printed), and only copying
+  as printed changes the chart (below).
 
 ### Menu functions
 

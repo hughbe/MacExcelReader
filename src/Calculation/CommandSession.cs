@@ -161,6 +161,11 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
                 return Input(e, arguments, active);
             case FunctionNumber.DialogBox:
                 return DialogBox(e, arguments, active);
+            // With a chart in front there is no cell to give (`Gallery Probe`: ACTIVE.CELL() and SELECTION() are #REF! in
+            // 1.00 and 1.5).
+            case FunctionNumber.ActiveCell when active is null && Runner.ActiveChart is not null:
+            case FunctionNumber.Selection when active is null && Runner.ActiveChart is not null:
+                return Operand.Of(ExcelError.Reference);
             case FunctionNumber.ActiveCell:
                 return active is null ? Operand.Missing : Operand.Of(Area(Runner.ActiveCell, active));
             case FunctionNumber.Selection:
@@ -272,9 +277,12 @@ internal sealed partial class CommandSession(ExcelMacroRunner runner)
             case FunctionNumber.CancelCopy:
                 Runner.Clipboard = null;
                 return Operand.Of(true);
-            case FunctionNumber.CopyPicture when arguments.Length == 0 && (active is not null || Runner.ActiveChart is not null):
-                // COPY.PICTURE() puts a picture of the selection or chart on the clipboard, in place of any cells cut or
-                // copied (`Macro Sweep`).
+            case FunctionNumber.CopyPicture when arguments.Length == 0 && Runner.ActiveChart is not null:
+                // A chart is copied as a picture with COPY.CHART; COPY.PICTURE refuses it (`Chart Sweep`, 1.00 and 1.5).
+                return Operand.Of(ExcelError.Value);
+            case FunctionNumber.CopyPicture when arguments.Length == 0 && active is not null:
+                // COPY.PICTURE() puts a picture of the selection on the clipboard, in place of any cells cut or copied
+                // (`Macro Sweep`).
                 Runner.Clipboard = null;
                 return Operand.Of(true);
             case FunctionNumber.FormulaFill:
