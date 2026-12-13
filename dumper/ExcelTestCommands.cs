@@ -335,7 +335,7 @@ sealed class PackCommand : Command<PackSettings>
         int row = 0, probes = 0;
         void Put(string formula, string label)
         {
-            var parsed = ExcelFormula.Parse(formula, driver, version);
+            var parsed = ExcelFormula.Parse(formula, driver, version, language: ExcelLanguage.English);
             parsed.SetResult(0);
             driver.Cells[row, 0].SetFormula(parsed);
             driver.Cells[row, 1].SetText(label);
@@ -465,7 +465,7 @@ sealed class PackCommand : Command<PackSettings>
         driver.Names.Sort((a, b) => string.CompareOrdinal(a.Name.ToUpperInvariant(), b.Name.ToUpperInvariant()));
         foreach (string name in names)
         {
-            driver.Names.Single(n => n.Name == name).SetDefinition(name == "Next" ? $"=$A${nextMacro + 1}" : "=$A$1", driver, version);
+            driver.Names.Single(n => n.Name == name).SetDefinition(name == "Next" ? $"=$A${nextMacro + 1}" : "=$A$1", driver, version, ExcelLanguage.English);
         }
 
         return (driver, probes);

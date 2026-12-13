@@ -69,14 +69,16 @@ internal sealed class WksWriter
     private readonly IBufferWriter<byte> _output;
     private readonly FormulaTranslator _translator;
     private readonly ExcelVersion _version;
+    private readonly ExcelLanguage _language;
     private byte[] _record = new byte[RecordBufferLength];
     private byte _defaultFormat;
 
-    public WksWriter(ExcelDocument document, IBufferWriter<byte> output, ExcelVersion version = ExcelVersion.Excel100)
+    public WksWriter(ExcelDocument document, IBufferWriter<byte> output, ExcelVersion version, ExcelLanguage language)
     {
         _document = document;
         _output = output;
         _version = version;
+        _language = language;
         _translator = new FormulaTranslator(document, version);
     }
 
@@ -132,7 +134,7 @@ internal sealed class WksWriter
     // The database and criteria of Data Find and Extract, when the names define single absolute areas.
     private void WriteQueryRange()
     {
-        if (!TryGetNameArea(_document.FindName("Database"), out var input))
+        if (!TryGetNameArea(_document.FindName(_language.DatabaseName), out var input))
         {
             return;
         }
@@ -140,7 +142,7 @@ internal sealed class WksWriter
         var body = Body[..25];
         body.Fill(0xFF);
         input.Write(body);
-        if (TryGetNameArea(_document.FindName("Criteria"), out var criteria))
+        if (TryGetNameArea(_document.FindName(_language.CriteriaName), out var criteria))
         {
             criteria.Write(body[16..]);
         }

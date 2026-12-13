@@ -28,12 +28,16 @@ internal sealed class ChartLayoutEngine
     // resources at start-up, Geneva 10, where 1.00 gives Geneva 9 (0d.10 in 1.03, 0f.10 in 1.00).
     private readonly ExcelVersion _version;
 
+    // The language whose built-in formats the numbers on the axes and labels are shown in.
+    private readonly ExcelLanguage _language;
+
     // The device the chart is drawn on: how its dots map onto the drawing's twips, and the font sizes it draws in.
     private readonly ChartDevice _device;
 
-    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ChartDevice? device = null)
+    public ChartLayoutEngine(ChartDocument document, Chart chart, MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ChartDevice? device = null, ExcelLanguage? language = null)
     {
         _version = version;
+        _language = language ?? ExcelLanguage.For(version);
         _document = document;
         _chart = chart;
         _fonts = fonts;
@@ -219,7 +223,7 @@ internal sealed class ChartLayoutEngine
                 int format = LabelFormat(first, i, categories: true);
                 text = format == 0
                     ? number[..FormatInRoom(value, Math.Max(room, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
-                    : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version);
+                    : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language);
             }
 
             var (labelLines, labelWidth) = Wrap(text, room, _categoryFont);
@@ -275,7 +279,7 @@ internal sealed class ChartLayoutEngine
         }
 
         Span<char> number = stackalloc char[256];
-        int length = FormatNumberLabel(value, 1000, GetTextFont(_chart.PointLabelTemplate), LabelFormat(series, index, categories: false), number, _document.NumberFormatSource, _version);
+        int length = FormatNumberLabel(value, 1000, GetTextFont(_chart.PointLabelTemplate), LabelFormat(series, index, categories: false), number, _document.NumberFormatSource, _language);
         return number[..length].ToString();
     }
 
@@ -552,7 +556,7 @@ internal sealed class ChartLayoutEngine
         if (_document.OverlayChart == _chart)
         {
             // 57.03, 57.04: an overlay's pass takes the room of the main chart's legend.
-            var main = new ChartLayoutEngine(_document, _document.MainChart, _fonts, _version, _device);
+            var main = new ChartLayoutEngine(_document, _document.MainChart, _fonts, _version, _device, _language);
             main.Legend(ref rect, area);
             if (_chart.HasLegend)
             {
@@ -1027,19 +1031,19 @@ internal sealed class ChartLayoutEngine
             max = ChartAutomaticScale.Pow10(Floor(max));
         }
 
-        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit, NumberLabelFormatFor(axis == _chart.CategoryAxis), _document.NumberFormatSource, _version);
+        return MeasureLongestNumber(font, slot, min, max, scale.IsLogarithmic ? 1 : unit, NumberLabelFormatFor(axis == _chart.CategoryAxis), _document.NumberFormatSource, _language);
 
         static int Floor(double value) => (int)Math.Floor(value);
     }
 
     // 37.2c: of the ends (and, for a unit that is not whole, the values a unit inside them), the label with the most
     // characters, laid out in the slot.
-    private Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit, int format = 0, ExcelDocument? formats = null, ExcelVersion version = ExcelVersion.Excel100)
+    private Extent MeasureLongestNumber(LabelFont font, int slot, double min, double max, double unit, int format = 0, ExcelDocument? formats = null, ExcelLanguage? language = null)
     {
         int room = Math.Max(_device.DotsAcross(slot), 4 * font.Measure("0"));
         Span<char> best = stackalloc char[256];
         Span<char> text = stackalloc char[256];
-        int bestLength = FormatNumberLabel(min, room, font, format, best, formats, version);
+        int bestLength = FormatNumberLabel(min, room, font, format, best, formats, language);
         bool fractional = Math.Truncate(unit) - unit != 0;
         ReadOnlySpan<double> others = fractional ? [max, min + unit, max - unit] : [max];
         foreach (double value in others)
@@ -1050,7 +1054,7 @@ internal sealed class ChartLayoutEngine
                 continue;
             }
 
-            int length = FormatNumberLabel(value, room, font, format, text, formats, version);
+            int length = FormatNumberLabel(value, room, font, format, text, formats, language);
             if (length > bestLength)
             {
                 text[..length].CopyTo(best);
@@ -1092,7 +1096,7 @@ internal sealed class ChartLayoutEngine
     }
 
     /// <summary>A number label (33.01): General in the room, or the value in another format.</summary>
-    internal static int FormatNumberLabel(double value, int room, LabelFont font, int format, Span<char> destination, ExcelDocument? formats = null, ExcelVersion version = ExcelVersion.Excel100)
+    internal static int FormatNumberLabel(double value, int room, LabelFont font, int format, Span<char> destination, ExcelDocument? formats = null, ExcelLanguage? language = null)
     {
         if (format == 0)
         {
@@ -1100,7 +1104,7 @@ internal sealed class ChartLayoutEngine
         }
 
         // A user format (19 on) is the source sheet's, when it is known (ChartDocument.NumberFormatSource).
-        string text = ExcelValueFormatter.Format(value, format, formats, version);
+        string text = ExcelValueFormatter.Format(value, format, formats, ExcelVersion.Excel100, language ?? ExcelLanguage.English);
         text.AsSpan(0, Math.Min(text.Length, destination.Length)).CopyTo(destination);
         return Math.Min(text.Length, destination.Length);
     }
@@ -1159,7 +1163,7 @@ internal sealed class ChartLayoutEngine
                 int format = LabelFormat(first, i, categories: true);
                 text = format == 0
                     ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
-                    : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version);
+                    : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language);
             }
 
             var (labelLines, labelWidth) = Wrap(text, slot, _categoryFont);
@@ -1197,7 +1201,7 @@ internal sealed class ChartLayoutEngine
         double value = index < first.CategoryValues.Count ? first.CategoryValues[index].ToDouble() : index + 1;
         return format == 0
             ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)].ToString()
-            : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version).ToString();
+            : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language).ToString();
     }
 
     // The width a category label wraps to: a third of the chart area's width in a bar chart; otherwise the plot
@@ -1351,6 +1355,8 @@ internal sealed class ChartLayoutEngine
     internal LabelFont TextFont(ChartText? text) => text is null ? AutomaticTitleFont : GetTextFont(text);
 
     // The character whose width a column of vertical text takes: M in 1.00, W from 1.01 on (33.1e).
+    internal ExcelLanguage Language => _language;
+
     internal string VerticalColumnCharacter => _version >= ExcelVersion.Excel101 ? "W" : "M";
 
     // A new font descriptor's font, which the automatic title keeps: Geneva 9 in 1.00, Geneva 10 from 1.03 on.

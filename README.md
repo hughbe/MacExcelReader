@@ -107,7 +107,8 @@ The library targets .NET 9 and has no dependencies.
 - **Languages.** `ExcelLanguage` holds the words a translated Excel reads and writes: function names, TRUE and FALSE,
   errors, format letters, R1C1 letters, array punctuation, built-in names and formats, and header codes. The French
   1.01's is built in and checked against its entries, GET.FORMULA and text exports; `FromResources` reads any Excel
-  1.0x application's own, and every method that reads or writes formula text takes one.
+  1.0x application's own, and every method that reads or writes text takes one: formulas, values and formats, the
+  calculator and macro runner, the sheet and chart renderers, the exports, imports and clipboard.
 - **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 

@@ -227,7 +227,7 @@ public sealed record ExcelLanguage
 
     /// <summary>
     /// Gets a value as text the way a cell shows it unformatted: a logical value or error in this language's words, and
-    /// anything else as <see cref="ExcelValue.ToString"/> gives it.
+    /// anything else as <see cref="ExcelValue.ToString()"/> gives it.
     /// </summary>
     public string ValueText(ExcelValue value) => value.Kind switch
     {

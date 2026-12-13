@@ -511,7 +511,8 @@ tests list both cells as known differences.
 Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11, PS15).
 
 `PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` takes its eighth argument for the Print
-Gridlines box and also stores it, as the text `TRUE` or `FALSE`, as the printer message, the set-up string Excel
+Gridlines box and also stores it, as the text `TRUE` or `FALSE` (`VRAI` or `FAUX` in the French 1.01,
+**(inferred)**), as the printer message, the set-up string Excel
 sends a TTY printer (spec §14): `PAGE.SETUP(,,,,,,1,0)` turns gridlines off and saves the message `FALSE`. With the
 eighth argument left out the message stays as it was. With a TTY printer chosen the eighth argument is the printer
 message itself (`51.05` in 1.00, `TTY Setup`; docs/Calculation.md): with a Macintosh printer Excel takes the same

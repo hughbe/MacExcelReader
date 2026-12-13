@@ -100,11 +100,12 @@ public sealed class ChartDocument
     /// <param name="range">The cells to chart.</param>
     /// <param name="sheetTitle">The sheet's window title, which the series name as their document (<c>Test:Sales</c>).</param>
     /// <param name="version">The release whose new chart to make: its fonts and bytes differ (spec §16.5).</param>
-    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language of the category labels' built-in formats; null for the release's own.</param>
+    public static ChartDocument CreateFromRange(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentException.ThrowIfNullOrEmpty(sheetTitle);
-        return NewChart.Create(sheet, range, sheetTitle, version);
+        return NewChart.Create(sheet, range, sheetTitle, version, language ?? ExcelLanguage.For(version));
     }
 
     /// <summary>Reads a chart document from a file.</summary>
@@ -546,25 +547,29 @@ public sealed class ChartDocument
     /// <param name="fonts">The System's fonts, in which Excel measures the labels.</param>
     /// <param name="axis">The value axis, or a scatter chart's category (X) axis.</param>
     /// <param name="version">The release that drew it, which decides an automatic title's font.</param>
-    public int GetLabelSpaces(Chart chart, Rendering.MacFontSet fonts, ChartAxisKind axis = ChartAxisKind.Value, ExcelVersion version = ExcelVersion.Excel100)
-        => new ChartLayoutEngine(this, chart, fonts, version).GetLabelSpacesFromSaved(axis == ChartAxisKind.Category);
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public int GetLabelSpaces(Chart chart, Rendering.MacFontSet fonts, ChartAxisKind axis = ChartAxisKind.Value, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
+        => new ChartLayoutEngine(this, chart, fonts, version, language: language).GetLabelSpacesFromSaved(axis == ChartAxisKind.Category);
 
     /// <summary>
     /// Lays a chart out as Excel 1.00 does when it draws it, from its chart area (or, for a chart Excel has not
     /// drawn, the default 15/16 of the drawing's width by 23/25 of its height): the border, the title, the tick
     /// length, the legend, the axis titles, how many tick labels fit, and the plot area left when the labels have
     /// taken their room. The labels are measured from the scales as they are;
-    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/> works them out. With an overlay, both charts are laid out and plot where
+    /// <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion, ExcelLanguage?)"/> works them out. With an overlay, both charts are laid out and plot where
     /// their plot areas overlap (<c>37.00</c>, <c>37.31</c>).
     /// </summary>
     /// <param name="chart">The main or overlay chart.</param>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="version">The release laying it out: an automatic title is Geneva 10 from 1.03 on, Geneva 9 in 1.00.</param>
-    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100) => LayOut(chart, fonts, version, ChartDevice.Screen);
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => LayOut(chart, fonts, version, ChartDevice.Screen, language);
 
     /// <summary>
     /// Lays a chart out as Excel 1.00 draws it for the printer (docs/Display.md, "Printing a chart"): as
-    /// <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/> does on screen, but with its text measured in the
+    /// <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion, ExcelLanguage?)"/> does on screen, but with its text measured in the
     /// printer's dots, in the sizes <see cref="ChartPrinting.FontSize"/> gives, and mapped onto the drawing's twips as
     /// the dots of <see cref="ChartPrinting.Rectangle"/> cover them.
     /// </summary>
@@ -572,10 +577,11 @@ public sealed class ChartDocument
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release laying it out.</param>
-    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(printing);
-        return LayOut(chart, fonts, version, printing.Device);
+        return LayOut(chart, fonts, version, printing.Device, language);
     }
 
     /// <summary>
@@ -588,23 +594,25 @@ public sealed class ChartDocument
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release laying it out.</param>
-    public ChartLayout LayOutAfterCopyAsPrinted(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public ChartLayout LayOutAfterCopyAsPrinted(Chart chart, Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(printing);
-        return LayOut(chart, fonts, version, printing.DeviceAfterCopy);
+        return LayOut(chart, fonts, version, printing.DeviceAfterCopy, language);
     }
 
     // 37.00: with an overlay, Excel lays the overlay out in the main chart's area, then the main chart, and 37.31 gives
     // both the plot area where their own overlap (37.32, 37.33).
-    private ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version, ChartDevice device)
+    private ChartLayout LayOut(Chart chart, Rendering.MacFontSet fonts, ExcelVersion version, ChartDevice device, ExcelLanguage? language)
     {
-        var layout = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+        var layout = new ChartLayoutEngine(this, chart, fonts, version, device, language).LayOut();
         if (OverlayChart is not { } overlay)
         {
             return layout;
         }
 
-        var other = new ChartLayoutEngine(this, chart == overlay ? MainChart : overlay, fonts, version, device).LayOut();
+        var other = new ChartLayoutEngine(this, chart == overlay ? MainChart : overlay, fonts, version, device, language).LayOut();
         return layout with { PlotArea = Overlap(layout.PlotArea, other.PlotArea) };
     }
 
@@ -624,24 +632,26 @@ public sealed class ChartDocument
     /// </summary>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="version">The release drawing it.</param>
-    public void UpdateLayout(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(fonts);
-        UpdateLayout(fonts, ChartDevice.Screen, version);
+        UpdateLayout(fonts, ChartDevice.Screen, version, language);
     }
 
     /// <summary>
     /// Lays the main chart out as Excel 1.00 does when it prints it (docs/Display.md, "Printing a chart"), and writes
-    /// back what that drawing leaves, as <see cref="UpdateLayout(Rendering.MacFontSet, ExcelVersion)"/> does on screen.
+    /// back what that drawing leaves, as <see cref="UpdateLayout(Rendering.MacFontSet, ExcelVersion, ExcelLanguage?)"/> does on screen.
     /// </summary>
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release drawing it.</param>
-    public void UpdateLayout(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public void UpdateLayout(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(fonts);
         ArgumentNullException.ThrowIfNull(printing);
-        UpdateLayout(fonts, printing.Device, version);
+        UpdateLayout(fonts, printing.Device, version, language);
     }
 
     /// <summary>
@@ -653,14 +663,16 @@ public sealed class ChartDocument
     /// <param name="fonts">The System's fonts.</param>
     /// <param name="printing">How the chart prints, from <see cref="ChartPrinting.Create"/>.</param>
     /// <param name="version">The release drawing it.</param>
-    public void UpdateLayoutAfterCopyAsPrinted(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public void UpdateLayoutAfterCopyAsPrinted(Rendering.MacFontSet fonts, ChartPrinting printing, ExcelVersion version = ExcelVersion.Excel100,
+        ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(fonts);
         ArgumentNullException.ThrowIfNull(printing);
-        UpdateLayout(fonts, printing.Device, version);
+        UpdateLayout(fonts, printing.Device, version, language);
         var title = MainChart.Texts.FirstOrDefault(t => t.Kind == ChartTextKind.ChartTitle);
         var placed = title?.Area.Box;
-        UpdateLayout(fonts, printing.DeviceAfterCopy, version);
+        UpdateLayout(fonts, printing.DeviceAfterCopy, version, language);
         if (title is not null && placed is { } box)
         {
             title.Area.Box = title.Area.Box with { Top = box.Top, Left = box.Left };
@@ -669,7 +681,7 @@ public sealed class ChartDocument
 
     // 37.03, 37.08: the counts of labels against the provisional plot area decide the scales, from which the labels
     // are measured and the plot area laid out.
-    internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version)
+    internal void UpdateLayout(Rendering.MacFontSet fonts, ChartDevice device, ExcelVersion version, ExcelLanguage? language = null)
     {
         UpdateSharedScales();
         var main = MainChart;
@@ -694,7 +706,7 @@ public sealed class ChartDocument
             var chart = charts[i];
             if (HasScales(chart))
             {
-                var counts = new ChartLayoutEngine(this, chart, fonts, version, device).LayOut();
+                var counts = new ChartLayoutEngine(this, chart, fonts, version, device, language).LayOut();
                 UpdateScale(chart, ChartAxisKind.Value, counts.ValueLabelSpaces);
                 if (chart.XScale is not null)
                 {
@@ -702,7 +714,7 @@ public sealed class ChartDocument
                 }
             }
 
-            engines[i] = new ChartLayoutEngine(this, chart, fonts, version, device);
+            engines[i] = new ChartLayoutEngine(this, chart, fonts, version, device, language);
             layouts[i] = engines[i].LayOut();
         }
 
@@ -736,14 +748,15 @@ public sealed class ChartDocument
 
     /// <summary>
     /// Works out every automatic scale field of the document's charts as Excel 1.00 does when it draws them in their
-    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion)"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
+    /// windows (a chart Excel has not drawn, at the default layout of <see cref="LayOut(Chart, Rendering.MacFontSet, ExcelVersion, ExcelLanguage?)"/>): first whether the overlay shares the main chart's scales (<c>37.34</c>), then each value axis and
     /// scatter X axis from its data (<see cref="GetDataRange"/>) and the tick labels that fit along it
     /// (<see cref="GetLabelSpaces"/>). Fixed fields stay as they are. A pie chart, which has no axes, and a chart with
     /// no series keep their scales.
     /// </summary>
     /// <param name="fonts">The System's fonts, in which Excel measures the labels.</param>
     /// <param name="version">The release drawing the charts, which decides an automatic title's font.</param>
-    public void UpdateAutomaticScales(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language whose built-in formats its numbers are measured in; null for the release's own.</param>
+    public void UpdateAutomaticScales(Rendering.MacFontSet fonts, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(fonts);
         UpdateSharedScales();
@@ -756,12 +769,12 @@ public sealed class ChartDocument
                 int value, category;
                 if (chart.PlotArea.Box.Height > 0 && chart.PlotArea.Box.Width > 0)
                 {
-                    value = GetLabelSpaces(chart, fonts, version: version);
-                    category = chart.XScale is null ? 0 : GetLabelSpaces(chart, fonts, ChartAxisKind.Category, version);
+                    value = GetLabelSpaces(chart, fonts, version: version, language: language);
+                    category = chart.XScale is null ? 0 : GetLabelSpaces(chart, fonts, ChartAxisKind.Category, version, language);
                 }
                 else
                 {
-                    var layout = LayOut(chart, fonts, version);
+                    var layout = LayOut(chart, fonts, version, language);
                     (value, category) = (layout.ValueLabelSpaces, layout.CategoryLabelSpaces);
                 }
 
@@ -775,7 +788,7 @@ public sealed class ChartDocument
     }
 
     /// <summary>
-    /// Works out every automatic scale field of the document's charts as <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion)"/>
+    /// Works out every automatic scale field of the document's charts as <see cref="UpdateAutomaticScales(Rendering.MacFontSet, ExcelVersion, ExcelLanguage?)"/>
     /// does, with the same number of tick labels fitting along every axis: 10 or more gives a linear scale up to 10
     /// intervals, as Excel draws a chart in a window of its usual size.
     /// </summary>

@@ -158,7 +158,7 @@ internal static partial class WorksheetFunctions
 
         if (excel15 && value.Kind == ExcelValueKind.Boolean)
         {
-            return Operand.Of(value.Boolean ? "TRUE" : "FALSE");
+            return Operand.Of(e.Language.BooleanText(value.Boolean));
         }
 
         if (!e.TryNumber(value, out double number, out var code))
@@ -195,7 +195,7 @@ internal static partial class WorksheetFunctions
         // negative, -100.00 $ (`Calc Random 1.01 S7`).
         string text = !dollar ? body : CurrencyFormat(e.Language, body);
         // Past 255 characters the result is #VALUE!, as TEXT's is: FIXED(1E+300,1) and FIXED(1234.567,255) (`Calc Sweep`).
-        var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100);
+        var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100, e.Language);
         string result = format.Format(RoundDecimal(number, places));
         return result.Length > MaxText ? Operand.Of(ExcelError.Value) : Operand.Of(result);
     }

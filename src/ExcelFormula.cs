@@ -231,7 +231,7 @@ public sealed class ExcelFormula
 
     /// <summary>
     /// Compiles the text of an array formula, without its braces, into the expression its cells share (spec §12.6),
-    /// as <see cref="ExcelDocument.SetArrayFormula"/> does before it places it.
+    /// as <see cref="ExcelDocument.SetArrayFormula(ExcelRange, string, ExcelVersion, ExcelLanguage?)"/> does before it places it.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
     public static ExcelFormula ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)

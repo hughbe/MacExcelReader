@@ -14,7 +14,7 @@ public enum ExcelVersion
     /// <summary>
     /// Excel 1.01, the French release and the only 1.01: Excel 1.00's code, translated. It encodes formulas as 1.00
     /// does, but its built-in currency formats (5 and 6) put the symbol after the number and show negatives with a
-    /// minus sign, and its date formats 10 and 18 put the day first (<see cref="ExcelNumberFormat.GetBuiltIn"/>).
+    /// minus sign, and its date formats 10 and 18 put the day first (<see cref="ExcelLanguage.BuiltInFormats"/>).
     /// </summary>
     Excel101 = 101,
 

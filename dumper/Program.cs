@@ -254,7 +254,7 @@ sealed class ParseSettings : CommandSettings
     public string? File { get; init; }
 
     [CommandOption("--excel <VERSION>")]
-    [Description("The Excel release to compile for: 1.0 (1.00–1.03, the default), 1.04 or 1.5.")]
+    [Description("The Excel release to compile for: 1.0 (1.00–1.03, the default), 1.01 (French: its function names, VRAI and #VALEUR!), 1.04 or 1.5.")]
     public string Excel { get; init; } = "1.0";
 
     [CommandOption("--array")]
@@ -277,23 +277,26 @@ sealed class ParseCommand : Command<ParseSettings>
             var version = settings.Excel switch
             {
                 "1.0" or "1.00" or "1.03" => ExcelVersion.Excel100,
+                "1.01" => ExcelVersion.Excel101,
                 "1.04" => ExcelVersion.Excel104,
                 "1.5" => ExcelVersion.Excel150,
-                _ => throw new ExcelFormulaSyntaxException($"Unknown Excel version '{settings.Excel}' (use 1.0, 1.04 or 1.5)", 0),
+                _ => throw new ExcelFormulaSyntaxException($"Unknown Excel version '{settings.Excel}' (use 1.0, 1.01, 1.04 or 1.5)", 0),
             };
+            // The text is in the release's language, as its formula bar takes it: French for 1.01 (=SOMME(1,2)).
+            var language = ExcelLanguage.For(version);
             var table = new Table().AddColumn("Field").AddColumn("Value");
             if (settings.Name)
             {
                 var name = new ExcelDefinedName("Parsed");
                 name.SetDefinition(settings.Formula, document, version);
                 expression = name.Definition.ToArray();
-                table.AddRow("Decompiled", Program.Escape("=" + name.GetDefinitionText(document)));
+                table.AddRow("Decompiled", Program.Escape("=" + name.GetDefinitionText(document, language)));
                 table.AddRow("Array data", Program.Escape(string.Join(" ", name.ArrayConstants.Select(a => Convert.ToHexString(a.Span)))));
             }
             else if (settings.Array)
             {
                 // Entered on a scratch copy of the sheet, whose anchor cell then holds the shared expression.
-                var scratch = document is null ? ExcelDocument.CreateWorksheet() : ExcelDocument.Read(document.ToArray());
+                var scratch = document is null ? ExcelDocument.CreateWorksheet(language) : ExcelDocument.Read(document.ToArray());
                 scratch.SetArrayFormula(new ExcelRange(0, 0, 0, 0), settings.Formula, version);
                 var anchor = scratch.Cells[0, 0].Formula!;
                 expression = anchor.SharedExpression.ToArray();
@@ -303,7 +306,7 @@ sealed class ParseCommand : Command<ParseSettings>
             {
                 var formula = ExcelFormula.Parse(settings.Formula, document, version);
                 expression = formula.Expression.ToArray();
-                table.AddRow("Decompiled", Program.Escape(formula.ToText(document)));
+                table.AddRow("Decompiled", Program.Escape(formula.ToText(document, language)));
                 table.AddRow("Fix-ups", $"{Program.Hex(formula.Fixups)}  words: {string.Join(", ", formula.FixupWords.ToArray())}");
             }
 

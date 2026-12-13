@@ -15,7 +15,7 @@ public enum ExcelNameFlags : byte
 
     /// <summary>
     /// The definition is a reference: a cell, an area, or a union of them. Excel sets it on every such name, on
-    /// worksheets and macro sheets alike, so a name used as a macro has it too. <see cref="ExcelDefinedName.SetDefinition(string, ExcelDocument?, ExcelVersion)"/>
+    /// worksheets and macro sheets alike, so a name used as a macro has it too. <see cref="ExcelDefinedName.SetDefinition(string, ExcelDocument?, ExcelVersion, ExcelLanguage?)"/>
     /// sets it.
     /// </summary>
     Reference = 0x04,

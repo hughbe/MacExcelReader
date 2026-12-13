@@ -29,7 +29,7 @@ internal static class NewChart
     // its name and the first series' row or column holds the categories.
     private readonly record struct Shape(bool SeriesInRows, bool Names, bool Categories);
 
-    public static ChartDocument Create(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version)
+    public static ChartDocument Create(ExcelDocument sheet, ExcelRange range, string sheetTitle, ExcelVersion version, ExcelLanguage language)
     {
         var shape = Divide(sheet, range);
         bool inRows = shape.SeriesInRows;
@@ -84,15 +84,15 @@ internal static class NewChart
             var values = inRows
                 ? new ExcelRange(firstRow + i, firstColumn, firstRow + i, range.LastColumn)
                 : new ExcelRange(firstRow, firstColumn + i, range.LastRow, firstColumn + i);
-            string name = shape.Names ? Text(sheet, inRows ? firstRow + i : firstRow - 1, inRows ? firstColumn - 1 : firstColumn + i) : string.Empty;
-            document.Series.Add(CreateSeries(sheet, sheetTitle, name, values, categories));
+            string name = shape.Names ? Text(sheet, inRows ? firstRow + i : firstRow - 1, inRows ? firstColumn - 1 : firstColumn + i, language) : string.Empty;
+            document.Series.Add(CreateSeries(sheet, sheetTitle, name, values, categories, language));
             chart.SeriesWords.Add((ushort)(i + 1));
         }
 
         return document;
     }
 
-    private static ChartSeries CreateSeries(ExcelDocument sheet, string sheetTitle, string name, ExcelRange values, ExcelRange? categories)
+    private static ChartSeries CreateSeries(ExcelDocument sheet, string sheetTitle, string name, ExcelRange values, ExcelRange? categories, ExcelLanguage language)
     {
         var numbers = new double[values.RowCount * values.ColumnCount];
         int n = 0;
@@ -124,7 +124,7 @@ internal static class NewChart
         {
             if (text)
             {
-                series.CategoryTexts.Add(Text(sheet, cell.Row, cell.Column));
+                series.CategoryTexts.Add(Text(sheet, cell.Row, cell.Column, language));
             }
             else
             {
@@ -217,7 +217,7 @@ internal static class NewChart
 
     // A cell as a series name or text category: its text, or its number, TRUE and FALSE as 1 and 0, or an error as 0,
     // in the cell's format; nothing for an empty cell.
-    private static string Text(ExcelDocument sheet, int row, int column)
+    private static string Text(ExcelDocument sheet, int row, int column, ExcelLanguage language)
     {
         if (sheet.Cells.Find(row, column) is not { HasValue: true } cell)
         {
@@ -229,7 +229,7 @@ internal static class NewChart
         {
             ExcelValueKind.Text => value.Text,
             ExcelValueKind.Empty => string.Empty,
-            _ => ExcelValueFormatter.Format(Number(cell), cell.NumberFormat, sheet),
+            _ => ExcelValueFormatter.Format(Number(cell), cell.NumberFormat, sheet, ExcelVersion.Excel100, language),
         };
     }
 
