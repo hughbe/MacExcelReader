@@ -13,7 +13,8 @@ namespace MacExcelReader.Rendering;
 /// <param name="descent">The font's descent.</param>
 /// <param name="fontSize">The font's size, which decides the pieces long text is drawn in.</param>
 /// <param name="textWidth">The width of text in the font, in a face (1 bold).</param>
-internal sealed class PrintHeaderFooter(QdRect area, int ascent, int descent, int fontSize, PrintHeaderFooter.Measure textWidth)
+/// <param name="language">The language whose letters the codes are (&amp;P, &amp;N in the French 1.01).</param>
+internal sealed class PrintHeaderFooter(QdRect area, int ascent, int descent, int fontSize, PrintHeaderFooter.Measure textWidth, ExcelLanguage language)
 {
     public delegate int Measure(ReadOnlySpan<char> text, int face);
 
@@ -53,7 +54,8 @@ internal sealed class PrintHeaderFooter(QdRect area, int ascent, int descent, in
                 continue;
             }
 
-            char code = char.ToUpperInvariant(text[++i]);
+            // The letters are the language's: the French 1.01 writes &G, &C and &D for left, centre and right.
+            char code = text[++i] == '&' ? '&' : language.HeaderCode(text[i]);
             switch (code)
             {
                 case '&':

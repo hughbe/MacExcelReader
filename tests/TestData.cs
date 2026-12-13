@@ -49,6 +49,10 @@ internal static class TestData
     /// Gets the Excel release whose encoding a sample follows, from the length of its embedded code segment,
     /// which identifies the build that saved it (spec §3.1).
     /// </summary>
+    // The language of the release a sample's folder names: the French 1.01's formulas are French text.
+    public static ExcelLanguage LanguageOf(string sample)
+        => sample.StartsWith("Excel 1.01", StringComparison.Ordinal) ? ExcelLanguage.French : ExcelLanguage.English;
+
     public static ExcelVersion SavedBy(byte[] file) => ((file[14] << 8) | file[15]) switch
     {
         // Excel 1.04's segment has the same length as 1.00's but imports its host as 0x740A (spec §2.3).

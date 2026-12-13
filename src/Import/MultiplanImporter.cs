@@ -71,7 +71,7 @@ internal sealed class MultiplanImporter
     private MultiplanImporter(ExcelImportOptions options)
     {
         _options = options;
-        _document = ExcelDocument.CreateWorksheet();
+        _document = ExcelDocument.CreateWorksheet(_options.ReadLanguage);
         _table = new ImportTable(_document);
         _formulas = new MultiplanFormulaReader(options.Version);
     }
@@ -170,7 +170,7 @@ internal sealed class MultiplanImporter
             {
                 if (defined is null)
                 {
-                    if (!CommandSession.IsLabelName(name))
+                    if (!CommandSession.IsLabelName(name, _options.ReadLanguage))
                     {
                         throw InvalidFormat($"cannot define the name {name}.");
                     }
@@ -181,7 +181,7 @@ internal sealed class MultiplanImporter
             }
             else
             {
-                if (!CommandSession.IsLabelName(name))
+                if (!CommandSession.IsLabelName(name, _options.ReadLanguage))
                 {
                     throw InvalidFormat($"cannot define the name {name}.");
                 }
@@ -421,8 +421,8 @@ internal sealed class MultiplanImporter
         }
 
         bool currency = letter is (byte)'C' or (byte)'$';
-        return _document.FindOrAddNumberFormat(text, _options.Version)
-            ?? _document.FindOrAddNumberFormat(SylkImporter.FormatText(letter, letter == 'E' || decimals != 0 ? 2 : 0, currency)!, _options.Version);
+        return _document.FindOrAddNumberFormat(text, _options.Version, ExcelLanguage.English, _options.ReadLanguage)
+            ?? _document.FindOrAddNumberFormat(SylkImporter.FormatText(letter, letter == 'E' || decimals != 0 ? 2 : 0, currency)!, _options.Version, ExcelLanguage.English, _options.ReadLanguage);
     }
 
     // The external copies: another document's cells entered as a formula, or an array formula over several cells, after
@@ -463,12 +463,14 @@ internal sealed class MultiplanImporter
             ? $"R{firstRow + 1}C{firstColumn + 1}"
             : $"R{firstRow + 1}C{firstColumn + 1}:R{lastRow + 1}C{lastColumn + 1}";
 
+    // The reference's text is built here in R1C1 style with R and C (AreaText), so it is read in English whatever the
+    // language: the French 1.01 reads `M External`'s Third R5C3 as =Third!$C$5, not a name.
     private void Copy(string reference, ExcelRange destination)
     {
         var anchor = new ExcelCellAddress(destination.FirstRow, destination.FirstColumn);
         if (destination.FirstRow == destination.LastRow && destination.FirstColumn == destination.LastColumn)
         {
-            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version) is not { } formula)
+            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version, ExcelLanguage.English) is not { } formula)
             {
                 _errors.Add(new ExcelImportError(0, null, null));
                 return;
@@ -481,13 +483,13 @@ internal sealed class MultiplanImporter
 
         try
         {
-            if (!R1C1Formula.TryToA1(reference, anchor, out string a1, out _))
+            if (!R1C1Formula.TryToA1(reference, anchor, out string a1, out _, language: ExcelLanguage.English))
             {
                 throw new ExcelFormulaSyntaxException("Not R1C1 text.", 0);
             }
 
             _table.Use(destination.LastRow, destination.LastColumn);
-            _document.SetArrayFormula(destination, a1, _options.Version, addExternalDocuments: true);
+            _document.SetArrayFormula(destination, a1, _options.Version, addExternalDocuments: true, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -501,7 +503,7 @@ internal sealed class MultiplanImporter
     private void Finish(ReadOnlySpan<byte> main)
     {
         new ExcelCalculator(_document, _options.Version) { TimeProvider = _options.TimeProvider, MissingDocumentsAreErrors = true }.Recalculate();
-        _document.RemoveUnusedNames();
+        _document.RemoveUnusedNames(language: _options.ReadLanguage);
         _table.Finish();
 
         var state = _document.State;

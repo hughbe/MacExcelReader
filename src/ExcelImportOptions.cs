@@ -10,6 +10,17 @@ public sealed class ExcelImportOptions
     public ExcelVersion Version { get; init; } = ExcelVersion.Excel100;
 
     /// <summary>
+    /// Gets the language of the Excel that opens the file; null, the default, for the release's own
+    /// (<see cref="ExcelLanguage.For"/>). A text file's formulas, logical values and errors are read in it, and every
+    /// imported sheet gets its built-in names and formats. SYLK, WKS and Multiplan formulas are English whatever the
+    /// language, as their formats fix them (docs/Import.md, "Translated releases").
+    /// </summary>
+    public ExcelLanguage? Language { get; init; }
+
+    // The language the file is read in.
+    internal ExcelLanguage ReadLanguage => Language ?? ExcelLanguage.For(Version);
+
+    /// <summary>
     /// Gets whether formulas in a text file are read in the R1C1 style, as Excel reads them while the workspace shows
     /// R1C1 references. The default is the A1 style.
     /// </summary>

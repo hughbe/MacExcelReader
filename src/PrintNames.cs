@@ -9,9 +9,6 @@ namespace MacExcelReader;
 /// </summary>
 internal static class PrintNames
 {
-    /// <summary>The names, as a new sheet's built-in names give them in English.</summary>
-    public const string PrintArea = "Print_Area", PrintTitles = "Print_Titles";
-
     // Where a new sheet's built-in names put them, after Criteria and Database: Excel reads these slots, whatever
     // they are called in its language (51.39 in 1.00), and DELETE.NAME empties a name without removing it.
     private const int PrintAreaSlot = 2, PrintTitlesSlot = 3;

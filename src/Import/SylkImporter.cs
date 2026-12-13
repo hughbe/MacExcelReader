@@ -48,7 +48,7 @@ internal sealed class SylkImporter
     private SylkImporter(ExcelImportOptions options)
     {
         _options = options;
-        _document = ExcelDocument.CreateWorksheet();
+        _document = ExcelDocument.CreateWorksheet(_options.ReadLanguage);
         _table = new ImportTable(_document);
     }
 
@@ -315,13 +315,13 @@ internal sealed class SylkImporter
     private ExcelFormula? Compile(ReadOnlySpan<byte> text, ExcelCellAddress cell)
     {
         string formula = MacRoman.GetString(text);
-        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true, _options.Version);
+        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true, _options.Version, ExcelLanguage.English);
     }
 
     // M: an array formula over the cell to R and C.
     private bool EnterArray(ExcelCellAddress cell, ReadOnlySpan<byte> text)
     {
-        if (SharedRange(cell) is not { } range || !R1C1Formula.TryToA1(MacRoman.GetString(text), cell, out string a1, out _))
+        if (SharedRange(cell) is not { } range || !R1C1Formula.TryToA1(MacRoman.GetString(text), cell, out string a1, out _, language: ExcelLanguage.English))
         {
             Error(cell);
             return false;
@@ -329,7 +329,7 @@ internal sealed class SylkImporter
 
         try
         {
-            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true);
+            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -436,10 +436,10 @@ internal sealed class SylkImporter
             }
 
             var text = new TextBuffer(stackalloc char[256]);
-            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, _document, new ExcelCellAddress(_r - 1, _c - 1));
+            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, _document, new ExcelCellAddress(_r - 1, _c - 1), ExcelLanguage.English);
             string r1c1 = text.ToString();
             text.Dispose();
-            if (R1C1Formula.TryParse(r1c1, cell, _document, version: _options.Version) is not { } copy)
+            if (R1C1Formula.TryParse(r1c1, cell, _document, version: _options.Version, language: ExcelLanguage.English) is not { } copy)
             {
                 Error(cell);
                 return false;
@@ -487,11 +487,11 @@ internal sealed class SylkImporter
         int count = MacRoman.GetChars(text, chars);
         var value = chars[..count];
         var target = _document.Cells[cell.Row, cell.Column];
-        if (BooleanText.TryParse(value, out bool boolean))
+        if (ExcelLanguage.English.TryParseBoolean(value, out bool boolean))
         {
             target.SetBoolean(boolean);
         }
-        else if (ExcelErrorExtensions.TryMatch(value, out var error, out int length) && length == value.Length)
+        else if (ExcelLanguage.English.TryParseError(value, out var error))
         {
             target.SetError(error);
         }
@@ -779,7 +779,7 @@ internal sealed class SylkImporter
                 return false;
             }
 
-            format = _document.FindOrAddNumberFormat(formatText, _options.Version);
+            format = _document.FindOrAddNumberFormat(formatText, _options.Version, ExcelLanguage.English, _options.ReadLanguage);
         }
 
         if (sheet)
@@ -866,7 +866,7 @@ internal sealed class SylkImporter
         {
             try
             {
-                index = _document.FindOrAddNumberFormat(MacRoman.GetString(text), _options.Version) ?? -1;
+                index = _document.FindOrAddNumberFormat(MacRoman.GetString(text), _options.Version, ExcelLanguage.English, _options.ReadLanguage) ?? -1;
             }
             catch (FormatException)
             {
@@ -938,22 +938,22 @@ internal sealed class SylkImporter
     // Whether NN defines its name (`S NN 01`–`10`, `S NN L01`–`L06`), or the import stops in Excel's
     // "Name-reference conflict" dialog asking for another, which the importer takes as Cancel. Excel 1.00 checks the
     // name as R1C1 style reads it and skips one it refuses; a name reading as an A1 reference passes, and is defined
-    // in an A1 workspace (O;L) but stops the import otherwise. From Excel 1.03 nothing is checked: an A1 workspace
+    // in an A1 workspace (O;L) but stops the import otherwise. From Excel 1.01 nothing is checked: an A1 workspace
     // takes any name (`1bad`, `a b`, `R1C1`), and any other stops the import at a name Excel would not take.
     private bool AcceptsName(string text)
     {
         bool excel15 = _options.Version >= ExcelVersion.Excel150;
-        if (_options.Version < ExcelVersion.Excel103)
+        if (_options.Version < ExcelVersion.Excel101)
         {
-            if (FormulaEvaluator.ReadsAsA1Reference(text) && !FormulaEvaluator.ReadsAsR1C1Reference(text))
+            if (FormulaEvaluator.ReadsAsA1Reference(text) && !FormulaEvaluator.ReadsAsR1C1Reference(text, ExcelLanguage.English))
             {
                 return _a1 ? true : throw NameConflict(text);
             }
 
-            return CommandSession.IsLabelName(text);
+            return CommandSession.IsLabelName(text, ExcelLanguage.English);
         }
 
-        return _a1 || CommandSession.IsLabelName(text, underscoreFirst: excel15) ? true : throw NameConflict(text);
+        return _a1 || CommandSession.IsLabelName(text, ExcelLanguage.English, underscoreFirst: excel15) ? true : throw NameConflict(text);
     }
 
     private static ExcelFormatException NameConflict(string text) => new($"SYLK: cannot define the name {text}.");
@@ -983,12 +983,12 @@ internal sealed class SylkImporter
 
         try
         {
-            if (!R1C1Formula.TryToA1(definition, default, out string a1, out _))
+            if (!R1C1Formula.TryToA1(definition, default, out string a1, out _, language: ExcelLanguage.English))
             {
                 throw new ExcelFormulaSyntaxException("Not R1C1 text.", 0);
             }
 
-            name.SetDefinition("=" + a1, default, _document, _options.Version, addNames: true);
+            name.SetDefinition("=" + a1, default, _document, _options.Version, addNames: true, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -1094,7 +1094,7 @@ internal sealed class SylkImporter
         var anchor = new ExcelCellAddress(range.FirstRow, range.FirstColumn);
         if (range.FirstRow == range.LastRow && range.FirstColumn == range.LastColumn)
         {
-            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version) is not { } formula)
+            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version, ExcelLanguage.English) is not { } formula)
             {
                 Error(anchor);
                 return;
@@ -1107,13 +1107,13 @@ internal sealed class SylkImporter
 
         try
         {
-            if (!R1C1Formula.TryToA1(reference, anchor, out string a1, out _))
+            if (!R1C1Formula.TryToA1(reference, anchor, out string a1, out _, language: ExcelLanguage.English))
             {
                 throw new ExcelFormulaSyntaxException("Not R1C1 text.", 0);
             }
 
             Use(range.LastRow, range.LastColumn);
-            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true);
+            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {

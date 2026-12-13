@@ -79,7 +79,7 @@ internal sealed partial class CommandSession
             ExcelFormula formula;
             try
             {
-                formula = ExcelFormula.Parse(answer, active.Document, Runner.Version);
+                formula = ExcelFormula.Parse(answer, active.Document, Runner.Version, language: Runner.Language);
             }
             catch (ExcelFormulaSyntaxException)
             {
@@ -92,7 +92,7 @@ internal sealed partial class CommandSession
                 try
                 {
                     text.Append('=');
-                    FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, active.Document, Runner.ActiveCell, plusSign: false);
+                    FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, active.Document, Runner.ActiveCell, Runner.Language, plusSign: false);
                     return Operand.Of(text.ToString());
                 }
                 finally
@@ -110,12 +110,12 @@ internal sealed partial class CommandSession
             return Typed(e.ConvertToType(worked, type), worked);
         }
 
-        var value = ExcelErrorExtensions.TryParse(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedEntry.Value(answer, e.Version, e.LocalNow.Year, out _);
+        var value = e.Language.TryParseError(answer.Trim(' '), out var error) ? ExcelValue.FromError(error) : TypedEntry.Value(answer, e.Version, e.Language, e.LocalNow.Year, out _);
         if (type == ExcelValueTypes.None)
         {
             // Type 0 makes any other answer a formula of its typed value: `5` is `=5` and `abc` is `="abc"`, in Excel
             // 1.00 and 1.5 (`Formula Gaps`).
-            return Operand.Of("=" + WorksheetFunctions.ConstantText(value, quoted: true));
+            return Operand.Of("=" + WorksheetFunctions.ConstantText(value, e.Language, quoted: true));
         }
 
         if ((type & ExcelValueTypes.Reference) != 0 && WorksheetFunctions.TryReadReference(e, answer, a1: true, out var area))
@@ -123,7 +123,7 @@ internal sealed partial class CommandSession
             return Operand.Of(area.Source == e.Calculator ? area with { Source = active } : area);
         }
 
-        if ((type & ExcelValueTypes.Array) != 0 && TryArrayConstant(answer, e.Version, e.LocalNow.Year, out var array))
+        if ((type & ExcelValueTypes.Array) != 0 && TryArrayConstant(answer, e.Version, e.Language, e.LocalNow.Year, out var array))
         {
             return Operand.Of(array);
         }
@@ -142,7 +142,7 @@ internal sealed partial class CommandSession
 
     // An array typed in braces: rows parted by semicolons and elements by commas, each read as a typed entry, text in
     // quotes as it is.
-    private static bool TryArrayConstant(string text, ExcelVersion version, int year, out ExcelValue[,] array)
+    private static bool TryArrayConstant(string text, ExcelVersion version, ExcelLanguage language, int year, out ExcelValue[,] array)
     {
         array = new ExcelValue[0, 0];
         var span = text.AsSpan().Trim(' ');
@@ -151,8 +151,8 @@ internal sealed partial class CommandSession
             return false;
         }
 
-        var rows = span[1..^1].ToString().Split(';');
-        var cells = rows.Select(row => row.Split(',')).ToArray();
+        var rows = span[1..^1].ToString().Split(language.ArrayRowSeparator);
+        var cells = rows.Select(row => row.Split(language.ArrayColumnSeparator)).ToArray();
         int columns = cells[0].Length;
         if (cells.Any(row => row.Length != columns))
         {
@@ -166,8 +166,8 @@ internal sealed partial class CommandSession
             {
                 string element = cells[r][c].Trim(' ');
                 array[r, c] = element.Length >= 2 && element[0] == '"' && element[^1] == '"' ? element[1..^1].Replace("\"\"", "\"")
-                    : ExcelErrorExtensions.TryParse(element, out var error) ? ExcelValue.FromError(error)
-                    : TypedEntry.Value(element, version, year, out _);
+                    : language.TryParseError(element, out var error) ? ExcelValue.FromError(error)
+                    : TypedEntry.Value(element, version, language, year, out _);
             }
         }
 

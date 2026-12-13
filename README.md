@@ -104,6 +104,10 @@ The library targets .NET 9 and has no dependencies.
 - **Clipboard.** `CopyToClipboard` makes what Excel 1.00 or 1.5 writes to the Mac's clipboard for copied cells, its
   `TEXT`, `VALU` and `LINK` byte for byte, and `Paste` pastes the Mac's clipboard into a selection as Excel's Paste
   does, cell for cell (checked against the desk scrap and pastes Excel made under MAME).
+- **Languages.** `ExcelLanguage` holds the words a translated Excel reads and writes: function names, TRUE and FALSE,
+  errors, format letters, R1C1 letters, array punctuation, built-in names and formats, and header codes. The French
+  1.01's is built in and checked against its entries, GET.FORMULA and text exports; `FromResources` reads any Excel
+  1.0x application's own, and every method that reads or writes formula text takes one.
 - **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 

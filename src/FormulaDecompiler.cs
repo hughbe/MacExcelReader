@@ -31,42 +31,42 @@ internal static class FormulaDecompiler
     /// definition (tokens <c>0x2C</c>, <c>0x2D</c>), which hold offsets (spec §11), relative to
     /// <paramref name="relativeTo"/>, as Excel shows them with that cell active.
     /// </summary>
-    public static string Decompile(ReadOnlySpan<byte> expression, IReadOnlyList<ushort> fixupWords, ExcelDocument? document, bool fixupsInPlace, IReadOnlyList<byte[]>? arrays, ExcelCellAddress relativeTo)
+    public static string Decompile(ReadOnlySpan<byte> expression, IReadOnlyList<ushort> fixupWords, ExcelDocument? document, bool fixupsInPlace, IReadOnlyList<byte[]>? arrays, ExcelCellAddress relativeTo, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(fixupWords);
         var fixups = new FixupSource(fixupWords, arrays, fixupsInPlace);
-        return Decompile(expression, ref fixups, document, relativeTo, default, default);
+        return Decompile(expression, ref fixups, document, relativeTo, default, default, language ?? ExcelLanguage.English);
     }
 
     /// <summary>
     /// Converts a cell formula's expression to text between <paramref name="prefix"/> and <paramref name="suffix"/>,
     /// reading name indices and array constants from its fix-up bytes as it goes.
     /// </summary>
-    internal static string Decompile(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, string prefix, string suffix)
+    internal static string Decompile(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, string prefix, string suffix, ExcelLanguage language)
     {
         var fixups = new FixupSource(fixupBytes);
-        return Decompile(expression, ref fixups, document, default, prefix, suffix);
+        return Decompile(expression, ref fixups, document, default, prefix, suffix, language);
     }
 
     /// <summary>
     /// Writes a cell formula's expression into <paramref name="text"/> between <paramref name="prefix"/> and
     /// <paramref name="suffix"/>, as <see cref="Decompile(ReadOnlySpan{byte}, ReadOnlySpan{byte}, ExcelDocument?, string, string)"/> does.
     /// </summary>
-    internal static void Append(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, scoped ReadOnlySpan<char> prefix, scoped ReadOnlySpan<char> suffix)
+    internal static void Append(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, scoped ReadOnlySpan<char> prefix, scoped ReadOnlySpan<char> suffix, ExcelLanguage language)
     {
         var fixups = new FixupSource(fixupBytes);
         text.Append(prefix);
-        Write(ref text, expression, fixups, document, new References(default, r1c1: false));
+        Write(ref text, expression, fixups, document, new References(default, r1c1: false, language));
         text.Append(suffix);
     }
 
-    private static string Decompile(ReadOnlySpan<byte> expression, ref FixupSource fixups, ExcelDocument? document, ExcelCellAddress relativeTo, ReadOnlySpan<char> prefix, ReadOnlySpan<char> suffix)
+    private static string Decompile(ReadOnlySpan<byte> expression, ref FixupSource fixups, ExcelDocument? document, ExcelCellAddress relativeTo, ReadOnlySpan<char> prefix, ReadOnlySpan<char> suffix, ExcelLanguage language)
     {
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
             text.Append(prefix);
-            Write(ref text, expression, fixups, document, new References(relativeTo, r1c1: false));
+            Write(ref text, expression, fixups, document, new References(relativeTo, r1c1: false, language));
             text.Append(suffix);
             return text.ToString();
         }
@@ -81,10 +81,10 @@ internal static class FormulaDecompiler
     /// such as <c>R[-1]C[+2]</c> as Excel's SYLK export writes them, or <c>R[-1]C[2]</c> without the plus sign as its
     /// macro functions do (INPUT's formula text, `Macro Open Items`).
     /// </summary>
-    internal static void AppendR1C1(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, ExcelCellAddress cell, bool plusSign = true)
+    internal static void AppendR1C1(ref TextBuffer text, ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixupBytes, ExcelDocument? document, ExcelCellAddress cell, ExcelLanguage language, bool plusSign = true)
     {
         var fixups = new FixupSource(fixupBytes);
-        Write(ref text, expression, fixups, document, new References(cell, r1c1: true, plusSign));
+        Write(ref text, expression, fixups, document, new References(cell, r1c1: true, language, plusSign));
     }
 
     /// <summary>
@@ -93,21 +93,22 @@ internal static class FormulaDecompiler
     /// <summary>
     /// Appends a name definition in A1 style, its relative references placed relative to <paramref name="relativeTo"/>.
     /// </summary>
-    internal static void AppendDefinition(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, ExcelCellAddress relativeTo)
+    internal static void AppendDefinition(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, ExcelCellAddress relativeTo, ExcelLanguage language)
     {
         var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
-        Write(ref text, name.Definition.Span, fixups, document, new References(relativeTo, r1c1: false));
+        Write(ref text, name.Definition.Span, fixups, document, new References(relativeTo, r1c1: false, language));
     }
 
-    internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, bool plusSign = true)
+    internal static void AppendDefinitionR1C1(ref TextBuffer text, ExcelDefinedName name, ExcelDocument? document, ExcelLanguage language, bool plusSign = true)
     {
         var fixups = new FixupSource([], name.ArrayConstantBlocks, inPlace: true);
-        Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true, plusSign));
+        Write(ref text, name.Definition.Span, fixups, document, new References(default, r1c1: true, language, plusSign));
     }
 
     // How references are written: A1 style, with a definition's relative parts placed relative to Origin, or R1C1
     // style, with a cell formula's relative parts written as offsets from Origin, the formula's cell.
-    private readonly struct References(ExcelCellAddress origin, bool r1c1, bool plusSign = true)
+    // The language gives the words and letters the text is written in.
+    private readonly struct References(ExcelCellAddress origin, bool r1c1, ExcelLanguage language, bool plusSign = true)
     {
         // Whether an R1C1 offset above 0 has its plus sign (R[+1]), as SYLK writes it; the macro functions write R[1].
         public bool PlusSign { get; } = plusSign;
@@ -115,6 +116,8 @@ internal static class FormulaDecompiler
         public ExcelCellAddress Origin { get; } = origin;
 
         public bool R1C1 { get; } = r1c1;
+
+        public ExcelLanguage Language { get; } = language;
     }
 
     private static void Write(ref TextBuffer text, scoped ReadOnlySpan<byte> expression, FixupSource fixups, ExcelDocument? document, References references)
@@ -175,7 +178,7 @@ internal static class FormulaDecompiler
                         if ((expression[p] & 0x10) != 0)
                         {
                             Require(ref text, starts, ref count, 1);
-                            text.Insert(starts[count - 1], "SUM(");
+                            text.Insert(starts[count - 1], references.Language.FunctionName((int)FunctionNumber.Sum) + "(");
                             text.Append(')');
                         }
 
@@ -189,11 +192,11 @@ internal static class FormulaDecompiler
                         break;
                     case 0x1C:
                         Push(ref text, starts, ref count);
-                        text.Append(((ExcelError)expression[p]).ToText());
+                        text.Append(references.Language.ErrorText((ExcelError)expression[p]));
                         break;
                     case 0x1D:
                         Push(ref text, starts, ref count);
-                        text.Append(BooleanText.Of(expression[p] != 0));
+                        text.Append(references.Language.BooleanText(expression[p] != 0));
                         break;
                     case 0x1E:
                         Push(ref text, starts, ref count);
@@ -209,7 +212,7 @@ internal static class FormulaDecompiler
                         Push(ref text, starts, ref count);
                         if (fixups.TryNextArray(out var block))
                         {
-                            AppendArray(ref text, block);
+                            AppendArray(ref text, block, references.Language);
                         }
                         else
                         {
@@ -223,7 +226,7 @@ internal static class FormulaDecompiler
                         // 0x39: Excel 1.5's form for functions numbered 256 and up.
                         int number = expression[p] + (token.Code == 0x39 ? 256 : 0);
                         var function = ExcelFunctions.Get(number);
-                        AppendCall(ref text, starts, ref count, function, number, function?.MinArguments ?? 0, dialog: false);
+                        AppendCall(ref text, starts, ref count, references.Language, number, function?.MinArguments ?? 0, dialog: false);
                         break;
                     }
 
@@ -232,7 +235,7 @@ internal static class FormulaDecompiler
                     {
                         // Bit 7 of the argument count marks a command's dialog-box form, such as RUN?().
                         int number = expression[p + 1] + (token.Code == 0x3A ? 256 : 0);
-                        AppendCall(ref text, starts, ref count, ExcelFunctions.Get(number), number, expression[p] & 0x7F, dialog: (expression[p] & 0x80) != 0);
+                        AppendCall(ref text, starts, ref count, references.Language, number, expression[p] & 0x7F, dialog: (expression[p] & 0x80) != 0);
                         break;
                     }
 
@@ -264,7 +267,7 @@ internal static class FormulaDecompiler
                         bool definition = token.Code == 0x2C;
                         if (references.R1C1)
                         {
-                            AppendCellR1C1(ref text, rowWord, expression[p + 2], references.Origin, offsets: definition, references.PlusSign);
+                            AppendCellR1C1(ref text, rowWord, expression[p + 2], references, offsets: definition);
                         }
                         else
                         {
@@ -289,7 +292,7 @@ internal static class FormulaDecompiler
                     case 0x2A:
                     case 0x2B:
                         PushOperand(ref text, starts, ref count, document, ref pendingExternal);
-                        text.Append(ExcelError.Reference.ToText());
+                        text.Append(references.Language.ErrorText(ExcelError.Reference));
                         break;
                     case FormulaTokens.MemoryArea:
                         // The areas it stands for are in the fix-ups; the tokens that follow give the text.
@@ -351,7 +354,7 @@ internal static class FormulaDecompiler
     }
 
     // Combines the last `argumentCount` operands into a call: NAME(a,b,c).
-    private static void AppendCall(ref TextBuffer text, scoped Span<int> starts, ref int count, ExcelFunction? function, int number, int argumentCount, bool dialog)
+    private static void AppendCall(ref TextBuffer text, scoped Span<int> starts, ref int count, ExcelLanguage language, int number, int argumentCount, bool dialog)
     {
         Require(ref text, starts, ref count, argumentCount);
         int first = count - argumentCount;
@@ -384,7 +387,7 @@ internal static class FormulaDecompiler
         }
 
         Span<char> fallback = stackalloc char[16];
-        ReadOnlySpan<char> name = function?.Name ?? FunctionFallback(fallback, number);
+        ReadOnlySpan<char> name = language.FunctionName(number) ?? FunctionFallback(fallback, number);
         text.Insert(start, dialog ? "?(" : "(");
         text.Insert(start, name);
         text.Append(')');
@@ -402,12 +405,12 @@ internal static class FormulaDecompiler
     /// Formats an array-constant block (column count, row count, then elements) as <c>{1,2;3,4}</c>.
     /// Element type 1 is a number, 2 a string, 4 TRUE or FALSE and 16 an error (spec §12.5).
     /// </summary>
-    public static string ArrayText(ReadOnlySpan<byte> block)
+    public static string ArrayText(ReadOnlySpan<byte> block, ExcelLanguage? language = null)
     {
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
-            AppendArray(ref text, block);
+            AppendArray(ref text, block, language ?? ExcelLanguage.English);
             return text.ToString();
         }
         finally
@@ -416,7 +419,7 @@ internal static class FormulaDecompiler
         }
     }
 
-    private static void AppendArray(ref TextBuffer text, ReadOnlySpan<byte> block)
+    private static void AppendArray(ref TextBuffer text, ReadOnlySpan<byte> block, ExcelLanguage language)
     {
         int columns = block[0] == 0 ? 256 : block[0];
         int rows = BinaryPrimitives.ReadUInt16BigEndian(block.Slice(1));
@@ -426,14 +429,14 @@ internal static class FormulaDecompiler
         {
             if (r > 0)
             {
-                text.Append(';');
+                text.Append(language.ArrayRowSeparator);
             }
 
             for (int c = 0; c < columns; c++)
             {
                 if (c > 0)
                 {
-                    text.Append(',');
+                    text.Append(language.ArrayColumnSeparator);
                 }
 
                 byte type = block[p++];
@@ -449,10 +452,10 @@ internal static class FormulaDecompiler
                         text.AppendFormatted(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p)), "R");
                         break;
                     case 4:
-                        text.Append(BooleanText.Of(block[p + 1] != 0));
+                        text.Append(language.BooleanText(block[p + 1] != 0));
                         break;
                     case 16:
-                        text.Append(((ExcelError)block[p + 1]).ToText());
+                        text.Append(language.ErrorText((ExcelError)block[p + 1]));
                         break;
                     default:
                         text.Append('?');
@@ -621,7 +624,7 @@ internal static class FormulaDecompiler
     {
         if (references.R1C1)
         {
-            AppendAreaR1C1(ref text, firstRowWord, lastRowWord, firstColumn, lastColumn, references.Origin, definition, references.PlusSign);
+            AppendAreaR1C1(ref text, firstRowWord, lastRowWord, firstColumn, lastColumn, references, definition);
             return;
         }
 
@@ -671,46 +674,46 @@ internal static class FormulaDecompiler
     // A reference in R1C1 style: R5C2 for an absolute row and column, R[-1]C[+2] for relative ones, and R or C for
     // an offset of 0. A cell formula's relative parts are positions, written as offsets from `origin`; a name
     // definition's are already offsets (spec §11).
-    private static void AppendCellR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets, bool plus)
+    private static void AppendCellR1C1(ref TextBuffer text, ushort rowWord, byte column, in References references, bool offsets)
     {
-        AppendRowR1C1(ref text, rowWord, origin, offsets, plus);
-        AppendColumnR1C1(ref text, rowWord, column, origin, offsets, plus);
+        AppendRowR1C1(ref text, rowWord, references, offsets);
+        AppendColumnR1C1(ref text, rowWord, column, references, offsets);
     }
 
     // An area in R1C1 style. As in A1 style, one that spans every column is written as rows (R1:R3) and one that
     // spans every row as columns (C1:C2).
-    private static void AppendAreaR1C1(ref TextBuffer text, ushort firstRowWord, ushort lastRowWord, byte firstColumn, byte lastColumn, ExcelCellAddress origin, bool offsets, bool plus)
+    private static void AppendAreaR1C1(ref TextBuffer text, ushort firstRowWord, ushort lastRowWord, byte firstColumn, byte lastColumn, in References references, bool offsets)
     {
         // Unlike A1 style, a single row or column is written once: R[-20], not R[-20]:R[-20].
         if (firstColumn == 0 && lastColumn == ExcelCellGrid.MaxColumns - 1)
         {
-            AppendRowR1C1(ref text, firstRowWord, origin, offsets, plus);
+            AppendRowR1C1(ref text, firstRowWord, references, offsets);
             if (lastRowWord != firstRowWord)
             {
                 text.Append(':');
-                AppendRowR1C1(ref text, lastRowWord, origin, offsets, plus);
+                AppendRowR1C1(ref text, lastRowWord, references, offsets);
             }
         }
         else if (RowWord.Row(firstRowWord) == 0 && RowWord.Row(lastRowWord) == ExcelCellGrid.MaxRows - 1)
         {
-            AppendColumnR1C1(ref text, firstRowWord, firstColumn, origin, offsets, plus);
+            AppendColumnR1C1(ref text, firstRowWord, firstColumn, references, offsets);
             if (lastColumn != firstColumn || (lastRowWord & RowWord.ColumnRelative) != (firstRowWord & RowWord.ColumnRelative))
             {
                 text.Append(':');
-                AppendColumnR1C1(ref text, lastRowWord, lastColumn, origin, offsets, plus);
+                AppendColumnR1C1(ref text, lastRowWord, lastColumn, references, offsets);
             }
         }
         else
         {
-            AppendCellR1C1(ref text, firstRowWord, firstColumn, origin, offsets, plus);
+            AppendCellR1C1(ref text, firstRowWord, firstColumn, references, offsets);
             text.Append(':');
-            AppendCellR1C1(ref text, lastRowWord, lastColumn, origin, offsets, plus);
+            AppendCellR1C1(ref text, lastRowWord, lastColumn, references, offsets);
         }
     }
 
-    private static void AppendRowR1C1(ref TextBuffer text, ushort rowWord, ExcelCellAddress origin, bool offsets, bool plus)
+    private static void AppendRowR1C1(ref TextBuffer text, ushort rowWord, in References references, bool offsets)
     {
-        text.Append('R');
+        text.Append(references.Language.RowLetter);
         int row = RowWord.Row(rowWord);
         if (!RowWord.IsRowRelative(rowWord))
         {
@@ -721,20 +724,20 @@ internal static class FormulaDecompiler
             // Excel 1.00 reads a definition's 14-bit row offset with the relative-column flag (bit 14) as its sign
             // bit, inverted: with an absolute column −1 is R[-1], but with a relative column −3 is R[+16381]
             // (Relative Names sample; docs/Sylk.md).
-            AppendOffset(ref text, offsets ? row - (RowWord.IsColumnRelative(rowWord) ? 0 : RowWord.RowMask + 1) : row - origin.Row, plus);
+            AppendOffset(ref text, offsets ? row - (RowWord.IsColumnRelative(rowWord) ? 0 : RowWord.RowMask + 1) : row - references.Origin.Row, references.PlusSign);
         }
     }
 
-    private static void AppendColumnR1C1(ref TextBuffer text, ushort rowWord, byte column, ExcelCellAddress origin, bool offsets, bool plus)
+    private static void AppendColumnR1C1(ref TextBuffer text, ushort rowWord, byte column, in References references, bool offsets)
     {
-        text.Append('C');
+        text.Append(references.Language.ColumnLetter);
         if (!RowWord.IsColumnRelative(rowWord))
         {
             text.AppendFormatted(column + 1, default);
         }
         else
         {
-            AppendOffset(ref text, offsets ? (sbyte)column : column - origin.Column, plus);
+            AppendOffset(ref text, offsets ? (sbyte)column : column - references.Origin.Column, references.PlusSign);
         }
     }
 

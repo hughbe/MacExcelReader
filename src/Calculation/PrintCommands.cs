@@ -123,7 +123,7 @@ internal sealed partial class CommandSession
     /// PA01–PA05).
     /// </summary>
     private Operand SetPrintArea(ExcelCalculator? active)
-        => active is null ? Operand.Missing : DefinePrintName(active, PrintNames.PrintArea, Runner.Selection);
+        => active is null ? Operand.Missing : DefinePrintName(active, Runner.Language.PrintAreaName, Runner.Selection);
 
     /// <summary>
     /// SET.PRINT.TITLES() (51.36 in 1.00): defines <c>Print_Titles</c> as the selection when it can be print titles,
@@ -136,7 +136,7 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        return PrintNames.AreTitles(Runner.Selection) ? DefinePrintName(active, PrintNames.PrintTitles, Runner.Selection) : Operand.Of(ExcelError.Value);
+        return PrintNames.AreTitles(Runner.Selection) ? DefinePrintName(active, Runner.Language.PrintTitlesName, Runner.Selection) : Operand.Of(ExcelError.Value);
     }
 
     private Operand DefinePrintName(ExcelCalculator active, string nameText, IReadOnlyList<ExcelRange> ranges)
@@ -285,7 +285,7 @@ internal sealed partial class CommandSession
         bool TryLogical(in Operand argument, bool now, out bool value)
         {
             value = now;
-            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), e.Version, out value, out _);
+            return !argument.IsGiven() || FormulaEvaluator.TryBoolean(e.ToValue(argument), e.Language, out value, out _);
         }
     }
 
@@ -392,7 +392,7 @@ internal sealed partial class CommandSession
             return Operand.Of(ExcelError.Value);
         }
 
-        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), e.Version, out bool previewing, out _) && previewing;
+        bool preview = previewArgument.IsGiven() && FormulaEvaluator.TryBoolean(e.ToValue(previewArgument), e.Language, out bool previewing, out _) && previewing;
         if (Runner.ActiveChart is { } chart)
         {
             // A chart prints on one page whatever the range, each copy its page 1 (51.34). Print Preview refuses a

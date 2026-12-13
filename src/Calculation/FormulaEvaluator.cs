@@ -53,6 +53,8 @@ internal sealed partial class FormulaEvaluator
 
     public ExcelVersion Version => _calculator.Version;
 
+    public ExcelLanguage Language => _calculator.Language;
+
     public ref ExcelArithmetic Arithmetic => ref _arithmetic;
 
     // Marks the formula as one the calculator cannot work out, so it keeps its saved result.
@@ -218,7 +220,7 @@ internal sealed partial class FormulaEvaluator
                             // A condition that is not a logical value skips the first branch as FALSE does, and IF then
                             // gives its error (`WKS Precedence`, Excel 1.5: IF(A1,B1+B2,FALSE()) with text in A1 is
                             // #VALUE! where B2 is a circular reference, which working B1+B2 out would reach).
-                            bool condition = TryBoolean(ToValue(_stack[_count - 1]), Version, out bool logical, out _) && logical;
+                            bool condition = TryBoolean(ToValue(_stack[_count - 1]), Language, out bool logical, out _) && logical;
                             mode = condition ? (byte)1 : (byte)2;
                             if (!condition)
                             {
@@ -902,11 +904,11 @@ internal sealed partial class FormulaEvaluator
         }
     }
 
-    /// <summary>A value as text: a number as General shows it, TRUE or FALSE, an empty cell empty.</summary>
-    /// <summary>A value as text, a logical value written as the evaluator's release writes it.</summary>
-    public bool TryText(ExcelValue value, out string text, out ExcelError error) => TryText(value, Version, out text, out error);
+    /// <summary>A value as text, a logical value in the evaluator's language (the French 1.01's VRAI).</summary>
+    public bool TryText(ExcelValue value, out string text, out ExcelError error) => TryText(value, Language, out text, out error);
 
-    public static bool TryText(ExcelValue value, ExcelVersion version, out string text, out ExcelError error)
+    /// <summary>A value as text: a number as General shows it, a logical value in the language, an empty cell empty.</summary>
+    public static bool TryText(ExcelValue value, ExcelLanguage language, out string text, out ExcelError error)
     {
         error = default;
         switch (value.Kind)
@@ -919,7 +921,7 @@ internal sealed partial class FormulaEvaluator
                 text = value.Number == 0 && double.IsNegative(value.Number) ? "-0" : ExcelValueFormatter.FormatGeneral(value.Number);
                 return true;
             case ExcelValueKind.Boolean:
-                text = BooleanText.Of(value.Boolean, version);
+                text = language.BooleanText(value.Boolean);
                 return true;
             case ExcelValueKind.Empty:
                 text = string.Empty;
@@ -932,10 +934,10 @@ internal sealed partial class FormulaEvaluator
     }
 
     /// <summary>
-    /// A value as TRUE or FALSE: a number is TRUE unless 0, and the release's names for them read as themselves, the
+    /// A value as TRUE or FALSE: a number is TRUE unless 0, and the language's names for them read as themselves, the
     /// French 1.01's VRAI and FAUX (`French Formats`).
     /// </summary>
-    public static bool TryBoolean(ExcelValue value, ExcelVersion version, out bool result, out ExcelError error)
+    public static bool TryBoolean(ExcelValue value, ExcelLanguage language, out bool result, out ExcelError error)
     {
         error = default;
         result = false;
@@ -950,7 +952,7 @@ internal sealed partial class FormulaEvaluator
             case ExcelValueKind.Empty:
                 return true;
             case ExcelValueKind.Text:
-                if (BooleanText.TryParse(value.Text, version, out result))
+                if (language.TryParseBoolean(value.Text, out result))
                 {
                     return true;
                 }

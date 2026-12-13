@@ -238,6 +238,7 @@ public class FormulaParserTests
 
         var bytes = File.ReadAllBytes(SampleFile(sample));
         var version = SavedBy(bytes);
+        var language = LanguageOf(sample);
         var document = ExcelDocument.Read(bytes);
         foreach (var entry in document.Cells.NonEmptyCells)
         {
@@ -245,6 +246,19 @@ public class FormulaParserTests
             int column = entry.Column;
             var cell = entry.GetCell();
             var address = new ExcelCellAddress(row, column);
+            // The French 1.01 sized French Entry's two arrays by counting their decimal points as separators, so their
+            // second rows are left over from memory, and its import of Text Arrays calls names past the end of its table
+            // (docs/ExcelBugs.md): no text gives their tokens.
+            if (sample.EndsWith(Path.Combine("Imports", "Text Arrays.txt saved"), StringComparison.Ordinal) && LanguageOf(sample) == ExcelLanguage.French)
+            {
+                return;
+            }
+
+            if (sample.EndsWith("French Entry Sheet", StringComparison.Ordinal) && column == 0 && row is 6 or 7)
+            {
+                continue;
+            }
+
             // Tables are made by the TABLE command; their text cannot be compiled.
             if (cell.Formula is not { } formula || formula.IsTable || IsKnownException(bytes, formula) || (formula.IsArrayFormula && !formula.IsSharedAnchor)
                 || (document.Kind == ExcelDocumentKind.Worksheet && CallsMacroFunction(formula.Expression, version)))
@@ -252,31 +266,42 @@ public class FormulaParserTests
                 continue;
             }
 
-            string text = formula.ToText(document);
+            // French text cannot give back two things, so those formulas go through English: an array constant, whose full
+            // stop separates columns and is also the decimal point, and SHOW.CLIPBOARD, whose name the French 1.01 shows
+            // but reads as a subtraction (docs/ExcelBugs.md).
+            var textLanguage = language;
+            if (language == ExcelLanguage.French
+                && (HasArrayConstant(formula.IsArrayFormula ? formula.SharedExpression : formula.Expression)
+                    || formula.ToText(document, language).Contains("AFFICHER.PRESSE-PAPIERS", StringComparison.Ordinal)))
+            {
+                textLanguage = ExcelLanguage.English;
+            }
+
+            string text = formula.ToText(document, textLanguage);
             ReadOnlySpan<byte> expected;
             byte[] actual;
             string? parsedText = null;
             if (formula.IsArrayFormula)
             {
                 expected = formula.SharedExpression;
-                actual = ExcelFormula.ParseArrayFormula(text[1..^1], document, version).Expression.ToArray();
+                actual = ExcelFormula.ParseArrayFormula(text[1..^1], document, version, textLanguage).Expression.ToArray();
             }
             else
             {
                 expected = formula.Expression;
-                var parsed = ExcelFormula.Parse(text, document, version);
+                var parsed = ExcelFormula.Parse(text, document, version, language: textLanguage);
                 actual = parsed.Expression.ToArray();
-                parsedText = parsed.ToText(document);
+                parsedText = parsed.ToText(document, textLanguage);
                 Assert.Equal(formula.FixupWords.ToArray(), parsed.FixupWords.ToArray());
             }
 
             Assert.True(
                 Normalize(expected, false).AsSpan().SequenceEqual(Normalize(actual, false))
                     || DiffersOnlyInFunctionClass(sample, Normalize(expected, false), Normalize(actual, false))
-                    || (expected.Length == actual.Length && new ExcelFormula(actual).ToText(document) == text)
+                    || (expected.Length == actual.Length && (parsedText ?? new ExcelFormula(actual).ToText(document, textLanguage)) == text)
                     || WithIntegerConstants(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))
                     // Excel keeps a typed -0 or a folded --1 as a number constant, which makes an IF around it jump further.
-                    || (WithIntegerConstants(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document)) == text)
+                    || (WithIntegerConstants(expected.ToArray()).Length != expected.Length && (parsedText ?? new ExcelFormula(actual).ToText(document, textLanguage)) == text)
                     || ((formula.IsArrayFormula || HasArrayConstant(expected)) && WithSkipFlags(Normalize(expected, false)).AsSpan().SequenceEqual(Normalize(actual, false))),
                 $"{address} {text}: {Convert.ToHexString(expected)} vs {Convert.ToHexString(actual)}");
         }
@@ -295,9 +320,11 @@ public class FormulaParserTests
                 continue;
             }
 
-            string text = name.GetDefinitionText(document);
+            // An array constant's French text is ambiguous (above), so such a definition goes through English.
+            var language = HasArrayConstant(name.Definition.Span) ? ExcelLanguage.English : LanguageOf(sample);
+            string text = name.GetDefinitionText(document, language);
             var compiled = new ExcelDefinedName("Name");
-            compiled.SetDefinition(text, document, SavedBy(bytes));
+            compiled.SetDefinition(text, document, SavedBy(bytes), language);
             byte[] parsed = compiled.Definition.ToArray();
             var arrays = compiled.ArrayConstants.Select(a => a.ToArray()).ToList();
             Assert.True(
@@ -313,7 +340,7 @@ public class FormulaParserTests
             if (!expectedArrays.SequenceEqual(arrays.Select(ClearLeftovers), ByteArrays))
             {
                 Assert.Equal(expectedArrays.Select(a => a.Length), arrays.Select(a => a.Length));
-                Assert.True(SameTo14Digits(text, compiled.GetDefinitionText(document)), $"{name.Name} = {text}");
+                Assert.True(SameTo14Digits(text, compiled.GetDefinitionText(document, language)), $"{name.Name} = {text}");
             }
         }
     }

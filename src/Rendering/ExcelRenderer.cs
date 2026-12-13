@@ -412,6 +412,7 @@ public static class ExcelRenderer
         private readonly MacBitmapFont _font;
         private readonly View _view;
         private readonly ExcelRenderOptions _options;
+        private readonly ExcelLanguage _language;
         private readonly ExcelSheetState _state;
         private readonly bool _formulas;
         private readonly int _rowHeight;
@@ -449,6 +450,7 @@ public static class ExcelRenderer
             _font = font;
             _view = view;
             _options = options;
+            _language = options.Language ?? ExcelLanguage.For(options.Version);
             _state = document.State;
             _sheetLefts = sheetLefts;
             _formulas = window.DisplayFormulas;
@@ -702,7 +704,7 @@ public static class ExcelRenderer
 
             _document.Cells.GetWords(row, column, out _, out ushort word1, out ushort attributes);
             bool bold = CellWords.Has(attributes, CellWords.BoldBit);
-            var display = ExcelValueFormatter.Layout(_document, row, column, _sheetLefts[column], _options.Version, _digits.Bold);
+            var display = ExcelValueFormatter.Layout(_document, row, column, _sheetLefts[column], _options.Version, _language, _digits.Bold);
             int offset = _left - scroll;
             int clipLeft = display is { } d ? Math.Max(_left, d.ClipLeft + offset) : 0;
             int clipRight = display is { } e ? Math.Min(_right, e.ClipRight + offset) : 0;
@@ -770,7 +772,7 @@ public static class ExcelRenderer
 
             grid.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
             var cell = new ExcelCellRef(grid, row, column, word0, word1, word2);
-            string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _options.Version);
+            string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _options.Version, _language);
             _view.Text(_font, left + 2, top + _ascent, text, cell.Bold, cell.Italic, left, top, left + width - 1, top + _rowHeight);
         }
 

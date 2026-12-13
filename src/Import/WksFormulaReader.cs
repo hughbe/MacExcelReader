@@ -310,7 +310,7 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
 
         try
         {
-            return ExcelFormula.ParseArrayFormula(text, document, version);
+            return ExcelFormula.ParseArrayFormula(text, document, version, ExcelLanguage.English);
         }
         catch (ExcelFormulaSyntaxException)
         {

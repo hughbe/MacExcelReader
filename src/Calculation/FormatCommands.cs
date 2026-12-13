@@ -312,7 +312,7 @@ internal sealed partial class CommandSession
                     var address = new ExcelCellAddress(row, column);
                     if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
                     {
-                        if (R1C1Formula.TryParse(value.Text, address, document, addExternalDocuments: true, Runner.Version) is not { } formula)
+                        if (R1C1Formula.TryParse(value.Text, address, document, addExternalDocuments: true, Runner.Version, Runner.Language) is not { } formula)
                         {
                             return Operand.Of(ExcelError.Value);
                         }
@@ -327,7 +327,7 @@ internal sealed partial class CommandSession
                     }
                     else
                     {
-                        Enter(document.Cells[address], value, e.Version, e.LocalNow.Year);
+                        Enter(document.Cells[address], value, e.Version, e.Language, e.LocalNow.Year);
                     }
                 }
             }
@@ -366,7 +366,7 @@ internal sealed partial class CommandSession
 
         var range = ranges is null ? Runner.Selection[0] : ranges[0];
         var origin = ranges is null ? Runner.ActiveCell : new ExcelCellAddress(range.FirstRow, range.FirstColumn);
-        if (!R1C1Formula.TryToA1(value.Text, origin, out string a1, out _))
+        if (!R1C1Formula.TryToA1(value.Text, origin, out string a1, out _, language: Runner.Language))
         {
             return Operand.Missing;
         }
@@ -378,7 +378,7 @@ internal sealed partial class CommandSession
 
         try
         {
-            target.Document.SetArrayFormula(range, a1, target.Version);
+            target.Document.SetArrayFormula(range, a1, target.Version, Runner.Language);
             Runner.Entered(target.Document, range);
         }
         catch (ExcelFormulaSyntaxException)
@@ -620,7 +620,7 @@ internal sealed partial class CommandSession
         }
 
         string text = label.Text!.Replace(' ', '_');
-        if (!IsLabelName(text))
+        if (!IsLabelName(text, Runner.Language))
         {
             return true;
         }
@@ -646,11 +646,11 @@ internal sealed partial class CommandSession
 
     // Whether text is a name CREATE.NAMES makes: a letter (an accented one among them, Café, Élan, Œuvre), or in Excel
     // 1.5 an underscore, then letters, digits, periods and underscores, not reading as a reference or a logical value.
-    internal static bool IsLabelName(string text, bool underscoreFirst = false)
+    internal static bool IsLabelName(string text, ExcelLanguage language, bool underscoreFirst = false)
     {
         if (text.Length == 0
             || !(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || underscoreFirst && text[0] == '_')
-            || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
+            || language.TryParseBoolean(text, out _) || FormulaEvaluator.ReadsAsReference(text, language))
         {
             return false;
         }
@@ -666,8 +666,11 @@ internal sealed partial class CommandSession
         return true;
     }
 
-    // The names SET.DATABASE and SET.CRITERIA define, which every new document has without a definition.
-    private const string DatabaseName = "Database", CriteriaName = "Criteria";
+    // The names SET.DATABASE and SET.CRITERIA define, which every new document has without a definition, in the
+    // running release's language: the French 1.01 has Base_de_données and Critères, and no English names.
+    private string DatabaseName => Runner.Language.DatabaseName;
+
+    private string CriteriaName => Runner.Language.CriteriaName;
 
     // SET.DATABASE() and SET.CRITERIA(): define Database or Criteria as the selection's first range.
     private Operand DefineSelection(ExcelCalculator? active, string nameText)
@@ -853,7 +856,7 @@ internal sealed partial class CommandSession
     // where it reads a number.
     private static bool IsLogicalText(FormulaEvaluator e, in Operand argument)
         => argument.IsGiven() && e.ToValue(argument) is { Kind: ExcelValueKind.Text } value
-            && BooleanText.TryParse(value.Text!, e.Version, out _)
+            && e.Language.TryParseBoolean(value.Text!, out _)
             && !ExcelNumberText.TryParse(value.Text!, e.Version, e.LocalNow.Year, out _, out _);
 
     // PROTECT.DOCUMENT(protect): protects the active document's contents, with no password, or takes the protection
@@ -935,9 +938,9 @@ internal sealed partial class CommandSession
             return false;
         }
 
-        foreach (var builtIn in ExcelNumberFormat.GetBuiltIn(Runner.Version))
+        foreach (var builtIn in Runner.Language.BuiltInFormats)
         {
-            if (TryParseFormat(builtIn.ToText(Runner.Version), out var compiled) && compiled.Equals(format))
+            if (TryParseFormat(builtIn.ToText(Runner.Version, Runner.Language), out var compiled) && compiled.Equals(format))
             {
                 return true;
             }
@@ -950,7 +953,7 @@ internal sealed partial class CommandSession
     {
         try
         {
-            format = ExcelNumberFormat.Parse(text, Runner.Version);
+            format = ExcelNumberFormat.Parse(text, Runner.Version, Runner.Language);
             return true;
         }
         catch (FormatException)
@@ -962,5 +965,5 @@ internal sealed partial class CommandSession
 
     // The index of a number format: a built-in one, one the document has, or a new one added to it; null when the
     // document can hold no more.
-    private int? FormatIndex(ExcelDocument document, string text) => document.FindOrAddNumberFormat(text, Runner.Version);
+    private int? FormatIndex(ExcelDocument document, string text) => document.FindOrAddNumberFormat(text, Runner.Version, Runner.Language, Runner.Language);
 }

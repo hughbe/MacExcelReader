@@ -190,12 +190,26 @@ internal static partial class WorksheetFunctions
         int places = Math.Clamp((int)Math.Truncate(decimals), -127, MaxText);
         string body = places > 0 ? "#,##0." + new string('0', places) : "#,##0";
         // Excel's function table gives FIXED and DOLLAR the built-in formats 4 and 6 (spec §7) with as many decimals as
-        // asked; the French Excel 1.01's format 6 puts the symbol after a space and a minus sign before a negative, so
-        // its DOLLAR(-100) is "-100.00 $" (`Calc Random 1.01 S7`).
-        string text = !dollar ? body : e.Version == ExcelVersion.Excel101 ? $"{body} $;-{body} $" : $"${body};(${body})";
+        // asked. Format 6 is the language's, each section without the space that ends it: $1,234.57 and ($1,234.57) in
+        // English, and in the French 1.01, whose format 6 puts the symbol after a space and a minus sign before a
+        // negative, -100.00 $ (`Calc Random 1.01 S7`).
+        string text = !dollar ? body : CurrencyFormat(e.Language, body);
         // Past 255 characters the result is #VALUE!, as TEXT's is: FIXED(1E+300,1) and FIXED(1234.567,255) (`Calc Sweep`).
         var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100);
         string result = format.Format(RoundDecimal(number, places));
         return result.Length > MaxText ? Operand.Of(ExcelError.Value) : Operand.Of(result);
+    }
+
+    // The language's currency format, built-in format 6, with body in place of its digits.
+    private static string CurrencyFormat(ExcelLanguage language, string body)
+    {
+        const int Currency = 6;
+        string[] sections = language.BuiltInFormats[Currency].ToText(ExcelVersion.Excel100, language).Split(';');
+        for (int i = 0; i < sections.Length; i++)
+        {
+            sections[i] = sections[i].Replace("#,##0.00", body).TrimEnd(' ');
+        }
+
+        return string.Join(';', sections);
     }
 }

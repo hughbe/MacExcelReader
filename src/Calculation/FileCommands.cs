@@ -43,7 +43,7 @@ internal sealed partial class CommandSession
         }
 
         bool macro = type == NewDocumentType.MacroSheet;
-        var document = macro ? ExcelDocument.CreateMacroSheet() : ExcelDocument.CreateWorksheet();
+        var document = macro ? ExcelDocument.CreateMacroSheet(Runner.Language) : ExcelDocument.CreateWorksheet(Runner.Language);
         if (document.Windows is [var created] && TryNewWindow(document, created.RowHeadingWidth, created.BottomRow, out var placed))
         {
             // Its window goes where NEW.WINDOW's would (`New Worksheet`: stepped past Worksheet1 to 73, 17).
@@ -248,7 +248,7 @@ internal sealed partial class CommandSession
         {
             // A name DELETE.NAME left undefined that nothing uses any more is not saved, but one never used is
             // (`Name Removal`, `Name Removal 2`).
-            document.RemoveUnusedNames(Runner.UnusedNamesKept(document));
+            document.RemoveUnusedNames(Runner.UnusedNamesKept(document), Runner.Language);
             bytes = document.ToArray();
         }
         else
@@ -260,7 +260,7 @@ internal sealed partial class CommandSession
                     document.ExportSylk(buffer, Runner.Version);
                     break;
                 case SaveFileType.Text:
-                    document.ExportText(buffer, Runner.Version);
+                    document.ExportText(buffer, Runner.Version, Runner.Language);
                     break;
                 default:
                     document.ExportWks(buffer, Runner.Version);

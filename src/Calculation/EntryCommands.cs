@@ -129,7 +129,7 @@ internal sealed partial class CommandSession
         if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
         {
             // Text Excel cannot compile gives #VALUE! and leaves the cell as it was (`Uncompilable Text`).
-            if (R1C1Formula.TryParse(value.Text, cell, document, addExternalDocuments: true) is not { } formula)
+            if (R1C1Formula.TryParse(value.Text, cell, document, addExternalDocuments: true, Runner.Version, Runner.Language) is not { } formula)
             {
                 return Operand.Of(ExcelError.Value);
             }
@@ -148,7 +148,7 @@ internal sealed partial class CommandSession
         }
         else
         {
-            Enter(document.Cells[cell], value, e.Version, e.LocalNow.Year);
+            Enter(document.Cells[cell], value, e.Version, e.Language, e.LocalNow.Year);
         }
 
         Runner.Entered(document, cell);
@@ -165,21 +165,7 @@ internal sealed partial class CommandSession
             return e.ToValue(argument);
         }
 
-        var text = new StringBuilder("={");
-        for (int row = 0; row < array.GetLength(0); row++)
-        {
-            for (int column = 0; column < array.GetLength(1); column++)
-            {
-                if (row > 0 || column > 0)
-                {
-                    text.Append(column == 0 ? ';' : ',');
-                }
-
-                text.Append(WorksheetFunctions.ConstantText(array[row, column], quoted: true));
-            }
-        }
-
-        return text.Append('}').ToString();
+        return WorksheetFunctions.ArrayConstantText(array, e.Language);
     }
 
     // Where FORMULA, FORMULA.FILL and FORMULA.ARRAY enter: from Excel 1.5 the cells their second argument gives, on
@@ -216,10 +202,10 @@ internal sealed partial class CommandSession
 
     // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in
     // when the cell's format is General; a cell with a format of its own keeps it (1d.02, `Clip Shape`).
-    private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, int year)
+    private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, ExcelLanguage language, int year)
     {
         int format = 0;
-        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedEntry.Value(value.Text!, version, year, out format) : value);
+        cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedEntry.Value(value.Text!, version, language, year, out format) : value);
         if (format != 0 && cell.NumberFormat == 0)
         {
             cell.NumberFormat = format;

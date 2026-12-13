@@ -40,8 +40,8 @@ public static class ExcelValueFormatter
     /// Formats a number with a format index as a given release shows it: the French 1.01 (<see cref="ExcelVersion.Excel101"/>)
     /// has its own built-in currency and date formats.
     /// </summary>
-    public static string Format(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
-        => FindFormat(formatIndex, document, version)?.Format(value) ?? FormatGeneral(value);
+    public static string Format(double value, int formatIndex, ExcelDocument? document, ExcelVersion version, ExcelLanguage? language = null)
+        => FindFormat(formatIndex, document, language ?? ExcelLanguage.For(version))?.Format(value) ?? FormatGeneral(value);
 
     /// <summary>
     /// Formats a number as <see cref="Format(double, int, ExcelDocument?)"/> does into <paramref name="destination"/>
@@ -50,7 +50,7 @@ public static class ExcelValueFormatter
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
     public static bool TryFormat(double value, int formatIndex, ExcelDocument? document, Span<char> destination, out int charsWritten)
     {
-        if (FindFormat(formatIndex, document) is { } format)
+        if (FindFormat(formatIndex, document, ExcelLanguage.English) is { } format)
         {
             return format.TryFormat(value, destination, out charsWritten);
         }
@@ -107,10 +107,10 @@ public static class ExcelValueFormatter
         }
     }
 
-    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document, ExcelVersion version = ExcelVersion.Excel100)
+    private static ExcelNumberFormat? FindFormat(int formatIndex, ExcelDocument? document, ExcelLanguage language)
         => formatIndex < 0 ? null
-            : document is not null ? document.GetNumberFormat(formatIndex, version)
-            : formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.GetBuiltIn(version)[formatIndex] : null;
+            : document is not null ? document.GetNumberFormat(formatIndex, language)
+            : formatIndex < ExcelNumberFormat.BuiltInCount ? language.BuiltInFormats[formatIndex] : null;
 
     /// <summary>
     /// Formats a number the way the General format does when Excel turns a number into text (as <c>""&amp;A1</c>
@@ -527,9 +527,7 @@ public static class ExcelValueFormatter
     /// <param name="version">The release whose rules to follow.</param>
     public static string FormatEntry(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
     {
-        bool date = version >= ExcelVersion.Excel150
-            && (document?.GetNumberFormat(formatIndex, version)
-                ?? (formatIndex < ExcelNumberFormat.BuiltInCount ? ExcelNumberFormat.GetBuiltIn(version)[formatIndex] : null))?.ShowsDateOrTime == true;
+        bool date = version >= ExcelVersion.Excel150 && FindFormat(formatIndex, document, ExcelLanguage.For(version))?.ShowsDateOrTime == true;
         if (date)
         {
             double magnitude = Math.Abs(value);
@@ -562,14 +560,21 @@ public static class ExcelValueFormatter
     /// Gets what a cell shows when its window shows formulas, as <see cref="FormatFormulaView(ExcelCellRef, ExcelDocument)"/>
     /// does, a number as <see cref="FormatEntry"/> gives it for the release: Excel 1.5 shows a date as m/d/yyyy.
     /// </summary>
-    public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document, ExcelVersion version)
+    /// <param name="cell">The cell.</param>
+    /// <param name="document">The document the cell is in.</param>
+    /// <param name="version">The release whose rules to follow.</param>
+    /// <param name="language">The language formulas, logical values and errors show in; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public static string FormatFormulaView(ExcelCellRef cell, ExcelDocument document, ExcelVersion version, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        language ??= ExcelLanguage.For(version);
         return cell.Type switch
         {
             ExcelCellType.Empty => string.Empty,
-            ExcelCellType.Formula or ExcelCellType.NumericFormula => cell.GetCell().Formula!.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column)),
-            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatEntry(cell.Value.Number, cell.NumberFormat, document, version) : cell.Value.ToString(),
+            ExcelCellType.Formula or ExcelCellType.NumericFormula
+                => cell.GetCell().Formula!.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column), document.State.ReferenceStyle, language),
+            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatEntry(cell.Value.Number, cell.NumberFormat, document, version) : language.ValueText(cell.Value),
         };
     }
     /// <summary>
@@ -582,26 +587,32 @@ public static class ExcelValueFormatter
     /// alike; pass <see cref="ExcelVersion.Excel103"/> for Excel 1.03, which differs in font sizes the System has no
     /// bitmap for.
     /// </summary>
-    public static string FormatCell(ExcelCell cell, ExcelDocument document, int column, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="cell">The cell.</param>
+    /// <param name="document">The document the cell is in.</param>
+    /// <param name="column">The cell's column.</param>
+    /// <param name="version">The release whose rules to follow.</param>
+    /// <param name="language">The language logical values, errors and built-in formats show in; null for the release's
+    /// own (<see cref="ExcelLanguage.For"/>).</param>
+    public static string FormatCell(ExcelCell cell, ExcelDocument document, int column, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(cell);
         ArgumentNullException.ThrowIfNull(document);
-        return Fit(cell.Value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version).Text;
+        return Fit(cell.Value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, language ?? ExcelLanguage.For(version)).Text;
     }
 
     // A value as Excel shows it in a cell's column, the cell (if any) giving its format and style: what FormatCell gives
     // for a value a macro holds apart from the cell's record.
-    internal static string FormatInColumn(ExcelValue value, ExcelCell? cell, ExcelDocument document, int column, ExcelVersion version)
-        => Fit(value, cell?.NumberFormat ?? 0, cell?.Bold ?? false, cell?.Italic ?? false, document, column, version).Text;
+    internal static string FormatInColumn(ExcelValue value, ExcelCell? cell, ExcelDocument document, int column, ExcelVersion version, ExcelLanguage language)
+        => Fit(value, cell?.NumberFormat ?? 0, cell?.Bold ?? false, cell?.Italic ?? false, document, column, version, language).Text;
 
     /// <summary>
     /// Formats a cell's value as Excel shows it in its column, as
-    /// <see cref="FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion)"/> does, without creating the cell.
+    /// <see cref="FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion, ExcelLanguage?)"/> does, without creating the cell.
     /// </summary>
-    public static string FormatCell(ExcelCellRef cell, ExcelDocument document, int column, ExcelVersion version = ExcelVersion.Excel100)
+    public static string FormatCell(ExcelCellRef cell, ExcelDocument document, int column, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return Fit(cell.Value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version).Text;
+        return Fit(cell.Value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, language ?? ExcelLanguage.For(version)).Text;
     }
 
     /// <summary>
@@ -611,7 +622,13 @@ public static class ExcelValueFormatter
     /// for a cell with no value, in a hidden column or in the margin column past IV (column 256), which Excel never
     /// draws.
     /// </summary>
-    public static ExcelCellDisplay? LayoutCell(ExcelDocument document, int row, int column, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="document">The document.</param>
+    /// <param name="row">The cell's row.</param>
+    /// <param name="column">The cell's column.</param>
+    /// <param name="version">The release whose rules to follow.</param>
+    /// <param name="language">The language logical values, errors and built-in formats show in; null for the release's
+    /// own (<see cref="ExcelLanguage.For"/>).</param>
+    public static ExcelCellDisplay? LayoutCell(ExcelDocument document, int row, int column, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfNegative(column);
@@ -622,14 +639,14 @@ public static class ExcelValueFormatter
             left += document.State.GetColumnWidth(c);
         }
 
-        return Layout(document, row, column, left, version);
+        return Layout(document, row, column, left, version, language ?? ExcelLanguage.For(version));
     }
 
     // LayoutCell for a cell whose column starts `left` pixels from column A's left edge. The cell is read through its
     // table entry, so no ExcelCell is created.
-    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits = false)
+    internal static ExcelCellDisplay? Layout(ExcelDocument document, int row, int column, int left, ExcelVersion version, ExcelLanguage language, bool boldDigits = false)
     {
-        if (LayOut(document, row, column, left, version, boldDigits) is not { } display)
+        if (LayOut(document, row, column, left, version, language, boldDigits) is not { } display)
         {
             return null;
         }
@@ -643,7 +660,7 @@ public static class ExcelValueFormatter
         var cell = document.Cells;
         cell.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
         var reference = new ExcelCellRef(cell, row, column, word0, word1, word2);
-        var format = reference.NumberFormat == 0 ? null : document.GetNumberFormat(reference.NumberFormat, version);
+        var format = reference.NumberFormat == 0 ? null : document.GetNumberFormat(reference.NumberFormat, language);
         var value = reference.Value;
         var color = format is null ? null
             : value.Kind == ExcelValueKind.Number ? format.GetColor(value.Number)
@@ -652,7 +669,7 @@ public static class ExcelValueFormatter
         return color is null ? display : display with { Color = color };
     }
 
-    private static ExcelCellDisplay? LayOut(ExcelDocument document, int row, int column, int left, ExcelVersion version, bool boldDigits)
+    private static ExcelCellDisplay? LayOut(ExcelDocument document, int row, int column, int left, ExcelVersion version, ExcelLanguage language, bool boldDigits)
     {
         var grid = document.Cells;
         var state = document.State;
@@ -671,7 +688,7 @@ public static class ExcelValueFormatter
 
         int right = left + width;
         var value = cell.Value;
-        var (text, measure, italicExtra, hashes, tail) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, boldDigits);
+        var (text, measure, italicExtra, hashes, tail) = Fit(value, cell.NumberFormat, cell.Bold, cell.Italic, document, column, version, language, boldDigits);
         var alignment = hashes ? ExcelAlignment.Center : cell.Alignment;
         if (alignment == ExcelAlignment.General)
         {
@@ -788,7 +805,7 @@ public static class ExcelValueFormatter
     // A value as Excel 1.00 fits it into its column (19.0a, 19.0e): the text, how it was measured, the room italic
     // takes, and whether it became a row of #s.
     private static (string Text, TextMeasure Measure, int ItalicExtra, bool Hashes, int Tail) Fit(
-        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, bool boldDigits = false)
+        ExcelValue value, int numberFormat, bool bold, bool italic, ExcelDocument document, int column, ExcelVersion version, ExcelLanguage language, bool boldDigits = false)
     {
         var state = document.State;
         var font = document.StandardFontMetrics;
@@ -806,20 +823,20 @@ public static class ExcelValueFormatter
 
         // The room is the column less 2 pixels each side and the italic allowance.
         int room = ColumnWidth(state, column) - 4 - italicExtra;
-        var (text, hashes, tail) = FitRoom(value, numberFormat, document, room, measure, version);
+        var (text, hashes, tail) = FitRoom(value, numberFormat, document, room, measure, language);
         return (text, measure, italicExtra, hashes, tail);
     }
 
     // A value fitted into so much room measured so (19.0e): its text, whether it became a row of #s, and where a
     // format's fill ends.
-    internal static (string Text, bool Hashes, int Tail) FitRoom(ExcelValue value, int numberFormat, ExcelDocument document, int room, TextMeasure measure, ExcelVersion version)
+    internal static (string Text, bool Hashes, int Tail) FitRoom(ExcelValue value, int numberFormat, ExcelDocument document, int room, TextMeasure measure, ExcelLanguage language)
     {
         switch (value.Kind)
         {
             case ExcelValueKind.Number:
             {
                 double number = value.Number;
-                var format = document.GetNumberFormat(numberFormat, version);
+                var format = document.GetNumberFormat(numberFormat, language);
                 string text;
                 int tail = -1;
                 if (format is null && numberFormat != 0)
@@ -853,9 +870,9 @@ public static class ExcelValueFormatter
                 return (string.Empty, false, -1);
             default:
             {
-                // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e): TRUE and
-                // FALSE by the release's names, VRAI and FAUX in the French 1.01 (`Render Basics 1.01`).
-                string text = value.Kind == ExcelValueKind.Boolean ? BooleanText.Of(value.Boolean, version) : value.ToString();
+                // TRUE, FALSE and errors show as they are, whatever the cell's format, or as #s (19.0e), in the
+                // language's words: VRAI, FAUX and #NOM? in the French 1.01 (`Render Basics 1.01`, `French Entry`).
+                string text = language.ValueText(value);
                 return measure.FitWidth(text) > room
                     ? (ExcelNumberFormat.Hashes(room, measure), true, -1)
                     : (text, false, -1);

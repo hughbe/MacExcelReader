@@ -110,7 +110,7 @@ internal sealed class WksImporter
     private WksImporter(ExcelImportOptions options)
     {
         _options = options;
-        _document = ExcelDocument.CreateWorksheet();
+        _document = ExcelDocument.CreateWorksheet(_options.ReadLanguage);
         _table = new ImportTable(_document);
         _formulas = new WksFormulaReader(_document, options.Version);
         _excel15 = options.Version >= ExcelVersion.Excel150;
@@ -380,7 +380,7 @@ internal sealed class WksImporter
         _formulas.AddName(area, index);
     }
 
-    private bool IsName(string text) => CommandSession.IsLabelName(text, underscoreFirst: _excel15);
+    private bool IsName(string text) => CommandSession.IsLabelName(text, _options.ReadLanguage, underscoreFirst: _excel15);
 
     private string? MendName(string text)
     {
@@ -410,12 +410,12 @@ internal sealed class WksImporter
         const int InputOffset = 0, OutputOffset = 8, CriteriaOffset = 16;
         if (TryArea(record[InputOffset..], out var input))
         {
-            Define("Database", input);
+            Define(_options.ReadLanguage.DatabaseName, input);
         }
 
         if (TryArea(record[CriteriaOffset..], out var criteria))
         {
-            Define("Criteria", criteria);
+            Define(_options.ReadLanguage.CriteriaName, criteria);
         }
 
         if (_excel15 && TryArea(record[OutputOffset..], out var output))
@@ -443,7 +443,7 @@ internal sealed class WksImporter
 
                 return true;
             case RecordType.PrintRange:
-                DefineAreas(record, "Print_Area");
+                DefineAreas(record, _options.ReadLanguage.PrintAreaName);
                 return true;
             case RecordType.SortRange:
                 DefineAreas(record, "_Sort");
@@ -504,7 +504,7 @@ internal sealed class WksImporter
         string reference = area.FirstRow == area.LastRow && area.FirstColumn == area.LastColumn
             ? $"=${ColumnText(area.FirstColumn)}${area.FirstRow + 1}"
             : $"=${ColumnText(area.FirstColumn)}${area.FirstRow + 1}:${ColumnText(area.LastColumn)}${area.LastRow + 1}";
-        name.SetDefinition(reference, default, _document, _options.Version);
+        name.SetDefinition(reference, default, _document, _options.Version, _options.ReadLanguage);
         return _document.Names.IndexOf(name) + 1;
     }
 
@@ -518,7 +518,7 @@ internal sealed class WksImporter
             _document.Names.Add(name);
         }
 
-        name.SetDefinition("=" + value.ToString(System.Globalization.CultureInfo.InvariantCulture), default, _document, _options.Version);
+        name.SetDefinition("=" + value.ToString(System.Globalization.CultureInfo.InvariantCulture), default, _document, _options.Version, _options.ReadLanguage);
     }
 
     private static string ColumnText(int column) => column < 26
@@ -703,9 +703,9 @@ internal sealed class WksImporter
 
         // When the document has no room for the format, a built-in takes its place: 2 decimals for any but 0, a
         // scientific format with 2, and a comma format becomes currency.
-        return _document.FindOrAddNumberFormat(FormatText(type, decimals), _options.Version)
+        return _document.FindOrAddNumberFormat(FormatText(type, decimals), _options.Version, ExcelLanguage.English, _options.ReadLanguage)
             ?? _document.FindOrAddNumberFormat(FormatText(type == CommaType ? CurrencyType : type,
-                decimals == 0 && type != ScientificType ? 0 : 2), _options.Version);
+                decimals == 0 && type != ScientificType ? 0 : 2), _options.Version, ExcelLanguage.English, _options.ReadLanguage);
     }
 
     private static string FormatText(int type, int decimals)
@@ -738,7 +738,7 @@ internal sealed class WksImporter
         }
 
         _document.Windows[0].DisplayGridlines = false;
-        new ExcelCalculator(_document, _options.Version) { TimeProvider = _options.TimeProvider }.Recalculate();
+        new ExcelCalculator(_document, _options.Version, _options.ReadLanguage) { TimeProvider = _options.TimeProvider }.Recalculate();
         _table.Finish();
         if (_protect)
         {

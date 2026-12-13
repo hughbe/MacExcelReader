@@ -132,7 +132,7 @@ public static class ChartRenderer
         ArgumentNullException.ThrowIfNull(fonts);
         var font = fonts.GetFont(Geneva, DefaultFontSize);
         var headerFooter = new PrintHeaderFooter(paper.Inset(horizontal * 3 / 4, vertical / 2).Intersect(page), font?.Ascent ?? 0, font?.Descent ?? 0,
-            DefaultFontSize, (text, face) => font?.MeasureText(text, (face & 1) != 0) ?? 0);
+            DefaultFontSize, (text, face) => font?.MeasureText(text, (face & 1) != 0) ?? 0, ExcelLanguage.For(version));
         recorder.TextFont(ApplicationFont);
         recorder.TextSize(0);
         headerFooter.Draw(recorder, printing.Header, true, 1, title, time);

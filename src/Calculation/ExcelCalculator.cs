@@ -39,15 +39,24 @@ public sealed class ExcelCalculator
     /// <summary>Creates a calculator for a document.</summary>
     /// <param name="document">The worksheet whose formulas to calculate.</param>
     /// <param name="version">The release whose rules to follow.</param>
-    public ExcelCalculator(ExcelDocument document, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="language">The language formulas and values are read and written in; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public ExcelCalculator(ExcelDocument document, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         _document = document;
         Version = version;
+        Language = language ?? ExcelLanguage.For(version);
     }
 
     /// <summary>Gets the release whose rules the calculator follows.</summary>
     public ExcelVersion Version { get; }
+
+    /// <summary>
+    /// Gets the language text functions read and write logical and error values in, and macros read and write formulas
+    /// in.
+    /// </summary>
+    public ExcelLanguage Language { get; }
 
     /// <summary>Gets the document the calculator works on.</summary>
     public ExcelDocument Document => _document;
@@ -209,7 +218,7 @@ public sealed class ExcelCalculator
 
             if (session.Runner.ActiveChart is not null)
             {
-                return _noSheet ??= new ExcelCalculator(ExcelDocument.CreateWorksheet(), Version);
+                return _noSheet ??= new ExcelCalculator(ExcelDocument.CreateWorksheet(Language), Version, Language);
             }
         }
 
@@ -227,7 +236,7 @@ public sealed class ExcelCalculator
         if (!_linked.TryGetValue(name, out var linked))
         {
             var document = DocumentResolver?.Invoke(name);
-            linked = document is null ? null : new ExcelCalculator(document, Version)
+            linked = document is null ? null : new ExcelCalculator(document, Version, Language)
             {
                 DocumentResolver = DocumentResolver,
                 TimeProvider = TimeProvider,
@@ -747,7 +756,7 @@ public sealed class ExcelCalculator
 
         try
         {
-            format = NumberFormatCompiler.Compile(text, version, textSection: version >= ExcelVersion.Excel150, forText: true);
+            format = NumberFormatCompiler.Compile(text, version, Language, textSection: version >= ExcelVersion.Excel150, forText: true);
         }
         catch (FormatException)
         {

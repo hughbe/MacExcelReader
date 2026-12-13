@@ -138,12 +138,12 @@ internal sealed class SylkWriter : IDisposable
 
         foreach (var format in _document.NumberFormats)
         {
-            WriteNumberFormat(_excel15 ? format.ToText(ExcelVersion.Excel150, export: true) : format.ToText(ExcelVersion.Excel100));
+            WriteNumberFormat(_excel15 ? format.ToText(ExcelVersion.Excel150, ExcelLanguage.English, export: true) : format.ToText(ExcelVersion.Excel100, ExcelLanguage.English));
         }
     }
 
     private static readonly Lazy<string[]> s_builtInText = new(() => [.. ExcelNumberFormat.BuiltIn.Select(f => f.ToText(ExcelVersion.Excel100))]);
-    private static readonly Lazy<string[]> s_builtInText15 = new(() => [.. ExcelNumberFormat.BuiltIn.Select(f => f.ToText(ExcelVersion.Excel150, export: true))]);
+    private static readonly Lazy<string[]> s_builtInText15 = new(() => [.. ExcelNumberFormat.BuiltIn.Select(f => f.ToText(ExcelVersion.Excel150, ExcelLanguage.English, export: true))]);
 
     private void WriteNumberFormat(string text)
     {
@@ -408,7 +408,7 @@ internal sealed class SylkWriter : IDisposable
             var text = new TextBuffer(initial);
             try
             {
-                FormulaDecompiler.AppendDefinitionR1C1(ref text, name, _document);
+                FormulaDecompiler.AppendDefinitionR1C1(ref text, name, _document, ExcelLanguage.English);
                 AppendText(text.AsSpan());
             }
             finally
@@ -632,7 +632,7 @@ internal sealed class SylkWriter : IDisposable
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
-            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, _document, at);
+            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, _document, at, ExcelLanguage.English);
             AppendText(text.AsSpan());
         }
         finally
@@ -738,7 +738,7 @@ internal sealed class SylkWriter : IDisposable
                 AppendTextValue(value.Text);
                 break;
             case ExcelValueKind.Boolean:
-                AppendText(BooleanText.Of(value.Boolean));
+                AppendText(ExcelLanguage.English.BooleanText(value.Boolean));
                 break;
             case ExcelValueKind.Error:
                 AppendText(value.Error.ToText());

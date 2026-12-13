@@ -13,7 +13,8 @@ follow the four readers.
 3. [SYLK](#3-sylk)
 4. [WKS](#4-wks)
 5. [Multiplan](#5-multiplan)
-6. [Open questions](#open-questions)
+6. [Translated releases](#6-translated-releases)
+7. [Open questions](#open-questions)
 
 ## 1. Choosing a reader
 
@@ -208,7 +209,7 @@ quirks](ExcelBugs.md#a-sylk-formula-naming-a-name-defined-later-points-at-anothe
 Which names `NN` takes depends on the release and the workspace's reference style (`S NN 01`–`10` in the R1C1 style,
 `S NN L01`–`L06` in A1, `S Names`). Excel 1.00 skips a name the compiler would not take, as an error (`1abc`, `a b`,
 `R1C1`), except one that reads as an A1 reference and not an R1C1 one (`A1`): in the A1 style that is defined, and in
-R1C1 it stops the import in the "Name-reference conflict" dialog asking for another name. Excel 1.03 and later check
+R1C1 it stops the import in the "Name-reference conflict" dialog asking for another name. Excel 1.01 and later check
 nothing in the A1 style, defining `1abc`, `a b`, `R1C1` and `1bad` as they are; in the R1C1 style they stop at any name
 the compiler would not take, so Excel 1.5 defines `_x` and stops at the rest. The importer takes the dialog as Cancel
 and refuses the file.
@@ -624,6 +625,21 @@ front, whose data byte is the formula's own third byte, as WKS's does (§4).
 
 **Errors.** As for SYLK, each error is a "Can't read record" alert, naming the cell (in the R1C1 style) or, for a copy,
 no cell; `ImportMultiplan` returns them as `ExcelImportError`s whose line is 0.
+
+## 6. Translated releases
+
+The French 1.01 opens the same files the same way (its 260 imports in tests/Samples/Excel 1.01/Imports), but in its own
+words where the file is text a user would have typed, and in English where the file's format fixes them:
+
+* **Text files** are read as typed entry is, in French (calculation spec, "Translated releases"): `=SOMME(A1:B1)` is a
+  sum and `=SUM(A1:B1)` a call to an undefined name `SUM`, #NOM?.
+* **SYLK, WKS and Multiplan** formulas are English whatever the release: SYLK's text is English R1C1 (`R1C1`, `SUM`,
+  `TRUE`), and the WKS and Multiplan readers build their formulas from codes. A format's text is read in English and
+  matched against the release's own built-in formats, so a SYLK file's `$#,##0 ;($#,##0)`, which is not one of the
+  French built-ins, is added as a format of the document's own.
+* **Every imported sheet** gets the release's built-in names (`Base_de_données`, `Critères`, …), as a new sheet does.
+
+`ExcelImportOptions.Language` gives the language; by default the release's own, `ExcelLanguage.For(Version)`.
 
 ## Open questions
 

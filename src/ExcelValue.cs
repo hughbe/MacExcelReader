@@ -135,7 +135,7 @@ public readonly struct ExcelValue : IEquatable<ExcelValue>, ISpanFormattable
     {
         ExcelValueKind.Number => ExcelValueFormatter.FormatGeneral(_number),
         ExcelValueKind.Text => _text!,
-        ExcelValueKind.Boolean => BooleanText.Of(_number != 0),
+        ExcelValueKind.Boolean => ExcelLanguage.English.BooleanText(_number != 0),
         ExcelValueKind.Error => ((ExcelError)_number).ToText(),
         _ => string.Empty,
     };
@@ -160,7 +160,7 @@ public readonly struct ExcelValue : IEquatable<ExcelValue>, ISpanFormattable
                 text = _text;
                 break;
             case ExcelValueKind.Boolean:
-                text = BooleanText.Of(_number != 0);
+                text = ExcelLanguage.English.BooleanText(_number != 0);
                 break;
             case ExcelValueKind.Error:
                 text = ((ExcelError)_number).ToText();

@@ -39,6 +39,12 @@ public sealed record ExcelPrintPreviewOptions
     public ExcelVersion Version { get; init; } = ExcelVersion.Excel100;
 
     /// <summary>
+    /// Gets the language cells show logical values, errors and built-in formats in, and the header and footer codes are
+    /// read in; null, the default, for the release's own (<see cref="ExcelLanguage.For"/>).
+    /// </summary>
+    public ExcelLanguage? Language { get; init; }
+
+    /// <summary>
     /// Gets the width of the Mac's screen in pixels, which the window fills and the paper is shrunk to fit:
     /// <see cref="MacPlusScreenWidth"/>, the default, or 640 for the Mac II's screen.
     /// </summary>
