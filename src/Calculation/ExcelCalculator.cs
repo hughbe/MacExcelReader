@@ -183,6 +183,9 @@ public sealed class ExcelCalculator
     private readonly Dictionary<string, ExcelCalculator?> _linked = new(StringComparer.Ordinal);
     private ExcelCalculator? _root;
 
+    // The empty sheet a reference to the active sheet reads while a chart is in front.
+    private ExcelCalculator? _noSheet;
+
     // The calculator for the document an external reference names: this one for the active sheet (the entry named
     // 00) or itself (an empty name), otherwise the resolved document's, or null.
     internal ExcelCalculator? ResolveExternal(int index)
@@ -194,10 +197,20 @@ public sealed class ExcelCalculator
         }
 
         string name = entries[index - 1].Name;
-        if (name == "\0" && CurrentRun?.Session?.Active is { } active)
+        if (name == "\0" && CurrentRun?.Session is { } session)
         {
-            // While a command macro runs, the active sheet is the document it is working on.
-            return active;
+            // While a command macro runs, the active sheet is the document it is working on. With a chart in front
+            // there is none, and a reference to the active sheet reads as empty cells (`Chart Sweep`: GALLERY.AREA(!D1)
+            // is #VALUE!, as for no type, and LEGEND(!D3) is TRUE, where D3 of the worksheet behind holds text).
+            if (session.Active is { } active)
+            {
+                return active;
+            }
+
+            if (session.Runner.ActiveChart is not null)
+            {
+                return _noSheet ??= new ExcelCalculator(ExcelDocument.CreateWorksheet(), Version);
+            }
         }
 
         if (name.Length == 0 || name == "\0")

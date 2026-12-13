@@ -644,11 +644,13 @@ internal sealed partial class CommandSession
         }
     }
 
-    // Whether text is a name CREATE.NAMES makes: a letter (an accented one among them, Café, Élan, Œuvre), then letters,
-    // digits, periods and underscores, not reading as a reference or a logical value.
-    internal static bool IsLabelName(string text)
+    // Whether text is a name CREATE.NAMES makes: a letter (an accented one among them, Café, Élan, Œuvre), or in Excel
+    // 1.5 an underscore, then letters, digits, periods and underscores, not reading as a reference or a logical value.
+    internal static bool IsLabelName(string text, bool underscoreFirst = false)
     {
-        if (text.Length == 0 || !(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0])) || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
+        if (text.Length == 0
+            || !(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || underscoreFirst && text[0] == '_')
+            || BooleanText.TryParse(text, out _) || FormulaEvaluator.ReadsAsReference(text))
         {
             return false;
         }

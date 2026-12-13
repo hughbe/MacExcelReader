@@ -1,0 +1,9 @@
+ID;PXL;N;E
+O;L
+C;Y1;X1;K1
+C;Y2;X1;K0;ETwo*2
+NN;NTwo;E2
+NN;NLater;ELaterTarget+1
+NN;NLaterTarget;E5
+C;Y3;X1;K0;ETwo
+E

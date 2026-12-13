@@ -310,6 +310,74 @@ public sealed class ExcelDocument
     }
 
     /// <summary>
+    /// Reads a file that is not an Excel document as Excel's Open does, picking the reader as Excel does (docs/Import.md):
+    /// Multiplan for Finder type <c>MPBN</c>, SYLK for a file starting <c>ID</c>, Lotus 1-2-3 for one starting with a zero
+    /// word, and text for anything else.
+    /// </summary>
+    /// <param name="data">The file's data fork.</param>
+    /// <param name="finderType">The file's Finder type, such as <c>TEXT</c> or <c>MPBN</c>; null when not known.</param>
+    /// <param name="options">The release to follow, the reference style and the clock; null for Excel 1.00's defaults.</param>
+    /// <exception cref="ExcelFormatException">The reader refuses the file, or (Excel 1.5) it is an Excel 2.x file.</exception>
+    public static ExcelDocument Import(ReadOnlySpan<byte> data, string? finderType = null, ExcelImportOptions? options = null)
+        => Import(data, out _, finderType, options);
+
+    /// <summary>
+    /// Reads a file as <see cref="Import(ReadOnlySpan{byte}, string?, ExcelImportOptions?)"/> does, and gives the records
+    /// Excel could not read (none for a text file).
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The reader refuses the file, or (Excel 1.5) it is an Excel 2.x file.</exception>
+    public static ExcelDocument Import(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, string? finderType = null,
+        ExcelImportOptions? options = null)
+    {
+        options ??= ExcelImportOptions.Default;
+        switch (ImportFormatOf(data, finderType, options.Version))
+        {
+            case ExcelImportFormat.Multiplan:
+                return MacExcelReader.Import.MultiplanImporter.Read(data, options, out errors);
+            case ExcelImportFormat.Sylk:
+                return MacExcelReader.Import.SylkImporter.Read(data, options, out errors);
+            case ExcelImportFormat.Wks:
+                return MacExcelReader.Import.WksImporter.Read(data, options, out errors);
+            case ExcelImportFormat.Text:
+                errors = [];
+                return MacExcelReader.Import.TextImporter.Read(data, options);
+            default:
+                throw new ExcelFormatException("Can't open normal PC Excel document - use SYLK format.");
+        }
+    }
+
+    /// <summary>
+    /// Gets the reader Excel's Open picks for a file that is not an Excel document (docs/Import.md):
+    /// <see cref="ExcelImportFormat.Excel2"/> for a file Excel 1.5 refuses as an Excel 2.x file.
+    /// </summary>
+    public static ExcelImportFormat ImportFormatOf(ReadOnlySpan<byte> data, string? finderType = null, ExcelVersion version = ExcelVersion.Excel100)
+    {
+        if (finderType == MultiplanFinderType)
+        {
+            return ExcelImportFormat.Multiplan;
+        }
+
+        if (data.Length < 2)
+        {
+            return ExcelImportFormat.Text;
+        }
+
+        return (data[0], data[1]) switch
+        {
+            ((byte)'I', (byte)'D') => ExcelImportFormat.Sylk,
+            (0, 0) => ExcelImportFormat.Wks,
+            (Excel2BofHigh, 0) when version >= ExcelVersion.Excel150 => ExcelImportFormat.Excel2,
+            _ => ExcelImportFormat.Text,
+        };
+    }
+
+    /// <summary>The Finder type of a Multiplan document, which Open reads as one whatever it holds.</summary>
+    public const string MultiplanFinderType = "MPBN";
+
+    // An Excel 2.x file starts with its BOF record's type, 0x0009, little-endian.
+    private const byte Excel2BofHigh = 0x09;
+
+    /// <summary>
     /// Reads a text file as Excel's Open does (docs/Import.md, "Text"): fields separated by tabs, a row per line (CR, LF
     /// or CR LF), each field read as typing it into the cell would read it, so <c>=A1+1</c> is a formula, <c>5%</c> 0.05
     /// in the format 0% and <c>1/2/84</c> a date. A file whose formulas use a macro-only function opens as a macro sheet.
@@ -317,7 +385,7 @@ public sealed class ExcelDocument
     /// <param name="data">The file's bytes, in Mac OS Roman.</param>
     /// <param name="options">The release to follow, the reference style and the clock; null for Excel 1.00's defaults.</param>
     public static ExcelDocument ImportText(ReadOnlySpan<byte> data, ExcelImportOptions? options = null)
-        => Import.TextImporter.Read(data, options ?? ExcelImportOptions.Default);
+        => MacExcelReader.Import.TextImporter.Read(data, options ?? ExcelImportOptions.Default);
 
     /// <summary>
     /// Reads a SYLK file as Excel 1.x's Open does (docs/Import.md, "SYLK"): its cells, formulas in R1C1 style, number
@@ -326,7 +394,7 @@ public sealed class ExcelDocument
     /// </summary>
     /// <exception cref="ExcelFormatException">The file does not start with an ID record.</exception>
     public static ExcelDocument ImportSylk(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
-        Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+        MacExcelReader.Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
 
     /// <summary>
     /// Reads a SYLK file as <see cref="ImportSylk(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives the records
@@ -334,7 +402,7 @@ public sealed class ExcelDocument
     /// </summary>
     /// <exception cref="ExcelFormatException">The file does not start with an ID record.</exception>
     public static ExcelDocument ImportSylk(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
-        Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
+        MacExcelReader.Import.SylkImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
     /// Reads a Lotus 1-2-3 worksheet (WKS, WK1 or Symphony) as Excel 1.x's Open does (docs/Import.md, "WKS"): its cells,
@@ -344,7 +412,7 @@ public sealed class ExcelDocument
     /// </summary>
     /// <exception cref="ExcelFormatException">The file does not start with a BOF record, or a record's length is 32,768 or more.</exception>
     public static ExcelDocument ImportWks(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
-        Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+        MacExcelReader.Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
 
     /// <summary>
     /// Reads a Lotus 1-2-3 worksheet as <see cref="ImportWks(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives
@@ -352,7 +420,7 @@ public sealed class ExcelDocument
     /// </summary>
     /// <exception cref="ExcelFormatException">The file does not start with a BOF record, or a record's length is 32,768 or more.</exception>
     public static ExcelDocument ImportWks(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
-        Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
+        MacExcelReader.Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
     /// Reads a Multiplan document (Finder type MPBN) as Excel 1.x's Open does (docs/Import.md, "Multiplan"): its cells,
@@ -363,7 +431,7 @@ public sealed class ExcelDocument
     /// <exception cref="ExcelFormatException">The file has neither of Multiplan's magic words, ends before its blocks do,
     /// or defines a name Excel cannot.</exception>
     public static ExcelDocument ImportMultiplan(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
-        Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+        MacExcelReader.Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
 
     /// <summary>
     /// Reads a Multiplan document as <see cref="ImportMultiplan(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives
@@ -373,7 +441,7 @@ public sealed class ExcelDocument
     /// <exception cref="ExcelFormatException">The file has neither of Multiplan's magic words, ends before its blocks do,
     /// or defines a name Excel cannot.</exception>
     public static ExcelDocument ImportMultiplan(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
-        Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
+        MacExcelReader.Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
     /// Reads a document from a file.

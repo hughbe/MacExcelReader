@@ -1595,7 +1595,10 @@ on opening, and `IS Functions`):
 * `IF` works out only the branch its condition takes: the jump after the condition skips the first branch when it
   is false, and the skip after the first branch passes the rest (spec §15.2). So nothing in the other branch is
   worked out, an error, a `RAND` (the generator does not move) or a call to a function macro alike. A condition that
-  is a range or array in an array formula takes every branch (Arrays, above).
+  is not a logical value skips the first branch too, and `IF` gives its error: `IF(A1,B1+B2,FALSE())` with text in A1
+  is #VALUE! even when B2 is in a circular reference, which working out `B1+B2` would reach and so keep the formula's
+  result (`WKS Precedence`, Excel 1.5). A condition that is a range or array in an array formula takes every branch
+  (Arrays, above); a reference to one cell is a single condition.
 * `CHOOSE` truncates its index, and with an array of indexes chooses element by element as `IF` does with an array
   of conditions, an index out of range giving #VALUE! there: `SUM(CHOOSE({2,1},D1,D5))` is D5 + D1, `CHOOSE({1},5,6)`
   the array {5} (`Index Row Choose`). `INDEX` of a one-row array with one number takes it as the column and gives

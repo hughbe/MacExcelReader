@@ -1411,10 +1411,11 @@ internal static class ExcelFormulaParser
                 return Add(new Node { Kind = NodeKind.Ref, Position = token.Position, Row1 = rowWord, Column1 = column, External = external });
             }
 
-            // A name starts with a letter, and one that reads as an R1C1 reference (R, RC, R1C24) must already exist:
-            // Excel keeps =$5, =_x, =r and =R1C24 typed in A1 style as text, where =Q1x, =IW1 and =A0 are #NAME?
-            // (`Names`), and =SUM(r) compiles once ARGUMENT has defined r (`FM saved`).
-            if (!(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]))
+            // A name starts with a letter, or in Excel 1.5 an underscore, and one that reads as an R1C1 reference (R, RC,
+            // R1C24) must already exist: Excel keeps =$5, =r and =R1C24 typed in A1 style as text, and 1.00 =_x too,
+            // where =Q1x, =IW1 and =A0 are #NAME? (`Names`, imported in 1.00 and 1.5), and =SUM(r) compiles once ARGUMENT
+            // has defined r (`FM saved`).
+            if (!(char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || text[0] == '_' && _version >= ExcelVersion.Excel150)
                 || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
             {
                 throw new ExcelFormulaSyntaxException($"'{text}' is not a name", token.Position);
@@ -1638,6 +1639,15 @@ internal static class ExcelFormulaParser
         {
             ReadOnlySpan<char> raw = token.Kind == TokenKind.Bang ? default : TextOf(token);
             bool escaped = token.Kind == TokenKind.QuotedName && token.Escaped;
+
+            // From Excel 1.03 a file in the current folder written as a partial path, ':DATA', is just its name
+            // (`T Ext Paths`, `S Ext Paths`). Excel 1.5 also resolves '::' and longer partial paths against the folder
+            // the document is in, which a formula here does not have, so they are kept as written.
+            if (_version >= ExcelVersion.Excel103 && raw.Length > 1 && raw[0] == ':' && raw[1..].IndexOf(':') < 0)
+            {
+                raw = raw[1..];
+            }
+
             if (_document is not null)
             {
                 for (int i = 0; i < _document.ExternalDocuments.Count; i++)

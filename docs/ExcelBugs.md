@@ -463,12 +463,15 @@ The importer refuses `O;E` once the sheet holds an array or table.
 
 ## A SYLK formula naming a name defined later points at another name (Excel 1.00)
 
-Seen in Excel 1.00 under MAME, December 2026 (`S Names` in the `Imports` samples). A formula that uses a name before
-the `NN` record defining it makes Excel add the name, undefined, as typing it would. The `NN` record then defines the
-name, but the formula no longer finds it: Excel saved `C;Y2;X1;K0;ETwo*2` followed by `NN;NTwo;E2` as `=Recorder*2`,
-#NAME?, pointing at one of the built-in names Excel adds to every sheet. Names used before their definition by
-another `NN` record are not affected (`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel's own
-exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
+Seen in Excel 1.00, 1.03, 1.04 and 1.5 under MAME, December 2026 (`S Names` and `SN 1`–`SN 8` in the `Imports`
+samples). A formula that uses a name before the `NN` record defining it makes Excel add the name, undefined, as typing
+it would. The `NN` record then defines the name, but the formula no longer finds it: it is #NAME?, and its token
+holds the eighth name whatever that is by the time the sheet is saved. `C;Y2;X1;K0;ETwo*2` then `NN;NTwo;E2` came out
+as `=Recorder*2` in Excel 1.00's `S Names`, `=Print_Titles*2` in 1.03's and 1.04's, `=NAME8*2` (a name past the end of
+the table) when fewer than eight names follow, and `=Two*2`, still #NAME?, when Two is the eighth. A formula typed
+after the `NN` record finds the name. Names used before their definition by another `NN` record are not affected
+(`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel 1.5 hangs importing any of these files. Excel's
+own exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
 the cell as a known difference.
 
 ## A WKS formula shows without a parenthesis it still calculates with (Excel 1.00)

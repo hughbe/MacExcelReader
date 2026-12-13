@@ -221,6 +221,13 @@ public class FormulaParserTests
             return;
         }
 
+        // A formula that named a name before its NN record holds the eighth name's index, past the end of the table in
+        // these probes (`NAME8`, docs/ExcelBugs.md).
+        if (Path.GetFileName(sample).StartsWith("SN ", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         // A WKS or Multiplan import's tokens come from Excel's translator, not its compiler: `-2.5` stays a constant and
         // a negation, the parentheses are where the translator put them, and a Multiplan call keeps the arguments it
         // was given (docs/Import.md, "WKS formulas" and "Multiplan formulas").

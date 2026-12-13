@@ -540,7 +540,7 @@ internal static class NumberFormatCompiler
                     count++;
                 }
                 else if (next == ',' && !_afterPoint && (_header < 0 || _exponent < 0)
-                    && (!_excel15 || Peek(1) is '#' or '0'))
+                    && (!_anyLiteral || Peek(1) is '#' or '0'))
                 {
                     comma = true;
                 }

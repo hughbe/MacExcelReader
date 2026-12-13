@@ -78,6 +78,10 @@ The library targets .NET 9 and has no dependencies.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
+- **Opening other formats.** `Import` picks the reader as Excel's Open does, from the Finder type and the first bytes,
+  and refuses what Excel 1.5 refuses. Every reader follows the release asked for: Excel 1.00, 1.03, 1.04 and 1.5's
+  imports of the same 261 files match ours cell for cell, but for Excel's bugs, NOW, RAND and memory it reads, with
+  Excel 1.5's Lotus reader (WK1 files, 39 more functions, range names) ported from its code.
 - **Text import.** `ImportText` reads a text file as Excel 1.00's Open does: tab-separated fields read as typed, formulas
   compiled and worked out, and every quirk of its quotes, line ends and limits. It matches Excel's import of 54 files,
   Excel's own text exports and probes of each rule among them, cell for cell.
