@@ -662,6 +662,23 @@ foreach (var error in errors)
 }
 ```
 
+## Importing Multiplan
+
+`ImportMultiplan` reads a Multiplan document (Finder type `MPBN`) as Excel's Open does
+([Import](Import.md#5-multiplan)): constants, Multiplan's formulas translated into Excel's, number formats and
+alignments, column widths, names, protection and the copies from other documents, in the R1C1 style, then works out
+every formula. A file with neither of Multiplan's magic words throws `ExcelFormatException`, and so does a name Excel
+would ask to rename. A formula Excel cannot translate leaves its cell blank with its format and comes back as an
+`ExcelImportError` naming the cell, its `Line` 0; a copy Excel cannot make names no cell.
+
+```csharp
+var document = ExcelDocument.ImportMultiplan(File.ReadAllBytes("BUDGET"), out var errors);
+foreach (var error in errors)
+{
+    Console.WriteLine(error.Cell?.ToString() ?? "a copy from another document");
+}
+```
+
 ## Exporting SYLK
 
 `ExportSylk` writes a worksheet or macro sheet as SYLK, the text format Excel's Save As offers, with the bytes

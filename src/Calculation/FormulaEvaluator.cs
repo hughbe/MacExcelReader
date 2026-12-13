@@ -113,12 +113,15 @@ internal sealed partial class FormulaEvaluator
         _source = null;
         var fixups = new FormulaDecompiler.FixupSource(fixupBytes);
         Run(expression, ref fixups, definition: false);
-        if (_unsupported || _count != 1)
+        // A formula left with more than one operand, which an import can enter (=1 ABS(2) from Multiplan), gives the
+        // last (`M Calls`).
+        if (_unsupported || _count < 1)
         {
             return false;
         }
 
-        var result = _arrayFormula ? Element(_stack[0], _elementRow, _elementColumn) : ToValue(_stack[0]);
+        var top = _stack[_count - 1];
+        var result = _arrayFormula ? Element(top, _elementRow, _elementColumn) : ToValue(top);
         value = _arithmetic.Failed ? ExcelValue.FromError(_arithmetic.Error) : result.IsEmpty ? 0 : result;
         return true;
     }

@@ -67,7 +67,8 @@ internal sealed class ImportTable(ExcelDocument document)
     }
 
     // Leaves a table with no margin in the count form, grown to every cell a worksheet's formulas refer to (`=E31`
-    // makes 31 rows).
+    // makes 31 rows). A formula referring to whole rows or columns gives the table its margin instead, at that size
+    // (`T To Last Row`, `M Extent Row`).
     public void Finish()
     {
         if (HasMargin)
@@ -77,9 +78,15 @@ internal sealed class ImportTable(ExcelDocument document)
 
         if (document.Kind == ExcelDocumentKind.Worksheet && _rows > 0)
         {
-            var (referencedRows, referencedColumns) = document.GetReferencedExtent();
+            var (referencedRows, referencedColumns) = document.GetReferencedExtent(out bool wholeRowsOrColumns);
             _rows = Math.Max(_rows, referencedRows);
             _columns = Math.Max(_columns, referencedColumns);
+            if (wholeRowsOrColumns)
+            {
+                StartMargin();
+                return;
+            }
+
             document.Cells.Grow(_rows, _columns);
         }
 
