@@ -36,7 +36,8 @@ shows it there (docs/Display.md, "Formulas shown"): `1/2/1984` for `1/2/84`, `1/
 `Text Constants` and `Text Constants 1.5`, the constants entered by `tests/Data/text-constants.txt`). Its exports of
 `Array Formulas` and `Tables` are 1.00's byte for byte. `ExportText(output, ExcelVersion.Excel150)` follows it.
 
-**Quotes.** A cell whose text holds a double quote or a comma is written between double quotes, each quote inside
+**Quotes.** A cell whose text holds a double quote or the list separator (a comma; from 1.01 the System's, so a
+semicolon on a French System, which leaves `1,5` unquoted: `Intl Probe`) is written between double quotes, each quote inside
 doubled: `a,b` is `"a,b"`, `say "hi"` is `"say ""hi"""`, `=TABLE(,X1)` is `"=TABLE(,X1)"`. No cell's text is
 longer than 255 characters, so neither is any part of a line.
 

@@ -81,7 +81,7 @@ internal static partial class WorksheetFunctions
         return value.Kind switch
         {
             ExcelValueKind.Error => Operand.Of(value),
-            ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, e.Version, e.LocalNow.Year, out double number, out _) => Operand.Of(number),
+            ExcelValueKind.Text when ExcelNumberText.TryParse(value.Text, e.Version, e.Language.International, e.LocalNow.Year, out double number, out _) => Operand.Of(number),
             _ => Operand.Of(ExcelError.Value),
         };
     }
@@ -166,7 +166,7 @@ internal static partial class WorksheetFunctions
             return excel15 && value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
         }
 
-        return e.Calculator.TextFormat(formatText, e.Version) is { } format && format.TryFormatForText(number, out string formatted)
+        return e.Calculator.TextFormat(formatText, e.Version) is { } format && format.TryFormatForText(number, e.Language.International, out string formatted)
             ? Operand.Of(formatted)
             : Operand.Of(ExcelError.Value);
     }
@@ -188,7 +188,10 @@ internal static partial class WorksheetFunctions
         }
 
         int places = Math.Clamp((int)Math.Truncate(decimals), -127, MaxText);
-        string body = places > 0 ? "#,##0." + new string('0', places) : "#,##0";
+        // The format text is in the System's characters, as the format's own text is (Calculation.md).
+        char point = e.Language.FormatCharacters[ExcelLanguage.FormatDecimalIndex];
+        char thousands = e.Language.FormatCharacters[ExcelLanguage.FormatThousandsIndex];
+        string body = places > 0 ? $"#{thousands}##0{point}{new string('0', places)}" : $"#{thousands}##0";
         // Excel's function table gives FIXED and DOLLAR the built-in formats 4 and 6 (spec §7) with as many decimals as
         // asked. Format 6 is the language's, each section without the space that ends it: $1,234.57 and ($1,234.57) in
         // English, and in the French 1.01, whose format 6 puts the symbol after a space and a minus sign before a
@@ -196,7 +199,7 @@ internal static partial class WorksheetFunctions
         string text = !dollar ? body : CurrencyFormat(e.Language, body);
         // Past 255 characters the result is #VALUE!, as TEXT's is: FIXED(1E+300,1) and FIXED(1234.567,255) (`Calc Sweep`).
         var format = ExcelNumberFormat.Parse(text, ExcelVersion.Excel100, e.Language);
-        string result = format.Format(RoundDecimal(number, places));
+        string result = format.Format(RoundDecimal(number, places), e.Language);
         return result.Length > MaxText ? Operand.Of(ExcelError.Value) : Operand.Of(result);
     }
 
@@ -205,9 +208,10 @@ internal static partial class WorksheetFunctions
     {
         const int Currency = 6;
         string[] sections = language.BuiltInFormats[Currency].ToText(ExcelVersion.Excel100, language).Split(';');
+        string digits = $"#{language.FormatCharacters[ExcelLanguage.FormatThousandsIndex]}##0{language.FormatCharacters[ExcelLanguage.FormatDecimalIndex]}00";
         for (int i = 0; i < sections.Length; i++)
         {
-            sections[i] = sections[i].Replace("#,##0.00", body).TrimEnd(' ');
+            sections[i] = sections[i].Replace(digits, body).TrimEnd(' ');
         }
 
         return string.Join(';', sections);

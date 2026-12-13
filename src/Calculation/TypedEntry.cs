@@ -28,7 +28,7 @@ internal static class TypedEntry
             return true;
         }
 
-        if (ExcelNumberText.TryParse(text, version, year, out double number, out format))
+        if (ExcelNumberText.TryParse(text, version, language.International, year, out double number, out format))
         {
             value = number;
             return true;

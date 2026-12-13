@@ -891,7 +891,7 @@ internal sealed partial class FormulaEvaluator
             case ExcelValueKind.Empty:
                 return true;
             case ExcelValueKind.Text:
-                if (ExcelNumberText.TryParse(value.Text, Version, LocalNow.Year, out number, out _))
+                if (ExcelNumberText.TryParse(value.Text, Version, Language.International, LocalNow.Year, out number, out _))
                 {
                     return true;
                 }
@@ -918,7 +918,7 @@ internal sealed partial class FormulaEvaluator
                 return true;
             case ExcelValueKind.Number:
                 // The negative zero of a -0 constant keeps its sign: -0&"x" is "-0x" (`Fuzz Questions 2`).
-                text = value.Number == 0 && double.IsNegative(value.Number) ? "-0" : ExcelValueFormatter.FormatGeneral(value.Number);
+                text = value.Number == 0 && double.IsNegative(value.Number) ? "-0" : ExcelValueFormatter.FormatGeneral(value.Number, language.International.DecimalSeparator);
                 return true;
             case ExcelValueKind.Boolean:
                 text = language.BooleanText(value.Boolean);

@@ -286,7 +286,7 @@ internal static partial class WorksheetFunctions
             return false;
         }
 
-        if (ExcelNumberText.TryParse(trimmed, e.Version, e.LocalNow.Year, out double number, out _))
+        if (ExcelNumberText.TryParse(trimmed, e.Version, e.Language.International, e.LocalNow.Year, out double number, out _))
         {
             value = ExcelValue.FromNumber(number);
             return true;

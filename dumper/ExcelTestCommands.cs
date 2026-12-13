@@ -31,6 +31,10 @@ sealed class PackSettings : CommandSettings
     [Description("The Excel that will run Driver: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5, where Driver also runs by itself when opened (Auto_Open).")]
     public string Excel { get; init; } = "1.0";
 
+    [CommandOption("--system-code <CODE>")]
+    [Description("The country code of the System the run boots (its INTL 0 resource), written as Driver's system code: from 1.01 Excel calls a document whose code differs from its System's foreign and stops Open with an alert (spec §5). 0, the United States, by default.")]
+    public byte SystemCode { get; init; }
+
     [CommandOption("--alerts")]
     [Description("Leave Excel's alerts on (no ERROR(FALSE)), so the run shows and logs the alerts Open gives. A failing command then stops Driver.")]
     public bool Alerts { get; init; }
@@ -325,6 +329,11 @@ sealed class PackCommand : Command<PackSettings>
     private static (ExcelDocument Driver, int Probes) BuildDriver(PackSettings settings, ExcelVersion version, List<(string Name, ExcelDocument? Sheet)> targets, Dictionary<string, string[]> commands, HashSet<string> typed, HashSet<string> imports)
     {
         var driver = ExcelDocument.CreateMacroSheet();
+        if (settings.SystemCode != 0)
+        {
+            driver.SystemCode = settings.SystemCode;
+        }
+
         driver.State.SetColumnWidth(0, 200);
         driver.State.SetColumnWidth(1, 120);
         // Probes use active-sheet references (!B4), which every release resolves against the document OPEN has

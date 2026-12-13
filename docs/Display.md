@@ -15,6 +15,8 @@ A number format's tokens are described in spec §7. Excel's TEXT function, given
 values, shows how a format shows a number (`TEXT Formats 1`, `TEXT Formats 2`, `TEXT Date Limits` in Excel 1.00;
 `TEXT Formats 1.5`):
 
+* From 1.01 the decimal point, thousands separator, currency symbol and month and day names are the System's
+  (calculation spec, "The System's settings"): `#,##0.00` shows 1234.5 as `1.234,50` on a System with a decimal comma.
 * The section follows the sign, but a value that rounds to zero in its section's decimals uses the zero
   section: 0.001234 in `0.0" N";0.0" S";0` shows `0`.
 * A single-section format shows a negative number as `-` and the format of its magnitude, dates included:

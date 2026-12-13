@@ -68,7 +68,9 @@ public class CalculatorTests
             // other: QUARTER TEMPLATE to GREAT BRITAIN and the rest, BREAKEVEN to CASHBUDGET, INVOICE TEMPLATE to
             // INVENTORY).
             // The clock reads the day the Excel 1.5 samples were saved, for DATEVALUE of a date with no year.
-            var calculator = new ExcelCalculator(document, VersionOf(folder))
+            // Each sample is worked out on the System it was saved on, in its release's language.
+            var version = VersionOf(folder);
+            var calculator = new ExcelCalculator(document, version, ExcelLanguage.For(version).WithSystem(TestData.SystemOf(path), version))
             {
                 DocumentResolver = name => LinkedSample(path, name),
                 TimeProvider = new SampleDay(),

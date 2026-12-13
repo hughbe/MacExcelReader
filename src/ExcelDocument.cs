@@ -299,19 +299,24 @@ public sealed partial class ExcelDocument
     /// Creates a new, empty worksheet with the defaults Excel 1.03 writes and the built-in names of a language
     /// (spec §11).
     /// </summary>
-    /// <param name="language">The language whose built-in names the document has; null for English.</param>
+    /// <param name="language">The language whose built-in names the document has, and whose System's country is its
+    /// <see cref="SystemCode"/>; null for English on an American System.</param>
     public static ExcelDocument CreateWorksheet(ExcelLanguage? language = null) => Create(ExcelDocumentKind.Worksheet, language);
 
     /// <summary>
     /// Creates a new, empty macro sheet with the built-in names of a language.
     /// </summary>
-    /// <param name="language">The language whose built-in names the document has; null for English.</param>
+    /// <param name="language">The language whose built-in names the document has, and whose System's country is its
+    /// <see cref="SystemCode"/>; null for English on an American System.</param>
     public static ExcelDocument CreateMacroSheet(ExcelLanguage? language = null) => Create(ExcelDocumentKind.MacroSheet, language);
 
     private static ExcelDocument Create(ExcelDocumentKind kind, ExcelLanguage? language)
     {
-        var document = new ExcelDocument(ExcelSheetState.CreateDefault()) { Kind = kind };
-        foreach (var name in (language ?? ExcelLanguage.English).BuiltInNames)
+        language ??= ExcelLanguage.English;
+
+        // From Excel 1.01 a document carries the System's country, which Open compares with its own (spec §5).
+        var document = new ExcelDocument(ExcelSheetState.CreateDefault()) { Kind = kind, SystemCode = language.International.Country };
+        foreach (var name in language.BuiltInNames)
         {
             document.Names.Add(new ExcelDefinedName(name));
         }
@@ -874,7 +879,7 @@ public sealed partial class ExcelDocument
 
     /// <summary>
     /// Writes the document as text as <see cref="ExportText(IBufferWriter{byte})"/> does, as the release given writes
-    /// it: with formulas shown, Excel 1.5 writes a number in a date or time format as
+    /// it: with formulas shown, Excel 1.03 and later write a number in a date or time format as
     /// <see cref="ExcelValueFormatter.FormatEntry"/> gives it (<c>1/2/1984</c>, where 1.00 writes <c>29221</c>).
     /// </summary>
     /// <param name="output">Where to write the text.</param>
@@ -912,16 +917,17 @@ public sealed partial class ExcelDocument
                 // Each cell as it is displayed in its column: General cut to fit, ## for what does not fit (`Text Width`).
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    WriteTextField(output, formulas ? FormulaViewText(row, column, version, language) : ExcelValueFormatter.FormatCell(cell, this, column, version, language));
+                    WriteTextField(output, formulas ? FormulaViewText(row, column, version, language) : ExcelValueFormatter.FormatCell(cell, this, column, version, language), language.ListSeparator);
                 }
             }
         }
     }
 
-    // A cell's text in Mac OS Roman, in quotes with its quotes doubled where it holds a quote or a comma.
-    private static void WriteTextField(IBufferWriter<byte> output, ReadOnlySpan<char> text)
+    // A cell's text in Mac OS Roman, in quotes with its quotes doubled where it holds a quote or the list separator, a
+    // comma but on a System with its own (from Excel 1.01: `Intl Probe`, where a semicolon is quoted and a comma not).
+    private static void WriteTextField(IBufferWriter<byte> output, ReadOnlySpan<char> text, char listSeparator)
     {
-        if (text.IndexOfAny('"', ',') < 0)
+        if (text.IndexOfAny('"', listSeparator) < 0)
         {
             output.Advance(MacRoman.GetBytes(text, output.GetSpan(text.Length)));
             return;

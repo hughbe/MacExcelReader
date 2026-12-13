@@ -567,8 +567,28 @@ var mine = ExcelLanguage.English with { General = "Normal" };          // or cha
 ```
 
 `ExcelLanguage.FromResources` reads the resource fork of any Excel 1.0x application, so a German or Swedish release
-works as the French one does; what its resources lack stays English. The separator between arguments is the Mac's
-list separator, not the language's: the French 1.01 on an English System reads and writes a comma (spec §15.4).
+works as the French one does; what its resources lack stays English.
+
+### The System's settings
+
+From Excel 1.01 the Mac's international settings matter too: the decimal point, the thousands, list, date and time
+separators, the currency symbol and where it goes, the date order and the month and day names (docs/Calculation.md,
+"The System's settings"). `ExcelInternational` holds them, `ExcelInternational.UnitedStates` by default, read from a
+System file's resource fork with `FromResources` or from its `INTL` 0 and 1 resources with `FromIntl`, or made with
+`with`. `language.WithSystem(international, version)` gives a language on that System, applying the release's rules
+(Excel 1.00 reads no settings, and the United States, and from later releases Japan, French Canada, Britain and
+Australia, keep the comma between arguments); everything that takes a language then follows it: formulas, typed
+entry, number formats and their text, General text, the exports, imports and clipboard, and new documents' country
+code (`SystemCode`).
+
+```csharp
+var system = ExcelInternational.FromResources(File.ReadAllBytes("System.rsrc"));
+var french = ExcelLanguage.French.WithSystem(system, ExcelVersion.Excel101);
+var formula = ExcelFormula.Parse("=SOMME(1,5;2)", sheet, ExcelVersion.Excel101, language: french); // 1.5 and 2
+var format = ExcelNumberFormat.Parse("# ##0,00", ExcelVersion.Excel101, french);
+string shown = format.Format(1234.5, french);                                   // "1 234,50" with a space separator
+var mine = ExcelInternational.UnitedStates with { DecimalSeparator = ',', ThousandsSeparator = '.', ListSeparator = ';' };
+```
 
 ## Names and external references
 

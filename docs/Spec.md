@@ -336,7 +336,7 @@ worksheet or a macro sheet; and where each section starts. At `header.dataOffset
 | 632 | byte | **Document kind** (below) |
 | 633 | 8 longs | Section table: stream positions (§1.2) of sections 0…7. Written last, by seeking back. Open *skips* this table and reads sequentially; it is redundant but reliable. |
 | 665 | word | `n` = number of extra header bytes that follow: 0 from Excel 1.00, 1 from 1.01 and later. Excel 1.00's Open reads `n` and skips that many bytes, so it reads later files' extra header without trouble. |
-| 667 | n bytes | Extra header. Byte 0, when present, is a system/locale code (high byte of an application global; 0 in every sample, and in the French 1.01's own data); from 1.01 on, Open warns with alert 0x106 if it differs from the reader's ("All predefined output formats for this foreign file will be converted"; a macro that has turned alerts off with `ERROR(FALSE)` sees nothing). Excel 1.00 neither checks nor keeps it: it saves no extra header. 1.01 and later save their own code, 0, whatever the file had (`System Code 1` samples). Open skips any further bytes, so this is the format's forward-compatibility hook: a sheet with a 3-byte extra header, its section table left two bytes short, opens in Excel 1.00, 1.01 and 1.03 and saves as the same sheet with a 1-byte header does. |
+| 667 | n bytes | Extra header. Byte 0, when present, is the System's country: the high byte of the version word of its `INTL` 0 resource, 0 in the United States and 1 in France (0 in every sample but those saved on a French System, `Intl Probe Sheet`, and in the French 1.01's own data); from 1.01 on, Open warns with alert 0x106 if it differs from the reader's ("All predefined output formats for this foreign file will be converted"; a macro that has turned alerts off with `ERROR(FALSE)` sees nothing). Excel 1.00 neither checks nor keeps it: it saves no extra header. 1.01 and later save their own System's code whatever the file had (`System Code 1` samples). Open skips any further bytes, so this is the format's forward-compatibility hook: a sheet with a 3-byte extra header, its section table left two bytes short, opens in Excel 1.00, 1.01 and 1.03 and saves as the same sheet with a 1-byte header does. |
 
 Document kind:
 
@@ -668,9 +668,11 @@ international character table at run time, so the ones shown are the US defaults
 A format that uses `23` or `24`, a text section or trailing-comma scaling makes Excel 1.5 save the file as
 version 18 (§2.1).
 
-Excel 1.5 reads its format characters from `STR` 479, `;#0.%,:/ -+().\*ymdhmsE/"[]@`, at startup (or the
-identical `STR` 480). It then replaces the decimal point (character 4),
-thousands separator (6), time separator (7) and date separator (8) with those of `INTL` 0. The decompiler takes
+From 1.01 Excel reads its format characters at startup, from `STR` 484 (`STR` 485 in English mode, for SYLK); Excel 1.5
+from `STR` 479, `;#0.%,:/ -+().\*ymdhmsE/"[]@` (or the identical `STR` 480). It then replaces the decimal point
+(character 4), thousands separator (6), time separator (7) and date separator (8) with those of `INTL` 0, and reads
+each character of format text as what its first place in the string says (docs/Calculation.md, "The System's
+settings"). Excel 1.00 has the American characters built in. The decompiler takes
 `;` from character 1, the fill `*` from 16, the brackets of a colour from 26 and 27, and `@` from 28.
 
 So `#,##0` is `03 04 00 00 | 07 | 04 03 | 06 01`: header, thousands on, `###`, `0`. Literals and strings sit

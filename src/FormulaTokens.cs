@@ -277,6 +277,9 @@ public static class FormulaTokens
     public static bool IsSharedReference(ReadOnlySpan<byte> expression)
         => expression.Length > 0 && Normalize(expression[0]) is 0x01 or 0x02;
 
+    /// <summary>The union operator's token, written as the list separator (spec §15.1).</summary>
+    internal const byte Union = 0x10;
+
     // The text of the binary operators, tokens 0x03–0x11 in order (spec §15.1). 0x0F is the space, Excel's
     // intersection operator.
     private static readonly string[] s_binaryOperators = ["+", "-", "*", "/", "^", "&", "<", "<=", "=", ">=", ">", "<>", " ", ",", ":"];

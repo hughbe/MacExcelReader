@@ -58,6 +58,10 @@ sealed class ExperimentSettings : CommandSettings
     [Description("The Excel to run the files in: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
     public string Excel { get; init; } = "1.0";
 
+    [CommandOption("--system-code <CODE>")]
+    [Description("The country code of the System the run boots (its INTL 0 resource), written as Driver's system code: from 1.01 Excel calls a document whose code differs from its System's foreign and stops Open with an alert (spec §5). 0, the United States, by default.")]
+    public byte SystemCode { get; init; }
+
     [CommandOption("--system <IMAGE>")]
     [Description("The startup disk (excel-test run --system). Defaults to $MACEXCEL_SYSTEM, or $MACEXCEL_SYSTEM_1_03 and so on.")]
     public string? System { get; init; }
@@ -96,7 +100,7 @@ sealed class ExperimentCommand : Command<ExperimentSettings>
             Files = inputs, Output = settings.Output, Volume = settings.Volume, Batch = settings.Batch, KeepOpen = settings.KeepOpen,
             NoProbe = settings.NoProbe, Recompile = settings.Recompile, SaveAsType = settings.SaveAsType, Each = settings.Each,
             Verbose = settings.Verbose, All = settings.All, Excel = settings.Excel, System = settings.System, Program = settings.Program, Rom = settings.Rom,
-            Mame = settings.Mame, Timeout = settings.Timeout, DiskSize = settings.DiskSize,
+            Mame = settings.Mame, Timeout = settings.Timeout, DiskSize = settings.DiskSize, SystemCode = settings.SystemCode,
         };
         var missing = settings.Files.Where(f => !File.Exists(f)).ToList();
         if (missing.Count > 0)
@@ -343,6 +347,7 @@ sealed class ExperimentCommand : Command<ExperimentSettings>
             SaveAsType = settings.SaveAsType,
             Each = settings.Each,
             DiskSize = settings.DiskSize,
+            SystemCode = settings.SystemCode,
         };
         // pack's own advice (how to run Driver) does not apply here.
         var console = AnsiConsole.Console;

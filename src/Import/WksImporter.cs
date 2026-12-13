@@ -703,19 +703,19 @@ internal sealed class WksImporter
 
         // When the document has no room for the format, a built-in takes its place: 2 decimals for any but 0, a
         // scientific format with 2, and a comma format becomes currency.
-        return _document.FindOrAddNumberFormat(FormatText(type, decimals), _options.Version, ExcelLanguage.English, _options.ReadLanguage)
+        return _document.FindOrAddNumberFormat(FormatText(type, decimals, _options.ReadLanguage.International), _options.Version, ExcelLanguage.English, _options.ReadLanguage)
             ?? _document.FindOrAddNumberFormat(FormatText(type == CommaType ? CurrencyType : type,
-                decimals == 0 && type != ScientificType ? 0 : 2), _options.Version, ExcelLanguage.English, _options.ReadLanguage);
+                decimals == 0 && type != ScientificType ? 0 : 2, _options.ReadLanguage.International), _options.Version, ExcelLanguage.English, _options.ReadLanguage);
     }
 
-    private static string FormatText(int type, int decimals)
+    private static string FormatText(int type, int decimals, ExcelInternational system)
     {
         string digits = decimals == 0 ? "0" : "0." + new string('0', decimals);
         return type switch
         {
             FixedType => digits,
             ScientificType => digits + "E+00",
-            CurrencyType => $"$#,##{digits} ;($#,##{digits})",
+            CurrencyType => SylkImporter.CurrencyText("#,##" + digits, system),
             PercentType => digits + "%",
             _ => $"#,##{digits} ;(#,##{digits})",
         };

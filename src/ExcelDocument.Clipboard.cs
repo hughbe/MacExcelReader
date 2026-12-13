@@ -72,7 +72,7 @@ public sealed partial class ExcelDocument
                             number[length++] = '-';
                         }
 
-                        length += ExcelValueFormatter.FormatGeneral(Math.Abs(value), ClipboardNumberWidth, number[length..]);
+                        length += ExcelValueFormatter.FormatGeneral(Math.Abs(value), ClipboardNumberWidth, number[length..], language.International.DecimalSeparator);
                         WriteMacRoman(values, number[..length]);
                     }
                     else

@@ -289,6 +289,7 @@ internal static class ExcelFormulaParser
     {
         private readonly ReadOnlySpan<char> _text;
         private readonly ExcelLanguage _language;
+        private readonly char _decimal;
         private int _position;
 
         // Whether the lexer is inside an array constant's braces, where the language's separators come.
@@ -298,6 +299,7 @@ internal static class ExcelFormulaParser
         {
             _text = text;
             _language = language;
+            _decimal = language.International.DecimalSeparator;
             _position = 0;
             SkipSpace();
             if (_position < _text.Length && _text[_position] == '=')
@@ -340,6 +342,13 @@ internal static class ExcelFormulaParser
                 return Simple(c == _language.ArrayColumnSeparator ? TokenKind.ArrayColumn : TokenKind.ArrayRow, start, 1);
             }
 
+            // Between arguments, the comma or, from Excel 1.01, the System's list separator (docs/Calculation.md).
+            if (c == _language.ListSeparator)
+            {
+                _position++;
+                return Simple(TokenKind.Comma, start, 1);
+            }
+
             switch (c)
             {
                 case '(':
@@ -348,9 +357,6 @@ internal static class ExcelFormulaParser
                 case ')':
                     _position++;
                     return Simple(TokenKind.CloseParen, start, 1);
-                case ',':
-                    _position++;
-                    return Simple(TokenKind.Comma, start, 1);
                 case '!':
                     _position++;
                     return Simple(TokenKind.Bang, start, 1);
@@ -411,7 +417,7 @@ internal static class ExcelFormulaParser
                     });
             }
 
-            if (char.IsAsciiDigit(c) || (c == '.' && _position + 1 < _text.Length && char.IsAsciiDigit(_text[_position + 1])))
+            if (char.IsAsciiDigit(c) || (c == _decimal && _position + 1 < _text.Length && char.IsAsciiDigit(_text[_position + 1])))
             {
                 return ReadNumber(start);
             }
@@ -437,11 +443,11 @@ internal static class ExcelFormulaParser
             // at most one point and the next one is a separator. Excel sizes such an array by counting every point,
             // its decimal points among them, so {1.2;3.4} has two columns and two rows and the second row is left over
             // from memory (`French Entry`; docs/ExcelBugs.md); the library reads the array its text means.
-            bool onePoint = _inArray && _language.ArrayColumnSeparator == '.';
+            bool onePoint = _inArray && _language.ArrayColumnSeparator == _decimal;
             bool point = false;
-            while (_position < _text.Length && (char.IsAsciiDigit(_text[_position]) || (_text[_position] == '.' && !(onePoint && point))))
+            while (_position < _text.Length && (char.IsAsciiDigit(_text[_position]) || (_text[_position] == _decimal && !(onePoint && point))))
             {
-                point |= _text[_position] == '.';
+                point |= _text[_position] == _decimal;
                 _position++;
             }
 
@@ -467,7 +473,15 @@ internal static class ExcelFormulaParser
                 }
             }
 
-            var span = _text[start.._position];
+            // The number as Excel's scanner reads it, with the System's decimal point as '.'.
+            Span<char> number = stackalloc char[_position - start];
+            _text[start.._position].CopyTo(number);
+            if (_decimal != '.')
+            {
+                number.Replace(_decimal, '.');
+            }
+
+            ReadOnlySpan<char> span = number;
             bool digits = !span.ContainsAnyExcept("0123456789");
 
             // Excel's scanner keeps 14 significant digits and its str2num works the double out its own way, so a

@@ -6,6 +6,7 @@ namespace MacExcelReader;
 /// </summary>
 internal static class NumberFormatCompiler
 {
+
     private const int MaxBody = 255;
 
     // Room past MaxBody for the bytes a section adds after its last length check (header, pad, colour).
@@ -147,11 +148,11 @@ internal static class NumberFormatCompiler
         => new($"{message} (at position {Math.Max(0, position)} of \"{text}\")");
 
     // Excel 1.5's keywords, checked before each character: 0 General, 1 AM/PM, 2 A/P, 3 the currency symbol.
-    private static int Keyword(ReadOnlySpan<char> rest)
+    private static int Keyword(ReadOnlySpan<char> rest, string currency)
         => rest.StartsWith("General", StringComparison.OrdinalIgnoreCase) ? 0
             : rest.StartsWith("AM/PM", StringComparison.OrdinalIgnoreCase) ? 1
             : rest.StartsWith("A/P", StringComparison.OrdinalIgnoreCase) ? 2
-            : rest[0] == '$' ? 3
+            : rest.StartsWith(currency, StringComparison.OrdinalIgnoreCase) ? 3
             : -1;
 
     private static int ColorIndex(ReadOnlySpan<char> name)
@@ -182,6 +183,9 @@ internal static class NumberFormatCompiler
         private readonly char _dayLetter;
         private readonly char _yearLetter;
         private readonly string _generalWord;
+        private readonly char _point;
+        private readonly char _comma;
+        private readonly string _currency;
         private int _count;
         private int _i;
         private int _header;
@@ -218,6 +222,13 @@ internal static class NumberFormatCompiler
             _dayLetter = char.ToLowerInvariant(language.DayLetter);
             _yearLetter = char.ToLowerInvariant(language.YearLetter);
             _generalWord = language.General;
+
+            // The System's decimal point, thousands separator and currency symbol from Excel 1.01, looked for in that
+            // order (07.26, 07.27 in 1.01): on a System whose decimal point is a comma and thousands separator a point,
+            // #.##0,00 is #,##0.00 in American characters, and a $ is a literal.
+            _point = language.FormatCharacters[ExcelLanguage.FormatDecimalIndex];
+            _comma = language.FormatCharacters[ExcelLanguage.FormatThousandsIndex];
+            _currency = language.International.CurrencyWord;
             _numeric = (flagsIn & 4) != 0;
             _generalLike = !_numeric && !_at;
         }
@@ -276,7 +287,7 @@ internal static class NumberFormatCompiler
 
         private bool CompileKeyword()
         {
-            int keyword = Keyword(_text.AsSpan(_i));
+            int keyword = Keyword(_text.AsSpan(_i), _currency);
             if (keyword < 0)
             {
                 return false;
@@ -317,7 +328,7 @@ internal static class NumberFormatCompiler
 
                     _numeric = true;
                     Emit(0x22);
-                    _i++;
+                    _i += _currency.Length;
                     break;
             }
 
@@ -326,20 +337,30 @@ internal static class NumberFormatCompiler
 
         private void CompileCharacter(char ch)
         {
+            if (ch == _point)
+            {
+                if (_at)
+                {
+                    throw Fail("A decimal point cannot be used with @.");
+                }
+
+                _numeric = true;
+                Emit(0x05);
+                _afterPoint = true;
+                return;
+            }
+
+            if (!_excel15 && _text.AsSpan(_i - 1).StartsWith(_currency, StringComparison.OrdinalIgnoreCase))
+            {
+                Emit(0x22);
+                _i += _currency.Length - 1;
+                return;
+            }
+
             switch (ch)
             {
                 case '#' or '0':
                     Digits(ch);
-                    return;
-                case '.':
-                    if (_at)
-                    {
-                        throw Fail("A decimal point cannot be used with @.");
-                    }
-
-                    _numeric = true;
-                    Emit(0x05);
-                    _afterPoint = true;
                     return;
                 case '%':
                     if (_excel15 && (_at || _scaling))
@@ -375,9 +396,6 @@ internal static class NumberFormatCompiler
                     return;
                 case '"':
                     QuotedString();
-                    return;
-                case '$' when !_excel15:
-                    Emit(0x22);
                     return;
                 case '[' when _excel15:
                     Color();
@@ -537,7 +555,7 @@ internal static class NumberFormatCompiler
                 {
                     count++;
                 }
-                else if (next == ',' && !_afterPoint && (_header < 0 || _exponent < 0)
+                else if (next == _comma && !_afterPoint && (_header < 0 || _exponent < 0)
                     && (!_anyLiteral || Peek(1) is '#' or '0'))
                 {
                     comma = true;
@@ -549,9 +567,9 @@ internal static class NumberFormatCompiler
             }
 
             // Excel 1.5: commas after the digits scale the number by 1000 each.
-            if (_excel15 && Peek() != '.')
+            if (_excel15 && Peek() != _point)
             {
-                for (; Peek() == ','; _i++)
+                for (; Peek() == _comma; _i++)
                 {
                     if (_percent)
                     {

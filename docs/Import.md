@@ -638,8 +638,15 @@ words where the file is text a user would have typed, and in English where the f
   matched against the release's own built-in formats, so a SYLK file's `$#,##0 ;($#,##0)`, which is not one of the
   French built-ins, is added as a format of the document's own.
 * **Every imported sheet** gets the release's built-in names (`Base_de_données`, `Critères`, …), as a new sheet does.
+* **Currency formats** the readers build (SYLK's `F$`, WKS's currency type, Multiplan's `$`) follow the System's
+  settings from 1.01 (calculation spec, "The System's settings"; `Intl Currency`): the symbol before the number or
+  after it with the space it is written with, a zero before the decimal point or none, and a negative amount in
+  parentheses (`$#,##0.00 ;($#,##0.00)`) or after a minus sign, in one section (`0.00 F` shown `-1234,50 F`). Excel
+  builds the text in the System's characters and compiles it, which goes wrong in 1.03 and 1.5 when a space comes
+  before the symbol ([Excel bugs](ExcelBugs.md)); the library keeps 1.01's format.
 
-`ExcelImportOptions.Language` gives the language; by default the release's own, `ExcelLanguage.For(Version)`.
+`ExcelImportOptions.Language` gives the language and its System (`ExcelLanguage.WithSystem`); by default the release's
+own on an American System, `ExcelLanguage.For(Version)`. Typed text in a text file reads with the System's settings.
 
 ## Open questions
 
