@@ -857,7 +857,7 @@ internal sealed partial class CommandSession
     private static bool IsLogicalText(FormulaEvaluator e, in Operand argument)
         => argument.IsGiven() && e.ToValue(argument) is { Kind: ExcelValueKind.Text } value
             && e.Language.TryParseBoolean(value.Text!, out _)
-            && !ExcelNumberText.TryParse(value.Text!, e.Version, e.LocalNow.Year, out _, out _);
+            && !ExcelNumberText.TryParse(value.Text!, e.Version, e.Language.International, e.LocalNow.Year, out _, out _);
 
     // PROTECT.DOCUMENT(protect): protects the active document's contents, with no password, or takes the protection
     // off.

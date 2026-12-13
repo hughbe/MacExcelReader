@@ -144,7 +144,16 @@ internal static class FormulaDecompiler
                         break;
                     case >= 0x03 and <= 0x11:
                         Require(ref text, starts, ref count, 2);
-                        text.Insert(starts[count - 1], FormulaTokens.BinaryOperatorText(token.Code));
+                        // The union is the list separator, the comma or the System's from Excel 1.01.
+                        if (token.Code == FormulaTokens.Union)
+                        {
+                            text.Insert(starts[count - 1], [references.Language.ListSeparator]);
+                        }
+                        else
+                        {
+                            text.Insert(starts[count - 1], FormulaTokens.BinaryOperatorText(token.Code));
+                        }
+
                         count--;
                         break;
                     case 0x12:
@@ -206,7 +215,7 @@ internal static class FormulaDecompiler
                         Push(ref text, starts, ref count);
                         // Excel 1.00 writes a number constant as General shows it, with at most 14 significant digits (spec
                         // §15.4), so text with more digits comes back shorter.
-                        text.Append(numberText[..ExcelValueFormatter.FormatGeneral(BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p)), 20, numberText)]);
+                        text.Append(numberText[..ExcelValueFormatter.FormatGeneral(BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p)), 20, numberText, references.Language.International.DecimalSeparator)]);
                         break;
                     case 0x20:
                         Push(ref text, starts, ref count);
@@ -360,7 +369,7 @@ internal static class FormulaDecompiler
         int first = count - argumentCount;
         for (int i = count - 1; i > first; i--)
         {
-            text.Insert(starts[i], ",");
+            text.Insert(starts[i], [language.ListSeparator]);
         }
 
         // Function 255 calls a user-defined function macro; its first argument is the macro.
@@ -449,7 +458,7 @@ internal static class FormulaDecompiler
                         p += 1 + block[p];
                         continue;
                     case 1:
-                        text.AppendFormatted(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p)), "R");
+                        AppendArrayNumber(ref text, BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p)), language.International.DecimalSeparator);
                         break;
                     case 4:
                         text.Append(language.BooleanText(block[p + 1] != 0));
@@ -468,6 +477,20 @@ internal static class FormulaDecompiler
         }
 
         text.Append('}');
+    }
+
+    // A number of an array constant, with the System's decimal point.
+    private static void AppendArrayNumber(ref TextBuffer text, double value, char decimalPoint)
+    {
+        Span<char> number = stackalloc char[32];
+        value.TryFormat(number, out int written, "R", System.Globalization.CultureInfo.InvariantCulture);
+        number = number[..written];
+        if (decimalPoint != '.')
+        {
+            number.Replace('.', decimalPoint);
+        }
+
+        text.Append(number);
     }
 
     // Where name indices, external-document indices and array constants come from: inside the tokens (a name

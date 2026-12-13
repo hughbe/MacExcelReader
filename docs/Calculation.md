@@ -1822,6 +1822,55 @@ its resources (spec §7, §11, §15; `ExcelLanguage`). The French 1.01 (`French 
   SET.PRINT.TITLES define them, and the database and print commands read them. Like the English names, they start
   with no definition, so `=Base_de_données` on a new sheet is #NOM?.
 
+## The System's settings
+
+From Excel 1.01 Excel copies the Mac's international settings (the System's `INTL` 0 and 1; `ExcelInternational`) when
+it starts (`04.0e` in 1.01, `02.11` in 1.03, `02.0d` in 1.04, `01.0c` in 1.5) and reads and writes text with them;
+Excel 1.00 reads none of them. Only text changes: the tokens and values are the same on every System. Two experiments on
+Systems patched to French settings show it: `Intl Probe` in the French 1.01 (a decimal comma, a point between
+thousands, `;` between list items, `F` before an amount, dates d.m.y), and `Intl Probe 2` in 1.01, 1.03 and 1.5 (a
+space between thousands, ` F` after an amount with a minus sign before a negative one, dates d/m/y, `.` between hours
+and minutes, French month and day names).
+
+* **Formulas.** Arguments, the operands of a union and TABLE's text are separated by the System's list separator, but
+  where the System's country keeps the comma: the United States from 1.01, Japan and French Canada from 1.03, Britain
+  and Australia from 1.04 (spec §15.4). Numbers are written and read with the System's decimal point: on a French
+  System `=SOMME(1;2)` and `=1,5+1` are formulas, `=SOMME(1,2)` is SOMME of 1.2, and `=1.5+1` is refused. Array
+  constants keep the language's punctuation, so the French 1.01's `{1,5.2;3.4}` is one row of 1.5 and 2 over one of
+  3.4.
+* **Typed entry.** A number takes the System's decimal point and thousands separator where the American ones would be,
+  and they become text: on a System with a point between thousands `1.5` is 15, `5.6.84` 5684 and `1,234.5` text. Excel
+  1.5's rule that a thousands separator needs three digits after it holds for the System's (`1 23` is text there, 123
+  in 1.01). The System's currency symbol stands where `$` would, before the number if the System puts it first and
+  after it otherwise (`F5`, `5 F`, `(5 F)`; `$5` is text), and gives the built-in currency format. A date's three
+  numbers come in the System's order (`5/6/84` is 5 June under d/m/y, and `6/13/84` text; the orders that put the year
+  between the others make no date), and from 1.03 two numbers in it too: under d/m/y a day and a month when the second
+  is a month, otherwise a month and a year; under y/m/d a month and a day when the first is a month, otherwise a year
+  and a month. The format stays m/d/yy in 1.03 (`5/13` is May 1913, shown `5/1/13`) and is d-mmm or mmm-yy from 1.04.
+  Dates take the System's date separator as well as `/` and `-`, and from 1.5 times take its time separator as well as
+  `:`. The month names are the System's (`5 juin 84` and `juin 84` are dates, `5 June 84` text), and so are the words
+  for morning and evening (besides `AM` and `PM`), the separators and order of its long date, and the words it puts
+  after times, which are passed over.
+* **Number formats.** Format text is read and written in the System's characters. The format characters (spec §7)
+  have their decimal point, thousands separator, time separator and date separator replaced by the System's, and a
+  character is what its first place among them says: on a System with a decimal comma and a point between thousands
+  `#.##0,00` is the format other Systems write `#,##0.00`, and `0.00` puts a point between thousands. The System's
+  currency symbol is read as the currency token, and `$` on another System is a literal. Shown, a format gives the
+  System's decimal point, thousands separator and currency symbol (the built-in currency formats too: `F5` for 5 in
+  format 5), and its month and day names, the first three letters for `mmm` and `ddd` (`jui` for both juin and
+  juillet). A decimal point in a date's format shows as itself: `d.m.yy` on an American System.
+* **Text.** Wherever a number becomes text in General it has the System's decimal point: joins, TEXT, FIXED and DOLLAR
+  (whose formats are built in the System's characters, `1.234,5`, `1.234,50 F`), GET.FORMULA, Save As Text, Copy and
+  chart labels. Save As Text quotes a field holding a quote or the list separator, so a comma goes unquoted on a System
+  whose list separator is `;`. From 1.03 GET.FORMULA and the formula view give a number in a date or time format as
+  m/d/yyyy and h:mm:ss AM/PM whatever the System's order (`6/5/1984` for 5 June; 1.04 **(inferred)**).
+* **SYLK** is written and read in American settings whatever the System, but the currency formats imports build follow
+  it (docs/Import.md).
+* **Documents** carry the System's country, the high byte of the version word of its `INTL` 0 (spec §5): 0 in the
+  United States, 1 in France. The library gives a new document its language's country (`ExcelDocument.CreateWorksheet`).
+
+The System's metric setting changes only the units of Page Setup's dialog, which the library does not draw.
+
 ## Open questions
 
 None. Otherwise what `ExcelCalculator` does not work out as Excel does (`tests/Data/calc-differences.txt`) is Excel's own

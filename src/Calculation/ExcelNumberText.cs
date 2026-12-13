@@ -9,9 +9,6 @@ namespace MacExcelReader;
 /// </summary>
 internal static class ExcelNumberText
 {
-    private static readonly string[] s_months =
-        ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
-
     // The fewest letters of a month's name a date may give.
     private const int MinMonthLetters = 3;
 
@@ -47,6 +44,14 @@ internal static class ExcelNumberText
 
     /// <inheritdoc cref="TryParse(string, ExcelVersion, int, out double, out int)"/>
     public static bool TryParse(ReadOnlySpan<char> text, ExcelVersion version, int year, out double value, out int format)
+        => TryParse(text, version, ExcelInternational.UnitedStates, year, out value, out format);
+
+    /// <summary>
+    /// The same on a System with its own settings (docs/Calculation.md): from Excel 1.01 a number is typed with the
+    /// System's decimal point, thousands separator and currency symbol, and a date in its order, with its separators and
+    /// month names. Excel 1.00 reads none of them.
+    /// </summary>
+    public static bool TryParse(ReadOnlySpan<char> text, ExcelVersion version, ExcelInternational system, int year, out double value, out int format)
     {
         var span = text.Trim(' ');
         value = 0;
@@ -56,7 +61,12 @@ internal static class ExcelNumberText
             return false;
         }
 
-        if ((version < ExcelVersion.Excel150 || CommasGroupThousands(span)) && TryParseNumber(span, out value, out format))
+        if (version == ExcelVersion.Excel100)
+        {
+            system = ExcelInternational.UnitedStates;
+        }
+
+        if (TryParseNumber(span, system, version, out value, out format))
         {
             return true;
         }
@@ -64,9 +74,13 @@ internal static class ExcelNumberText
         return version switch
         {
             ExcelVersion.Excel100 => TryReadDateTime100(span, year, out value, out format),
-            _ => TryReadDateTime(text.TrimEnd(' '), year, version, out value, out format),
+            _ => TryReadDateTime(text.TrimEnd(' '), year, version, system, out value, out format),
         };
     }
+
+    // The longest text translated on the stack, and the character a point or comma that is no separator becomes.
+    private const int MaxStackText = 256;
+    private const char NotANumber = '\uFFFF';
 
     // Excel 1.5 refuses a comma not followed by at least three digits: `1,23` and `1,2` are text, `1,2345` is 12345
     // (`Value Typed 1.5`, `Commas 1.5`).
@@ -93,9 +107,9 @@ internal static class ExcelNumberText
     /// A date or time as DATEVALUE and TIMEVALUE read it (Excel 1.5), the forms a typed entry takes; a date with no year
     /// is in <paramref name="year"/>.
     /// </summary>
-    public static bool TryParseDateValue(string text, int year, out double serial)
+    public static bool TryParseDateValue(string text, int year, ExcelInternational system, out double serial)
     {
-        return TryReadDateTime(text.AsSpan().TrimEnd(' '), year, ExcelVersion.Excel150, out serial, out _);
+        return TryReadDateTime(text.AsSpan().TrimEnd(' '), year, ExcelVersion.Excel150, system, out serial, out _);
     }
 
     // A number (`Typed Entries`): in parentheses or after a sign, either negative, then a dollar sign or after it a
@@ -104,8 +118,12 @@ internal static class ExcelNumberText
     // the 14th dropped and the double worked out by its str2num; then a
     // percent sign, after any spaces, where there was no dollar sign. Its format: currency or percent, with decimals
     // where a decimal point was typed.
-    private static bool TryParseNumber(ReadOnlySpan<char> span, out double value, out int format)
+    // The System's currency symbol stands where the dollar sign does from Excel 1.01: before the number where the
+    // System puts it first, otherwise after it (where a percent sign would be).
+    private static bool TryParseNumber(ReadOnlySpan<char> span, ExcelInternational system, ExcelVersion version, out double value, out int format)
     {
+        string symbol = system.CurrencyWord;
+        bool symbolFirst = (system.CurrencyFormat & ExcelCurrencyFormat.SymbolFirst) != 0;
         value = 0;
         format = 0;
         bool negative = false, signed = false, currency = false, percent = false;
@@ -121,15 +139,21 @@ internal static class ExcelNumberText
             span = span[1..].TrimStart(' ');
         }
 
-        if (!span.IsEmpty && span[0] == '$')
+        if (symbolFirst && span.StartsWith(symbol, StringComparison.Ordinal))
         {
             currency = true;
-            span = span[1..].TrimStart(' ');
+            span = span[symbol.Length..].TrimStart(' ');
             if (!signed && !span.IsEmpty && span[0] is '+' or '-')
             {
                 negative = span[0] == '-';
                 span = span[1..].TrimStart(' ');
             }
+        }
+
+        if (!symbolFirst && span.EndsWith(symbol, StringComparison.Ordinal))
+        {
+            currency = true;
+            span = span[..^symbol.Length].TrimEnd(' ');
         }
 
         if (!currency && !span.IsEmpty && span[^1] == '%')
@@ -138,17 +162,21 @@ internal static class ExcelNumberText
             span = span[..^1].TrimEnd(' ');
         }
 
-        if (span.IsEmpty || !(char.IsAsciiDigit(span[0]) || span[0] == '.'))
+        // The digits with the System's decimal point and thousands separator as the American ones the scanner reads; a
+        // point or comma that is neither is no part of a number. The scanner takes the percent sign itself, straight
+        // after the digits.
+        Span<char> digits = span.Length < MaxStackText ? stackalloc char[span.Length + 1] : new char[span.Length + 1];
+        for (int i = 0; i < span.Length; i++)
         {
-            return false;
+            char c = span[i];
+            digits[i] = c == system.DecimalSeparator ? '.' : c == system.ThousandsSeparator ? ',' : c is '.' or ',' ? NotANumber : c;
         }
 
-        // The scanner takes the percent sign itself, straight after the digits.
-        Span<char> digits = stackalloc char[span.Length + 1];
-        span.CopyTo(digits);
         digits[span.Length] = '%';
         var number = percent ? digits : digits[..span.Length];
-        if (Internal.ExcelDecimal.Scan(number, commas: true, percent: percent, out value) != number.Length)
+        if (number.IsEmpty || !(char.IsAsciiDigit(number[0]) || number[0] == '.')
+            || (version >= ExcelVersion.Excel150 && !CommasGroupThousands(number))
+            || Internal.ExcelDecimal.Scan(number, commas: true, percent: percent, out value) != number.Length)
         {
             value = 0;
             return false;
@@ -159,7 +187,7 @@ internal static class ExcelNumberText
             value = ExcelArithmetic.Negate(value);
         }
 
-        bool decimals = span.Contains('.');
+        bool decimals = number.Contains('.');
         format = currency ? decimals ? CurrencyDecimals : Currency : percent ? decimals ? PercentDecimals : Percent : 0;
         return true;
     }
@@ -206,24 +234,25 @@ internal static class ExcelNumberText
     // Reads the letters at the text's position as a word: a month's name, the start of its full name three letters or
     // more (`Jan`, `Sept`, `January`; `Ja`, `Janx`, `Januaryx` are none: `Month Spellings`), or AM or PM or the start of
     // either (`A`, `pm`), in any case.
-    private static int ReadDateWord(ReadOnlySpan<char> text, ref int at)
+    // From Excel 1.01 the month names, AM and PM are the System's.
+    private static int ReadDateWord(ReadOnlySpan<char> text, ref int at, ExcelInternational system)
     {
         int start = at;
-        while (at < text.Length && char.IsAsciiLetter(text[at]))
+        while (at < text.Length && char.IsLetter(text[at]))
         {
             at++;
         }
 
-        return DateWord(text[start..at]);
+        return DateWord(text[start..at], system);
     }
 
-    private static int DateWord(ReadOnlySpan<char> word)
+    private static int DateWord(ReadOnlySpan<char> word, ExcelInternational system)
     {
         if (word.Length >= MinMonthLetters)
         {
-            for (int month = 1; month <= s_months.Length; month++)
+            for (int month = 1; month <= system.MonthNames.Count; month++)
             {
-                if (s_months[month - 1].AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase))
+                if (system.MonthNames[month - 1].AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase))
                 {
                     return month;
                 }
@@ -232,8 +261,11 @@ internal static class ExcelNumberText
             return NoWord;
         }
 
-        return "AM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) ? AmWord
-            : "PM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) ? PmWord : NoWord;
+        // AM and PM, or the System's words for them.
+        return word.IsEmpty ? NoWord
+            : "AM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) || system.MorningText.AsSpan().Trim(' ').StartsWith(word, StringComparison.OrdinalIgnoreCase) ? AmWord
+            : "PM".AsSpan().StartsWith(word, StringComparison.OrdinalIgnoreCase) || system.EveningText.AsSpan().Trim(' ').StartsWith(word, StringComparison.OrdinalIgnoreCase) ? PmWord
+            : NoWord;
     }
 
     private const int SecondsPerMinute = 60, SecondsPerHour = 3600, SecondsPerDay = 86400;
@@ -262,6 +294,8 @@ internal static class ExcelNumberText
     // (`Jan 31` is January 1931) and one before it is in the clock's year.
     private static bool TryReadDateTime100(ReadOnlySpan<char> text, int clockYear, out double value, out int format)
     {
+        // Excel 1.00 reads no System settings: its words are the American ones.
+        var system = ExcelInternational.UnitedStates;
         (value, format) = (0, 0);
         int month = 0, day = Unset, year = Unset, hour = Unset, minute = Unset, second = Unset;
         bool monthIsNumber = false, dayBeforeMonth = false, amPm = false;
@@ -272,7 +306,7 @@ internal static class ExcelNumberText
             char c = text[at];
             if (char.IsAsciiLetter(c))
             {
-                int word = ReadDateWord(text, ref at);
+                int word = ReadDateWord(text, ref at, system);
                 DateGroup after;
                 if (word is >= 1 and <= 12 && (month == 0 || (monthIsNumber && day == Unset)))
                 {
@@ -402,6 +436,8 @@ internal static class ExcelNumberText
     // end, none. Anything else, a full stop among them, refuses the text.
     private static DateGroup ReadSeparator100(ReadOnlySpan<char> text, ref int at)
     {
+        // Excel 1.00 reads no System settings: its words are the American ones.
+        var system = ExcelInternational.UnitedStates;
         while (at < text.Length && text[at] == ' ')
         {
             at++;
@@ -422,7 +458,7 @@ internal static class ExcelNumberText
                 at++;
                 return DateGroup.Time;
             case var letter when char.IsAsciiLetter(letter):
-                return ReadDateWord(text, ref peek) switch
+                return ReadDateWord(text, ref peek, system) switch
                 {
                     >= 1 and <= 12 => DateGroup.Date,
                     AmWord or PmWord => DateGroup.Time,
@@ -508,7 +544,7 @@ internal static class ExcelNumberText
     // month's name anywhere in the text a month and a number mmm-yy (from 1.03 a number to 31 the day, in the clock's
     // year), a day, a month and a year, or a month, a day, ", " and a year. Excel 1.03 takes a minus sign first as a
     // negative date or time.
-    private static bool TryReadDateTime(ReadOnlySpan<char> text, int clockYear, ExcelVersion version, out double value, out int format)
+    private static bool TryReadDateTime(ReadOnlySpan<char> text, int clockYear, ExcelVersion version, ExcelInternational system, out double value, out int format)
     {
         (value, format) = (0, 0);
         bool negative = version >= ExcelVersion.Excel103 && text.StartsWith('-');
@@ -534,7 +570,7 @@ internal static class ExcelNumberText
             char c = text[at];
             if (char.IsAsciiLetter(c))
             {
-                int word = ReadDateWord(text, ref at);
+                int word = ReadDateWord(text, ref at, system);
                 if (word is >= 1 and <= 12 && !(oneOfEachWord && monthWord))
                 {
                     monthWord = true;
@@ -573,7 +609,7 @@ internal static class ExcelNumberText
                 return false;
             }
 
-            var separator = ReadSeparator(text, ref at);
+            var separator = ReadSeparator(text, ref at, system, version);
             if (separator == DateSeparator.Invalid)
             {
                 return false;
@@ -584,7 +620,7 @@ internal static class ExcelNumberText
 
         if (!TryReadTime(values[..count], separators[..count], out int hour, out int minute, out int second, out bool twelveHour,
             out int dateStart, out int dateEnd)
-            || !TryReadDate(values, separators, dateStart, dateEnd, monthWord, clockYear, version, out int month, out int day, out int year, out bool numeric))
+            || !TryReadDate(values, separators, dateStart, dateEnd, monthWord, clockYear, version, system.DateOrder, system.LongDateMonthFirst, out int month, out int day, out int year, out bool numeric))
         {
             return false;
         }
@@ -610,9 +646,10 @@ internal static class ExcelNumberText
                 return false;
             }
 
-            // Two numbers that are a month and a day are d-mmm from 1.04, m/d/yy in 1.03 (`Typed Entries 1.03`).
-            bool monthAndDay = !monthWord && !numeric && day != Unset;
-            format = numeric || (monthAndDay && version < ExcelVersion.Excel104) ? MonthDayYear
+            // Two numbers are d-mmm or mmm-yy from 1.04, and keep m/d/yy in 1.03 whatever they are (`Typed Entries 1.03`;
+            // `Intl Probe 2`, where 5/13 is May 1913 shown 5/1/13).
+            bool twoNumbers = !monthWord && !numeric;
+            format = numeric || (twoNumbers && version < ExcelVersion.Excel104) ? MonthDayYear
                 : day == Unset ? MonthYear : year == Unset ? DayMonth : DayMonthYear;
         }
 
@@ -644,33 +681,57 @@ internal static class ExcelNumberText
 
     // What follows a token, read past it: spaces (then a token or the end); a slash or hyphen; a colon; ", ", the long
     // date's separator; or nothing. Anything else, a comma alone or a full stop among them, refuses the text.
-    private static DateSeparator ReadSeparator(ReadOnlySpan<char> text, ref int at)
+    // The System's date separator is a date's too, and from Excel 1.5 its time separator a time's; the separators of its
+    // long date (", " in the United States) are the long date's, and the words it puts after times are passed over.
+    private static DateSeparator ReadSeparator(ReadOnlySpan<char> text, ref int at, ExcelInternational system, ExcelVersion version)
     {
         int start = at;
+        SkipSuffix(text, ref at, system);
         while (at < text.Length && text[at] == ' ')
         {
             at++;
         }
 
         var spaces = at > start ? DateSeparator.Space : DateSeparator.None;
-        if (at == text.Length || char.IsAsciiLetterOrDigit(text[at]))
+        if (at == text.Length || char.IsLetterOrDigit(text[at]))
         {
             return spaces;
         }
 
-        switch (text[at])
+        char c = text[at];
+        if (c is '/' or '-' || c == system.DateSeparator)
         {
-            case '/' or '-':
-                at++;
-                return DateSeparator.Date;
-            case ':':
-                at++;
-                return DateSeparator.Time;
-            case ',' when text[at..].StartsWith(", "):
-                at += 2;
+            at++;
+            return DateSeparator.Date;
+        }
+
+        if (c == ':' || (version >= ExcelVersion.Excel150 && c == system.TimeSeparator))
+        {
+            at++;
+            return DateSeparator.Time;
+        }
+
+        foreach (string separator in system.LongDateSeparators)
+        {
+            if (!separator.AsSpan().Trim(' ').IsEmpty && text[at..].StartsWith(separator, StringComparison.Ordinal))
+            {
+                at += separator.Length;
                 return DateSeparator.LongDate;
-            default:
-                return DateSeparator.Invalid;
+            }
+        }
+
+        return DateSeparator.Invalid;
+    }
+
+    private static void SkipSuffix(ReadOnlySpan<char> text, ref int at, ExcelInternational system)
+    {
+        foreach (string suffix in system.TimeSuffixes)
+        {
+            if (suffix.Length > 0 && text[at..].StartsWith(suffix, StringComparison.Ordinal))
+            {
+                at += suffix.Length;
+                return;
+            }
         }
     }
 
@@ -751,7 +812,7 @@ internal static class ExcelNumberText
 
     // The date the tokens from dateStart to dateEnd give; one token or none give none.
     private static bool TryReadDate(ReadOnlySpan<int> values, ReadOnlySpan<DateSeparator> separators, int dateStart, int dateEnd,
-        bool monthWord, int clockYear, ExcelVersion version, out int month, out int day, out int year, out bool numeric)
+        bool monthWord, int clockYear, ExcelVersion version, ExcelDateOrder order, bool monthFirst, out int month, out int day, out int year, out bool numeric)
     {
         (month, day, year, numeric) = (Unset, Unset, Unset, !monthWord);
         if (dateEnd <= dateStart)
@@ -771,27 +832,52 @@ internal static class ExcelNumberText
         {
             if (!three && afterFirst == DateSeparator.Date && version >= ExcelVersion.Excel103)
             {
+                // Two numbers by the System's date order: month first a month and a day, or a month and a year when
+                // they are no day; day first a day and a month when the second is a month, else a month and a year;
+                // year first a month and a day when the first is a month, else a year and a month.
                 numeric = false;
-                month = first;
-                if (month is >= 1 and <= 12 && last >= 1 && last <= DateTime.DaysInMonth(clockYear, month))
+                switch (order)
                 {
-                    day = last;
-                }
-                else
-                {
-                    year = last;
+                    case ExcelDateOrder.MonthDayYear:
+                        month = first;
+                        if (month is >= 1 and <= 12 && last >= 1 && last <= DateTime.DaysInMonth(clockYear, month))
+                        {
+                            day = last;
+                        }
+                        else
+                        {
+                            year = last;
+                        }
+
+                        break;
+                    case ExcelDateOrder.DayMonthYear:
+                        (month, day, year) = last is >= 1 and <= 12 ? (last, first, Unset) : (first, Unset, last);
+                        break;
+                    case ExcelDateOrder.YearMonthDay:
+                        (month, day, year) = first is >= 1 and <= 12 ? (first, last, Unset) : (last, Unset, first);
+                        break;
+                    default:
+                        return false;
                 }
 
                 return true;
             }
 
-            (month, day, year) = (first, second, last);
-            return three && afterFirst == DateSeparator.Date && afterSecond == DateSeparator.Date;
+            // Three numbers in the System's order; its other orders make no date.
+            (month, day, year) = order switch
+            {
+                ExcelDateOrder.MonthDayYear => (first, second, last),
+                ExcelDateOrder.DayMonthYear => (second, first, last),
+                ExcelDateOrder.YearMonthDay => (second, last, first),
+                _ => (Unset, Unset, Unset),
+            };
+            return three && month != Unset && afterFirst == DateSeparator.Date && afterSecond == DateSeparator.Date;
         }
 
         if (afterFirst == DateSeparator.LongDate || afterSecond == DateSeparator.LongDate)
         {
-            (month, day, year) = (Math.Abs(first), second, last);
+            // The long date in the System's order: month first (`Jan 31, 1984`) or day first.
+            (month, day, year) = monthFirst ? (Math.Abs(first), second, last) : (Math.Abs(second), first, last);
             return three && afterSecond is not (DateSeparator.None or DateSeparator.Space) && day >= 0;
         }
 

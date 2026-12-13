@@ -50,6 +50,22 @@ internal static class TestData
     /// which identifies the build that saved it (spec §3.1).
     /// </summary>
     // The language of the release a sample's folder names: the French 1.01's formulas are French text.
+    // The settings of the System an experiment ran on (its INTL 0, then its INTL 1), and the System each sample was
+    // saved on: the Intl probes ran on French Systems, every other sample on an American one.
+    public static ExcelInternational IntlSystem(int number)
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", $"Intl System {number}"));
+        return ExcelInternational.FromIntl(bytes.AsSpan(0, 32), bytes.AsSpan(32));
+    }
+
+    public static ExcelInternational SystemOf(string sample)
+    {
+        string name = Path.GetFileName(sample);
+        return name.StartsWith("Intl Probe 2", StringComparison.Ordinal) || name.StartsWith("Intl Currency", StringComparison.Ordinal) ? IntlSystem(2)
+            : name.StartsWith("Intl Probe", StringComparison.Ordinal) ? IntlSystem(1)
+            : ExcelInternational.UnitedStates;
+    }
+
     public static ExcelLanguage LanguageOf(string sample)
         => sample.StartsWith("Excel 1.01", StringComparison.Ordinal) ? ExcelLanguage.French : ExcelLanguage.English;
 

@@ -569,3 +569,18 @@ name with a hyphen, and the compiler ends a name at a hyphen as at any other ope
 command, `=AFFICHER.PRESSE-PAPIERS()`, reads back as the name `AFFICHER.PRESSE` minus a call to a name `PAPIERS`,
 in capitals, in small letters and with spaces round the hyphen alike: the command cannot be entered by name. The library
 reads the text as Excel does, so a macro's FORMULA enters what Excel's would.
+
+## A SYLK currency format scales by a thousand on a System with a space before its symbol (Excel 1.5)
+
+Seen in Excel 1.5 under MAME, December 2026 (`Intl Currency` in tests/Samples/Excel 1.5), on a System whose currency
+symbol is ` F` after the amount and whose thousands separator is a space. A SYLK file's `F$2` format makes Excel build
+the format text `0,00 F` in the System's characters and compile it; Excel 1.5 reads a thousands separator after the
+digits as scaling by a thousand, and the space before the symbol is one, so the format is `0,00F` scaled: 1234.5 shows
+`1,23F` and 5 in `F$0` shows `0F`. The library builds the format with the space a literal, `0,00 F`, as Excel 1.01
+does.
+
+## SYLK cells lose their values with a currency format on a System with a space before its symbol (Excel 1.03)
+
+Seen in Excel 1.03 under MAME, December 2026 (`Intl Currency` in tests/Samples/Excel 1.03), on the same System. The
+two cells whose format is `F$2` keep a format but lose their values; the cell in `F$0` keeps its value and gets `0 F`.
+Why is **(unknown)**. The library keeps the values, in the format Excel 1.01 builds.

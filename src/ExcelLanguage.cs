@@ -28,6 +28,17 @@ public sealed record ExcelLanguage
 
     private const string EnglishHeaderCodes = "LCRPDTFBI";
 
+    // The characters of number formats, STR 484 (STR 479 in 1.5): the English releases' and the French 1.01's, whose
+    // 14th is a slash where English has a point, and whose letters are its own.
+    private const string EnglishFormatCharacters = ";#0.%,:/ -+().\\*ymdhmsE/\"";
+    private const string FrenchFormatCharacters = ";#0.%,:/ -+()/\\*amjhmsE/\"";
+
+    // Where the System's characters go in that string (04.0d in 1.01): the decimal point, the thousands separator, the
+    // time separator and the date separator.
+    internal const int FormatDecimalIndex = 3, FormatThousandsIndex = 5, FormatTimeIndex = 6, FormatDateIndex = 7;
+
+    private string _baseFormatCharacters = EnglishFormatCharacters;
+
     // The French 1.01's STR# 257, by function number.
     private static readonly string?[] s_frenchFunctions =
     [
@@ -85,6 +96,8 @@ public sealed record ExcelLanguage
         RecorderName = "Enregistrement",
         BuiltInFormats = ExcelNumberFormat.FrenchBuiltIn,
         HeaderCodes = "GCDPJHNEI",
+        _baseFormatCharacters = FrenchFormatCharacters,
+        FormatCharacters = FrenchFormatCharacters,
     };
 
     /// <summary>
@@ -149,6 +162,67 @@ public sealed record ExcelLanguage
 
     /// <summary>Gets the character between the rows of an array constant: the semicolon in English.</summary>
     public char ArrayRowSeparator { get; init; } = ';';
+
+    /// <summary>
+    /// Gets the international settings of the System this language runs on, which decide the decimal point, the
+    /// thousands separator, the currency symbol, the order of typed dates and the names of months and days:
+    /// <see cref="ExcelInternational.UnitedStates"/> unless given with <see cref="WithSystem"/>.
+    /// </summary>
+    public ExcelInternational International { get; private init; } = ExcelInternational.UnitedStates;
+
+    /// <summary>
+    /// Gets the character between a function's arguments: the comma of <c>SUM(1,2)</c> in Excel 1.00 and on an American
+    /// System, the System's own list separator elsewhere (<see cref="WithSystem"/>).
+    /// </summary>
+    public char ListSeparator { get; private init; } = ',';
+
+    /// <summary>
+    /// Gets this language on a System with other international settings, as <paramref name="version"/> takes them when
+    /// it starts (docs/Calculation.md, "The System's settings"). Excel 1.00 reads none of them, so for it the language
+    /// is returned as it is. From 1.01 Excel takes the decimal point, the separators, the currency symbol, the order of
+    /// dates and the names of months and days from the System, and puts the System's list separator between arguments
+    /// except in the countries it keeps the comma for: the United States in 1.01; also Japan and French Canada from 1.03;
+    /// also Britain and Australia from 1.04.
+    /// </summary>
+    public ExcelLanguage WithSystem(ExcelInternational international, ExcelVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(international);
+        if (version == ExcelVersion.Excel100)
+        {
+            return this;
+        }
+
+        return this with
+        {
+            International = international,
+            ListSeparator = KeepsComma(international.Country, version) ? ',' : international.ListSeparator,
+            FormatCharacters = string.Create(_baseFormatCharacters.Length, (_baseFormatCharacters, international), static (chars, state) =>
+            {
+                state._baseFormatCharacters.CopyTo(chars);
+                chars[FormatDecimalIndex] = state.international.DecimalSeparator;
+                chars[FormatThousandsIndex] = state.international.ThousandsSeparator;
+                chars[FormatTimeIndex] = state.international.TimeSeparator;
+                chars[FormatDateIndex] = state.international.DateSeparator;
+            }),
+        };
+    }
+
+    // The characters number formats are read and written with, each in its place: the language's, with the System's
+    // decimal point, separators of thousands, times and dates. Format text is read by finding each character's first
+    // place here, so on a System whose thousands separator is a point, a point is the thousands separator.
+    internal string FormatCharacters { get; private init; } = EnglishFormatCharacters;
+
+    // The countries whose list separator Excel replaces with a comma: 1.01 tests for the United States in its code, 1.03
+    // and later read the list from STR 493 (STR 488 in 1.5).
+    private static bool KeepsComma(byte country, ExcelVersion version) => country switch
+    {
+        UnitedStatesCountry => true,
+        JapanCountry or FrenchCanadaCountry => version >= ExcelVersion.Excel103,
+        BritainCountry or AustraliaCountry => version >= ExcelVersion.Excel104,
+        _ => false,
+    };
+
+    private const byte UnitedStatesCountry = 0, BritainCountry = 2, FrenchCanadaCountry = 11, JapanCountry = 14, AustraliaCountry = 15;
 
     /// <summary>Gets the built-in name of a database's range, <c>Database</c> in English (spec §11).</summary>
     public string DatabaseName { get; init; } = "Database";
@@ -372,7 +446,13 @@ public sealed record ExcelLanguage
 
         if (formatLetters is { Length: > FormatSecondIndex })
         {
-            language = language with { YearLetter = formatLetters[FormatYearIndex], DayLetter = formatLetters[FormatDayIndex] };
+            language = language with
+            {
+                YearLetter = formatLetters[FormatYearIndex],
+                DayLetter = formatLetters[FormatDayIndex],
+                _baseFormatCharacters = formatLetters,
+                FormatCharacters = formatLetters,
+            };
         }
 
         if (strings is { Length: > ArrayPunctuationIndex })

@@ -165,9 +165,9 @@ internal sealed partial class CommandSession
             return null;
         }
 
-        // A number is its text as typed, which in Excel 1.5 is a date-formatted number's date (`Formula Find Dates`).
+        // A number is its text as typed, which from Excel 1.03 is a date-formatted number's date (`Formula Find Dates`).
         return cell.Formula is { } formula ? formula.ToText(document, language)
-            : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, version)
+            : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, version, language)
             : WorksheetFunctions.ConstantText(cell.Value, language);
     }
 

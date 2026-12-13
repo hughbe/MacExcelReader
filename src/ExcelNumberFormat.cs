@@ -151,7 +151,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// <param name="language">The language whose General word and letters the text uses; null for the release's own
     /// (<see cref="ExcelLanguage.For"/>).</param>
     public static ExcelNumberFormat Parse(string text, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
-        => NumberFormatCompiler.Compile(text, version, language ?? ExcelLanguage.For(version), textSection: version >= ExcelVersion.Excel150);
+        => Parse(text, version, language ?? ExcelLanguage.For(version), textSection: version >= ExcelVersion.Excel150);
 
     /// <summary>
     /// Compiles format text for a document of the given format version: as <see cref="Parse(string, ExcelVersion, ExcelLanguage?)"/>, but in a version-17
@@ -350,8 +350,12 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         return text.ToString();
     }
 
-    /// <summary>Formats a number with this format.</summary>
-    public string Format(double value) => Format(value, null, TextMeasure.Characters);
+    /// <summary>
+    /// Formats a number with this format, with the decimal point, thousands separator, currency symbol and month and day
+    /// names of <paramref name="language"/>'s System (<see cref="ExcelLanguage.International"/>; the United States'
+    /// when null).
+    /// </summary>
+    public string Format(double value, ExcelLanguage? language = null) => Format(value, null, TextMeasure.Characters, SystemOf(language));
 
     /// <summary>
     /// Formats a number as Excel shows it in a column with room for <paramref name="width"/> characters (docs/Display.md,
@@ -360,19 +364,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// this counts every character as one digit width, an approximation. For the pixel-exact result use
     /// <see cref="ExcelValueFormatter.FormatCell(ExcelCell, ExcelDocument, int, ExcelVersion, ExcelLanguage?)"/> (docs/Display.md).
     /// </summary>
-    public string Format(double value, int width) => Format(value, width, TextMeasure.Characters);
+    public string Format(double value, int width, ExcelLanguage? language = null) => Format(value, width, TextMeasure.Characters, SystemOf(language));
 
     /// <summary>
-    /// Formats a number with this format into <paramref name="destination"/>, as <see cref="Format(double)"/> does,
+    /// Formats a number with this format into <paramref name="destination"/>, as <see cref="Format(double, ExcelLanguage?)"/> does,
     /// without allocating.
     /// </summary>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public bool TryFormat(double value, Span<char> destination, out int charsWritten)
+    public bool TryFormat(double value, Span<char> destination, out int charsWritten, ExcelLanguage? language = null)
     {
         var text = new TextBuffer(stackalloc char[128]);
         try
         {
-            Format(value, null, TextMeasure.Characters, ref text, out _);
+            Format(value, null, TextMeasure.Characters, SystemOf(language), ref text, out _);
             return text.TryCopyTo(destination, out charsWritten);
         }
         finally
@@ -382,16 +386,18 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     }
 
     // Formats into a room of `width` units of `measure`: characters, or pixels of the sheet's font (19.0d, 19.0e).
-    internal string Format(double value, int? width, TextMeasure measure) => Format(value, width, measure, out _);
+    internal string Format(double value, int? width, TextMeasure measure, ExcelInternational system) => Format(value, width, measure, system, out _);
+
+    private static ExcelInternational SystemOf(ExcelLanguage? language) => language?.International ?? ExcelInternational.UnitedStates;
 
     // The same, with where the text after a fill starts (-1 without one): Excel draws that part on its own, against
     // the right of the room (19.08; docs/Display.md).
-    internal string Format(double value, int? width, TextMeasure measure, out int tail)
+    internal string Format(double value, int? width, TextMeasure measure, ExcelInternational system, out int tail)
     {
         var text = new TextBuffer(stackalloc char[128]);
         try
         {
-            Format(value, width, measure, ref text, out tail);
+            Format(value, width, measure, system, ref text, out tail);
             return text.ToString();
         }
         finally
@@ -400,19 +406,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
     }
 
-    internal void Format(double value, int? width, TextMeasure measure, ref TextBuffer text, out int tail)
-        => TryFormat(value, width, measure, ref text, out tail);
+    internal void Format(double value, int? width, TextMeasure measure, ExcelInternational system, ref TextBuffer text, out int tail)
+        => TryFormat(value, width, measure, system, ref text, out tail);
 
     /// <summary>
     /// Formats a number as the TEXT function does (<c>43.00</c> in 1.00): false, for #VALUE!, where the section a
     /// value takes is a date Excel cannot show or the result passes 255 characters.
     /// </summary>
-    internal bool TryFormatForText(double value, out string result)
+    internal bool TryFormatForText(double value, ExcelInternational system, out string result)
     {
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
-            bool shown = TryFormat(value, null, TextMeasure.Characters, ref text, out _) && text.Length <= 255;
+            bool shown = TryFormat(value, null, TextMeasure.Characters, system, ref text, out _) && text.Length <= 255;
             result = shown ? text.ToString() : string.Empty;
             return shown;
         }
@@ -424,7 +430,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
     // Formats a number; false where its section is a date Excel cannot show, which a cell shows as #s and TEXT as
     // #VALUE!.
-    private bool TryFormat(double value, int? width, TextMeasure measure, ref TextBuffer text, out int tail)
+    private bool TryFormat(double value, int? width, TextMeasure measure, ExcelInternational system, ref TextBuffer text, out int tail)
     {
         tail = -1;
         if (width <= 0)
@@ -441,7 +447,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             if (GetSection(ExcelNumberFormatSection.Positive) is [0x01])
             {
                 text.Append(GeneralMark);
-                Resolve(ref text, start, value, width, measure, out tail);
+                Resolve(ref text, start, value, width, measure, system, out tail);
             }
             else if (width is { } room)
             {
@@ -449,14 +455,14 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             }
             else
             {
-                AppendGeneral(ref text, value, 20);
+                AppendGeneral(ref text, value, 20, system.DecimalSeparator);
             }
 
             return true;
         }
 
         var section = SectionFor(value, out double magnitude);
-        if (!FormatSection(Tokens(section), magnitude, ref text))
+        if (!FormatSection(Tokens(section), magnitude, system, ref text))
         {
             // A date Excel cannot show: TEXT gives #VALUE!, and a cell a row of #.
             text.Remove(start, text.Length - start);
@@ -466,7 +472,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             }
             else
             {
-                AppendGeneral(ref text, value, 20);
+                AppendGeneral(ref text, value, 20, system.DecimalSeparator);
             }
 
             return false;
@@ -480,7 +486,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             text.Insert(start, "-");
         }
 
-        Resolve(ref text, start, magnitude, width, measure, out tail);
+        Resolve(ref text, start, magnitude, width, measure, system, out tail);
         return true;
     }
 
@@ -535,7 +541,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     private const char FillMark = '\uE001';
 
     // Puts General's digits and the fill into the text from `start`, and turns it into #s if it does not fit.
-    private static void Resolve(ref TextBuffer text, int start, double magnitude, int? width, TextMeasure measure, out int tail)
+    private static void Resolve(ref TextBuffer text, int start, double magnitude, int? width, TextMeasure measure, ExcelInternational system, out int tail)
     {
         tail = -1;
         var shown = text.AsSpan()[start..];
@@ -563,7 +569,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             var digits = new TextBuffer(stackalloc char[64]);
             try
             {
-                AppendGeneral(ref digits, magnitude, left);
+                AppendGeneral(ref digits, magnitude, left, system.DecimalSeparator);
                 text.Insert(at, digits.AsSpan());
                 if (fill > general)
                 {
@@ -609,14 +615,14 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     }
 
     // General with room for `width` characters, written into the text.
-    private static void AppendGeneral(ref TextBuffer text, double value, int width)
+    private static void AppendGeneral(ref TextBuffer text, double value, int width, char decimalPoint)
     {
         int size = ExcelValueFormatter.GeneralSize(width);
         char[]? rented = size > 256 ? System.Buffers.ArrayPool<char>.Shared.Rent(size) : null;
         Span<char> buffer = rented ?? stackalloc char[256];
         try
         {
-            text.Append(buffer[..ExcelValueFormatter.FormatGeneral(value, width, buffer)]);
+            text.Append(buffer[..ExcelValueFormatter.FormatGeneral(value, width, buffer, decimalPoint)]);
         }
         finally
         {
@@ -662,9 +668,10 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// Formats text with this format: through Excel 1.5's text section when the format has one of its own (where
     /// <c>@</c> stands for the text), and otherwise as it is.
     /// </summary>
-    public string Format(string value)
+    public string Format(string value, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(value);
+        var system = SystemOf(language);
         if (SectionCount < 4 || !HasOwnTextSection())
         {
             return value;
@@ -681,7 +688,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 }
                 else
                 {
-                    AppendDisplayLiteral(ref text, token);
+                    AppendDisplayLiteral(ref text, token, system);
                 }
             }
 
@@ -768,10 +775,18 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
     // Characters a literal can show without a backslash: those at positions 6–14 of Excel 1.5's format-character
     // string (spec §7).
-    private static bool IsUnescaped(char c) => c is ',' or ':' or '/' or ' ' or '-' or '+' or '(' or ')' or '.';
+    // A literal the format text leaves bare: one whose first place among the format characters is the thousands
+    // separator's or one of the eight after it (the separators of times and dates, space, - + ( ) and the 14th), as
+    // the format decompiler tests (07.17 in 1.01). With the American characters: , : / space - + ( ) and the point.
+    private static bool IsUnescaped(char c, string characters)
+        => characters.AsSpan(0, UnescapedEnd).IndexOf(c) is >= ExcelLanguage.FormatThousandsIndex and < UnescapedEnd;
+
+    private const int UnescapedEnd = 14;
 
     private static void AppendSectionText(StringBuilder text, ExcelLanguage language, ReadOnlySpan<byte> section, bool export)
     {
+        string characters = language.FormatCharacters;
+        char thousandsSeparator = characters[ExcelLanguage.FormatThousandsIndex];
         var tokens = Tokenize(section);
         int integerLeft = 0;
         int digitsLeft = 0;
@@ -803,7 +818,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                     {
                         percents--;
                     }
-                    else if (!beforeExponent && (export || !IsUnescaped(c)))
+                    else if (!beforeExponent && (export || !IsUnescaped(c, characters)))
                     {
                         text.Append('\\');
                     }
@@ -829,7 +844,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                         digitsLeft--;
                         if (!afterPoint && thousands && integerLeft > 0 && integerLeft % 3 == 0 && t != commaLeftOut)
                         {
-                            text.Append(',');
+                            text.Append(thousandsSeparator);
                             commaPending = false;
                         }
                     }
@@ -837,7 +852,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                     // The comma left out of the first run goes in the next integer run, after its first placeholder.
                     if (commaPending && t > commaLeftOut && !afterPoint)
                     {
-                        text.Insert(runStart + 1, ',');
+                        text.Insert(runStart + 1, thousandsSeparator);
                         commaPending = false;
                     }
 
@@ -845,13 +860,13 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                     {
                         for (; scale > 0; scale--)
                         {
-                            text.Append(',');
+                            text.Append(thousandsSeparator);
                         }
                     }
 
                     break;
                 case 0x05:
-                    text.Append('.');
+                    text.Append(characters[ExcelLanguage.FormatDecimalIndex]);
                     afterPoint = true;
                     break;
                 case 0x07:
@@ -896,7 +911,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 text.Append('*').Append(MacRoman.GetString([op[0]]));
                 break;
             case 0x22:
-                text.Append('$');
+                text.Append(language.International.CurrencyWord);
                 break;
             case 0x23:
                 text.Append('@');
@@ -926,7 +941,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     }
 
     // Formats a non-negative magnitude with one section into the text, or returns false for a date Excel cannot show.
-    private static bool FormatSection(List<Token> tokens, double magnitude, ref TextBuffer text)
+    private static bool FormatSection(List<Token> tokens, double magnitude, ExcelInternational system, ref TextBuffer text)
     {
         if (tokens.Count == 0)
         {
@@ -935,7 +950,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
         if (tokens.Exists(IsDateToken))
         {
-            return FormatDate(tokens, magnitude, ref text);
+            return FormatDate(tokens, magnitude, system, ref text);
         }
 
         int header = tokens.FindIndex(static t => t.Code is 0x03 or 0x1C);
@@ -950,18 +965,18 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 else if (token.Code == 0x05)
                 {
                     // A point with no digits to place still prints: TEXT(1234.5,2.5) is "2.5" in Excel 1.5 (`Calc Sweep`).
-                    text.Append('.');
+                    text.Append(system.DecimalSeparator);
                 }
                 else
                 {
-                    AppendDisplayLiteral(ref text, token);
+                    AppendDisplayLiteral(ref text, token, system);
                 }
             }
 
             return true;
         }
 
-        FormatNumber(tokens, header, magnitude, ref text);
+        FormatNumber(tokens, header, magnitude, system, ref text);
         return true;
     }
 
@@ -974,7 +989,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     //   * Decimal runs: leading zeros, then the digits that are left, then 0s for the rest of a 0 run only.
     //   * An exponent sign starts over with the exponent's digits as an integer of `n` positions (its operand).
     //   * A comma turns on separators for the integer digits after it; a header or an exponent turns them off.
-    private static void FormatNumber(List<Token> tokens, int header, double magnitude, ref TextBuffer text)
+    private static void FormatNumber(List<Token> tokens, int header, double magnitude, ExcelInternational system, ref TextBuffer text)
     {
         _ = header;
         Span<char> converted = stackalloc char[15];
@@ -1069,7 +1084,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                             if (zeros)
                             {
                                 text.Append('0');
-                                AppendSeparator(ref text, positions, thousands);
+                                AppendSeparator(ref text, positions, thousands, system);
                             }
                         }
                     }
@@ -1079,7 +1094,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                         positions = point;
                     }
 
-                    AppendIntegerDigits(ref text, run, digits[..count], ref next, ref point, ref positions, thousands);
+                    AppendIntegerDigits(ref text, run, digits[..count], ref next, ref point, ref positions, thousands, system);
                     break;
                 }
 
@@ -1087,11 +1102,11 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                     if (point > 0)
                     {
                         positions = point;
-                        AppendIntegerDigits(ref text, point, digits[..count], ref next, ref point, ref positions, thousands);
+                        AppendIntegerDigits(ref text, point, digits[..count], ref next, ref point, ref positions, thousands, system);
                     }
 
                     afterPoint = true;
-                    text.Append('.');
+                    text.Append(system.DecimalSeparator);
                     break;
                 case 0x07:
                     thousands = true;
@@ -1116,7 +1131,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 }
 
                 default:
-                    AppendDisplayLiteral(ref text, token);
+                    AppendDisplayLiteral(ref text, token, system);
                     break;
             }
         }
@@ -1124,22 +1139,22 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
     // Shows the next `run` integer digits (0 once they run out), with a separator before every third position from
     // the right while separators are on.
-    private static void AppendIntegerDigits(ref TextBuffer text, int run, scoped ReadOnlySpan<char> digits, ref int next, ref int point, ref int positions, bool thousands)
+    private static void AppendIntegerDigits(ref TextBuffer text, int run, scoped ReadOnlySpan<char> digits, ref int next, ref int point, ref int positions, bool thousands, ExcelInternational system)
     {
         for (int i = 0; i < run; i++)
         {
             text.Append(next < digits.Length ? digits[next++] : '0');
             point--;
             positions--;
-            AppendSeparator(ref text, positions, thousands);
+            AppendSeparator(ref text, positions, thousands, system);
         }
     }
 
-    private static void AppendSeparator(ref TextBuffer text, int positions, bool thousands)
+    private static void AppendSeparator(ref TextBuffer text, int positions, bool thousands, ExcelInternational system)
     {
         if (thousands && positions > 0 && positions % 3 == 0)
         {
-            text.Append(',');
+            text.Append(system.ThousandsSeparator);
         }
     }
 
@@ -1180,7 +1195,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 
     // A token as it shows in a formatted value: strings without their quotes, and fills (which need a column
     // width) and colours as nothing.
-    private static void AppendDisplayLiteral(ref TextBuffer text, Token token)
+    private static void AppendDisplayLiteral(ref TextBuffer text, Token token, ExcelInternational system)
     {
         byte[] op = token.Operands;
         switch (token.Code)
@@ -1192,7 +1207,8 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 text.AppendMacRoman(op.AsSpan(1), escapeQuotes: false);
                 break;
             case 0x22:
-                text.Append('$');
+                // The System's currency symbol from Excel 1.01, without a space before or after it (1.00: always $).
+                text.Append(system.CurrencyWord);
                 break;
             case 0x0A when op.Length == 1:
                 text.Append(FillMark);
@@ -1201,9 +1217,13 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
     }
 
+    private static ReadOnlySpan<char> Abbreviated(string name) => name.AsSpan(0, Math.Min(name.Length, AbbreviationLength));
+
+    private const int AbbreviationLength = 3;
+
     // Excel converts the serial to seconds since 1904, rounded, and gives up past the Macintosh clock's last second,
     // 2^32 - 1 (6 February 2040, serial 49710.27): TEXT gives #VALUE! there (Excel 1.00, "Dates" run).
-    private static bool FormatDate(List<Token> tokens, double serial, ref TextBuffer text)
+    private static bool FormatDate(List<Token> tokens, double serial, ExcelInternational system, ref TextBuffer text)
     {
         double seconds = Math.Round(serial * 86400, MidpointRounding.AwayFromZero);
         if (seconds > uint.MaxValue)
@@ -1212,7 +1232,6 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
 
         var date = new DateTime(1904, 1, 1).AddSeconds(seconds);
-        var names = CultureInfo.InvariantCulture.DateTimeFormat;
         int hour12 = date.Hour % 12 == 0 ? 12 : date.Hour % 12;
         foreach (var token in tokens)
         {
@@ -1220,12 +1239,14 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             {
                 case 0x0B: text.AppendFormatted(date.Day, default); break;
                 case 0x0C: text.AppendFormatted(date.Day, "00"); break;
-                case 0x0D: text.Append(names.GetAbbreviatedDayName(date.DayOfWeek)); break;
-                case 0x0E: text.Append(names.GetDayName(date.DayOfWeek)); break;
+                // Names come from the System: the whole name, or its first three letters (whatever its abbreviation
+                // length says).
+                case 0x0D: text.Append(Abbreviated(system.DayNames[(int)date.DayOfWeek])); break;
+                case 0x0E: text.Append(system.DayNames[(int)date.DayOfWeek]); break;
                 case 0x0F: text.AppendFormatted(date.Month, default); break;
                 case 0x10: text.AppendFormatted(date.Month, "00"); break;
-                case 0x11: text.Append(names.GetAbbreviatedMonthName(date.Month)); break;
-                case 0x12: text.Append(names.GetMonthName(date.Month)); break;
+                case 0x11: text.Append(Abbreviated(system.MonthNames[date.Month - 1])); break;
+                case 0x12: text.Append(system.MonthNames[date.Month - 1]); break;
                 // 13 and 14 are 24-hour even beside AM/PM: the compiler makes only the hour just before an AM/PM a
                 // 12-hour 1F or 20 (07.09 in 1.00), so h:mm h:mm A/P shows 1 as 0:00 12:00 A.
                 case 0x13: text.AppendFormatted(date.Hour, default); break;
@@ -1238,12 +1259,15 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 case 0x18: text.AppendFormatted(date.Second, "00"); break;
                 case 0x19: text.AppendFormatted(date.Year % 100, "00"); break;
                 case 0x1A: text.AppendFormatted(date.Year, default); break;
+                // A decimal point among a date's parts shows as itself: d.m.yy on a System whose decimal point is a
+                // point (`Intl Probe`).
+                case 0x05: text.Append(system.DecimalSeparator); break;
                 case 0x21 when token.Operands.Length >= 2:
                     byte[] op = token.Operands;
                     text.AppendMacRoman(date.Hour < 12 ? op.AsSpan(2, op[0]) : op.AsSpan(2 + op[0], op[1]), escapeQuotes: false);
                     break;
                 default:
-                    AppendDisplayLiteral(ref text, token);
+                    AppendDisplayLiteral(ref text, token, system);
                     break;
             }
         }

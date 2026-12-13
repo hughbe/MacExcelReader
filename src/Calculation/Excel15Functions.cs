@@ -311,7 +311,7 @@ internal static partial class WorksheetFunctions
             return error;
         }
 
-        if (!ExcelNumberText.TryParseDateValue(text, e.LocalNow.Year, out double serial))
+        if (!ExcelNumberText.TryParseDateValue(text, e.LocalNow.Year, e.Language.International, out double serial))
         {
             return Operand.Of(ExcelError.Value);
         }

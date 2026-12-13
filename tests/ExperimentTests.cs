@@ -340,6 +340,114 @@ public class ExperimentTests
         }
     }
 
+    [Fact]
+    public void Excel101_FollowsTheSystemsNumberAndListSettings()
+    {
+        // Intl Probe: the French Excel 1.01 on a System patched to French settings (Intl System 1: decimal comma,
+        // thousands point, list separator semicolon, currency F before the number, dates d.m.y, country 1). Go typed 41
+        // entries and formulas and 11 formats with FORMULA and FORMAT.NUMBER, read each back with GET.FORMULA and as a
+        // value, and saved the sheet, its values as text and its formulas as text. 1.5 is a number and 1.5 15, F5 a
+        // currency amount and $5 text, =SOMME(1;2) a formula and =1.5+1 refused, TEXTE(1234,5;"0.00") 1.235.
+        var language = ExcelLanguage.French.WithSystem(TestData.IntlSystem(1), ExcelVersion.Excel101);
+        Assert.Equal(';', language.ListSeparator);
+        AssertSystemProbe("Intl Probe Input", ExcelVersion.Excel101, language, "Excel 1.01/Intl Probe", "Excel 1.01/Intl Probe Sheet",
+            ("X:IP Sheet", "X:IP Text", "Intl Probe Text", "X:IP Formulas", "Intl Probe Formulas"));
+    }
+
+    [Theory]
+    [InlineData("1.01", "101")]
+    [InlineData("1.03", "103")]
+    [InlineData("1.5", "15")]
+    public void FollowsTheSystemsCurrencyDateAndNameSettings(string release, string input)
+    {
+        // Intl Probe 2: Excel on a second French System (Intl System 2: decimal comma, a space between thousands, F after
+        // a space with a minus sign for negatives, dates d/m/y, a full stop between hours and minutes, French day and
+        // month names, country 1), the same entries in each release (1.01 types French function names). 5 F is a
+        // currency amount, 5/6/84 5 June, 5 juin 84 a date and 5 June 84 text; from 1.03 two numbers are a day and a
+        // month; 1.5 reads 1 23 as text, 1.01 as 123; GET.FORMULA gives a date as m/d/yyyy from 1.03.
+        var version = ExcelVersionFromRelease(release);
+        var language = ExcelLanguage.For(version).WithSystem(TestData.IntlSystem(2), version);
+        AssertSystemProbe($"Intl Probe 2 Input {input}", version, language, $"Excel {release}/Intl Probe 2", $"Excel {release}/Intl Probe 2 Sheet",
+            ("X:S2 Sheet", "X:S2 Text", $"Intl Probe 2 Text {release}", "X:S2 Formulas", $"Intl Probe 2 Formulas {release}"));
+
+        // Intl Currency: a SYLK file of currency formats opened there. The format follows the System's layout, one
+        // section with the symbol after a space: 0,00 F. Excel 1.03 loses the values of the two cells whose format has
+        // decimals, and
+        // 1.5 reads the space as a thousands separator that scales the number, showing 1,23F (docs/ExcelBugs.md); the
+        // library keeps the cells and the space.
+        var excel = Load($"Excel {release}/Intl Currency");
+        var ours = ExcelDocument.Import(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Intl Currency.slk")), "TEXT",
+            new ExcelImportOptions { Version = version, Language = language });
+        string[] shown = ["1234,50 F", "-1234,50 F", "5 F"];
+        for (int row = 0; row < 3; row++)
+        {
+            var cell = ours.Cells[row, 0];
+            Assert.Equal(shown[row], ExcelValueFormatter.FormatCell(cell, ours, 0, version, language));
+            if (version == ExcelVersion.Excel101)
+            {
+                Assert.Equal(excel.GetNumberFormat(excel.Cells[row, 0].NumberFormat)!.Body.ToArray(), ours.GetNumberFormat(cell.NumberFormat)!.Body.ToArray());
+            }
+        }
+
+        if (version == ExcelVersion.Excel103)
+        {
+            // The cells keep their format but lose their values.
+            Assert.False(excel.Cells.Find(0, 0) is { HasValue: true });
+            Assert.False(excel.Cells.Find(1, 0) is { HasValue: true });
+        }
+        else if (version == ExcelVersion.Excel150)
+        {
+            Assert.Equal("1,23F", ExcelValueFormatter.FormatCell(excel.Cells[0, 0], excel, 0, version, language));
+        }
+    }
+
+    private static ExcelVersion ExcelVersionFromRelease(string release) => release switch
+    {
+        "1.01" => ExcelVersion.Excel101,
+        "1.03" => ExcelVersion.Excel103,
+        _ => ExcelVersion.Excel150,
+    };
+
+    // Runs a System probe's Go in the runner and compares column T, the sheet it saved and its two text exports with
+    // Excel's, but for Excel 1.01's array constant with points, which Excel reads wrongly (docs/ExcelBugs.md).
+    private static void AssertSystemProbe(string input, ExcelVersion version, ExcelLanguage language, string macroSample, string sheetSample,
+        (string Sheet, string Text, string TextExport, string Formulas, string FormulasExport) saves)
+    {
+        var macros = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", input)));
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros, version, language)
+        {
+            MacroError = TestData.Continue,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        Assert.True(runner.Run(new ExcelCellAddress(0, 19)));
+        var excelMacros = Load(macroSample);
+        for (int row = 0; row < 400; row++)
+        {
+            var expected = excelMacros.Cells.Find(row, 19) is { } cell ? cell.Formula?.Result ?? cell.Value : default;
+            Assert.Equal($"T{row + 1} {expected}", $"T{row + 1} {runner.GetMacroValue(new ExcelCellAddress(row, 19))}");
+        }
+
+        var excel = Load(sheetSample);
+        var ours = ExcelDocument.Read(saved[saves.Sheet]);
+        Assert.Equal(excel.SystemCode, ours.SystemCode);
+        for (int row = 0; row < 60; row++)
+        {
+            Assert.Equal(Describe(excel, row), Describe(ours, row));
+        }
+
+        foreach (var (name, export) in new[] { (saves.Text, saves.TextExport), (saves.Formulas, saves.FormulasExport) })
+        {
+            string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export), System.Text.Encoding.Latin1);
+            Assert.Equal(expected, System.Text.Encoding.Latin1.GetString(saved[name]));
+        }
+
+        string Describe(ExcelDocument document, int row)
+            => document.Cells.Find(row, 0) is { HasValue: true } cell
+                ? $"A{row + 1} {cell.Value} {document.GetNumberFormat(cell.NumberFormat, language)?.ToText(version, language)} {cell.Formula?.ToText(document, language)}"
+                : $"A{row + 1}";
+    }
+
     [Theory]
     [InlineData(ExcelVersion.Excel100, "TRUE")]
     [InlineData(ExcelVersion.Excel101, "VRAI")]

@@ -51,6 +51,13 @@ public class NumberFormatParseTests
                 continue;
             }
 
+            // Excel 1.5 saved a SYLK currency format it compiled with scaling into a version-17 file, where only version
+            // 18 holds scaling (`Intl Currency`, docs/ExcelBugs.md).
+            if (format.RequiresVersion18 && document.Version < ExcelFormatVersion.Version18)
+            {
+                continue;
+            }
+
             var target = ExcelDocument.CreateWorksheet();
             target.Version = document.Version;
             int index = target.AddNumberFormat(format.ToText(), version);

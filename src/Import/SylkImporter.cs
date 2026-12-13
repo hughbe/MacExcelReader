@@ -796,23 +796,50 @@ internal sealed class SylkImporter
     }
 
     // The format a letter stands for with so many decimals, thousands separated after F;K (72.05).
-    private string? FormatText(byte letter, int decimals) => FormatText(letter, decimals, _thousands);
+    private string? FormatText(byte letter, int decimals) => FormatText(letter, decimals, _thousands, _options.ReadLanguage.International);
 
     // The format Excel's import builds for a letter with so many decimals, thousands separated or not (72.05); null for
     // a letter that leaves the format as it is. Multiplan's binary codes stand for the same letters.
-    internal static string? FormatText(byte letter, int decimals, bool thousands)
+    internal static string? FormatText(byte letter, int decimals, bool thousands, ExcelInternational system)
     {
         string digits = decimals > 0 ? "0." + new string('0', decimals) : "0";
         string whole = thousands ? "#,##" + digits : digits;
         return letter switch
         {
-            (byte)'C' or (byte)'$' => $"${whole} ;(${whole})",
+            (byte)'C' or (byte)'$' => CurrencyText(whole, system),
             (byte)'E' => digits + "E+00",
             (byte)'F' or (byte)'I' => whole,
             (byte)'G' => "General",
             (byte)'%' => whole + "%",
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// A currency format an import builds, in American format text, laid out as the System lays out amounts (from Excel
+    /// 1.01, docs/Import.md): the symbol before the number or after it, with the space it is written with, a zero before
+    /// the decimal point or none, and a negative amount in parentheses or after a minus sign. In the United States
+    /// <c>$#,##0.00 ;($#,##0.00)</c>; with the symbol after a space and a minus sign, <c>0.00\ $</c>. Excel builds the
+    /// text in the System's characters and compiles it, so in 1.5 a space before the symbol is read as a thousands
+    /// separator that scales the number, and 1.03 loses cells given such a format with decimals (docs/ExcelBugs.md):
+    /// the library keeps the space a space.
+    /// </summary>
+    internal static string CurrencyText(string whole, ExcelInternational system)
+    {
+        var layout = system.CurrencyFormat;
+        if ((layout & ExcelCurrencyFormat.LeadingZero) == 0)
+        {
+            int point = whole.IndexOf('.');
+            int zero = (point < 0 ? whole.Length : point) - 1;
+            whole = string.Concat(whole.AsSpan(0, zero), "#", whole.AsSpan(zero + 1));
+        }
+
+        string amount = (layout & ExcelCurrencyFormat.SymbolFirst) != 0
+            ? "$" + (system.CurrencySpaceAfter ? "\\ " : "") + whole
+            : whole + (system.CurrencySpaceBefore ? "\\ " : "") + "$";
+        // With a minus sign the format has one section, so a negative amount gets its minus sign before the number
+        // (`Intl Currency`: 0,00 F, -1234,50 F).
+        return (layout & ExcelCurrencyFormat.MinusSign) != 0 ? amount : $"{amount} ;({amount})";
     }
 
     // N<font> <size>: the standard font, rescaling every column as FONT does.

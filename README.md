@@ -108,7 +108,10 @@ The library targets .NET 9 and has no dependencies.
   errors, format letters, R1C1 letters, array punctuation, built-in names and formats, and header codes. The French
   1.01's is built in and checked against its entries, GET.FORMULA and text exports; `FromResources` reads any Excel
   1.0x application's own, and every method that reads or writes text takes one: formulas, values and formats, the
-  calculator and macro runner, the sheet and chart renderers, the exports, imports and clipboard.
+  calculator and macro runner, the sheet and chart renderers, the exports, imports and clipboard. A language can carry
+  the Mac's international settings (`ExcelInternational`, read from a System file): the decimal point, separators,
+  currency, date order and month names that Excel 1.01 and later type, show and export with, checked against Excel on
+  French Systems.
 - **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 

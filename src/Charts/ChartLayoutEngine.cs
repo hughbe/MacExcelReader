@@ -222,7 +222,7 @@ internal sealed class ChartLayoutEngine
                 double value = i < first.CategoryValues.Count ? first.CategoryValues[i].ToDouble() : i + 1;
                 int format = LabelFormat(first, i, categories: true);
                 text = format == 0
-                    ? number[..FormatInRoom(value, Math.Max(room, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
+                    ? number[..FormatInRoom(value, Math.Max(room, 4 * _categoryFont.Measure("0")), _categoryFont, number, _language.International.DecimalSeparator)]
                     : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language);
             }
 
@@ -745,7 +745,7 @@ internal sealed class ChartLayoutEngine
         }
 
         double value = index < first.CategoryValues.Count ? first.CategoryValues[index].ToDouble() : index + 1;
-        return number[..ExcelValueFormatter.FormatGeneral(value, 20, number)];
+        return number[..ExcelValueFormatter.FormatGeneral(value, 20, number, _language.International.DecimalSeparator)];
     }
 
     // 37.05, 37.06: the axis titles, the category axis's first. A title beside the plot area (the value axis's,
@@ -1100,7 +1100,7 @@ internal sealed class ChartLayoutEngine
     {
         if (format == 0)
         {
-            return FormatInRoom(value, room, font, destination);
+            return FormatInRoom(value, room, font, destination, (language ?? ExcelLanguage.English).International.DecimalSeparator);
         }
 
         // A user format (19 on) is the source sheet's, when it is known (ChartDocument.NumberFormatSource).
@@ -1111,12 +1111,12 @@ internal sealed class ChartLayoutEngine
 
     // General in a cell `room` pixels wide: as many characters as 0s fit, less a minus sign (19.0d).
     internal static int FormatInRoom(double value, int room, MacBitmapFont font, bool bold, Span<char> destination)
-        => FormatInRoom(value, room, new LabelFont(font, bold), destination);
+        => FormatInRoom(value, room, new LabelFont(font, bold), destination, '.');
 
-    private static int FormatInRoom(double value, int room, LabelFont font, Span<char> destination)
+    private static int FormatInRoom(double value, int room, LabelFont font, Span<char> destination, char decimalPoint)
     {
         int digits = (room - (value < 0 ? font.Measure("-") : 0)) / font.Measure("0");
-        return ExcelValueFormatter.FormatGeneral(value, Math.Clamp(digits, 0, 64), destination);
+        return ExcelValueFormatter.FormatGeneral(value, Math.Clamp(digits, 0, 64), destination, decimalPoint);
     }
 
     // 37.2b: category labels, every so many as the axis says, each wrapped to its category's slot (33.1d); a scatter
@@ -1162,7 +1162,7 @@ internal sealed class ChartLayoutEngine
                 double value = i < first.CategoryValues.Count ? first.CategoryValues[i].ToDouble() : i + 1;
                 int format = LabelFormat(first, i, categories: true);
                 text = format == 0
-                    ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)]
+                    ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number, _language.International.DecimalSeparator)]
                     : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language);
             }
 
@@ -1200,7 +1200,7 @@ internal sealed class ChartLayoutEngine
         int format = LabelFormat(first, index, categories: true);
         double value = index < first.CategoryValues.Count ? first.CategoryValues[index].ToDouble() : index + 1;
         return format == 0
-            ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number)].ToString()
+            ? number[..FormatInRoom(value, Math.Max(slot, 4 * _categoryFont.Measure("0")), _categoryFont, number, _language.International.DecimalSeparator)].ToString()
             : ExcelValueFormatter.Format(value, format, _document.NumberFormatSource, _version, _language).ToString();
     }
 

@@ -415,14 +415,14 @@ internal sealed class MultiplanImporter
     private int? NumberFormat(int code, int decimals)
     {
         byte letter = FormatLetters[code];
-        if (SylkImporter.FormatText(letter, decimals, _commas) is not { } text)
+        if (SylkImporter.FormatText(letter, decimals, _commas, _options.ReadLanguage.International) is not { } text)
         {
             return null;
         }
 
         bool currency = letter is (byte)'C' or (byte)'$';
         return _document.FindOrAddNumberFormat(text, _options.Version, ExcelLanguage.English, _options.ReadLanguage)
-            ?? _document.FindOrAddNumberFormat(SylkImporter.FormatText(letter, letter == 'E' || decimals != 0 ? 2 : 0, currency)!, _options.Version, ExcelLanguage.English, _options.ReadLanguage);
+            ?? _document.FindOrAddNumberFormat(SylkImporter.FormatText(letter, letter == 'E' || decimals != 0 ? 2 : 0, currency, _options.ReadLanguage.International)!, _options.Version, ExcelLanguage.English, _options.ReadLanguage);
     }
 
     // The external copies: another document's cells entered as a formula, or an array formula over several cells, after

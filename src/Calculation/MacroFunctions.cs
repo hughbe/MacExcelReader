@@ -229,7 +229,7 @@ internal static partial class WorksheetFunctions
         if (cell.Formula is not { } formula)
         {
             return Operand.Of(cell.Value.Kind == ExcelValueKind.Number
-                ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, e.Version)
+                ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, e.Version, e.Language)
                 : ConstantText(cell.Value, e.Language));
         }
 
@@ -1214,7 +1214,7 @@ internal static partial class WorksheetFunctions
     // error in the language (VRAI, #VALEUR! in the French 1.01).
     internal static string ConstantText(ExcelValue value, ExcelLanguage language, bool quoted = false) => value.Kind switch
     {
-        ExcelValueKind.Number => ExcelValueFormatter.FormatGeneral(value.Number),
+        ExcelValueKind.Number => ExcelValueFormatter.FormatGeneral(value.Number, language.International.DecimalSeparator),
         ExcelValueKind.Text => quoted ? "\"" + value.Text!.Replace("\"", "\"\"") + "\"" : value.Text!,
         ExcelValueKind.Empty => string.Empty,
         _ => language.ValueText(value),

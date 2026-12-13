@@ -41,7 +41,10 @@ public static class ExcelValueFormatter
     /// has its own built-in currency and date formats.
     /// </summary>
     public static string Format(double value, int formatIndex, ExcelDocument? document, ExcelVersion version, ExcelLanguage? language = null)
-        => FindFormat(formatIndex, document, language ?? ExcelLanguage.For(version))?.Format(value) ?? FormatGeneral(value);
+    {
+        language ??= ExcelLanguage.For(version);
+        return FindFormat(formatIndex, document, language)?.Format(value, language) ?? FormatGeneral(value, language.International.DecimalSeparator);
+    }
 
     /// <summary>
     /// Formats a number as <see cref="Format(double, int, ExcelDocument?)"/> does into <paramref name="destination"/>
@@ -58,10 +61,16 @@ public static class ExcelValueFormatter
     {
         if (FindFormat(formatIndex, document, language ?? ExcelLanguage.English) is { } format)
         {
-            return format.TryFormat(value, destination, out charsWritten);
+            return format.TryFormat(value, destination, out charsWritten, language);
         }
 
-        return ExcelValue.FromNumber(value).TryFormat(destination, out charsWritten);
+        bool written = ExcelValue.FromNumber(value).TryFormat(destination, out charsWritten);
+        if (language is { International.DecimalSeparator: not '.' and var point })
+        {
+            destination[..charsWritten].Replace('.', point);
+        }
+
+        return written;
     }
 
     /// <summary>
@@ -115,7 +124,7 @@ public static class ExcelValueFormatter
             case ExcelValueKind.Number:
                 return TryFormat(value.Number, numberFormat, document, destination, out charsWritten, language);
             case ExcelValueKind.Text when document?.GetNumberFormat(numberFormat) is { SectionCount: 4 } format:
-                string text = format.Format(value.Text);
+                string text = format.Format(value.Text, language);
                 charsWritten = text.TryCopyTo(destination) ? text.Length : 0;
                 return charsWritten == text.Length;
             case ExcelValueKind.Boolean or ExcelValueKind.Error when language is not null:
@@ -138,6 +147,15 @@ public static class ExcelValueFormatter
     /// exponent outside that range (docs/Display.md). This is General with room for 20 characters.
     /// </summary>
     public static string FormatGeneral(double value) => FormatGeneral(value, 20);
+
+    // General with the System's decimal point.
+    internal static string FormatGeneral(double value, char decimalPoint) => FormatGeneral(value, 20, decimalPoint);
+
+    internal static string FormatGeneral(double value, int width, char decimalPoint)
+    {
+        string text = FormatGeneral(value, width);
+        return decimalPoint == '.' ? text : text.Replace('.', decimalPoint);
+    }
 
     /// <summary>
     /// Formats a number the way the General format shows it in a column with room for <paramref name="width"/>
@@ -172,6 +190,17 @@ public static class ExcelValueFormatter
     /// Formats a number as <see cref="FormatGeneral(double, int)"/> does into <paramref name="destination"/>, which
     /// must hold <see cref="GeneralSize"/> characters, and returns the number written.
     /// </summary>
+    internal static int FormatGeneral(double value, int width, Span<char> destination, char decimalPoint)
+    {
+        int length = FormatGeneral(value, width, destination);
+        if (decimalPoint != '.')
+        {
+            destination[..length].Replace('.', decimalPoint);
+        }
+
+        return length;
+    }
+
     internal static int FormatGeneral(double value, int width, Span<char> destination)
     {
         int n = 0;
@@ -536,7 +565,8 @@ public static class ExcelValueFormatter
 
     /// <summary>
     /// Gets the text Excel gives a number entered as a constant, as its formula bar shows it, GET.FORMULA gives it and a
-    /// window showing formulas shows it: General, but in Excel 1.5, where the number's format is a date or time format,
+    /// window showing formulas shows it: General, but from Excel 1.03 (`Intl Probe 2`; 1.04 <b>(inferred)</b>), where the
+    /// number's format is a date or time format, whatever the System's date order,
     /// its date as m/d/yyyy, its time as h:mm:ss AM/PM, or both two spaces apart: the date when the number has whole
     /// days or no fraction, the time when it has a fraction (<c>1/2/1984  1:30:00 PM</c>, <c>12:00:30 PM</c>,
     /// <c>1/1/1904</c> for 0). A negative number has a minus sign before its magnitude's text (<c>-1/6/1904</c>), and one
@@ -546,22 +576,24 @@ public static class ExcelValueFormatter
     /// <param name="formatIndex">The cell's number format index.</param>
     /// <param name="document">The document whose formats the index is into.</param>
     /// <param name="version">The release whose rules to follow.</param>
-    public static string FormatEntry(double value, int formatIndex, ExcelDocument? document, ExcelVersion version)
+    /// <param name="language">The language and System, for the decimal point; null for the release's own.</param>
+    public static string FormatEntry(double value, int formatIndex, ExcelDocument? document, ExcelVersion version, ExcelLanguage? language = null)
     {
-        bool date = version >= ExcelVersion.Excel150 && FindFormat(formatIndex, document, ExcelLanguage.For(version))?.ShowsDateOrTime == true;
+        language ??= ExcelLanguage.For(version);
+        bool date = version >= ExcelVersion.Excel103 && FindFormat(formatIndex, document, language)?.ShowsDateOrTime == true;
         if (date)
         {
             double magnitude = Math.Abs(value);
             double days = Math.Floor(magnitude);
             bool time = magnitude != days;
             var entry = days != 0 || !time ? (time ? s_entryDateTime : s_entryDate) : s_entryTime;
-            if (entry.TryFormatForText(value, out string text))
+            if (entry.TryFormatForText(value, language.International, out string text))
             {
                 return text;
             }
         }
 
-        return FormatGeneral(value);
+        return FormatGeneral(value, language.International.DecimalSeparator);
     }
 
     private static readonly ExcelNumberFormat s_entryDate = ExcelNumberFormat.Parse("m/d/yyyy", ExcelVersion.Excel150);
@@ -595,7 +627,7 @@ public static class ExcelValueFormatter
             ExcelCellType.Empty => string.Empty,
             ExcelCellType.Formula or ExcelCellType.NumericFormula
                 => cell.GetCell().Formula!.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column), document.State.ReferenceStyle, language),
-            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatEntry(cell.Value.Number, cell.NumberFormat, document, version) : language.ValueText(cell.Value),
+            _ => cell.Value.Kind == ExcelValueKind.Number ? FormatEntry(cell.Value.Number, cell.NumberFormat, document, version, language) : language.ValueText(cell.Value),
         };
     }
     /// <summary>
@@ -869,11 +901,11 @@ public static class ExcelValueFormatter
                 {
                     // General: as many characters as there are digit widths, less a minus sign (19.0d).
                     int digits = (room - (number < 0 ? measure.Width('-') : 0)) / measure.DigitWidth;
-                    text = FormatGeneral(number, Math.Max(0, digits));
+                    text = FormatGeneral(number, Math.Max(0, digits), language.International.DecimalSeparator);
                 }
                 else
                 {
-                    text = format.Format(number, room, measure, out tail);
+                    text = format.Format(number, room, measure, language.International, out tail);
                     if (text.Length > 0 && !text.AsSpan().ContainsAnyExcept('#'))
                     {
                         return (text, true, -1);
@@ -886,7 +918,7 @@ public static class ExcelValueFormatter
             }
 
             case ExcelValueKind.Text:
-                return (document.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text, false, -1);
+                return (document.GetNumberFormat(numberFormat)?.Format(value.Text, language) ?? value.Text, false, -1);
             case ExcelValueKind.Empty:
                 return (string.Empty, false, -1);
             default:
@@ -909,7 +941,7 @@ public static class ExcelValueFormatter
                 return Format(value.Number, numberFormat, document, ExcelVersion.Excel100, language);
             case ExcelValueKind.Text:
                 // Excel 1.5's text section, when the format has one.
-                return document?.GetNumberFormat(numberFormat)?.Format(value.Text) ?? value.Text;
+                return document?.GetNumberFormat(numberFormat)?.Format(value.Text, language) ?? value.Text;
             case ExcelValueKind.Empty:
                 return string.Empty;
             default:

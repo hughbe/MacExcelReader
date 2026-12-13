@@ -138,6 +138,66 @@ public class LanguageTests
 
     // A resource fork holding the resources given: the header, the data (each a length and its bytes), and a map with
     // one type entry per type and one reference per resource.
+    [Fact]
+    public void FromResources_ReadsASystemsInternationalSettings()
+    {
+        // The second French System of `Intl Probe 2`: its INTL 0 and 1 as a System file's fork holds them.
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Intl System 2"));
+        var system = ExcelInternational.FromResources(Fork([("INTL", 0, bytes[..32]), ("INTL", 1, bytes[32..])]));
+        Assert.Equal(system, ExcelInternational.FromIntl(bytes.AsSpan(0, 32), bytes.AsSpan(32)));
+        Assert.Equal((',', ' ', ';', '/', '.'), (system.DecimalSeparator, system.ThousandsSeparator, system.ListSeparator, system.DateSeparator, system.TimeSeparator));
+        Assert.Equal(" F", system.CurrencySymbol);
+        Assert.Equal(ExcelCurrencyFormat.LeadingZero | ExcelCurrencyFormat.TrailingZeros | ExcelCurrencyFormat.MinusSign, system.CurrencyFormat);
+        Assert.Equal(ExcelDateOrder.DayMonthYear, system.DateOrder);
+        Assert.Equal("juin", system.MonthNames[5]);
+        Assert.Equal("mardi", system.DayNames[2]);
+        Assert.Equal(1, system.Country);
+
+        // A fork without them gives the American settings.
+        Assert.Equal(ExcelInternational.UnitedStates, ExcelInternational.FromResources(Fork([("STR#", 259, StringList("#A"))])));
+    }
+
+    [Theory]
+    [InlineData(0, ExcelVersion.Excel101, ',')]
+    [InlineData(1, ExcelVersion.Excel101, ';')]
+    [InlineData(14, ExcelVersion.Excel101, ';')]
+    [InlineData(14, ExcelVersion.Excel103, ',')]
+    [InlineData(2, ExcelVersion.Excel103, ';')]
+    [InlineData(2, ExcelVersion.Excel104, ',')]
+    [InlineData(15, ExcelVersion.Excel150, ',')]
+    [InlineData(1, ExcelVersion.Excel100, ',')]
+    public void WithSystem_KeepsTheCommaWhereTheReleaseForcesIt(byte country, ExcelVersion version, char separator)
+    {
+        // Excel 1.01 forces a comma between arguments in the United States, 1.03 in Japan and French Canada too, 1.04 in
+        // Britain and Australia too; elsewhere the System's list separator (spec §15.4). Excel 1.00 reads no settings.
+        var system = ExcelInternational.UnitedStates with { ListSeparator = ';', DecimalSeparator = ',', Country = country };
+        var language = ExcelLanguage.English.WithSystem(system, version);
+        Assert.Equal(separator, language.ListSeparator);
+        Assert.Equal(version == ExcelVersion.Excel100 ? '.' : ',', language.International.DecimalSeparator);
+    }
+
+    [Fact]
+    public void WithSystem_ReadsAndWritesFormulasAndFormatsInTheSystemsCharacters()
+    {
+        var system = ExcelInternational.UnitedStates with
+        {
+            DecimalSeparator = ',', ThousandsSeparator = ' ', ListSeparator = ';', CurrencySymbol = " F", Country = 1,
+            CurrencyFormat = ExcelCurrencyFormat.LeadingZero | ExcelCurrencyFormat.MinusSign,
+        };
+        var language = ExcelLanguage.French.WithSystem(system, ExcelVersion.Excel101);
+        var sheet = ExcelDocument.CreateWorksheet(language);
+        Assert.Equal((byte)1, sheet.SystemCode);
+
+        var formula = ExcelFormula.Parse("=SOMME(1,5;2)", sheet, ExcelVersion.Excel101, language: language);
+        Assert.Equal("=SOMME(1,5;2)", formula.ToText(sheet, language));
+        Assert.Equal("=SOMME(1.5,2)", formula.ToText(sheet, ExcelLanguage.French));
+
+        var format = ExcelNumberFormat.Parse("# ##0,00 F", ExcelVersion.Excel101, language);
+        Assert.Equal(ExcelNumberFormat.Parse("#,##0.00 $", ExcelVersion.Excel101, ExcelLanguage.French).Body.ToArray(), format.Body.ToArray());
+        Assert.Equal("1 234,50 F", format.Format(1234.5, language));
+        Assert.Equal("# ##0,00 F", format.ToText(ExcelVersion.Excel101, language));
+    }
+
     private static byte[] Fork(IReadOnlyList<(string Type, short Id, byte[] Data)> resources)
     {
         const int DataOffset = 256, MapHeader = 28;
