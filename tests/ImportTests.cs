@@ -38,6 +38,7 @@ public class ImportTests
     private static readonly Dictionary<string, ExcelVersion> Releases = new()
     {
         ["Excel 1.00"] = ExcelVersion.Excel100,
+        ["Excel 1.01"] = ExcelVersion.Excel101,
         ["Excel 1.03"] = ExcelVersion.Excel103,
         ["Excel 1.04"] = ExcelVersion.Excel104,
         ["Excel 1.5"] = ExcelVersion.Excel150,
@@ -230,6 +231,11 @@ public class ImportTests
         Assert.Equal(excel.Windows[0].DisplayFormulas, ours.Windows[0].DisplayFormulas);
         Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (ours.Cells.RowCount, ours.Cells.ColumnCount));
         Assert.Equal(Settings(excel), Settings(ours));
+        if (KnownFileDifferences.Contains(input))
+        {
+            return;
+        }
+
         if (!KnownNameDifferences.Contains(input))
         {
             Assert.Equal(Names(excel), Names(ours));
@@ -297,8 +303,12 @@ public class ImportTests
         [("Excel 1.00", "INVOICE TEMPLATE.slk")] = new(2026, 12, 12, 21, 12, 33),
         [("Excel 1.00", "WKS Mapping 02.wks")] = new(2026, 12, 12, 21, 15, 32),
         [("Excel 1.00", "WKS Mapping 03.wks")] = new(2026, 12, 12, 21, 15, 43),
+        [("Excel 1.01", "CLOCK.WS.slk")] = new(2026, 12, 13, 10, 23, 24),
+        [("Excel 1.01", "INVOICE TEMPLATE.slk")] = new(2026, 12, 13, 10, 24, 9),
         [("Excel 1.03", "CLOCK.WS.slk")] = new(2026, 12, 13, 10, 3, 43),
         [("Excel 1.03", "INVOICE TEMPLATE.slk")] = new(2026, 12, 13, 10, 4, 46),
+        [("Excel 1.01", "WKS Mapping 02.wks")] = new(2026, 12, 13, 19, 45, 18),
+        [("Excel 1.01", "WKS Mapping 03.wks")] = new(2026, 12, 13, 19, 45, 24),
         [("Excel 1.03", "WKS Mapping 02.wks")] = new(2026, 12, 13, 10, 17, 46),
         [("Excel 1.03", "WKS Mapping 03.wks")] = new(2026, 12, 13, 10, 17, 54),
         [("Excel 1.04", "CLOCK.WS.slk")] = new(2026, 12, 13, 10, 14, 41),
@@ -315,6 +325,11 @@ public class ImportTests
     // folder the file was opened from, which the importer does not have (docs/Import.md).
     private static readonly HashSet<string> KnownNameDifferences =
         [Path.Combine("Excel 1.5", "CORRECT MACROS.slk"), Path.Combine("Excel 1.5", "S Ext Paths.slk")];
+
+    // Imports whose names and cells differ from Excel's throughout: the French 1.01 reading Text Arrays' English LOGEST,
+    // TREND and GROWTH as undefined names leaves them out of its table, and the calls and a text cell then hold bytes
+    // left over from memory, different on each run (docs/ExcelBugs.md).
+    private static readonly HashSet<string> KnownFileDifferences = [Path.Combine("Excel 1.01", "Text Arrays.txt")];
 
     // Cells where the import differs from Excel's: Excel bugs the importer does not copy, values Excel left over from
     // memory, and RAND.

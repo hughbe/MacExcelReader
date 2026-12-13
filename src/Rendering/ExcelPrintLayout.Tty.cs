@@ -455,7 +455,7 @@ internal sealed partial class ExcelPrintLayout
             var cell = new ExcelCellRef(grid, row, c, word0, word1, word2);
             if (_formulas)
             {
-                byte[] formula = MacRoman.GetBytes(ExcelValueFormatter.FormatFormulaView(cell, _document, _version));
+                byte[] formula = MacRoman.GetBytes(ExcelValueFormatter.FormatFormulaView(cell, _document, _version, _language));
                 Write(line, formula, start, Math.Min(formula.Length, end - start));
                 limit = end;
                 continue;
@@ -585,7 +585,7 @@ internal sealed partial class ExcelPrintLayout
     // middle.
     private TtyText Fitted(ExcelCellRef cell, ExcelValue value, int start, int end, int room)
     {
-        var (text, hashes, _) = ExcelValueFormatter.FitRoom(value, cell.NumberFormat, _document, room, TextMeasure.Characters, _version);
+        var (text, hashes, _) = ExcelValueFormatter.FitRoom(value, cell.NumberFormat, _document, room, TextMeasure.Characters, _language);
         var alignment = hashes ? ExcelAlignment.Center : cell.Alignment;
         if (alignment == ExcelAlignment.General)
         {

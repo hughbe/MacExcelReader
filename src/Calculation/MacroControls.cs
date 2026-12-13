@@ -15,8 +15,10 @@ internal sealed partial class FormulaEvaluator
     {
         var target = _stack[start];
 
-        // A macro on a document that is not open, just after an import, is #REF! (`COMMISSION TEMPLATE`).
-        if (_missingExternal || (Current.MissingDocumentsAreErrors && ToValue(target).Kind == ExcelValueKind.Error))
+        // A macro on a document that is not open, just after an import, is #REF! (`COMMISSION TEMPLATE`): its name is #REF!,
+        // which the next branch passes on. A call to an undefined name of the sheet's own is still #NAME? (the French
+        // 1.01's imports of =SUM(A1:B1), SUM an undefined name there).
+        if (_missingExternal)
         {
             _count = start;
             Push(Operand.Of(ExcelError.Reference));
@@ -158,7 +160,7 @@ internal sealed partial class FormulaEvaluator
                 var handling = run.ErrorHandling;
                 if (checkingArgument.IsGiven())
                 {
-                    if (!TryBoolean(ToValue(checkingArgument), Version, out bool checking, out _))
+                    if (!TryBoolean(ToValue(checkingArgument), Language, out bool checking, out _))
                     {
                         return Operand.Of(ExcelError.Value);
                     }
@@ -338,7 +340,7 @@ internal sealed partial class FormulaEvaluator
         }
 
         bool whole = start == Math.Floor(start) && step == Math.Floor(step);
-        if (ReadsAsReference(counter))
+        if (ReadsAsReference(counter, Language))
         {
             // Excel refuses a name that reads as a reference (r, r2): no loop starts, and the run goes on to the next
             // cell, so the body runs once and its NEXT is an error too (`Macro Loops`, `Macro Open Items`).
@@ -375,7 +377,7 @@ internal sealed partial class FormulaEvaluator
             return Operand.Missing;
         }
 
-        if (!TryBoolean(ToValue(testArgument), Version, out bool test, out var code))
+        if (!TryBoolean(ToValue(testArgument), Language, out bool test, out var code))
         {
             return Operand.Of(code);
         }
@@ -440,7 +442,8 @@ internal sealed partial class FormulaEvaluator
 
     // Whether a name reads as a reference, which Excel 1.5 refuses as a name to set (15.08 there): a cell in A1 style
     // (R2) or rows, columns or a cell in R1C1 style (R, R2, C3, R1C1, R[-1]C).
-    internal static bool ReadsAsReference(ReadOnlySpan<char> name) => ReadsAsA1Reference(name) || ReadsAsR1C1Reference(name);
+    internal static bool ReadsAsReference(ReadOnlySpan<char> name, ExcelLanguage language)
+        => ReadsAsA1Reference(name) || ReadsAsR1C1Reference(name, language);
 
     // A1 to IV16384.
     internal static bool ReadsAsA1Reference(ReadOnlySpan<char> name)
@@ -475,11 +478,11 @@ internal sealed partial class FormulaEvaluator
     }
 
     // R, C, RnCn and the like.
-    internal static bool ReadsAsR1C1Reference(ReadOnlySpan<char> span)
+    internal static bool ReadsAsR1C1Reference(ReadOnlySpan<char> span, ExcelLanguage language)
     {
         int i = 0;
-        bool any = Part(span, 'R', ref i);
-        any |= Part(span, 'C', ref i);
+        bool any = Part(span, char.ToUpperInvariant(language.RowLetter), ref i);
+        any |= Part(span, char.ToUpperInvariant(language.ColumnLetter), ref i);
         return any && i == span.Length;
 
         static bool Part(ReadOnlySpan<char> s, char letter, ref int i)
@@ -623,7 +626,7 @@ internal sealed partial class FormulaEvaluator
             return Operand.Of(ExcelError.Value);
         }
 
-        if (ReadsAsReference(text) || !CommandSession.IsLabelName(text))
+        if (ReadsAsReference(text, Language) || !CommandSession.IsLabelName(text, Language))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -638,7 +641,7 @@ internal sealed partial class FormulaEvaluator
         // An array is defined as an array constant (`Macro Sweep`: SET.NAME("nm2",{1,2,3}) is TRUE).
         if (given && valueArgument.Array is { } array)
         {
-            reference = ArrayConstant(array);
+            reference = WorksheetFunctions.ArrayConstantText(array, Language);
         }
 
         var document = _calculator.Document;
@@ -665,28 +668,8 @@ internal sealed partial class FormulaEvaluator
             return CommandSession.DefineAsValue(name, ToValue(valueArgument), document) ? Operand.Of(true) : Operand.Missing;
         }
 
-        name.SetDefinition(reference, default, document);
+        name.SetDefinition(reference, default, document, Version, Language);
         return Operand.Of(true);
-    }
-
-    // An array as constant text: ={1,2;3,4}.
-    private static string ArrayConstant(ExcelValue[,] array)
-    {
-        var text = new System.Text.StringBuilder("={");
-        for (int row = 0; row < array.GetLength(0); row++)
-        {
-            for (int column = 0; column < array.GetLength(1); column++)
-            {
-                if (row + column > 0)
-                {
-                    text.Append(column == 0 ? ';' : ',');
-                }
-
-                text.Append(WorksheetFunctions.ConstantText(array[row, column], quoted: true));
-            }
-        }
-
-        return text.Append('}').ToString();
     }
 
     // A reference as a name's definition: absolute, and on another document named by the window it is in; a union as
@@ -766,7 +749,7 @@ internal sealed partial class FormulaEvaluator
             return text;
         }
 
-        if ((type & ExcelValueTypes.Logical) != 0 && TryBoolean(value, Version, out bool logical, out _))
+        if ((type & ExcelValueTypes.Logical) != 0 && TryBoolean(value, Language, out bool logical, out _))
         {
             return logical;
         }

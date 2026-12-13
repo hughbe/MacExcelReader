@@ -93,12 +93,50 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// </summary>
     public static IReadOnlyList<ExcelNumberFormat> BuiltIn => s_builtIn;
 
+    // The French 1.01's built-in formats, which ExcelLanguage.French holds.
+    internal static IReadOnlyList<ExcelNumberFormat> FrenchBuiltIn => s_builtIn101;
+
     /// <summary>
-    /// Gets the built-in formats a release shows a file's format indices in: the French 1.01's own
-    /// (<see cref="ExcelVersion.Excel101"/>), or for every other release <see cref="BuiltIn"/> (spec §7).
+    /// Reads the built-in formats from an application's <c>FRMT</c> 256 resource: the bodies' total length (a word) and
+    /// the number of formats (a byte), the bodies one after another, then for each format its body's length (a byte)
+    /// and its descriptor, and a byte that pads the resource to an even length.
     /// </summary>
-    public static IReadOnlyList<ExcelNumberFormat> GetBuiltIn(ExcelVersion version)
-        => version == ExcelVersion.Excel101 ? s_builtIn101 : s_builtIn;
+    internal static ExcelNumberFormat[] ReadBuiltInResource(ReadOnlySpan<byte> data)
+    {
+        const int header = 3;
+        if (data.Length < header)
+        {
+            throw new ExcelFormatException("A FRMT resource is at least three bytes long.");
+        }
+
+        int size = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(data);
+        int count = data[2];
+        int entries = data.Length - header - size;
+        if (count == 0 || entries < count * 2 || (entries - entries % 2) % count != 0)
+        {
+            throw new ExcelFormatException("A FRMT resource's formats do not fit its length.");
+        }
+
+        int entry = (entries - entries % 2) / count;
+        var bodies = data.Slice(header, size);
+        var table = data[(header + size)..];
+        var formats = new ExcelNumberFormat[count];
+        int start = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var record = table.Slice(i * entry, entry);
+            int length = record[0];
+            if (start + length > size)
+            {
+                throw new ExcelFormatException("A FRMT resource's bodies run past their length.");
+            }
+
+            formats[i] = new ExcelNumberFormat(record[1..].ToArray(), bodies.Slice(start, length).ToArray());
+            start += length;
+        }
+
+        return formats;
+    }
 
     /// <summary>
     /// Compiles format text, such as <c>#,##0.00;(#,##0.00)</c>, as the given release's Format Number command does
@@ -108,15 +146,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// the US ones.
     /// </summary>
     /// <exception cref="FormatException">The text is not a format the release accepts.</exception>
-    public static ExcelNumberFormat Parse(string text, ExcelVersion version = ExcelVersion.Excel100)
-        => NumberFormatCompiler.Compile(text, version, textSection: version >= ExcelVersion.Excel150);
+    /// <param name="text">The format text.</param>
+    /// <param name="version">The release whose compiler to follow.</param>
+    /// <param name="language">The language whose General word and letters the text uses; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public static ExcelNumberFormat Parse(string text, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => NumberFormatCompiler.Compile(text, version, language ?? ExcelLanguage.For(version), textSection: version >= ExcelVersion.Excel150);
 
     /// <summary>
-    /// Compiles format text for a document of the given format version: as <see cref="Parse(string, ExcelVersion)"/>, but in a version-17
+    /// Compiles format text for a document of the given format version: as <see cref="Parse(string, ExcelVersion, ExcelLanguage?)"/>, but in a version-17
     /// file Excel 1.5's formats keep only their first three sections, as its Save does (spec §7).
     /// </summary>
-    internal static ExcelNumberFormat Parse(string text, ExcelVersion version, bool textSection)
-        => NumberFormatCompiler.Compile(text, version, textSection && version >= ExcelVersion.Excel150);
+    internal static ExcelNumberFormat Parse(string text, ExcelVersion version, ExcelLanguage language, bool textSection)
+        => NumberFormatCompiler.Compile(text, version, language, textSection && version >= ExcelVersion.Excel150);
 
     /// <summary>
     /// Gets whether only Excel 1.5 can read the format, so a document holding it must be saved as version 18 (spec
@@ -246,11 +288,14 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// section that repeats a non-empty positive one, and writes <c>;;</c> back as it is. A format with Excel 1.5's
     /// text section always follows 1.5, and one with only a text section, such as <c>@</c>, is written as that alone.
     /// </param>
-    public string ToText(ExcelVersion version = ExcelVersion.Excel100) => ToText(version, export: false);
+    /// <param name="language">The language whose General word and letters to write; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public string ToText(ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => ToText(version, language ?? ExcelLanguage.For(version), export: false);
 
     // Excel 1.5's export form (the SYLK writer sets g3100 through 79.14) escapes every literal character and quotes
     // the currency symbol: "$"#,##0\ ;\("$"#,##0\).
-    internal string ToText(ExcelVersion version, bool export)
+    internal string ToText(ExcelVersion version, ExcelLanguage language, bool export)
     {
         var text = new StringBuilder();
         int count = SectionCount;
@@ -263,21 +308,21 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         // or "pre"@"post") as the text section alone (0d.19).
         if (count == 4 && HasOwnTextSection() && Offset(ExcelNumberFormatSection.Text) < Offset(ExcelNumberFormatSection.Positive))
         {
-            AppendSectionText(text, GetSection(ExcelNumberFormatSection.Text), export);
+            AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Text), export);
             return text.ToString();
         }
 
-        AppendSectionText(text, GetSection(ExcelNumberFormatSection.Positive), export);
+        AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Positive), export);
         if (version < ExcelVersion.Excel150 && count == 3)
         {
             if (!IsSingleSection)
             {
                 text.Append(';');
-                AppendSectionText(text, GetSection(ExcelNumberFormatSection.Negative), export);
+                AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Negative), export);
                 if (!SameBytes(ExcelNumberFormatSection.Zero))
                 {
                     text.Append(';');
-                    AppendSectionText(text, GetSection(ExcelNumberFormatSection.Zero), export);
+                    AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Zero), export);
                 }
             }
 
@@ -288,18 +333,18 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         if (!SameAsPositive(ExcelNumberFormatSection.Negative))
         {
             text.Append(';');
-            AppendSectionText(text, GetSection(ExcelNumberFormatSection.Negative), export);
+            AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Negative), export);
             if (!SameAsPositive(ExcelNumberFormatSection.Zero))
             {
                 text.Append(';');
-                AppendSectionText(text, GetSection(ExcelNumberFormatSection.Zero), export);
+                AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Zero), export);
             }
         }
 
         if (count == 4 && HasOwnTextSection())
         {
             text.Append(';');
-            AppendSectionText(text, GetSection(ExcelNumberFormatSection.Text), export);
+            AppendSectionText(text, language, GetSection(ExcelNumberFormatSection.Text), export);
         }
 
         return text.ToString();
@@ -725,7 +770,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     // string (spec §7).
     private static bool IsUnescaped(char c) => c is ',' or ':' or '/' or ' ' or '-' or '+' or '(' or ')' or '.';
 
-    private static void AppendSectionText(StringBuilder text, ReadOnlySpan<byte> section, bool export)
+    private static void AppendSectionText(StringBuilder text, ExcelLanguage language, ReadOnlySpan<byte> section, bool export)
     {
         var tokens = Tokenize(section);
         int integerLeft = 0;
@@ -749,7 +794,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
             switch (token.Code)
             {
                 case 0x01:
-                    text.Append("General");
+                    text.Append(language.General);
                     break;
                 case 0x02 when op.Length == 1:
                     char c = (char)op[0];
@@ -828,7 +873,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                     }
                     else
                     {
-                        AppendLiteral(text, token);
+                        AppendLiteral(text, token, language);
                     }
 
                     break;
@@ -836,7 +881,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         }
     }
 
-    private static void AppendLiteral(StringBuilder text, Token token)
+    private static void AppendLiteral(StringBuilder text, Token token, ExcelLanguage language)
     {
         byte[] op = token.Operands;
         switch (token.Code)
@@ -863,15 +908,19 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 text.Append(MacRoman.GetString(op.AsSpan(2, op[0]))).Append('/').Append(MacRoman.GetString(op.AsSpan(2 + op[0], op[1])));
                 break;
             default:
-                text.Append(token.Code switch
+                var (letter, count) = token.Code switch
                 {
-                    0x0B => "d", 0x0C => "dd", 0x0D => "ddd", 0x0E => "dddd",
-                    0x0F => "m", 0x10 => "mm", 0x11 => "mmm", 0x12 => "mmmm",
-                    0x13 or 0x1F => "h", 0x14 or 0x20 => "hh",
-                    0x15 => "m", 0x16 => "mm", 0x17 => "s", 0x18 => "ss",
-                    0x19 => "yy", 0x1A => "yyyy",
-                    _ => string.Empty,
-                });
+                    >= 0x0B and <= 0x0E => (language.DayLetter, token.Code - 0x0A),
+                    >= 0x0F and <= 0x12 => ('m', token.Code - 0x0E),
+                    0x13 or 0x1F => ('h', 1),
+                    0x14 or 0x20 => ('h', 2),
+                    0x15 or 0x16 => ('m', token.Code - 0x14),
+                    0x17 or 0x18 => ('s', token.Code - 0x16),
+                    0x19 => (language.YearLetter, 2),
+                    0x1A => (language.YearLetter, 4),
+                    _ => ('\0', 0),
+                };
+                text.Append(letter, count);
                 break;
         }
     }

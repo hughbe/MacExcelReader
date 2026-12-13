@@ -283,10 +283,10 @@ public class FormattingTests
         // The French Excel 1.01's FRMT 256: the currency symbol after the number and a minus sign, the day first. The
         // others are 1.00's (spec §7); the symbol is the System's ($ under an English one, `Draw Labels Format
         // Currency 1.01`).
-        var format = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[index];
+        var french = ExcelLanguage.French.BuiltInFormats;
+        var format = french[index];
         Assert.Equal(text, format.ToText());
         Assert.Equal(expected, format.Format(value));
-        var french = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101);
         Assert.Equal([5, 6, 10, 18], Enumerable.Range(0, ExcelNumberFormat.BuiltInCount).Where(i => !french[i].Equals(ExcelNumberFormat.BuiltIn[i])));
     }
 

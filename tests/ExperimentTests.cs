@@ -242,6 +242,104 @@ public class ExperimentTests
         Assert.Equal(text, Load("Driver French").Cells[address].Value);
     }
 
+    [Fact]
+    public void Excel101_EntersAndShowsFrenchFormulaText()
+    {
+        // French Entry: in the French Excel 1.01 on an English System, Go made a new sheet, entered French and English
+        // formula text in A1:A34 with FORMULA (which reads R1C1), read each back with GET.FORMULA (T71:T104), and saved
+        // the sheet normally and as text, its values and then its formulas. French names, VRAI, #VALEUR! and L1C1 read;
+        // SUM, TRUE and R1C1 are names, #NOM?; #VALUE!, {1,2;3,4} and SOMME(1;2) are refused, leaving the cell empty.
+        var macros = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "French Entry Input")));
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel101)
+        {
+            MacroError = TestData.Continue,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        Assert.True(runner.Run("Go"));
+        Assert.Same(ExcelLanguage.French, runner.Language);
+
+        // Excel counts every point between braces as a column separator, decimal points too, so {1.2;3.4} became a
+        // 4-by-2 array whose last row is left over from memory (docs/ExcelBugs.md); the library reads the array the text
+        // means. A7 and A8 are those two.
+        int[] arrays = [6, 7];
+        var excelMacros = Load("Excel 1.01/French Entry");
+        for (int row = 70; row <= 103; row++)
+        {
+            if (!arrays.Contains(row - 70))
+            {
+                Assert.Equal($"A{row - 69} {excelMacros.Cells.Find(row, 19)?.Value}", $"A{row - 69} {runner.GetMacroValue(new ExcelCellAddress(row, 19))}");
+            }
+        }
+
+        Assert.Equal("={1.2.3.4;0.0}", excelMacros.Cells[76, 19].Value.Text);
+        Assert.Equal("={1.2;3.4}", runner.GetMacroValue(new ExcelCellAddress(76, 19)).Text);
+
+        var excel = Load("Excel 1.01/French Entry Sheet");
+        var ours = ExcelDocument.Read(saved["X:FE Sheet"]);
+        Assert.Equal(excel.Names.Select(n => n.Name), ours.Names.Select(n => n.Name));
+        for (int row = 0; row < 34; row++)
+        {
+            if (!arrays.Contains(row))
+            {
+                Assert.Equal(Describe(excel, row), Describe(ours, row));
+            }
+        }
+
+        // The text exports, of values and of formulas shown, but for the two arrays' lines.
+        foreach (var (name, export) in new[] { ("X:FE Text", "French Entry Text"), ("X:FE Formulas", "French Entry Formulas") })
+        {
+            string[] expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "Excel Exports", export), System.Text.Encoding.Latin1).Split('\r');
+            string[] actual = System.Text.Encoding.Latin1.GetString(saved[name]).Split('\r');
+            Assert.Equal(expected.Length, actual.Length);
+            for (int line = 0; line < expected.Length; line++)
+            {
+                if (!arrays.Contains(line))
+                {
+                    Assert.Equal($"{line + 1}: {expected[line]}", $"{line + 1}: {actual[line]}");
+                }
+            }
+        }
+
+        static string Describe(ExcelDocument document, int row)
+            => document.Cells.Find(row, 0) is { HasValue: true } cell
+                ? $"A{row + 1} {cell.Value} {cell.Formula?.ToText(document, ExcelLanguage.French)}"
+                : $"A{row + 1}";
+    }
+
+    [Fact]
+    public void Excel101_ReadsTheHyphenInAfficherPressePapiersAsMinus()
+    {
+        // French Hyphen: in the French Excel 1.01, Go made a new macro sheet and entered AFFICHER.PRESSE-PAPIERS(), the
+        // French SHOW.CLIPBOARD and the only French function name with a hyphen, and five others with FORMULA, read each
+        // back with GET.FORMULA (T21:T26) and read the text of a SHOW.CLIPBOARD token (T27). Excel shows the command as
+        // AFFICHER.PRESSE-PAPIERS() but reads that text as the name AFFICHER.PRESSE minus a call to a name PAPIERS, in
+        // any case and with spaces round the hyphen (docs/ExcelBugs.md); the library reads it as Excel does.
+        var macros = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "French Hyphen Input")));
+        var saved = new Dictionary<string, byte[]>();
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel101)
+        {
+            MacroError = TestData.Continue,
+            WriteFile = (name, bytes) => { saved[name] = bytes; return true; },
+        };
+        Assert.True(runner.Run("Go"));
+
+        var excelMacros = Load("Excel 1.01/French Hyphen");
+        for (int row = 20; row <= 26; row++)
+        {
+            Assert.Equal($"T{row + 1} {excelMacros.Cells.Find(row, 19)?.Value}", $"T{row + 1} {runner.GetMacroValue(new ExcelCellAddress(row, 19))}");
+        }
+
+        var excel = Load("Excel 1.01/French Hyphen Sheet");
+        var ours = ExcelDocument.Read(saved["X:FH Sheet"]);
+        Assert.Equal(excel.Names.Select(n => n.Name), ours.Names.Select(n => n.Name));
+        Assert.Contains("PAPIERS", ours.Names.Select(n => n.Name));
+        for (int row = 0; row < 6; row++)
+        {
+            Assert.Equal(excel.Cells[row, 0].Formula!.ToText(excel, ExcelLanguage.French), ours.Cells[row, 0].Formula!.ToText(ours, ExcelLanguage.French));
+        }
+    }
+
     [Theory]
     [InlineData(ExcelVersion.Excel100, "TRUE")]
     [InlineData(ExcelVersion.Excel101, "VRAI")]

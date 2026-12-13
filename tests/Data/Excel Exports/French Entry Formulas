@@ -1,0 +1,1 @@
+"=SOMME(1,2)""=SUM(1,2)"=VRAI=TRUE=#VALEUR!={1.2.3.4;0.0}={1.2.3.4.5;6.0.0}=$A$1+1=R1C1+1=SOMME($A$1:$A$2)=1.5*2"=SI(VRAI,1,2)""=SOMME($A$1,$A$2)"=NB($A$1:$A$3)=A16+1"=STXT(""abcdef"",2,3)"=#NOM?=#N/A"=""a""&VRAI""=TEXTE(VRAI,""0"")""=CNUM(""1.5"")"=ERREUR(#NUL!)=1/0=RACINE(-1)=Base_de_données"=SOMME(1,2)"={1;2}=A31=FAUX=#NUL!=#NOMBRE!

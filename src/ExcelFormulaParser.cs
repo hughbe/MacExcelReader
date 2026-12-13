@@ -39,10 +39,10 @@ internal static class ExcelFormulaParser
     /// adds it when a formula naming it is entered (spec §10); nothing is added when the text does not compile.
     /// </param>
     internal static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
-        bool addExternalDocuments = false)
+        bool addExternalDocuments = false, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var formula = Parse(text, document, version, addExternalDocuments, out var newNames);
+        var formula = Parse(text, document, version, addExternalDocuments, out var newNames, language: language);
         if (newNames is not null)
         {
             AddNewNames(document!, newNames);
@@ -52,16 +52,16 @@ internal static class ExcelFormulaParser
     }
 
     /// <summary>
-    /// Parses formula text as <see cref="Parse(string, ExcelDocument?, ExcelVersion, bool)"/> does, but leaves the names
+    /// Parses formula text as <see cref="Parse(string, ExcelDocument?, ExcelVersion, bool, ExcelLanguage?)"/> does, but leaves the names
     /// the text uses and the document lacks for <see cref="AddNewNames"/> to add: their tokens hold the indices they
     /// would have after the document's names.
     /// </summary>
     internal static ExcelFormula Parse(string text, ExcelDocument? document, ExcelVersion version, bool addExternalDocuments,
-        out List<string>? newNames, bool quotedNames = false)
+        out List<string>? newNames, bool quotedNames = false, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         newNames = null;
-        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: false)
+        var compiler = new Compiler(text, document, version, language ?? ExcelLanguage.For(version), definition: false, arrayFormula: false)
         {
             AddExternalDocuments = addExternalDocuments && document is not null,
             NewNames = addExternalDocuments && document is not null ? [] : null,
@@ -131,19 +131,19 @@ internal static class ExcelFormulaParser
     /// external-document indices are stored inside the tokens, as name definitions require.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
-        => ParseNameDefinition(text, document, version, addNames: false);
+    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => ParseNameDefinition(text, document, version, addNames: false, language);
 
     /// <summary>
-    /// Parses a name definition as <see cref="ParseNameDefinition(string, ExcelDocument?, ExcelVersion)"/> does; with
+    /// Parses a name definition as <see cref="ParseNameDefinition(string, ExcelDocument?, ExcelVersion, ExcelLanguage?)"/> does; with
     /// <paramref name="addNames"/>, the names and other documents it uses that the document lacks are added to it, as
     /// Excel adds them when a definition is entered (spec §11).
     /// </summary>
-    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document, ExcelVersion version, bool addNames)
+    internal static (byte[] Definition, List<byte[]> ArrayConstants) ParseNameDefinition(string text, ExcelDocument? document, ExcelVersion version, bool addNames, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         addNames &= document is not null;
-        var compiler = new Compiler(text, document, version, definition: true, arrayFormula: false)
+        var compiler = new Compiler(text, document, version, language ?? ExcelLanguage.For(version), definition: true, arrayFormula: false)
         {
             AddExternalDocuments = addNames,
             NewNames = addNames ? [] : null,
@@ -175,10 +175,10 @@ internal static class ExcelFormulaParser
     /// Use <see cref="ExcelDocument.SetArrayFormula"/> to put an array formula on a sheet.
     /// </summary>
     internal static (byte[] Expression, byte[] Fixups) ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
-        bool addExternalDocuments = false)
+        bool addExternalDocuments = false, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: true)
+        var compiler = new Compiler(text, document, version, language ?? ExcelLanguage.For(version), definition: false, arrayFormula: true)
         {
             AddExternalDocuments = addExternalDocuments && document is not null,
             NewNames = addExternalDocuments && document is not null ? [] : null,
@@ -224,6 +224,10 @@ internal static class ExcelFormulaParser
         OpenBrace,
         CloseBrace,
         Semicolon,
+
+        // Inside an array constant's braces: the language's separators between columns and between rows.
+        ArrayColumn,
+        ArrayRow,
     }
 
     // Operators, numbered so that the binary ones (Plus to NotEqual) are their tokens, 0x03–0x0E (spec §15.1).
@@ -283,11 +287,16 @@ internal static class ExcelFormulaParser
     private ref struct Lexer
     {
         private readonly ReadOnlySpan<char> _text;
+        private readonly ExcelLanguage _language;
         private int _position;
 
-        public Lexer(ReadOnlySpan<char> text)
+        // Whether the lexer is inside an array constant's braces, where the language's separators come.
+        private bool _inArray;
+
+        public Lexer(ReadOnlySpan<char> text, ExcelLanguage language)
         {
             _text = text;
+            _language = language;
             _position = 0;
             SkipSpace();
             if (_position < _text.Length && _text[_position] == '=')
@@ -324,6 +333,12 @@ internal static class ExcelFormulaParser
             }
 
             char c = _text[_position];
+            if (_inArray && (c == _language.ArrayColumnSeparator || c == _language.ArrayRowSeparator))
+            {
+                _position++;
+                return Simple(c == _language.ArrayColumnSeparator ? TokenKind.ArrayColumn : TokenKind.ArrayRow, start, 1);
+            }
+
             switch (c)
             {
                 case '(':
@@ -340,9 +355,11 @@ internal static class ExcelFormulaParser
                     return Simple(TokenKind.Bang, start, 1);
                 case '{':
                     _position++;
+                    _inArray = true;
                     return Simple(TokenKind.OpenBrace, start, 1);
                 case '}':
                     _position++;
+                    _inArray = false;
                     return Simple(TokenKind.CloseBrace, start, 1);
                 case ';':
                     _position++;
@@ -352,7 +369,7 @@ internal static class ExcelFormulaParser
                 case '\'':
                     return ReadQuoted(start, '\'', TokenKind.QuotedName, "Unterminated quoted name");
                 case '#':
-                    if (ExcelErrorExtensions.TryMatch(_text[_position..], out var error, out int length))
+                    if (_language.TryMatchError(_text[_position..], out var error, out int length))
                     {
                         _position += length;
                         return Simple(TokenKind.Error, start, length) with { Error = error };
@@ -415,8 +432,15 @@ internal static class ExcelFormulaParser
 
         private Token ReadNumber(int start)
         {
-            while (_position < _text.Length && (char.IsAsciiDigit(_text[_position]) || _text[_position] == '.'))
+            // Inside an array constant whose columns a point separates (the French 1.01's {1.2.3;4.5.6}), a number has
+            // at most one point and the next one is a separator. Excel sizes such an array by counting every point,
+            // its decimal points among them, so {1.2;3.4} has two columns and two rows and the second row is left over
+            // from memory (`French Entry`; docs/ExcelBugs.md); the library reads the array its text means.
+            bool onePoint = _inArray && _language.ArrayColumnSeparator == '.';
+            bool point = false;
+            while (_position < _text.Length && (char.IsAsciiDigit(_text[_position]) || (_text[_position] == '.' && !(onePoint && point))))
             {
+                point |= _text[_position] == '.';
                 _position++;
             }
 
@@ -661,6 +685,7 @@ internal static class ExcelFormulaParser
         private readonly ReadOnlySpan<char> _text;
         private readonly ExcelDocument? _document;
         private readonly ExcelVersion _version;
+        private readonly ExcelLanguage _language;
         private readonly bool _definition;
         private readonly bool _arrayFormula;
 
@@ -711,11 +736,12 @@ internal static class ExcelFormulaParser
         // The data blocks of a name definition's array constants, created for the first one.
         public List<byte[]>? ArrayConstants;
 
-        public Compiler(string text, ExcelDocument? document, ExcelVersion version, bool definition, bool arrayFormula)
+        public Compiler(string text, ExcelDocument? document, ExcelVersion version, ExcelLanguage language, bool definition, bool arrayFormula)
         {
             _text = text;
             _document = document;
             _version = version;
+            _language = language;
             _definition = definition;
             _arrayFormula = arrayFormula;
             // Take this thread's workspace (or a new one, if a compilation on this thread already has it).
@@ -750,7 +776,7 @@ internal static class ExcelFormulaParser
         // Parses the text and writes its tokens.
         public void Compile()
         {
-            _lexer = new Lexer(_text);
+            _lexer = new Lexer(_text, _language);
             _current = _lexer.Next();
             _next = _lexer.Next();
             _third = _lexer.Next();
@@ -1277,7 +1303,7 @@ internal static class ExcelFormulaParser
                     _arrays.Add((byte)length);
                     AddMacRoman(ref _arrays, TextOf(_current), _current.Escaped);
                 }
-                else if (_current.Kind == TokenKind.Identifier && !negative && BooleanText.TryParse(TextOf(_current), out bool logical))
+                else if (_current.Kind == TokenKind.Identifier && !negative && _language.TryParseBoolean(TextOf(_current), out bool logical))
                 {
                     AddElement(4, (byte)(logical ? 1 : 0));
                 }
@@ -1292,13 +1318,13 @@ internal static class ExcelFormulaParser
 
                 inRow++;
                 Advance();
-                if (_current.Kind == TokenKind.Comma)
+                if (_current.Kind == TokenKind.ArrayColumn)
                 {
                     Advance();
                     continue;
                 }
 
-                bool last = _current.Kind != TokenKind.Semicolon;
+                bool last = _current.Kind != TokenKind.ArrayRow;
                 if (last)
                 {
                     Expect(TokenKind.CloseBrace, "}");
@@ -1401,7 +1427,7 @@ internal static class ExcelFormulaParser
             }
 
             var text = TextOf(token);
-            if (external == 0 && BooleanText.TryParse(text, out bool logical))
+            if (external == 0 && _language.TryParseBoolean(text, out bool logical))
             {
                 return Add(new Node { Kind = NodeKind.Bool, Position = token.Position, Code = (byte)(logical ? 1 : 0) });
             }
@@ -1415,7 +1441,7 @@ internal static class ExcelFormulaParser
             // R1C24) must already exist: Excel keeps =$5, =r and =R1C24 typed in A1 style as text, and 1.00 =_x too,
             // where =Q1x, =IW1 and =A0 are #NAME? (`Names`, imported in 1.00 and 1.5), and =SUM(r) compiles once ARGUMENT
             // has defined r (`FM saved`).
-            if (!StartsAsName(text) || (external == 0 && FormulaEvaluator.ReadsAsReference(text) && !TryFindName(text, out _)))
+            if (!StartsAsName(text) || (external == 0 && FormulaEvaluator.ReadsAsReference(text, _language) && !TryFindName(text, out _)))
             {
                 throw new ExcelFormulaSyntaxException($"'{text}' is not a name", token.Position);
             }
@@ -1429,7 +1455,7 @@ internal static class ExcelFormulaParser
             var (first, count) = ParseArguments();
             var text = TextOf(name);
             bool dialog = text.Length > 1 && text[^1] == '?';
-            if (ExcelFunctions.TryFindNumber(dialog ? text[..^1] : text, out int number, _version))
+            if (_language.TryFindFunction(dialog ? text[..^1] : text, _version, out int number))
             {
                 var function = ExcelFunctions.Get(number, _version)!;
                 _highestFunction = Math.Max(_highestFunction, number);
@@ -1568,7 +1594,7 @@ internal static class ExcelFormulaParser
         private readonly bool StartsAsName(ReadOnlySpan<char> text)
             => char.IsAsciiLetter(text[0]) || NameKey.IsAccentedLetter(text[0]) || text[0] == '_' && _version >= ExcelVersion.Excel150;
 
-        private readonly bool CanBeNewName(ReadOnlySpan<char> text) => StartsAsName(text) && !FormulaEvaluator.ReadsAsReference(text);
+        private readonly bool CanBeNewName(ReadOnlySpan<char> text) => StartsAsName(text) && !FormulaEvaluator.ReadsAsReference(text, _language);
 
         private readonly bool TryFindName(ReadOnlySpan<char> name, out int index)
         {

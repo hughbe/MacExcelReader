@@ -230,7 +230,7 @@ internal static partial class WorksheetFunctions
         {
             return Operand.Of(cell.Value.Kind == ExcelValueKind.Number
                 ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, e.Version)
-                : ConstantText(cell.Value));
+                : ConstantText(cell.Value, e.Language));
         }
 
         // Every cell of an array formula gives the array's formula without braces, counted from its first cell, and
@@ -238,7 +238,7 @@ internal static partial class WorksheetFunctions
         if (formula.IsArrayFormula || formula.IsTable)
         {
             return Operand.Of(formula.ToDisplayText(document, new ExcelCellAddress(area.FirstRow, area.FirstColumn),
-                r1c1 ? ExcelReferenceStyle.R1C1 : ExcelReferenceStyle.A1));
+                r1c1 ? ExcelReferenceStyle.R1C1 : ExcelReferenceStyle.A1, e.Language));
         }
 
         var text = new TextBuffer(stackalloc char[256]);
@@ -246,11 +246,11 @@ internal static partial class WorksheetFunctions
         {
             if (!r1c1)
             {
-                return Operand.Of(formula.ToText(document));
+                return Operand.Of(formula.ToText(document, e.Language));
             }
 
             text.Append('=');
-            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, document, new ExcelCellAddress(area.FirstRow, area.FirstColumn), plusSign: false);
+            FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, document, new ExcelCellAddress(area.FirstRow, area.FirstColumn), e.Language, plusSign: false);
             return Operand.Of(text.ToString());
         }
         finally
@@ -274,7 +274,7 @@ internal static partial class WorksheetFunctions
         string nameText = text.TrimStart('!');
         if (calculator.MacroNames.TryGetValue(nameText, out var bound))
         {
-            return Operand.Of("=" + ConstantText(e.ToValue(bound), quoted: true));
+            return Operand.Of("=" + ConstantText(e.ToValue(bound), e.Language, quoted: true));
         }
 
         ExcelDefinedName? found = null;
@@ -293,7 +293,7 @@ internal static partial class WorksheetFunctions
             try
             {
                 buffer.Append('=');
-                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, found, calculator.Document, plusSign: false);
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, found, calculator.Document, e.Language, plusSign: false);
                 return Operand.Of(buffer.ToString());
             }
             finally
@@ -418,7 +418,7 @@ internal static partial class WorksheetFunctions
             try
             {
                 buffer.Append('=');
-                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, document, plusSign: false);
+                FormulaDecompiler.AppendDefinitionR1C1(ref buffer, name, document, e.Language, plusSign: false);
                 if (ExcelText.Equal(buffer.ToString(), wanted))
                 {
                     return Operand.Of(name.Name);
@@ -513,8 +513,8 @@ internal static partial class WorksheetFunctions
             case CellInfo.Formula:
                 return GetFormula(e, Operand.Of(area), r1c1: state.ReferenceStyle == ExcelReferenceStyle.R1C1 || e.Calculator.Document.State.ReferenceStyle == ExcelReferenceStyle.R1C1);
             case CellInfo.NumberFormat:
-                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
-                    ? Operand.Of(format.ToText(e.Calculator.Version))
+                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Language) is { } format
+                    ? Operand.Of(format.ToText(e.Calculator.Version, e.Language))
                     : Operand.Of(ExcelError.Value);
             case CellInfo.Alignment:
                 return Operand.Of((int)(cell?.Alignment ?? ExcelAlignment.General) + 1.0);
@@ -1034,7 +1034,7 @@ internal static partial class WorksheetFunctions
             return true;
         }
 
-        if (!FormulaEvaluator.TryBoolean(e.ToValue(style), e.Version, out a1, out var code))
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(style), e.Language, out a1, out var code))
         {
             error = Operand.Of(code);
             return false;
@@ -1069,7 +1069,7 @@ internal static partial class WorksheetFunctions
 
         if (!a1)
         {
-            if (!R1C1Formula.TryToA1("=" + reference, e.Cell, out string converted, out int references, bareLines: true) || references != 1)
+            if (!R1C1Formula.TryToA1("=" + reference, e.Cell, out string converted, out int references, bareLines: true, language: e.Language) || references != 1)
             {
                 return false;
             }
@@ -1210,12 +1210,33 @@ internal static partial class WorksheetFunctions
         return name;
     }
 
-    // A constant as a formula shows it: a number as General does, text as it is (or quoted), TRUE, FALSE or an error.
-    internal static string ConstantText(ExcelValue value, bool quoted = false) => value.Kind switch
+    // A constant as a formula shows it: a number as General does, text as it is (or quoted), and a logical value or an
+    // error in the language (VRAI, #VALEUR! in the French 1.01).
+    internal static string ConstantText(ExcelValue value, ExcelLanguage language, bool quoted = false) => value.Kind switch
     {
         ExcelValueKind.Number => ExcelValueFormatter.FormatGeneral(value.Number),
         ExcelValueKind.Text => quoted ? "\"" + value.Text!.Replace("\"", "\"\"") + "\"" : value.Text!,
         ExcelValueKind.Empty => string.Empty,
-        _ => value.ToString(),
+        _ => language.ValueText(value),
     };
+
+    // An array as constant text in the language: ={1,2;3,4}, or ={1.2;3.4} in the French 1.01.
+    internal static string ArrayConstantText(ExcelValue[,] array, ExcelLanguage language)
+    {
+        var text = new System.Text.StringBuilder("={");
+        for (int row = 0; row < array.GetLength(0); row++)
+        {
+            for (int column = 0; column < array.GetLength(1); column++)
+            {
+                if (row > 0 || column > 0)
+                {
+                    text.Append(column == 0 ? language.ArrayRowSeparator : language.ArrayColumnSeparator);
+                }
+
+                text.Append(ConstantText(array[row, column], language, quoted: true));
+            }
+        }
+
+        return text.Append('}').ToString();
+    }
 }

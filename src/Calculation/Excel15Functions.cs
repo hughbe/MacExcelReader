@@ -843,8 +843,8 @@ internal static partial class WorksheetFunctions
                 return Operand.Of(document.State.GetColumnWidthInCharacters(area.FirstColumn));
             case "format":
             {
-                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Calculator.Version) is { } format
-                    ? Operand.Of(FormatCode(format.ToText(e.Calculator.Version)))
+                return document.GetNumberFormat(cell?.NumberFormat ?? 0, e.Language) is { } format
+                    ? Operand.Of(FormatCode(format.ToText(e.Calculator.Version, e.Language)))
                     : Operand.Of(ExcelError.Value);
             }
 

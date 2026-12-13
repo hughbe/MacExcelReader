@@ -25,12 +25,18 @@ public sealed partial class ExcelDocument
     /// The document's name as its window shows it, with its folder or disk (<c>Test:Budget</c>), for Excel 1.5's
     /// <c>LINK</c>; none is written without it.
     /// </param>
+    /// <param name="language">
+    /// The language cells are shown in (the French 1.01's <c>VRAI</c>); null, the default, for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).
+    /// </param>
     /// <remarks>
     /// Excel 1.00 drops the minus sign of a negative number in <c>VALU</c>, so −7 pastes back as 7
     /// (docs/ExcelBugs.md); this writes the sign in every release, as Excel 1.5 does.
     /// </remarks>
-    public ExcelClipboardData CopyToClipboard(ExcelRange area, ExcelVersion version = ExcelVersion.Excel100, string? documentName = null)
+    public ExcelClipboardData CopyToClipboard(ExcelRange area, ExcelVersion version = ExcelVersion.Excel100, string? documentName = null,
+        ExcelLanguage? language = null)
     {
+        language ??= ExcelLanguage.For(version);
         bool formulas = Windows.Count > 0 ? Windows[0].DisplayFormulas : Kind == ExcelDocumentKind.MacroSheet;
         var text = new ArrayBufferWriter<byte>();
         var values = formulas ? null : new ArrayBufferWriter<byte>();
@@ -53,7 +59,7 @@ public sealed partial class ExcelDocument
                     continue;
                 }
 
-                string shown = formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this, column, version);
+                string shown = formulas ? FormulaViewText(row, column, version, language) : ExcelValueFormatter.FormatCell(cell, this, column, version, language);
                 WriteMacRoman(text, shown);
                 if (values is not null)
                 {
@@ -256,7 +262,7 @@ public sealed partial class ExcelDocument
 
         // A date or time takes the format of the form it was typed in only in a General cell (1d.02, `Clip Shape`:
         // 1/2/84 pasted over 0.00 is 29221.00).
-        cell.SetValue(TypedEntry.Value(constant, options.Version, year, out int format));
+        cell.SetValue(TypedEntry.Value(constant, options.Version, options.ReadLanguage, year, out int format));
         if (format != 0 && cell.NumberFormat == 0)
         {
             cell.NumberFormat = format;

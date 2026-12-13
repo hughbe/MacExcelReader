@@ -258,8 +258,8 @@ internal sealed partial class CommandSession
             // General in the macro sheet's standard column 10 characters, so 2147483648.9 is 2147483649 (`Dialog Box`).
             var document = (table.Source ?? e.Calculator).Document;
             int column = table.FirstColumn + (int)DialogColumn.Value;
-            string text = value.IsEmpty ? "" : ExcelValueFormatter.FormatInColumn(value, document.Cells.Find(row, column), document, column, Runner.Version);
-            if (item.Type == ExcelDialogItemType.FormulaEdit && text.StartsWith('=') && R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _))
+            string text = value.IsEmpty ? "" : ExcelValueFormatter.FormatInColumn(value, document.Cells.Find(row, column), document, column, Runner.Version, Runner.Language);
+            if (item.Type == ExcelDialogItemType.FormulaEdit && text.StartsWith('=') && R1C1Formula.TryToA1(text, Runner.ActiveCell, out string a1, out _, language: Runner.Language))
             {
                 text = a1;
             }

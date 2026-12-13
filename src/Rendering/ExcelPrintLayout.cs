@@ -27,12 +27,15 @@ internal sealed partial class ExcelPrintLayout
     private readonly (int First, int Last)? _titleRows, _titleColumns;
 
     private readonly ExcelVersion _version;
+    private readonly ExcelLanguage _language;
     private readonly PrintHeaderFooter _headerFooter;
 
-    public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100, bool tty = false)
+    public ExcelPrintLayout(ExcelDocument document, int window, ExcelVersion version = ExcelVersion.Excel100, bool tty = false,
+        ExcelLanguage? language = null)
     {
         _document = document;
         _version = version;
+        _language = language ?? ExcelLanguage.For(version);
         _tty = tty;
         if ((uint)window >= (uint)document.Windows.Count)
         {
@@ -60,7 +63,7 @@ internal sealed partial class ExcelPrintLayout
 
         // The header and footer go in the paper less ¾ inch each side and ½ inch above and below, within the page.
         HeaderArea = Paper.Inset(hRes * 3 / 4, vRes / 2).Intersect(Page);
-        _headerFooter = new PrintHeaderFooter(HeaderArea, _ascent, _descent, state.StandardFontSize, TextWidth);
+        _headerFooter = new PrintHeaderFooter(HeaderArea, _ascent, _descent, state.StandardFontSize, TextWidth, _language);
 
         if (tty)
         {
@@ -261,7 +264,7 @@ internal sealed partial class ExcelPrintLayout
                     grid.GetWords(r, c, out ushort word0, out ushort word1, out ushort word2);
                     var cell = new ExcelCellRef(grid, r, c, word0, word1, word2);
                     if (cell.Type == ExcelCellType.Empty || cell.Value.Kind != ExcelValueKind.Text
-                        || ExcelValueFormatter.Layout(_document, r, c, left, _version) is not { } shown
+                        || ExcelValueFormatter.Layout(_document, r, c, left, _version, _language) is not { } shown
                         || shown.Alignment == ExcelAlignment.Right)
                     {
                         continue;
@@ -736,7 +739,7 @@ internal sealed partial class ExcelPrintLayout
         bool bold = CellWords.Has(attributes, CellWords.BoldBit), italic = CellWords.Has(attributes, CellWords.ItalicBit);
         var display = _formulas
             ? FormulaDisplay(new ExcelCellRef(grid, row, column, word0, word1, word2: attributes), lefts[column], bold)
-            : ExcelValueFormatter.Layout(_document, row, column, lefts[column], _version, boldDigits);
+            : ExcelValueFormatter.Layout(_document, row, column, lefts[column], _version, _language, boldDigits);
 
         // Excel 1.00's digit width after a bold TRUE, FALSE or error (docs/Display.md).
         if (bold && _version < ExcelVersion.Excel101 && CellWords.Type(word1) == ExcelCellType.BooleanOrError && (visible || display is { } d && d.ClipLeft + offset < cells.Right && d.ClipRight + offset > cells.Left))
@@ -849,7 +852,7 @@ internal sealed partial class ExcelPrintLayout
             return null;
         }
 
-        string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _version);
+        string text = ExcelValueFormatter.FormatFormulaView(cell, _document, _version, _language);
         int width = ColumnWidth(cell.Column);
         return new ExcelCellDisplay(text, ExcelAlignment.Left, left + 2, TextWidth(text, bold ? 1 : 0), left, left + width - 1);
     }

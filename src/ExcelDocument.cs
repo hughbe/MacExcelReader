@@ -140,16 +140,21 @@ public sealed partial class ExcelDocument
     public List<ExcelNumberFormat> NumberFormats { get; } = [];
 
     /// <summary>
-    /// Compiles format text with the given release's rules (see <see cref="ExcelNumberFormat.Parse(string, ExcelVersion)"/>),
+    /// Compiles format text with the given release's rules (see <see cref="ExcelNumberFormat.Parse(string, ExcelVersion, ExcelLanguage?)"/>),
     /// adds it to <see cref="NumberFormats"/> in the form this document's <see cref="Version"/> stores, and returns the
     /// index cells use for it. A format only Excel 1.5 can read needs <see cref="Version"/> 18.
     /// </summary>
     /// <exception cref="InvalidOperationException">The format needs version 18 and the document is version 17, or the
     /// document already has the most formats Excel allows.</exception>
-    public int AddNumberFormat(string text, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="text">The format text.</param>
+    /// <param name="version">The release whose compiler to follow.</param>
+    /// <param name="language">The language whose General word and letters the text uses; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public int AddNumberFormat(string text, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
-        var format = ExcelNumberFormat.Parse(text, version, Version >= ExcelFormatVersion.Version18);
-        if (Version < ExcelFormatVersion.Version18 && ExcelNumberFormat.Parse(text, version).RequiresVersion18)
+        language ??= ExcelLanguage.For(version);
+        var format = ExcelNumberFormat.Parse(text, version, language, Version >= ExcelFormatVersion.Version18);
+        if (Version < ExcelFormatVersion.Version18 && ExcelNumberFormat.Parse(text, version, language).RequiresVersion18)
         {
             throw new InvalidOperationException($"\"{text}\" can only be read by Excel 1.5: set Version to {ExcelFormatVersion.Version18} first.");
         }
@@ -165,11 +170,13 @@ public sealed partial class ExcelDocument
 
     // The index of format text as the format commands find it (07.21 in 1.00): a built-in format, one the document
     // has, or the text added as a new one; null when the document can hold no more. Excel 1.5 keeps any format it reads,
-    // and a document holding one only 1.5 reads saves as version 18 (spec §2.1).
-    internal int? FindOrAddNumberFormat(string text, ExcelVersion version)
+    // and a document holding one only 1.5 reads saves as version 18 (spec §2.1). The text is read in textLanguage and
+    // matched against the built-ins of the running Excel's language: the French 1.01 reads a SYLK file's English
+    // $#,##0 ;($#,##0) and, finding no French built-in like it, adds it as a format of the document's own.
+    internal int? FindOrAddNumberFormat(string text, ExcelVersion version, ExcelLanguage textLanguage, ExcelLanguage language)
     {
-        var format = ExcelNumberFormat.Parse(text, version, Version >= ExcelFormatVersion.Version18);
-        var builtIn = ExcelNumberFormat.BuiltIn;
+        var format = ExcelNumberFormat.Parse(text, version, textLanguage, Version >= ExcelFormatVersion.Version18);
+        var builtIn = language.BuiltInFormats;
         for (int i = 0; i < builtIn.Count; i++)
         {
             if (builtIn[i].Equals(format))
@@ -186,14 +193,14 @@ public sealed partial class ExcelDocument
             }
         }
 
-        if (version >= ExcelVersion.Excel150 && Version < ExcelFormatVersion.Version18 && ExcelNumberFormat.Parse(text, version).RequiresVersion18)
+        if (version >= ExcelVersion.Excel150 && Version < ExcelFormatVersion.Version18 && ExcelNumberFormat.Parse(text, version, textLanguage).RequiresVersion18)
         {
             Version = ExcelFormatVersion.Version18;
         }
 
         try
         {
-            return AddNumberFormat(text, version);
+            return AddNumberFormat(text, version, textLanguage);
         }
         catch (InvalidOperationException)
         {
@@ -217,19 +224,20 @@ public sealed partial class ExcelDocument
     /// Gets the number format a cell's format index refers to: one of the built-in formats, or one of
     /// <see cref="NumberFormats"/> from 19 on. Returns null for an index past the last format.
     /// </summary>
-    public ExcelNumberFormat? GetNumberFormat(int index) => GetNumberFormat(index, ExcelVersion.Excel100);
+    public ExcelNumberFormat? GetNumberFormat(int index) => GetNumberFormat(index, ExcelLanguage.English);
 
     /// <summary>
-    /// Gets the number format a cell's format index refers to as a given release shows it: the French 1.01 has its own
-    /// built-in formats (<see cref="ExcelNumberFormat.GetBuiltIn"/>).
+    /// Gets the number format a cell's format index refers to in a given language, whose built-in formats a release
+    /// shows: the French 1.01 has its own (<see cref="ExcelLanguage.BuiltInFormats"/>).
     /// </summary>
-    public ExcelNumberFormat? GetNumberFormat(int index, ExcelVersion version)
+    public ExcelNumberFormat? GetNumberFormat(int index, ExcelLanguage language)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentNullException.ThrowIfNull(language);
         index = GetOpenedFormatIndex(index);
         if (index < ExcelNumberFormat.BuiltIn.Count)
         {
-            return ExcelNumberFormat.GetBuiltIn(version)[index];
+            return language.BuiltInFormats[index];
         }
 
         index -= ExcelNumberFormat.BuiltIn.Count;
@@ -288,19 +296,22 @@ public sealed partial class ExcelDocument
     public ExcelPrintSetup? PrintSetup { get; set; }
 
     /// <summary>
-    /// Creates a new, empty worksheet with the defaults Excel 1.03 writes.
+    /// Creates a new, empty worksheet with the defaults Excel 1.03 writes and the built-in names of a language
+    /// (spec §11).
     /// </summary>
-    public static ExcelDocument CreateWorksheet() => Create(ExcelDocumentKind.Worksheet);
+    /// <param name="language">The language whose built-in names the document has; null for English.</param>
+    public static ExcelDocument CreateWorksheet(ExcelLanguage? language = null) => Create(ExcelDocumentKind.Worksheet, language);
 
     /// <summary>
-    /// Creates a new, empty macro sheet.
+    /// Creates a new, empty macro sheet with the built-in names of a language.
     /// </summary>
-    public static ExcelDocument CreateMacroSheet() => Create(ExcelDocumentKind.MacroSheet);
+    /// <param name="language">The language whose built-in names the document has; null for English.</param>
+    public static ExcelDocument CreateMacroSheet(ExcelLanguage? language = null) => Create(ExcelDocumentKind.MacroSheet, language);
 
-    private static ExcelDocument Create(ExcelDocumentKind kind)
+    private static ExcelDocument Create(ExcelDocumentKind kind, ExcelLanguage? language)
     {
         var document = new ExcelDocument(ExcelSheetState.CreateDefault()) { Kind = kind };
-        foreach (var name in BuiltInNames)
+        foreach (var name in (language ?? ExcelLanguage.English).BuiltInNames)
         {
             document.Names.Add(new ExcelDefinedName(name));
         }
@@ -866,9 +877,16 @@ public sealed partial class ExcelDocument
     /// it: with formulas shown, Excel 1.5 writes a number in a date or time format as
     /// <see cref="ExcelValueFormatter.FormatEntry"/> gives it (<c>1/2/1984</c>, where 1.00 writes <c>29221</c>).
     /// </summary>
-    public void ExportText(IBufferWriter<byte> output, ExcelVersion version)
+    /// <param name="output">Where to write the text.</param>
+    /// <param name="version">The release whose Save As to follow.</param>
+    /// <param name="language">
+    /// The language values and formulas are written in: the French 1.01 writes <c>VRAI</c>, <c>#VALEUR!</c> and
+    /// <c>=SOMME(L1C1:L2C1)</c>. Null, the default, for the release's own (<see cref="ExcelLanguage.For"/>).
+    /// </param>
+    public void ExportText(IBufferWriter<byte> output, ExcelVersion version, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(output);
+        language ??= ExcelLanguage.For(version);
         UpdateExtent();
         // The rows and columns Excel uses, the grid's margin left out (spec §6.1).
         int lastRow = State.GridRows - 1, lastColumn = State.GridColumns - 1;
@@ -894,7 +912,7 @@ public sealed partial class ExcelDocument
                 // Each cell as it is displayed in its column: General cut to fit, ## for what does not fit (`Text Width`).
                 if (Cells.Find(row, column) is { HasValue: true } cell)
                 {
-                    WriteTextField(output, formulas ? FormulaViewText(row, column, version) : ExcelValueFormatter.FormatCell(cell, this, column, version));
+                    WriteTextField(output, formulas ? FormulaViewText(row, column, version, language) : ExcelValueFormatter.FormatCell(cell, this, column, version, language));
                 }
             }
         }
@@ -926,10 +944,10 @@ public sealed partial class ExcelDocument
         output.Advance(written);
     }
 
-    private string FormulaViewText(int row, int column, ExcelVersion version)
+    private string FormulaViewText(int row, int column, ExcelVersion version, ExcelLanguage language)
     {
         Cells.GetWords(row, column, out ushort word0, out ushort word1, out ushort word2);
-        return ExcelValueFormatter.FormatFormulaView(new ExcelCellRef(Cells, row, column, word0, word1, word2), this, version);
+        return ExcelValueFormatter.FormatFormulaView(new ExcelCellRef(Cells, row, column, word0, word1, word2), this, version, language);
     }
 
     /// <summary>
@@ -1069,11 +1087,15 @@ public sealed partial class ExcelDocument
     /// holds the shared formula; the other cells refer to it. Braces around the text are optional.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public void SetArrayFormula(ExcelRange range, string text, ExcelVersion version = ExcelVersion.Excel100)
-        => SetArrayFormula(range, text, version, addExternalDocuments: false);
+    /// <param name="range">The cells the array formula fills.</param>
+    /// <param name="text">The formula's text, with or without its braces.</param>
+    /// <param name="version">The release whose functions and encoding to use.</param>
+    /// <param name="language">The language the text is in; null for the release's own (<see cref="ExcelLanguage.For"/>).</param>
+    public void SetArrayFormula(ExcelRange range, string text, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => SetArrayFormula(range, text, version, addExternalDocuments: false, language);
 
     // Enters an array formula, adding the other documents and their names it refers to, as an import's links do.
-    internal void SetArrayFormula(ExcelRange range, string text, ExcelVersion version, bool addExternalDocuments)
+    internal void SetArrayFormula(ExcelRange range, string text, ExcelVersion version, bool addExternalDocuments, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         range.Validate(nameof(range));
@@ -1084,7 +1106,7 @@ public sealed partial class ExcelDocument
             text = text[1..^1];
         }
 
-        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, this, version, addExternalDocuments);
+        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, this, version, addExternalDocuments, language);
 
         // Anchor trailer: 0x4000 and 0, a 10-byte header (range, three unused bytes, expression length), the
         // shared expression and its fix-ups.
@@ -1623,20 +1645,15 @@ public sealed partial class ExcelDocument
     }
 
     /// <summary>
-    /// The names Excel gives every new document and adds to any it opens without them (spec §11).
-    /// </summary>
-    public static IReadOnlyList<string> BuiltInNames { get; } = ["Criteria", "Database", "Print_Area", "Print_Titles", "Recorder"];
-
-    /// <summary>
     /// Gets the undefined names, other than the built-in ones, that no formula or definition of this document uses.
     /// </summary>
-    internal HashSet<ExcelDefinedName> FindUnusedUndefinedNames()
+    internal HashSet<ExcelDefinedName> FindUnusedUndefinedNames(ExcelLanguage language)
     {
         var used = FindUsedNames();
         var unused = new HashSet<ExcelDefinedName>();
         for (int i = 0; i < Names.Count; i++)
         {
-            if (Names[i].Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(Names[i].Name))
+            if (Names[i].Definition.Length == 0 && !used[i + 1] && !language.IsBuiltInName(Names[i].Name))
             {
                 unused.Add(Names[i]);
             }
@@ -1676,9 +1693,11 @@ public sealed partial class ExcelDocument
     /// </summary>
     /// <param name="keep">Undefined names to keep though nothing uses them, such as those unused since the document was
     /// opened.</param>
+    /// <param name="language">The language whose built-in names stay; null for English.</param>
     /// <returns>How many names were removed.</returns>
-    public int RemoveUnusedNames(IReadOnlySet<ExcelDefinedName>? keep = null)
+    public int RemoveUnusedNames(IReadOnlySet<ExcelDefinedName>? keep = null, ExcelLanguage? language = null)
     {
+        language ??= ExcelLanguage.English;
         var used = FindUsedNames();
 
         // map[old 1-based index] = new 1-based index, 0 for a name removed.
@@ -1687,7 +1706,7 @@ public sealed partial class ExcelDocument
         for (int i = 0; i < Names.Count; i++)
         {
             var name = Names[i];
-            if (name.Definition.Length == 0 && !used[i + 1] && !IsBuiltInName(name.Name) && keep?.Contains(name) != true)
+            if (name.Definition.Length == 0 && !used[i + 1] && !language.IsBuiltInName(name.Name) && keep?.Contains(name) != true)
             {
                 continue;
             }
@@ -1723,19 +1742,6 @@ public sealed partial class ExcelDocument
         Names.Clear();
         Names.AddRange(kept);
         return removed;
-    }
-
-    private static bool IsBuiltInName(string text)
-    {
-        foreach (string builtIn in BuiltInNames)
-        {
-            if (string.Equals(builtIn, text, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>

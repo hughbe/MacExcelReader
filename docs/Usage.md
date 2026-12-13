@@ -139,8 +139,9 @@ returns null outside the grid instead.
 document so it can use the sheet's own formats (index 19 and up). `GetNumberFormat` finds a cell's format as Excel
 opens it, renumbering indices from a file that counts other than 19 built-in formats (`GetOpenedFormatIndex`), and
 gives null for an index past the document's formats, whose number Excel shows blank. The French Excel 1.01, the only
-1.01, has its own built-in currency and date formats; pass `ExcelVersion.Excel101` to `GetNumberFormat`,
-`ExcelValueFormatter.Format` or the renderers to show a file as it does:
+1.01, has its own built-in currency and date formats, among the rest of its language ([Languages](#languages)); pass
+`ExcelVersion.Excel101`, or an `ExcelLanguage`, to `GetNumberFormat`, `ExcelValueFormatter.Format` or the renderers
+to show a file as it does:
 
 ```csharp
 string shown = ExcelValueFormatter.FormatCell(cell, document); // "1/1/84", "$1,000 ", "22-17-023"…
@@ -148,7 +149,7 @@ string drawn = ExcelValueFormatter.FormatCell(cell, document, column: 2); // fit
 ExcelNumberFormat format = document.GetNumberFormat(cell.NumberFormat)!;
 string text = format.ToText();                                 // "00-00-000", as the Format Number dialog shows it
 string fmt = ExcelNumberFormat.BuiltIn[10].ToText();         // "m/d/yy"
-string fr = ExcelNumberFormat.GetBuiltIn(ExcelVersion.Excel101)[5].ToText(); // "#,##0 $;-#,##0 $", the French 1.01's
+string fr = ExcelLanguage.French.BuiltInFormats[5].ToText();  // "#,##0 $;-#,##0 $", the French 1.01's
 string euros = ExcelValueFormatter.Format(-2, 5, document, ExcelVersion.Excel101); // "-2 $"
 DateTime date = ExcelValueFormatter.ToDateTime(29220);        // 1984-01-01
 double serial = ExcelValueFormatter.ToSerial(DateTime.Today);
@@ -534,6 +535,33 @@ calculator.Recalculate([ExcelCellAddress.Parse("D1")]);  // what Excel recalcula
 `NOW` reads `calculator.TimeProvider` (the system clock unless set; pass a fixed one for repeatable results), and
 `RAND` takes the next number from the Macintosh's generator, whose state is `calculator.RandomSeed`: 1 when Excel
 starts, carried on from document to document in a session. `NextRandom()` advances it as RAND does.
+
+## Languages
+
+A translated Excel 1.x keeps every word it reads and writes in its resources: its function names, TRUE and FALSE,
+the error values, General and the format letters, the R1C1 letters, the punctuation of array constants, the built-in
+names and formats, and the codes of print headers. The bytes a document stores are the same in every language, so
+only text changes: the French 1.01 shows `=SOMME(L1C1:L2C1)` and `VRAI` where the English releases show
+`=SUM(R1C1:R2C1)` and `TRUE`. `ExcelLanguage` holds those words. `ExcelLanguage.For(version)` is a release's own,
+French for `ExcelVersion.Excel101` and English for the rest, and it is the default wherever a method takes a version;
+pass a language to read or show text in another. SYLK is always English, as Excel writes and reads it, and so are WKS
+and Multiplan formulas; `ExcelImportOptions.Language` decides how a text file's formulas read and which built-in
+names and formats an imported sheet gets (docs/Import.md).
+
+```csharp
+var french = ExcelLanguage.French;
+var sheet = ExcelDocument.CreateWorksheet(french);                     // Base_de_données, Critères… as its built-in names
+var formula = ExcelFormula.Parse("=SI(VRAI,1,2)", sheet, ExcelVersion.Excel101);  // or language: french
+string english = formula.ToText(sheet, ExcelLanguage.English);         // "=IF(TRUE,1,2)"
+string shown = formula.ToText(sheet, french);                          // "=SI(VRAI,1,2)"
+var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel101);      // FORMULA and GET.FORMULA in French
+var custom = ExcelLanguage.FromResources(File.ReadAllBytes("Excel.rsrc")); // a translated Excel 1.0x's own words
+var mine = ExcelLanguage.English with { General = "Normal" };          // or change one
+```
+
+`ExcelLanguage.FromResources` reads the resource fork of any Excel 1.0x application, so a German or Swedish release
+works as the French one does; what its resources lack stays English. The separator between arguments is the Mac's
+list separator, not the language's: the French 1.01 on an English System reads and writes a comma (spec §15.4).
 
 ## Names and external references
 

@@ -28,7 +28,7 @@ internal sealed partial class CommandSession
 
         // Text that is not a name gives #VALUE!, as does an error (`Reference Arguments`: DEFINE.NAME(99,1),
         // DEFINE.NAME("",1); `Macro Fuzz`: DEFINE.NAME(#N/A)).
-        if (!e.TryText(e.ToValue(nameArgument), out string nameText, out _) || !IsLabelName(nameText))
+        if (!e.TryText(e.ToValue(nameArgument), out string nameText, out _) || !IsLabelName(nameText, Runner.Language))
         {
             return Operand.Of(ExcelError.Value);
         }
@@ -77,7 +77,7 @@ internal sealed partial class CommandSession
             if (value.Kind == ExcelValueKind.Text && value.Text!.StartsWith('='))
             {
                 // Text Excel cannot compile, such as A1 references, gives #VALUE! (`Recalculation` R08: "=$D$2").
-                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true, Runner.Version) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _))
+                if (R1C1Formula.TryParse(value.Text, Runner.ActiveCell, document, addExternalDocuments: true, Runner.Version, Runner.Language) is null || !R1C1Formula.TryToA1(value.Text, Runner.ActiveCell, out definition, out _, language: Runner.Language))
                 {
                     return Operand.Of(ExcelError.Value);
                 }
@@ -109,7 +109,7 @@ internal sealed partial class CommandSession
         {
             try
             {
-                name.SetDefinition(definition, default, document);
+                name.SetDefinition(definition, default, document, Runner.Version, Runner.Language);
             }
             catch (ExcelFormulaSyntaxException)
             {
@@ -146,7 +146,7 @@ internal sealed partial class CommandSession
 
         // Text that is not a name gives #VALUE!, and a name the document lacks TRUE (`Reference Arguments`:
         // DELETE.NAME(99), DELETE.NAME("nothere")).
-        if (!IsLabelName(nameText))
+        if (!IsLabelName(nameText, Runner.Language))
         {
             return Operand.Of(ExcelError.Value);
         }

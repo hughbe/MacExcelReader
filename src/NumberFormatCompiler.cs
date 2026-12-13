@@ -11,11 +11,10 @@ internal static class NumberFormatCompiler
     // Room past MaxBody for the bytes a section adds after its last length check (header, pad, colour).
     private const int Slack = 16;
 
-    // The modes a section is compiled in: for the TEXT function; taking any character that is not part of a format as a
-    // literal, as Excel 1.01 and later do (Excel 1.00 takes only its separators); and with the French 1.01's letters,
-    // its STR 484 (";#0.%,:/ -+()/\*amjhmsE/"" where 1.00's code has ymd): a for the year and j for the day, and
-    // Standard for General (STR# 261).
-    private const int ForText = 8, AnyLiteral = 16, French = 32;
+    // The modes a section is compiled in: for the TEXT function; and taking any character that is not part of a format
+    // as a literal, as Excel 1.01 and later do (Excel 1.00 takes only its separators). The letters and the General word
+    // come from the language (the French 1.01's STR 484 has a for the year and j for the day, STR# 261 Standard).
+    private const int ForText = 8, AnyLiteral = 16;
 
 
     /// <summary>
@@ -23,34 +22,34 @@ internal static class NumberFormatCompiler
     /// <paramref name="forText"/> compiles it for the TEXT function, which takes neither General nor a fill
     /// (<c>07.09</c> while <c>43.00</c> sets <c>g0826</c> in 1.00).
     /// </summary>
-    public static ExcelNumberFormat Compile(string text, ExcelVersion version, bool textSection, bool forText = false)
+    public static ExcelNumberFormat Compile(string text, ExcelVersion version, ExcelLanguage language, bool textSection, bool forText = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         Span<byte> body = stackalloc byte[MaxBody + Slack];
-        int mode = (forText ? ForText : 0) | (version >= ExcelVersion.Excel101 ? AnyLiteral : 0) | (version == ExcelVersion.Excel101 ? French : 0);
+        int mode = (forText ? ForText : 0) | (version >= ExcelVersion.Excel101 ? AnyLiteral : 0);
         return version >= ExcelVersion.Excel150
-            ? CompileExcel15(text, body, textSection, mode)
-            : CompileExcel100(text, body, mode);
+            ? CompileExcel15(text, body, textSection, mode, language)
+            : CompileExcel100(text, body, mode, language);
     }
 
     // 07.10 in Excel 1.00: up to three sections, stored positive, negative, zero. With one section the others share
     // its bytes and the single-section byte is 1; with two, zero shares the positive section's bytes.
-    private static ExcelNumberFormat CompileExcel100(string text, Span<byte> body, int mode)
+    private static ExcelNumberFormat CompileExcel100(string text, Span<byte> body, int mode, ExcelLanguage language)
     {
         int position = 0;
-        int p = new SectionCompiler(text, body, 0, excel15: false, flagsIn: mode).Compile(ref position, out _);
+        int p = new SectionCompiler(text, body, 0, excel15: false, flagsIn: mode, language).Compile(ref position, out _);
         if (position < 0)
         {
             return Create([0, 0, 0, (byte)p, (byte)p, (byte)p, 1], body[..p]);
         }
 
-        int n = new SectionCompiler(text, body, p, excel15: false, flagsIn: mode).Compile(ref position, out _);
+        int n = new SectionCompiler(text, body, p, excel15: false, flagsIn: mode, language).Compile(ref position, out _);
         if (position < 0)
         {
             return Create([(byte)p, 0, 0, (byte)n, (byte)p, (byte)p, 0], body[..(p + n)]);
         }
 
-        int z = new SectionCompiler(text, body, p + n, excel15: false, flagsIn: mode).Compile(ref position, out _);
+        int z = new SectionCompiler(text, body, p + n, excel15: false, flagsIn: mode, language).Compile(ref position, out _);
         if (position >= 0)
         {
             throw Error(text, position - 1, "A number format has at most three sections in Excel 1.0x.");
@@ -62,7 +61,7 @@ internal static class NumberFormatCompiler
     // 0d.12 in Excel 1.5: up to four sections, positive, negative, zero, text. A section that uses @ is the text
     // section and ends the format; a positive section that is only General (and a colour) doubles as it; without
     // either, General is appended as the text section. A version-17 file keeps the first three slots (47.11).
-    private static ExcelNumberFormat CompileExcel15(string text, Span<byte> body, bool textSection, int mode)
+    private static ExcelNumberFormat CompileExcel15(string text, Span<byte> body, bool textSection, int mode, ExcelLanguage language)
     {
         // Slots in the descriptor's order: negative, zero, positive, text.
         Span<int> offset = stackalloc int[4];
@@ -74,7 +73,7 @@ internal static class NumberFormatCompiler
         {
             int slot = slots[i];
             int start = used;
-            int size = new SectionCompiler(text, body, start, excel15: true, flagsIn: (slot == 3 ? 2 : 0) | mode).Compile(ref position, out int flags);
+            int size = new SectionCompiler(text, body, start, excel15: true, flagsIn: (slot == 3 ? 2 : 0) | mode, language).Compile(ref position, out int flags);
             used += size;
             if ((flags & (slot == 2 ? 3 : 2)) != 0)
             {
@@ -206,7 +205,7 @@ internal static class NumberFormatCompiler
         private bool _scaling;
         private bool _generalLike;
 
-        public SectionCompiler(string text, Span<byte> body, int start, bool excel15, int flagsIn)
+        public SectionCompiler(string text, Span<byte> body, int start, bool excel15, int flagsIn, ExcelLanguage language)
         {
             _text = text;
             _section = body[start..];
@@ -216,10 +215,9 @@ internal static class NumberFormatCompiler
             _at = (flagsIn & 2) != 0;
             _forText = (flagsIn & ForText) != 0;
             _anyLiteral = (flagsIn & AnyLiteral) != 0;
-            bool french = (flagsIn & French) != 0;
-            _dayLetter = french ? 'j' : 'd';
-            _yearLetter = french ? 'a' : 'y';
-            _generalWord = french ? "Standard" : "General";
+            _dayLetter = char.ToLowerInvariant(language.DayLetter);
+            _yearLetter = char.ToLowerInvariant(language.YearLetter);
+            _generalWord = language.General;
             _numeric = (flagsIn & 4) != 0;
             _generalLike = !_numeric && !_at;
         }
@@ -395,9 +393,9 @@ internal static class NumberFormatCompiler
                     return;
             }
 
-            // The French 1.01's General and AM/PM begin with its letters s and a, and it looks for them first: `h a/p` is
-            // the hour and a or p (`French Formats`). Elsewhere no letter begins them.
-            if (_yearLetter != 'y' && TryWord())
+            // From 1.01 General and AM/PM are looked for before the letters, which matters where a letter begins one:
+            // the French 1.01's year letter a begins A/P, so `h a/p` is the hour and a or p (`French Formats`).
+            if (_anyLiteral && TryWord())
             {
                 return;
             }

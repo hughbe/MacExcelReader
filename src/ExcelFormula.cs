@@ -220,18 +220,23 @@ public sealed class ExcelFormula
     /// when the text is not a valid formula.
     /// </param>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
+    /// <param name="language">
+    /// The language the text is in: its function names, TRUE and FALSE, errors and array punctuation. Null, the default,
+    /// for the release's own (<see cref="ExcelLanguage.For"/>): the French 1.01 reads <c>=SOMME(1,2)</c> and reads
+    /// <c>SUM</c> as a name.
+    /// </param>
     public static ExcelFormula Parse(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
-        bool addExternalDocuments = false)
-        => ExcelFormulaParser.Parse(text, document, version, addExternalDocuments);
+        bool addExternalDocuments = false, ExcelLanguage? language = null)
+        => ExcelFormulaParser.Parse(text, document, version, addExternalDocuments, language);
 
     /// <summary>
     /// Compiles the text of an array formula, without its braces, into the expression its cells share (spec §12.6),
     /// as <see cref="ExcelDocument.SetArrayFormula"/> does before it places it.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public static ExcelFormula ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+    public static ExcelFormula ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
-        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, document, version);
+        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, document, version, language: language);
         return FromCompiled(expression, fixups);
     }
 
@@ -244,14 +249,16 @@ public sealed class ExcelFormula
     /// Converts the formula to A1-style text, such as <c>=SUM(A1:A5)</c>.
     /// </summary>
     /// <param name="document">The document, used to resolve names and external documents; may be null.</param>
-    public string ToText(ExcelDocument? document = null)
+    /// <param name="language">The language to write function names, logical values and errors in; null for English.</param>
+    public string ToText(ExcelDocument? document = null, ExcelLanguage? language = null)
     {
+        language ??= ExcelLanguage.English;
         if (IsArrayFormula || IsTable)
         {
-            return SharedText(document);
+            return SharedText(document, language);
         }
 
-        return FormulaDecompiler.Decompile(Expression, Fixups, document, "=", string.Empty);
+        return FormulaDecompiler.Decompile(Expression, Fixups, document, "=", string.Empty, language);
     }
 
     /// <summary>
@@ -259,11 +266,12 @@ public sealed class ExcelFormula
     /// without allocating (an array formula or table cell aside, whose text is built from its shared record).
     /// </summary>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public bool TryFormatText(Span<char> destination, out int charsWritten, ExcelDocument? document = null)
+    public bool TryFormatText(Span<char> destination, out int charsWritten, ExcelDocument? document = null, ExcelLanguage? language = null)
     {
+        language ??= ExcelLanguage.English;
         if (IsArrayFormula || IsTable)
         {
-            string shared = SharedText(document);
+            string shared = SharedText(document, language);
             charsWritten = shared.TryCopyTo(destination) ? shared.Length : 0;
             return charsWritten == shared.Length;
         }
@@ -271,7 +279,7 @@ public sealed class ExcelFormula
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
-            FormulaDecompiler.Append(ref text, Expression, Fixups, document, "=", default);
+            FormulaDecompiler.Append(ref text, Expression, Fixups, document, "=", default, language);
             return text.TryCopyTo(destination, out charsWritten);
         }
         finally
@@ -388,23 +396,28 @@ public sealed class ExcelFormula
     /// </summary>
     /// <param name="document">The document the formula is on, for its names and reference style.</param>
     /// <param name="cell">The formula's cell.</param>
-    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell)
+    /// <param name="language">The language to write function names, logical values, errors and R1C1 letters in; null
+    /// for English.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return ToDisplayText(document, cell, document.State.ReferenceStyle);
+        return ToDisplayText(document, cell, document.State.ReferenceStyle, language);
     }
 
     /// <summary>
-    /// Gets the formula as <see cref="ToDisplayText(ExcelDocument, ExcelCellAddress)"/> does, in the reference style
+    /// Gets the formula as <see cref="ToDisplayText(ExcelDocument, ExcelCellAddress, ExcelLanguage?)"/> does, in the reference style
     /// given: GET.FORMULA gives R1C1 text and Excel 1.5's GET.CELL(6) the document's style, array formulas and tables
     /// included (<c>=R1C2:R3C2*2</c> in every cell of an array, <c>=TABLE(,R1C7)</c>; <c>Formula Gaps</c>).
     /// </summary>
     /// <param name="document">The document the formula is on, for its names.</param>
     /// <param name="cell">The formula's cell.</param>
     /// <param name="style">The reference style to write.</param>
-    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell, ExcelReferenceStyle style)
+    /// <param name="language">The language to write function names, logical values, errors and R1C1 letters in; null
+    /// for English.</param>
+    public string ToDisplayText(ExcelDocument document, ExcelCellAddress cell, ExcelReferenceStyle style, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        language ??= ExcelLanguage.English;
         bool r1c1 = style == ExcelReferenceStyle.R1C1;
         var expression = Expression;
         var fixups = Fixups;
@@ -419,7 +432,7 @@ public sealed class ExcelFormula
             if (IsTable)
             {
                 return shared.TableInputs is { } inputs
-                    ? $"=TABLE({Input(inputs.RowInput, shared.RowInputDeleted)},{Input(inputs.ColumnInput, shared.ColumnInputDeleted)})"
+                    ? $"={language.FunctionName((int)FunctionNumber.Table)}({Input(inputs.RowInput, shared.RowInputDeleted)},{Input(inputs.ColumnInput, shared.ColumnInputDeleted)})"
                     : TablePlaceholder;
             }
 
@@ -436,14 +449,14 @@ public sealed class ExcelFormula
 
         if (!r1c1)
         {
-            return FormulaDecompiler.Decompile(expression, fixups, document, "=", string.Empty);
+            return FormulaDecompiler.Decompile(expression, fixups, document, "=", string.Empty, language);
         }
 
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
             text.Append('=');
-            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, document, cell, plusSign: false);
+            FormulaDecompiler.AppendR1C1(ref text, expression, fixups, document, cell, language, plusSign: false);
             return text.ToString();
         }
         finally
@@ -452,9 +465,9 @@ public sealed class ExcelFormula
         }
 
         string Input(ExcelCellAddress? input, bool deleted)
-            => deleted ? ExcelError.Reference.ToText()
+            => deleted ? language.ErrorText(ExcelError.Reference)
                 : input is not { } address ? string.Empty
-                : r1c1 ? $"R{address.Row + 1}C{address.Column + 1}"
+                : r1c1 ? $"{language.RowLetter}{address.Row + 1}{language.ColumnLetter}{address.Column + 1}"
                 : address.ToString()!;
     }
 
@@ -470,7 +483,7 @@ public sealed class ExcelFormula
         return "$" + text[..digits] + "$" + text[digits..];
     }
 
-    private string SharedText(ExcelDocument? document)
+    private string SharedText(ExcelDocument? document, ExcelLanguage language)
     {
         if (!IsSharedAnchor)
         {
@@ -478,7 +491,7 @@ public sealed class ExcelFormula
             if (document is not null && SharedAnchor is { } anchor
                 && document.Cells.Find(anchor.Row, anchor.Column)?.Formula is { IsSharedAnchor: true } shared)
             {
-                return shared.SharedText(document);
+                return shared.SharedText(document, language);
             }
 
             return IsTable ? TablePlaceholder : ArrayFormulaPlaceholder;
@@ -488,7 +501,7 @@ public sealed class ExcelFormula
         {
             // The inputs are fixed cells: Excel's GET.FORMULA gives them as absolute references (R7C25).
             return TableInputs is var (row, column)
-                ? $"{{=TABLE({(RowInputDeleted ? ExcelError.Reference.ToText() : Absolute(row))},{(ColumnInputDeleted ? ExcelError.Reference.ToText() : Absolute(column))})}}"
+                ? $"{{={language.FunctionName((int)FunctionNumber.Table)}({(RowInputDeleted ? language.ErrorText(ExcelError.Reference) : Absolute(row))},{(ColumnInputDeleted ? language.ErrorText(ExcelError.Reference) : Absolute(column))})}}"
                 : TablePlaceholder;
         }
 
@@ -507,7 +520,7 @@ public sealed class ExcelFormula
 
         var expression = Fixups.Slice(13, length);
         var fixups = Fixups.Slice(13 + length);
-        return FormulaDecompiler.Decompile(expression, fixups, document, "{=", "}");
+        return FormulaDecompiler.Decompile(expression, fixups, document, "{=", "}", language);
     }
 
     /// <summary>

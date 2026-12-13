@@ -23,10 +23,12 @@ internal static class R1C1Formula
     /// formula adds it; nothing is added when the text is refused.
     /// </param>
     /// <param name="version">The release whose compiler reads the formula: its functions and their argument counts.</param>
+    /// <param name="language">The language the text is in, its R1C1 letters among its words; null for the release's own.</param>
     public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document, bool addExternalDocuments = false,
-        ExcelVersion version = ExcelVersion.Excel100)
+        ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
-        if (!TryToA1(text, cell, out string a1, out int references, quoteNames: true))
+        language ??= ExcelLanguage.For(version);
+        if (!TryToA1(text, cell, out string a1, out int references, quoteNames: true, language: language))
         {
             return null;
         }
@@ -36,7 +38,7 @@ internal static class R1C1Formula
         List<string>? newNames;
         try
         {
-            formula = ExcelFormulaParser.Parse(a1, document, version, addExternalDocuments, out newNames, quotedNames: true);
+            formula = ExcelFormulaParser.Parse(a1, document, version, addExternalDocuments, out newNames, quotedNames: true, language);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -74,12 +76,21 @@ internal static class R1C1Formula
     /// <summary>
     /// Rewrites R1C1 references (cells, areas, whole rows and columns) as A1 references, outside quoted text.
     /// </summary>
+    /// <param name="text">The formula's text in R1C1 style.</param>
+    /// <param name="cell">The cell relative references are counted from.</param>
+    /// <param name="a1">The text in A1 style.</param>
+    /// <param name="references">How many references were rewritten.</param>
+    /// <param name="bareLines">Whether a bare R or C, a whole row or column relative to the cell, counts as a reference.</param>
     /// <param name="quoteNames">
     /// Whether a name after '!' is written quoted, for <see cref="ExcelFormulaParser"/> to read as a name whatever it
     /// looks like (<see cref="TryParse"/>).
     /// </param>
-    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references, bool bareLines = false, bool quoteNames = false)
+    /// <param name="language">The language whose row and column letters the text uses; English when null.</param>
+    public static bool TryToA1(string text, ExcelCellAddress cell, out string a1, out int references, bool bareLines = false, bool quoteNames = false,
+        ExcelLanguage? language = null)
     {
+        language ??= ExcelLanguage.English;
+        char rowLetter = char.ToUpperInvariant(language.RowLetter), columnLetter = char.ToUpperInvariant(language.ColumnLetter);
         var output = new TextBuffer(stackalloc char[256]);
         try
         {
@@ -102,8 +113,8 @@ internal static class R1C1Formula
                     continue;
                 }
 
-                if (c is 'R' or 'r' or 'C' or 'c' && (i == 0 || !IsNameCharacter(text[i - 1]))
-                    && TryReference(text, ref i, cell, ref output, out bool onSheet, out int areas, bareLines))
+                if ((char.ToUpperInvariant(c) == rowLetter || char.ToUpperInvariant(c) == columnLetter) && (i == 0 || !IsNameCharacter(text[i - 1]))
+                    && TryReference(text, ref i, cell, ref output, out bool onSheet, out int areas, bareLines, rowLetter, columnLetter))
                 {
                     if (!onSheet)
                     {
@@ -152,12 +163,13 @@ internal static class R1C1Formula
     // style unless it is out of the sheet. Rows or columns with both ends absolute are one area (R1:R16384 is $1:$16384);
     // with either end relative each end is a row or column of its own and the colon the range operator, so
     // R[-20]:R[+16363] in row 21 is 1:1:16384:16384 (`S Row Ranges`; docs/ExcelBugs.md). Gives how many areas it wrote.
-    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet, out int areas, bool bareLines)
+    private static bool TryReference(string text, ref int i, ExcelCellAddress cell, ref TextBuffer output, out bool onSheet, out int areas, bool bareLines,
+        char rowLetter, char columnLetter)
     {
         onSheet = false;
         areas = 1;
         int at = i;
-        if (!TryPart(text, ref at, cell, bareLines, out var first))
+        if (!TryPart(text, ref at, cell, bareLines, rowLetter, columnLetter, out var first))
         {
             return false;
         }
@@ -168,7 +180,7 @@ internal static class R1C1Formula
         if (at < text.Length && text[at] == ':')
         {
             int next = at + 1;
-            if (TryPart(text, ref next, cell, bareLines, out var second) && second.Kind == first.Kind)
+            if (TryPart(text, ref next, cell, bareLines, rowLetter, columnLetter, out var second) && second.Kind == first.Kind)
             {
                 last = second;
                 end = next;
@@ -253,12 +265,12 @@ internal static class R1C1Formula
     // R and C, each with a row or column number (absolute), [offset] (relative) or nothing (the cell's own), not
     // followed by a name character. R alone with a number or offset is whole rows, C alone whole columns; with bare lines,
     // R or C with nothing is the cell's own row or column, as TEXTREF reads it (`Macro Fuzz`: TEXTREF("C") in 1.5).
-    private static bool TryPart(string text, ref int i, ExcelCellAddress cell, bool bareLines, out Part part)
+    private static bool TryPart(string text, ref int i, ExcelCellAddress cell, bool bareLines, char rowLetter, char columnLetter, out Part part)
     {
         part = default;
         int at = i;
-        bool hasRow = Axis(text, ref at, 'R', cell.Row, out int row, out bool rowAbsolute, out bool rowGiven);
-        bool hasColumn = Axis(text, ref at, 'C', cell.Column, out int column, out bool columnAbsolute, out bool columnGiven);
+        bool hasRow = Axis(text, ref at, rowLetter, cell.Row, out int row, out bool rowAbsolute, out bool rowGiven);
+        bool hasColumn = Axis(text, ref at, columnLetter, cell.Column, out int column, out bool columnAbsolute, out bool columnGiven);
         if ((!hasRow && !hasColumn) || (at < text.Length && (IsNameCharacter(text[at]) || text[at] == '(')))
         {
             return false;

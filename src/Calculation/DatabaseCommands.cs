@@ -287,7 +287,7 @@ internal sealed partial class CommandSession
     // Whether the active document lacks the Database or Criteria name, or has one that names no cells, which the database
     // commands refuse with #VALUE! (4c.13 in 1.00; `Command Arguments`: DATA.FIND(99) and EXTRACT(99) on a sheet with
     // neither; `Macro Fuzz`: EXTRACT after EDIT.DELETE deleted the database's cells).
-    private static bool NoDatabase(ExcelCalculator active)
+    private bool NoDatabase(ExcelCalculator active)
         => !TryNamedArea(active, DatabaseName, out _) || !TryNamedArea(active, CriteriaName, out _);
 
     private static bool TryNamedArea(ExcelCalculator active, string nameText, out CellArea area)

@@ -150,8 +150,10 @@ public sealed class ExcelDefinedName
     /// Gets the definition as A1-style text, without '=', with its relative references as Excel shows them while
     /// A1 is the active cell.
     /// </summary>
-    public string GetDefinitionText(ExcelDocument? document = null)
-        => GetDefinitionText(document, default);
+    /// <param name="document">The document the name is in, for other names and documents; may be null.</param>
+    /// <param name="language">The language to write function names, logical values and errors in; null for English.</param>
+    public string GetDefinitionText(ExcelDocument? document = null, ExcelLanguage? language = null)
+        => GetDefinitionText(document, default, language);
 
     /// <summary>
     /// Gets the definition as A1-style text, without '=', with its relative references as Excel shows them while
@@ -159,20 +161,23 @@ public sealed class ExcelDefinedName
     /// from the cell the name is used in (spec §11): a name defined as <c>=B1</c> with C2 active refers to the cell
     /// one row up and one column left of each cell that uses it.
     /// </summary>
-    public string GetDefinitionText(ExcelDocument? document, ExcelCellAddress relativeTo)
-        => FormulaDecompiler.Decompile(Definition.Span, [], document, fixupsInPlace: true, _arrayConstants, relativeTo);
+    /// <param name="document">The document the name is in, for other names and documents; may be null.</param>
+    /// <param name="relativeTo">The cell relative references are placed from.</param>
+    /// <param name="language">The language to write function names, logical values and errors in; null for English.</param>
+    public string GetDefinitionText(ExcelDocument? document, ExcelCellAddress relativeTo, ExcelLanguage? language = null)
+        => FormulaDecompiler.Decompile(Definition.Span, [], document, fixupsInPlace: true, _arrayConstants, relativeTo, language);
 
     /// <summary>
-    /// Writes the definition as <see cref="GetDefinitionText(ExcelDocument?, ExcelCellAddress)"/> gives it into
+    /// Writes the definition as <see cref="GetDefinitionText(ExcelDocument?, ExcelCellAddress, ExcelLanguage?)"/> gives it into
     /// <paramref name="destination"/> without allocating.
     /// </summary>
     /// <returns>False if the text does not fit in <paramref name="destination"/>.</returns>
-    public bool TryFormatDefinitionText(Span<char> destination, out int charsWritten, ExcelDocument? document = null, ExcelCellAddress relativeTo = default)
+    public bool TryFormatDefinitionText(Span<char> destination, out int charsWritten, ExcelDocument? document = null, ExcelCellAddress relativeTo = default, ExcelLanguage? language = null)
     {
         var text = new TextBuffer(stackalloc char[256]);
         try
         {
-            FormulaDecompiler.AppendDefinition(ref text, this, document, relativeTo);
+            FormulaDecompiler.AppendDefinition(ref text, this, document, relativeTo, language ?? ExcelLanguage.English);
             return text.TryCopyTo(destination, out charsWritten);
         }
         finally
@@ -201,8 +206,12 @@ public sealed class ExcelDefinedName
     /// <see cref="ExcelNameFlags.Reference"/> to match it.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public void SetDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
-        => SetDefinition(text, default, document, version);
+    /// <param name="text">The definition's formula text.</param>
+    /// <param name="document">The document the name is in, for other names and documents; may be null.</param>
+    /// <param name="version">The release whose functions and encoding to use.</param>
+    /// <param name="language">The language the text is in; null for the release's own (<see cref="ExcelLanguage.For"/>).</param>
+    public void SetDefinition(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => SetDefinition(text, default, document, version, language);
 
     /// <summary>
     /// Sets the definition from formula text whose relative references are relative to
@@ -211,14 +220,19 @@ public sealed class ExcelDefinedName
     /// name (spec §11). Sets or clears <see cref="ExcelNameFlags.Reference"/> to match the definition.
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
-    public void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
-        => SetDefinition(text, relativeTo, document, version, addNames: false);
+    /// <param name="text">The definition's formula text.</param>
+    /// <param name="relativeTo">The cell relative references are relative to.</param>
+    /// <param name="document">The document the name is in, for other names and documents; may be null.</param>
+    /// <param name="version">The release whose functions and encoding to use.</param>
+    /// <param name="language">The language the text is in; null for the release's own (<see cref="ExcelLanguage.For"/>).</param>
+    public void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
+        => SetDefinition(text, relativeTo, document, version, addNames: false, language);
 
     // Sets the definition; with addNames, the names and other documents it uses that the document lacks are added to
     // the document, as entering a definition in Excel adds them.
-    internal void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document, ExcelVersion version, bool addNames)
+    internal void SetDefinition(string text, ExcelCellAddress relativeTo, ExcelDocument? document, ExcelVersion version, bool addNames, ExcelLanguage? language = null)
     {
-        var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version, addNames);
+        var (definition, arrays) = ExcelFormulaParser.ParseNameDefinition(text, document, version, addNames, language);
         Rebase(definition, relativeTo);
         Definition = definition;
         _arrayConstants = arrays.Count > 0 ? [.. arrays] : null;

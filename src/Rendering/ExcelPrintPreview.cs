@@ -51,7 +51,7 @@ public static class ExcelPrintPreview
     {
         ArgumentNullException.ThrowIfNull(document);
         options ??= new ExcelPrintPreviewOptions();
-        var layout = new ExcelPrintLayout(document, options.Window, options.Version);
+        var layout = new ExcelPrintLayout(document, options.Window, options.Version, language: options.Language);
         var pages = layout.Paginate();
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, pages.Count);
@@ -73,7 +73,7 @@ public static class ExcelPrintPreview
     {
         ArgumentNullException.ThrowIfNull(document);
         options ??= new ExcelPrintPreviewOptions();
-        var layout = new ExcelPrintLayout(document, options.Window, options.Version);
+        var layout = new ExcelPrintLayout(document, options.Window, options.Version, language: options.Language);
         var pages = layout.Paginate();
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, pages.Count);

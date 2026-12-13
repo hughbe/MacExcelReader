@@ -34,7 +34,7 @@ public static class ExcelTtyPrinter
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfNegative(copies);
         options ??= new ExcelPrintPreviewOptions();
-        var layout = new ExcelPrintLayout(document, options.Window, options.Version, tty: true);
+        var layout = new ExcelPrintLayout(document, options.Window, options.Version, tty: true, options.Language);
         string title = options.Title ?? (document.Kind == ExcelDocumentKind.MacroSheet ? "Macro1" : "Worksheet1");
         return layout.PrintTty(layout.Paginate(), copies, title, options.Time ?? DateTime.Now);
     }

@@ -658,3 +658,4 @@ Excel 1.00/Imports/SN 7 Rel 1bad Fn.slk saved	A2	=Two*2	ours 4010000000000000 4	
 Excel 1.03/Imports/SN 5 Later.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
 Excel 1.03/Imports/SN 6 Abc Bcd.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
 Excel 1.03/Imports/SN 7 Rel 1bad Fn.slk saved	A2	=Rel*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.01/Imports/S Names.slk saved	A2	=LaterTarget*2	ours 4024000000000000 10	Excel #NAME?

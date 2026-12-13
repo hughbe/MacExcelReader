@@ -22,12 +22,17 @@ public sealed class ExcelMacroRunner
     private ExcelDocument? _active;
 
     /// <summary>Creates a runner for the macros on a macro sheet.</summary>
-    public ExcelMacroRunner(ExcelDocument macroSheet, ExcelVersion version = ExcelVersion.Excel100)
+    /// <param name="macroSheet">The macro sheet whose macros run.</param>
+    /// <param name="version">The release whose rules to follow.</param>
+    /// <param name="language">The language macros read and write formulas in; null for the release's own
+    /// (<see cref="ExcelLanguage.For"/>).</param>
+    public ExcelMacroRunner(ExcelDocument macroSheet, ExcelVersion version = ExcelVersion.Excel100, ExcelLanguage? language = null)
     {
         ArgumentNullException.ThrowIfNull(macroSheet);
         MacroSheet = macroSheet;
         Version = version;
-        _macros = new ExcelCalculator(macroSheet, version) { DocumentResolver = Resolve };
+        Language = language ?? ExcelLanguage.For(version);
+        _macros = new ExcelCalculator(macroSheet, version, Language) { DocumentResolver = Resolve };
         MeetNames(macroSheet);
     }
 
@@ -36,6 +41,9 @@ public sealed class ExcelMacroRunner
 
     /// <summary>Gets the release whose rules the runner follows.</summary>
     public ExcelVersion Version { get; }
+
+    /// <summary>Gets the language macros read and write formulas in.</summary>
+    public ExcelLanguage Language { get; }
 
     /// <summary>
     /// Gets or sets how the runner finds the other documents macros name, by their names in the external-document
@@ -544,7 +552,7 @@ public sealed class ExcelMacroRunner
 
         if (!_calculators.TryGetValue(document, out var calculator))
         {
-            calculator = new ExcelCalculator(document, Version) { DocumentResolver = Resolve, TimeProvider = TimeProvider };
+            calculator = new ExcelCalculator(document, Version, Language) { DocumentResolver = Resolve, TimeProvider = TimeProvider };
             _calculators[document] = calculator;
             MeetNames(document);
         }
@@ -560,7 +568,7 @@ public sealed class ExcelMacroRunner
 
     private void MeetNames(ExcelDocument document)
     {
-        if (document.FindUnusedUndefinedNames() is { Count: > 0 } unused)
+        if (document.FindUnusedUndefinedNames(Language) is { Count: > 0 } unused)
         {
             _unusedNames[document] = unused;
         }
@@ -573,7 +581,7 @@ public sealed class ExcelMacroRunner
         {
             if (unused.Count > 0)
             {
-                unused.IntersectWith(document.FindUnusedUndefinedNames());
+                unused.IntersectWith(document.FindUnusedUndefinedNames(Language));
             }
         }
     }

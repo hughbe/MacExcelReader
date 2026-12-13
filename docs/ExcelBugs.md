@@ -536,3 +536,35 @@ is tests/Data/Clipboard/Clip Scrap). When Excel writes copied cells to the Mac's
 ([Clipboard](Clipboard.md#copied-cells)). Excel reads `VALU` first when it pastes, so a negative number copied
 through the Mac's clipboard pastes back positive. Excel 1.5 writes the sign. `CopyToClipboard` writes it in every
 release.
+
+## Points in a French array constant are all column separators (Excel 1.01)
+
+Seen in the French Excel 1.01 under MAME, December 2026 (`French Entry` in tests/Samples/Excel 1.01). The French 1.01
+separates the columns of an array constant with a full stop (`STR#` 256 item 121, `[]{}.;`), which is also its
+decimal point. Before it reads the elements, the compiler sizes the array by counting the separators between the
+braces, and it counts every full stop, the decimal points among them. So `={1.2;3.4}` is entered as a 4-by-2 array
+`={1.2.3.4;0.0}`: the numbers are read as written, 1.2 and 3.4, but the row is given four columns and the second row's
+elements are left over from memory, 0 here; `={1.2.3;4.5.6}` became `={1.2.3.4.5;6.0.0}`. The formula's value, the
+array's first element, is right. The library reads the array the text means: a number between braces takes at most
+one point, and the next is a separator, so `{1.2;3.4}` is one column of 1.2 and 3.4 and `{1.2.3;4.5.6}` two columns
+of 1.2 and 3, 4.5 and 6.
+
+## Undefined names in an imported text file read memory (Excel 1.01)
+
+Seen in the French Excel 1.01 under MAME, December 2026 (`Text Arrays.txt` in tests/Samples/Excel 1.01/Imports, imported
+alone in a fresh Excel twice). The file's formulas call English functions, which the French 1.01 reads as undefined
+names, as it does any other: `=ISERROR(…)` and `=LINEST(…)` call names of those spellings and are #NAME?. But LOGEST,
+TREND and GROWTH, first called in rows 103 and 104, are missing from the saved name table. The formulas calling them
+hold name indexes past the table's end (20311 and 3918 in one save, other numbers in another), and a text cell further
+down, `=GROWTH({0,1,2})`, was saved with stray bytes in it. Why only these three names are lost is **(unknown)**; the
+indexes and bytes are left over from memory, so the import tests leave this file's names and cells unchecked. The
+library keeps the three names and calls them, as it does every other undefined name.
+
+## AFFICHER.PRESSE-PAPIERS reads as a subtraction (Excel 1.01)
+
+Seen in the French Excel 1.01 under MAME, December 2026 (`French Hyphen` and `French Hyphen Sheet` in
+tests/Samples/Excel 1.01). SHOW.CLIPBOARD's French name, `AFFICHER.PRESSE-PAPIERS` (`STR#` 258), is the only function
+name with a hyphen, and the compiler ends a name at a hyphen as at any other operator. So the text Excel shows for the
+command, `=AFFICHER.PRESSE-PAPIERS()`, reads back as the name `AFFICHER.PRESSE` minus a call to a name `PAPIERS`,
+in capitals, in small letters and with spaces round the hyphen alike: the command cannot be entered by name. The library
+reads the text as Excel does, so a macro's FORMULA enters what Excel's would.

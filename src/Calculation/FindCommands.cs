@@ -123,7 +123,7 @@ internal sealed partial class CommandSession
         for (int n = 1; n <= count; n++)
         {
             var (row, column) = cells[((start + n * step) % count + count) % count];
-            if (FindText(document, row, column, search.Values, active.Version) is not { } text
+            if (FindText(document, row, column, search.Values, active.Version, active.Language) is not { } text
                 || (empty ? text.Length != 0 : text.Length == 0 || !WorksheetFunctions.WildcardMatch(text, pattern, prefix: false)))
             {
                 continue;
@@ -142,7 +142,7 @@ internal sealed partial class CommandSession
     }
 
     // A cell's text as FORMULA.FIND reads it, or null for a cell it leaves out.
-    private static string? FindText(ExcelDocument document, int row, int column, bool values, ExcelVersion version)
+    private static string? FindText(ExcelDocument document, int row, int column, bool values, ExcelVersion version, ExcelLanguage language)
     {
         var cell = document.Cells.Find(row, column);
         if (values)
@@ -152,7 +152,7 @@ internal sealed partial class CommandSession
                 return null;
             }
 
-            return cell is { HasValue: true } ? ExcelValueFormatter.FormatCell(cell, document) : string.Empty;
+            return cell is { HasValue: true } ? ExcelValueFormatter.FormatCell(cell, document, column, version, language) : string.Empty;
         }
 
         if (cell is null || !cell.HasValue)
@@ -166,9 +166,9 @@ internal sealed partial class CommandSession
         }
 
         // A number is its text as typed, which in Excel 1.5 is a date-formatted number's date (`Formula Find Dates`).
-        return cell.Formula is { } formula ? formula.ToText(document)
+        return cell.Formula is { } formula ? formula.ToText(document, language)
             : cell.Value.Kind == ExcelValueKind.Number ? ExcelValueFormatter.FormatEntry(cell.Value.Number, cell.NumberFormat, document, version)
-            : WorksheetFunctions.ConstantText(cell.Value);
+            : WorksheetFunctions.ConstantText(cell.Value, language);
     }
 
     /// <summary>
@@ -468,14 +468,14 @@ internal sealed partial class CommandSession
             return true;
         }
 
-        return argument.Kind == OperandKind.Value && FormulaEvaluator.TryText(argument.Value, active.Version, out string text, out _) && TryTextAreas(text, active, areas, from);
+        return argument.Kind == OperandKind.Value && FormulaEvaluator.TryText(argument.Value, active.Language, out string text, out _) && TryTextAreas(text, active, areas, from);
     }
 
     // An R1C1 reference, or several joined by commas (`Goto Text Other`: "R2C2,R40C5" selected both), its relative parts
     // from the active cell.
     private static bool TryR1C1Areas(string text, ExcelCalculator target, List<CellArea> areas, ExcelCellAddress from)
     {
-        if (!R1C1Formula.TryToA1("=" + text, from, out string a1, out int references) || references < 1)
+        if (!R1C1Formula.TryToA1("=" + text, from, out string a1, out int references, language: target.Language) || references < 1)
         {
             return false;
         }

@@ -1801,6 +1801,24 @@ The runner notes what each cell held before a command first changed it and a fin
 notes the cells FORMULA enters, and recalculates what the differences touch (`ExcelCalculator.Recalculate(changed)`).
 A cell set back to what it held is no change.
 
+## Translated releases
+
+A translated Excel calculates as the English release it was made from; only its words differ, all of them read from
+its resources (spec §7, §11, §15; `ExcelLanguage`). The French 1.01 (`French Entry`, `French Formats`, `Calc Random
+1.01 S7`), on an English System:
+
+* **Entry.** FORMULA and typed text read its function names in any case (`=somme(1,2)` is `=SOMME(1,2)`), `VRAI`
+  and `FAUX`, its errors (`#VALEUR!`, `#NOM?`, `#NOMBRE!`, `#NUL!`) and `L` for row in R1C1 (`=L1C1+1`,
+  `=L[-1]C+1`). An English function name or `TRUE` is a name, #NOM? until defined; `R1C1` is a name too. An English
+  error (`#VALUE!`), a comma between array columns (`{1,2;3,4}`) or a semicolon between arguments (`SOMME(1;2)`) is
+  refused, and FORMULA leaves the cell empty. The argument separator is the System's, so a comma.
+* **Text.** A logical value becomes `VRAI` or `FAUX` (`="a"&VRAI` is `aVRAI`), and text reads as logical only in its
+  own words (`AND("TRUE")` is #VALUE!). GET.FORMULA, Save As Text and Copy write values and formulas in French.
+  `DOLLAR` takes the French built-in format 6, `-100.00 $`.
+* **Names.** A new sheet's built-in names are French, a sheet NEW makes or Open imports among them, and SET.DATABASE, SET.CRITERIA, SET.PRINT.AREA and
+  SET.PRINT.TITLES define them, and the database and print commands read them. Like the English names, they start
+  with no definition, so `=Base_de_données` on a new sheet is #NOM?.
+
 ## Open questions
 
 None. Otherwise what `ExcelCalculator` does not work out as Excel does (`tests/Data/calc-differences.txt`) is Excel's own

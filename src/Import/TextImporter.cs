@@ -18,7 +18,7 @@ internal static class TextImporter
     public static ExcelDocument Read(ReadOnlySpan<byte> data, ExcelImportOptions options)
     {
         // An empty file is an empty sheet (`Empty`). The import starts as a macro sheet and becomes a worksheet unless a formula used a macro-only function.
-        var document = ExcelDocument.CreateMacroSheet();
+        var document = ExcelDocument.CreateMacroSheet(options.ReadLanguage);
         var version = options.Version;
         int year = options.TimeProvider.GetLocalNow().Year;
         bool macroOnly = false, callsTable = false;
@@ -206,7 +206,7 @@ internal static class TextImporter
         // The value parser stops at a NUL, but text keeps it (`Nul Byte`: 12, NUL, A is the number 12; x, NUL is two characters).
         var constant = text[..Math.Min(text.Length, MaxText)];
         int nul = constant.IndexOf('\0');
-        var value = TypedEntry.Value(nul < 0 ? constant : constant[..nul], options.Version, year, out int format);
+        var value = TypedEntry.Value(nul < 0 ? constant : constant[..nul], options.Version, options.ReadLanguage, year, out int format);
         if (nul >= 0 && value.Kind == ExcelValueKind.Text)
         {
             value = constant.ToString();
@@ -262,12 +262,12 @@ internal static class TextImporter
     {
         if (options.R1C1References)
         {
-            return R1C1Formula.TryParse(text, address, document, addExternalDocuments: true);
+            return R1C1Formula.TryParse(text, address, document, addExternalDocuments: true, options.Version, options.ReadLanguage);
         }
 
         try
         {
-            return ExcelFormula.Parse(text, document, options.Version, addExternalDocuments: true);
+            return ExcelFormula.Parse(text, document, options.Version, addExternalDocuments: true, options.ReadLanguage);
         }
         catch (ExcelFormulaSyntaxException)
         {

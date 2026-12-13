@@ -384,7 +384,7 @@ internal static partial class WorksheetFunctions
                     continue;
                 }
 
-                if (!FormulaEvaluator.TryBoolean(value, e.Version, out bool b, out var error))
+                if (!FormulaEvaluator.TryBoolean(value, e.Language, out bool b, out var error))
                 {
                     return Operand.Of(error);
                 }
@@ -398,7 +398,7 @@ internal static partial class WorksheetFunctions
     }
 
     private static Operand Not(FormulaEvaluator e, in Operand logical)
-        => FormulaEvaluator.TryBoolean(e.ToValue(logical), e.Version, out bool b, out var error) ? Operand.Of(!b) : Operand.Of(error);
+        => FormulaEvaluator.TryBoolean(e.ToValue(logical), e.Language, out bool b, out var error) ? Operand.Of(!b) : Operand.Of(error);
 
     // ---- IF and CHOOSE ------------------------------------------------------------------------------------------
 
@@ -410,7 +410,7 @@ internal static partial class WorksheetFunctions
             return IfEach(e, arguments);
         }
 
-        if (!FormulaEvaluator.TryBoolean(e.ToValue(conditionArgument), e.Version, out bool condition, out var error))
+        if (!FormulaEvaluator.TryBoolean(e.ToValue(conditionArgument), e.Language, out bool condition, out var error))
         {
             return Operand.Of(error);
         }
@@ -441,7 +441,7 @@ internal static partial class WorksheetFunctions
         {
             for (int c = 0; c < columns; c++)
             {
-                if (!FormulaEvaluator.TryBoolean(e.Element(conditionArgument, r, c), e.Version, out bool condition, out var error))
+                if (!FormulaEvaluator.TryBoolean(e.Element(conditionArgument, r, c), e.Language, out bool condition, out var error))
                 {
                     result[r, c] = ExcelValue.FromError(error);
                     continue;

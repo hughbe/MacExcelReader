@@ -32,4 +32,10 @@ public sealed class ExcelRenderOptions
 
     /// <summary>Gets or sets the release whose drawing to follow (docs/Display.md). Excel 1.00 by default.</summary>
     public ExcelVersion Version { get; set; } = ExcelVersion.Excel100;
+
+    /// <summary>
+    /// Gets or sets the language cells show formulas, logical values, errors and built-in formats in; null, the default,
+    /// for the release's own (<see cref="ExcelLanguage.For"/>).
+    /// </summary>
+    public ExcelLanguage? Language { get; set; }
 }
