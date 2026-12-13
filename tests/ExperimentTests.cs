@@ -4566,9 +4566,10 @@ public class ExperimentTests
         var document = ChartDocument.Load(SampleFile(path));
         // A later release's save of a 1.00 sample has the same room as the 1.00 chart it was, or under System 3.2 as
         // 1.03's save of it.
+        // The table's keys separate folders with '/', where Windows gives the path with backslashes.
         string file = Path.GetFileName(path);
         var origin = SampleOrigin(path);
-        int labelSpaces = s_scaleLabelSpaces.TryGetValue(path, out int spaces) || s_scaleLabelSpaces.TryGetValue(file, out spaces) ? spaces
+        int labelSpaces = s_scaleLabelSpaces.TryGetValue(path.Replace('\\', '/'), out int spaces) || s_scaleLabelSpaces.TryGetValue(file, out spaces) ? spaces
             : origin.UnderSystem32 && s_scaleLabelSpaces.TryGetValue(origin.Original + " 1.03", out spaces) ? spaces
             : s_scaleLabelSpaces.GetValueOrDefault(origin.Original, 10);
         var saved = Scales(document);
