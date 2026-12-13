@@ -174,14 +174,31 @@ internal static class ExcelFormulaParser
     /// Parses the formula of an array formula (without the braces) into the shared expression and its fix-ups.
     /// Use <see cref="ExcelDocument.SetArrayFormula"/> to put an array formula on a sheet.
     /// </summary>
-    internal static (byte[] Expression, byte[] Fixups) ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100)
+    internal static (byte[] Expression, byte[] Fixups) ParseArrayFormula(string text, ExcelDocument? document = null, ExcelVersion version = ExcelVersion.Excel100,
+        bool addExternalDocuments = false)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: true);
+        var compiler = new Compiler(text, document, version, definition: false, arrayFormula: true)
+        {
+            AddExternalDocuments = addExternalDocuments && document is not null,
+            NewNames = addExternalDocuments && document is not null ? [] : null,
+        };
+        int[]? names = compiler.AddExternalDocuments ? ExternalNameCounts(document!) : null;
         try
         {
             compiler.Compile();
+            if (compiler.NewNames is { Count: > 0 } added)
+            {
+                AddNewNames(document!, added);
+            }
+
             return (compiler.Expression.ToArray(), compiler.Fixups.ToArray());
+        }
+        catch when (names is not null)
+        {
+            // Take back what the text added before it failed.
+            RestoreExternalNames(document!, names);
+            throw;
         }
         finally
         {

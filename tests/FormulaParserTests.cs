@@ -221,9 +221,10 @@ public class FormulaParserTests
             return;
         }
 
-        // A WKS import's tokens come from Excel's Lotus translator, not its compiler: `-2.5` stays a constant and a
-        // negation, and the parentheses are where the translator put them (docs/Import.md, "WKS formulas").
-        if (sample.EndsWith(".wks saved", StringComparison.Ordinal))
+        // A WKS or Multiplan import's tokens come from Excel's translator, not its compiler: `-2.5` stays a constant and
+        // a negation, the parentheses are where the translator put them, and a Multiplan call keeps the arguments it
+        // was given (docs/Import.md, "WKS formulas" and "Multiplan formulas").
+        if (sample.EndsWith(".wks saved", StringComparison.Ordinal) || sample.EndsWith(".mp saved", StringComparison.Ordinal))
         {
             return;
         }

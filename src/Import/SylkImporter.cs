@@ -329,7 +329,7 @@ internal sealed class SylkImporter
 
         try
         {
-            _document.SetArrayFormula(range, a1, _options.Version);
+            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true);
         }
         catch (ExcelFormulaSyntaxException)
         {
@@ -796,10 +796,14 @@ internal sealed class SylkImporter
     }
 
     // The format a letter stands for with so many decimals, thousands separated after F;K (72.05).
-    private string? FormatText(byte letter, int decimals)
+    private string? FormatText(byte letter, int decimals) => FormatText(letter, decimals, _thousands);
+
+    // The format Excel's import builds for a letter with so many decimals, thousands separated or not (72.05); null for
+    // a letter that leaves the format as it is. Multiplan's binary codes stand for the same letters.
+    internal static string? FormatText(byte letter, int decimals, bool thousands)
     {
         string digits = decimals > 0 ? "0." + new string('0', decimals) : "0";
-        string whole = _thousands ? "#,##" + digits : digits;
+        string whole = thousands ? "#,##" + digits : digits;
         return letter switch
         {
             (byte)'C' or (byte)'$' => $"${whole} ;(${whole})",
@@ -1086,7 +1090,7 @@ internal sealed class SylkImporter
             }
 
             Use(range.LastRow, range.LastColumn);
-            _document.SetArrayFormula(range, a1, _options.Version);
+            _document.SetArrayFormula(range, a1, _options.Version, addExternalDocuments: true);
         }
         catch (ExcelFormulaSyntaxException)
         {

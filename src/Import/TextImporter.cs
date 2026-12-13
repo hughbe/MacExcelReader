@@ -66,17 +66,23 @@ internal static class TextImporter
         }
 
         // The table stays in the count form, the size of its cells, grown to every cell a worksheet's formulas refer
-        // to, with no margin (`TT Top`: =E31 makes it 31 rows).
+        // to, with no margin (`TT Top`: =E31 makes it 31 rows), unless a formula refers to whole rows or columns: then
+        // it has the margin (`T To Last Row`).
         int rows = document.Cells.RowCount, columns = document.Cells.ColumnCount;
+        bool margin = false;
         if (!macroOnly)
         {
-            var (referencedRows, referencedColumns) = document.GetReferencedExtent();
+            var (referencedRows, referencedColumns) = document.GetReferencedExtent(out margin);
             rows = Math.Max(rows, referencedRows);
             columns = Math.Max(columns, referencedColumns);
-            document.Cells.Grow(rows, columns);
+            margin &= rows > 0;
+            document.Cells.Grow(margin ? rows + 1 : rows, margin ? columns + 1 : columns);
         }
 
-        document.State.SetCountForm(rows, columns);
+        if (!margin)
+        {
+            document.State.SetCountForm(rows, columns);
+        }
 
         // Every formula is worked out once the file is read (72.03), unless one calls TABLE: then none is, and every
         // formula keeps 0, those before it too (`Table Abort`, `TT`, `TV`: 13 files). A macro sheet is not calculated:

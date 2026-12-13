@@ -355,6 +355,27 @@ public sealed class ExcelDocument
         Import.WksImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
 
     /// <summary>
+    /// Reads a Multiplan document (Finder type MPBN) as Excel 1.x's Open does (docs/Import.md, "Multiplan"): its cells,
+    /// formats, column widths, names, external copies and settings, its formulas translated into Excel's, then works out
+    /// every formula. A formula Excel cannot translate leaves its cell blank but for its format, as Excel leaves it after
+    /// its "Can't read record" alert.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file has neither of Multiplan's magic words, ends before its blocks do,
+    /// or defines a name Excel cannot.</exception>
+    public static ExcelDocument ImportMultiplan(ReadOnlySpan<byte> data, ExcelImportOptions? options = null) =>
+        Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out _);
+
+    /// <summary>
+    /// Reads a Multiplan document as <see cref="ImportMultiplan(ReadOnlySpan{byte}, ExcelImportOptions?)"/> does, and gives
+    /// the formulas and external copies Excel could not read: <see cref="ExcelImportError.Line"/> is then 0, and an
+    /// external copy names no cell.
+    /// </summary>
+    /// <exception cref="ExcelFormatException">The file has neither of Multiplan's magic words, ends before its blocks do,
+    /// or defines a name Excel cannot.</exception>
+    public static ExcelDocument ImportMultiplan(ReadOnlySpan<byte> data, out IReadOnlyList<ExcelImportError> errors, ExcelImportOptions? options = null) =>
+        Import.MultiplanImporter.Read(data, options ?? ExcelImportOptions.Default, out errors);
+
+    /// <summary>
     /// Reads a document from a file.
     /// </summary>
     public static ExcelDocument Load(string path) => ReadOwned(File.ReadAllBytes(path));
@@ -983,6 +1004,10 @@ public sealed class ExcelDocument
     /// </summary>
     /// <exception cref="ExcelFormulaSyntaxException">The text is not a valid formula.</exception>
     public void SetArrayFormula(ExcelRange range, string text, ExcelVersion version = ExcelVersion.Excel100)
+        => SetArrayFormula(range, text, version, addExternalDocuments: false);
+
+    // Enters an array formula, adding the other documents and their names it refers to, as an import's links do.
+    internal void SetArrayFormula(ExcelRange range, string text, ExcelVersion version, bool addExternalDocuments)
     {
         ArgumentNullException.ThrowIfNull(text);
         range.Validate(nameof(range));
@@ -993,7 +1018,7 @@ public sealed class ExcelDocument
             text = text[1..^1];
         }
 
-        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, this, version);
+        var (expression, fixups) = ExcelFormulaParser.ParseArrayFormula(text, this, version, addExternalDocuments);
 
         // Anchor trailer: 0x4000 and 0, a 10-byte header (range, three unused bytes, expression length), the
         // shared expression and its fix-ups.
@@ -1132,19 +1157,25 @@ public sealed class ExcelDocument
     /// column). Saving a worksheet makes its table at least this size, plus the blank margin.
     /// </summary>
     /// <returns>The row and column counts: 21 and 5 for a sheet whose only formula is <c>=D20</c>.</returns>
-    public (int Rows, int Columns) GetReferencedExtent()
+    public (int Rows, int Columns) GetReferencedExtent() => GetReferencedExtent(out _);
+
+    // The referenced extent, and whether a formula refers to an area running to the last row or column, which leaves an
+    // imported table with its margin (docs/Import.md).
+    internal (int Rows, int Columns) GetReferencedExtent(out bool wholeRowsOrColumns)
     {
         // Kept until a formula or a name's definition changes, as saving and exporting ask again and again.
         int version = Cells.FormulaVersion;
         ulong names = NamesFingerprint();
         if (_referencedExtent is { } kept && kept.Version == version && kept.Names == names)
         {
+            wholeRowsOrColumns = kept.WholeRowsOrColumns;
             return (kept.Rows, kept.Columns);
         }
 
         var extent = new ExtentVisitor();
         VisitReferences(ref extent);
-        _referencedExtent = new ReferencedExtent(version, names, extent.Rows, extent.Columns);
+        _referencedExtent = new ReferencedExtent(version, names, extent.Rows, extent.Columns, extent.WholeRowsOrColumns);
+        wholeRowsOrColumns = extent.WholeRowsOrColumns;
         return (extent.Rows, extent.Columns);
     }
 
@@ -1152,7 +1183,7 @@ public sealed class ExcelDocument
     // while another replaces it sees one extent or the other.
     private ReferencedExtent? _referencedExtent;
 
-    private sealed record ReferencedExtent(int Version, ulong Names, int Rows, int Columns);
+    private sealed record ReferencedExtent(int Version, ulong Names, int Rows, int Columns, bool WholeRowsOrColumns);
 
     // A fingerprint of the names' definitions, in order, which the references formulas make through them follow.
     internal ulong NamesFingerprint()
@@ -1171,6 +1202,7 @@ public sealed class ExcelDocument
     private struct ExtentVisitor : IReferenceVisitor
     {
         public int Rows, Columns;
+        public bool WholeRowsOrColumns;
 
         public void Visit(int formulaRow, int formulaColumn, int firstRow, int firstColumn, int lastRow, int lastColumn, bool area)
         {
@@ -1178,10 +1210,18 @@ public sealed class ExcelDocument
             {
                 Rows = Math.Max(Rows, lastRow + 1);
             }
+            else
+            {
+                WholeRowsOrColumns = true;
+            }
 
             if (!area || lastColumn < ExcelCellGrid.MaxColumns - 1)
             {
                 Columns = Math.Max(Columns, lastColumn + 1);
+            }
+            else
+            {
+                WholeRowsOrColumns = true;
             }
         }
 

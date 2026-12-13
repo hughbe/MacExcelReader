@@ -3,8 +3,8 @@
 Excel's Open reads not only its own documents ([the spec](Spec.md)) but SYLK, text, Lotus 1-2-3 worksheets and
 Multiplan documents, turning each into a new worksheet or macro sheet. This describes what Excel 1.00 makes of each,
 and what later releases change. It uses the spec's conventions and cites code as [SYLK](Sylk.md) does.
-`ExcelDocument.ImportText`, `ExcelDocument.ImportSylk` and `ExcelDocument.ImportWks` follow the text, SYLK and WKS
-readers; the Multiplan reader is not yet in the library.
+`ExcelDocument.ImportText`, `ExcelDocument.ImportSylk`, `ExcelDocument.ImportWks` and `ExcelDocument.ImportMultiplan`
+follow the four readers.
 
 ## Contents
 
@@ -12,7 +12,8 @@ readers; the Multiplan reader is not yet in the library.
 2. [Text](#2-text)
 3. [SYLK](#3-sylk)
 4. [WKS](#4-wks)
-5. [Open questions](#open-questions)
+5. [Multiplan](#5-multiplan)
+6. [Open questions](#open-questions)
 
 ## 1. Choosing a reader
 
@@ -38,7 +39,10 @@ text and `6e.00` for Multiplan.
 Every reader starts from a new sheet's settings and works out every formula once the file is read (`72.03`), row by
 row. The table stays in the count form (spec §6.1) unless a format command grows it: exactly the rows and columns the
 file filled, with no blank margin, grown to every cell a worksheet's formulas refer to. Excel saves it that way, so
-`=E31` makes a 31-row table. The table is grown in memory with no limit of its own (`03.15` frees what memory it can
+`=E31` makes a 31-row table. A formula referring to whole rows or columns (an area running to the last row or column,
+`1:1`, `A:A`, `A1:A16384`) gives the table the last-index form instead, with its margin, at the same size: `=SUM(1:1)`
+in B2 of a text file makes a 3 × 3 table where `=SUM(A1:B1)` makes 2 × 2 (`T To Last Row`, `T Whole Column`, `T Plain
+Range`, `M Extent Row`). The table is grown in memory with no limit of its own (`03.15` frees what memory it can
 and tries again, then gives "Out of memory" and abandons the import), so a formula referring to a far cell can stop
 the import on a small Mac: in the harness, `$IV$1` (256 columns) and `$A$16384` (16,384 rows) open (`W Far IV1`, `W Far
 A16384`), but `$IV$2000`, `$Z$16384` and `$IV$16384` do not, the last from WKS, text or SYLK alike. The importers grow
@@ -53,7 +57,7 @@ the document the file's settings, as for a file opened first.
 The text reader is `6e.02`, with `6e.04` reading one field, `6e.05` one byte, and `6b.0a` turning a field into a
 value through typed entry's parser (`21.05`, `11.13`). Excel 1.5's (`75.02`–`75.05`, `72.0a`) is the same code. The
 rules below come from that code and were checked against Excel 1.00's import of its own text exports (`Excel
-Exports`) and of 41 probe files (`tests/Data/Imports`, saved by Excel as the `Imports` samples).
+Exports`) and of 46 probe files (`tests/Data/Imports`, saved by Excel as the `Imports` samples).
 
 **Fields.** A tab ends a field. A carriage return, a line feed or the two together end the field and the row, so
 LF CR gives an empty row between and CR CR an empty row. Commas, semicolons and spaces are data, and leading and
@@ -370,6 +374,163 @@ longer than its record is an error constant whose code is left over from memory.
 
 **Errors.** As for SYLK, each error is a "Can't read record" alert; `ImportWks` returns them as `ExcelImportError`s
 whose line is the record's number, from 1.
+
+## 5. Multiplan
+
+The Multiplan reader is `67.00`, with `67.01` reading the settings and column widths, `67.02`–`67.04` the cells,
+`67.06`–`67.08` translating formulas, `67.0b` the copies from other documents and `67.0c` the names. Excel 1.5's is
+`6e.00`–`6e.0c`, the same code: its function numbers add 14 where 1.00's add 16, which gives the same functions (spec
+§2.2). No Multiplan file was at hand, so the rules below come from the code alone, and were checked against Excel
+1.00's import of 44 files built from them (the `M` files in `tests/Data/Imports`): 38 it saved, 5 with a name it asked
+to rename and 1 it refused; Excel 1.5's import of 11 of them is the same. They say what Excel makes of each byte, not
+what Multiplan meant by it.
+
+**File.** Words are big-endian. The file starts with 7 header words: Excel takes it when word 0 is `11AB` or word 2
+is `13E8`, and otherwise refuses it with "File is not a saved worksheet" (`M Bad Magic`, `M Alt Magic`). Word 6 counts
+4-byte entries after the header, skipped (`M Skip Entries`); the word after them is the offset of a 1,000-byte main
+block, followed by a data block whose length the main block gives. Every offset is 16 bits. A file that ends early is
+a "File error". The main block's words read are:
+
+| Offset | Meaning |
+|---|---|
+| `000` | Rows of the cell offset table |
+| `002` | Columns of the cell offset table |
+| `084` | 63 words: the right edge of columns A to BK in pixels, counted from the left; each column's width is its edge less the one before, unchecked, and columns BL on keep a new sheet's widths |
+| `3C6` | Protected unless 0; a protected sheet also hides gridlines and headings |
+| `3C8` | The protection password's hash (spec §6.2), taken as it is |
+| `3CC` | Commas: thousands separators in the formats below unless 0 |
+| `3CE` | Display formulas, taken as it is |
+| `3D2` | Calculation mode, taken as it is (0 manual, 1 automatic, −1 automatic except tables) |
+| `3D6`, `3D8` | Data offsets of the row and column formats and of their end, which is where the cell offset table starts |
+| `3DA`, `3DC` | Data offsets of the copies from other documents and of their end, which the documents' names are counted from |
+| `3DE` | Where the cells' offsets count from |
+| `3E2` | Where the shared values and formulas' offsets count from |
+| `3E4` | Where the names' offsets count from; the names start 2 bytes on and run to the end of the data |
+| `3E6` | Length of the data block |
+
+The sheet is always opened in the R1C1 style with full precision, and the calculation mode taken as a file's settings
+are (§1); iteration keeps Excel's own (`M Settings`, `M Calc Tables`).
+
+**Row and column formats.** From `3D6` to `3D8`, 4-byte entries: a word whose bits 15–13 are the format, 12–9 the
+decimals, 8–6 the alignment and 5 set for a row, clear for a column, then the row's or column's number. Each formats
+its whole row or column as the format commands do, before any cell is read, so it reaches the cells read after it
+through the margin (spec §6.1): a cell's own format then overrides it (`M Row Col Formats`).
+
+**Cells.** From `3D8`, a word for each cell of the offset table, row by row: 0 for no cell, or the cell record's offset
+from `3DE`. A record is:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0 | 1 | Formula length *f* |
+| 1 | 1 | Bit 7: locked (clear for an unlocked cell); bits 6–4: format; bits 3–0: decimals |
+| 2 | 1 | Bit 6: shared; bits 4–2: alignment; bits 1–0: the value's type (below); bits 7 and 5 not used |
+| 3 | 1 | Value length *v* |
+| 4 | *v* | Value |
+| 4 + *v* | *f* | Formula, when *f* is 2 or more |
+
+| Type | Value |
+|---|---|
+| 0 | A number: 8 bytes, bit 7 of the first the sign and its other bits an exponent from 64, then 14 decimal digits, so that 1.23 is `41 12 30 00 00 00 00 00` |
+| 1 | Text of *v* characters |
+| 2 | An error, its byte taken as Excel's error code |
+| 3 | A logical, 1 TRUE and 0 FALSE (any byte but 0 shows TRUE) |
+
+With *f* 0 the value is the cell: a whole number from 0 to 65,535 an integer cell, any other number a number cell
+(−5 is −5), and empty text no cell (`M Constants`). With *f* 1 the cell is a formula whose one token is the value,
+`=5` or `="abc"` (`M Const Formula`). With *f* 2 or more the formula is translated (below) and the value ignored;
+a formula whose first byte is 0 gives no cell. A shared record (bit 6) holds instead of its value, or after it on an
+even offset instead of its formula, a word: the offset from `3E2` of 2 bytes not read, a length byte and the value or
+formula (`M Shared`).
+
+| Format | Number format, commas off / on |
+|---|---|
+| 0, 6 | As it is |
+| 1, 5 | `$0 ;($0)` / `$#,##0 ;($#,##0)`, with the decimals |
+| 2 | `0E+00`, with the decimals |
+| 3 | `0` / `#,##0`, with the decimals |
+| 4 | General |
+| 7 | `0%` / `#,##0%`, with the decimals |
+
+| Alignment | Excel |
+|---|---|
+| 0, 5, 7 | As it is |
+| 1 | Centre |
+| 2 | General |
+| 3 | Left |
+| 4 | Right |
+| 6 | Fill |
+
+These follow the SYLK reader's format letters (`D C E F G $ * %`) and alignment letters (`D C G L R - X`, §3). A
+format the document has no room for is made again with 2 decimals (none staying none), commas for currency only. The
+format and alignment are written into the cell's place before its value, so a cell whose formula cannot be translated
+keeps them; one left as a new cell has it, General and locked, is no cell, and the table ends at the last cell filled
+(`M Refused`, `M Formats`, `M Commas`).
+
+**Names.** From `3E4` + 2, each on an even offset: a word whose bits 15–11 are the name's length and 10–6 its number
+of areas, the areas (4 bytes each: first and last row, then a word whose bits 15–10 are the first column and 9–4 the
+last), as many bytes again not read, and the name. A name with no areas is undefined, and dropped unless a formula
+uses it (#NAME?); one area defines `=$A$1` or `=$A$1:$A$3`, several their union (`M Names`). Names are made before
+the cells. A name Excel will not take (`A1`, `R1C1`, `1abc`, `a b`) stops the import in the "Name-reference conflict"
+dialog, asking for another, and Cancel fails the Open; the importer refuses the file (`M Name` files).
+
+**Copies from other documents.** From `3DA` to `3DC`, after all the cells, each entry on an even offset: the length
+*t* of its source, a byte set when the source is an area, the offset of the document's name (a length byte and the
+name, from `3DC` + 8), the destination's first and last row, a word whose bits 15–10 are its first column and 9–4 its
+last, 4 bytes not read, and the source: *t* characters naming it in the other document, or the area's first and last
+row and first and last column. Excel enters `'doc'!source` (the name quoted only when it must be) in the destination's
+one cell, or as an array formula over a larger one: `=Other!Total`, `{='Budget 2'!$A$1:$B$2}` over B2:C3 and
+`=Third!$C$5` (`M External`). A copy Excel cannot make is a "Can't read record" error naming no cell.
+
+### Multiplan formulas
+
+A formula is a run of bytes in reverse Polish order that `67.07` translates one at a time into Excel's tokens, within
+256 bytes. An odd byte names its token by its low 5 bits and is reference class when its bits 6–5 are `01`, value
+class otherwise; an even byte is taken whole.
+
+| Byte | Operands | Excel |
+|---|---|---|
+| 1, 15 | Row, column | An absolute cell |
+| 19, 23 | Row, column | A relative cell: the row and the column's low 6 bits are offsets from the formula's cell, made negative by the column byte's bits 7 and 6 |
+| 3, 5, 7, 25, 27, 29 | 2 bytes, not read | `#REF!` |
+| 9, 11, 13 | | Intersection, union, range |
+| 18 | Function | Starts a call |
+| 17 | | Ends it |
+| 21 | Word | The name at that offset from `3E4` |
+| 28, 30, 52 | | Nothing |
+| 54, 56 | | Nothing, but a parenthesis waits for the next unary operator |
+| 58 | | Nothing; ends a run of references (below) |
+| 60, 62 | | Closing and opening parenthesis |
+| 80 | | `&` |
+| 86 | Length, characters | Text |
+| 96, 98, 100, 102, 112, 114 | | `<`, `<=`, `=`, `>=`, `>`, `<>` |
+| 130, 132, 134, 136, 138 | | `+`, `-`, `*`, `/`, `^` |
+| 140, 142 | | Unary `+` and `-` |
+| 148 | 8 bytes | A number, as a cell's; an integer constant when whole from 0 to 65,535 |
+| 152 | | `%` |
+
+Every other byte fails the formula (`M Refused`). A row of 255 is a whole column and a column of 63 a whole row, and
+both together `#REF!`; a column past 63 is taken as it is, so 200 is GS (the `M Rel` files). Relative offsets are not
+checked, and wrap round the sheet: from F6, a column 6 to the left is IV, and a row 6 up is row 16384, whose 6 columns
+Excel 1.00 had no memory for (§1). A range of two cells becomes one area with its corners in order, as typing `A1:B2`
+does (`M Memory`).
+
+Functions 0 to 39 are Excel's, 42 to 48 its 58 to 64 (PV, FV, NPER, PMT, RATE, MIRR, IRR); any other fails the
+formula. A call is fixed when the function takes one number of arguments and otherwise variable with the arguments
+counted, neither checked, so `=1 ABS(2)` and `=ABS()` enter (`M Calls`). A formula left with more than one operand
+calculates the last; an operand it lacks is read from below the calculation's stack, left over from memory (`=ABS()`
+gave 1.39E−308 in Excel 1.00 and 2.12E−314 in 1.5, `=?+1` 1).
+
+Excel counts each call's and parenthesis's operands as it goes, and closes a parenthesis that holds one with `15`. A
+closing parenthesis with none open closes the formula's own level: 1, close, 2, + is `=(1)+2` (`M Parentheses`). A
+formula fails with a call nested 9 deep, 20 parentheses open or more than 256 bytes once translated.
+
+A run of reference-class tokens that holds a union, an intersection or a range not made an area gets the memory token
+Excel's compiler puts in front of it (spec §15.2), `29` when the run holds a name; Excel then works the formula out
+again, and saves `26` in its place (`M Memory`). A volatile function (INDEX, RAND) puts the volatile attribute in
+front, whose data byte is the formula's own third byte, as WKS's does (§4).
+
+**Errors.** As for SYLK, each error is a "Can't read record" alert, naming the cell (in the R1C1 style) or, for a copy,
+no cell; `ImportMultiplan` returns them as `ExcelImportError`s whose line is 0.
 
 ## Open questions
 

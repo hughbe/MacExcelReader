@@ -77,6 +77,39 @@ public class ImportTests
     }
 
     [Fact]
+    public void ImportMultiplan_RefusesAFileWithNeitherMagicWord()
+    {
+        // Neither 11AB at offset 0 nor 13E8 at offset 4 (`M Bad Magic`), and a file too short for its header.
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.ImportMultiplan(new byte[1100]));
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.ImportMultiplan([0x11, 0xAB]));
+    }
+
+    [Fact]
+    public void ImportMultiplan_ReportsTheFormulasExcelCannotTranslate()
+    {
+        // A refused token (A1), functions 40 and 49 (A2, A3), calls nested nine deep (A4), twenty parentheses (A7) and a
+        // formula over 256 bytes once translated (A9); eight deep, nineteen parentheses and a 251-byte formula are read.
+        var document = ExcelDocument.ImportMultiplan(File.ReadAllBytes(Path.Combine(InputDirectory, "Excel 1.00", "M Refused.mp")), out var errors);
+
+        Assert.Equal(["A1", "A2", "A3", "A4", "A7", "A9"], errors.Select(error => error.Cell.ToString()));
+        Assert.All(errors, error => Assert.Equal((0, null), (error.Line, error.Name)));
+        Assert.Equal("0.00", document.GetNumberFormat(document.Cells["A1"].NumberFormat)?.ToText());
+        Assert.Equal(8, document.Cells.RowCount);
+    }
+
+    [Theory]
+    [InlineData("M Name A1.mp")]
+    [InlineData("M Name Digit.mp")]
+    [InlineData("M Name Reference.mp")]
+    [InlineData("M Name Space.mp")]
+    [InlineData("M Name Undefined Digit.mp")]
+    public void ImportMultiplan_RefusesANameExcelWouldAskToRename(string file)
+    {
+        // Excel stops in its "Name-reference conflict" dialog, asking for another name, and Cancel fails the Open.
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.ImportMultiplan(File.ReadAllBytes(Path.Combine(InputDirectory, "Excel 1.00", file))));
+    }
+
+    [Fact]
     public void ImportWks_PutsBackTheParenthesisExcelLeavesOut()
     {
         // Lotus's ((A1+B1)*(C1+D1))^2: Excel shows =($A$1+$B$1)*($C$1+$D$1)^2, which its tokens still work out as
@@ -111,6 +144,7 @@ public class ImportTests
             ".txt" => ExcelDocument.ImportText(data, options),
             ".slk" => ExcelDocument.ImportSylk(data, options),
             ".wks" => ExcelDocument.ImportWks(data, options),
+            ".mp" => ExcelDocument.ImportMultiplan(data, options),
             var other => throw new NotSupportedException(other),
         };
 
@@ -202,6 +236,11 @@ public class ImportTests
 
         // Excel leaves out a parenthesis its tokens need; the importer puts it back (docs/ExcelBugs.md).
         ("W Lost Parentheses.wks", "E1"),
+
+        // Left over from memory: the operand a Multiplan formula lacks, read from below the calculation's stack
+        // (`=ABS()`, `=?+1`; docs/Import.md).
+        ("M Calls.mp", "B3"),
+        ("M Parentheses.mp", "B8"),
     ];
 
     private sealed class FixedClock(DateTime local) : TimeProvider

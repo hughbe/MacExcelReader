@@ -303,7 +303,7 @@ release is given.
 * `5e.00` in 1.00, `65.00` in 1.5: …Excel reads only whether the string is exactly `1B 06`
 * `5d.0d`, `5d.12` in 1.00, `5c.12` in 1.03, `64.12` in 1.5: …writes `1B 06` for a series that has a source document and the mark
 * `34.00` in 1.00: …New marks a series when its source document was opened from a SYLK or Multiplan file
-* `72.00` in 1.00: …(the type the document was opened as: 1 SYLK, 2 text, 3 WKS, 4 Multiplan, file type `BNMP`)
+* `72.00` in 1.00: …(the type the document was opened as: 1 SYLK, 2 text, 3 WKS, 4 Multiplan, file type `MPBN`)
 * `37.36` in 1.00: …drawing the chart drops the mark when the source document is open
 * `5e.00` in 1.00: …Open ignores header words 14 and 16 and decides how each reference is held
 * `5e.20` in 1.00: …Excel 1.00 accepts a cell or two cells joined by `:`
