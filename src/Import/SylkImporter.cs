@@ -315,7 +315,7 @@ internal sealed class SylkImporter
     private ExcelFormula? Compile(ReadOnlySpan<byte> text, ExcelCellAddress cell)
     {
         string formula = MacRoman.GetString(text);
-        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true);
+        return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true, _options.Version);
     }
 
     // M: an array formula over the cell to R and C.
@@ -439,7 +439,7 @@ internal sealed class SylkImporter
             FormulaDecompiler.AppendR1C1(ref text, formula.Expression, formula.Fixups, _document, new ExcelCellAddress(_r - 1, _c - 1));
             string r1c1 = text.ToString();
             text.Dispose();
-            if (R1C1Formula.TryParse(r1c1, cell, _document) is not { } copy)
+            if (R1C1Formula.TryParse(r1c1, cell, _document, version: _options.Version) is not { } copy)
             {
                 Error(cell);
                 return false;
@@ -819,7 +819,8 @@ internal sealed class SylkImporter
     private bool SetFont(ReadOnlySpan<byte> text)
     {
         int at = 0;
-        if (!TryDigits(text, ref at, 0, MaxFont, out int font))
+        // Excel 1.5 takes any font number (`S Big Font`: 1024).
+        if (!TryDigits(text, ref at, 0, _options.Version >= ExcelVersion.Excel150 ? short.MaxValue : MaxFont, out int font))
         {
             return false;
         }
@@ -934,6 +935,29 @@ internal sealed class SylkImporter
         return false;
     }
 
+    // Whether NN defines its name (`S NN 01`–`10`, `S NN L01`–`L06`), or the import stops in Excel's
+    // "Name-reference conflict" dialog asking for another, which the importer takes as Cancel. Excel 1.00 checks the
+    // name as R1C1 style reads it and skips one it refuses; a name reading as an A1 reference passes, and is defined
+    // in an A1 workspace (O;L) but stops the import otherwise. From Excel 1.03 nothing is checked: an A1 workspace
+    // takes any name (`1bad`, `a b`, `R1C1`), and any other stops the import at a name Excel would not take.
+    private bool AcceptsName(string text)
+    {
+        bool excel15 = _options.Version >= ExcelVersion.Excel150;
+        if (_options.Version < ExcelVersion.Excel103)
+        {
+            if (FormulaEvaluator.ReadsAsA1Reference(text) && !FormulaEvaluator.ReadsAsR1C1Reference(text))
+            {
+                return _a1 ? true : throw NameConflict(text);
+            }
+
+            return CommandSession.IsLabelName(text);
+        }
+
+        return _a1 || CommandSession.IsLabelName(text, underscoreFirst: excel15) ? true : throw NameConflict(text);
+    }
+
+    private static ExcelFormatException NameConflict(string text) => new($"SYLK: cannot define the name {text}.");
+
     // NN (6a.08): a name and its R1C1 definition, its relative references counted from R1C1; on a macro sheet G makes
     // it a command macro, its first letter the shortcut key, and F a function macro.
     private void ReadName(ReadOnlySpan<Field> fields, ReadOnlySpan<byte> buffer)
@@ -941,8 +965,7 @@ internal sealed class SylkImporter
         var nameField = fields['N' - 'A'];
         var definitionField = fields['E' - 'A'];
         string? nameText = nameField.Present ? MacRoman.GetString(nameField.Value(buffer)) : null;
-        if (nameText is null || !definitionField.Present
-            || !CommandSession.IsLabelName(nameText))
+        if (nameText is null || !definitionField.Present || !AcceptsName(nameText))
         {
             Error(name: nameText);
             return;
@@ -1071,7 +1094,7 @@ internal sealed class SylkImporter
         var anchor = new ExcelCellAddress(range.FirstRow, range.FirstColumn);
         if (range.FirstRow == range.LastRow && range.FirstColumn == range.LastColumn)
         {
-            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true) is not { } formula)
+            if (R1C1Formula.TryParse(reference, anchor, _document, addExternalDocuments: true, _options.Version) is not { } formula)
             {
                 Error(anchor);
                 return;

@@ -74,11 +74,12 @@ sealed class SheetCommand : Command<SheetSettings>
             row++;
         }
 
-        // The list's end formulas go after each sheet's last formula.
+        // The list's end formulas go after each sheet's last formula, {part} replaced by the sheet's number (01, 02 …).
         void EndSheet()
         {
-            foreach (string end in list.Ends)
+            foreach (string ending in list.Ends)
             {
+                string end = ending.Replace("{part}", $"{parts.Count + 1:D2}", StringComparison.Ordinal);
                 var formula = ExcelFormula.Parse(end, document, version);
                 formula.SetResult(0);
                 document.Cells[row, 1].SetFormula(formula);

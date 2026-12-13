@@ -22,7 +22,9 @@ internal static class R1C1Formula
     /// Whether another document the text names is added to the document's external-document list, as entering a
     /// formula adds it; nothing is added when the text is refused.
     /// </param>
-    public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document, bool addExternalDocuments = false)
+    /// <param name="version">The release whose compiler reads the formula: its functions and their argument counts.</param>
+    public static ExcelFormula? TryParse(string text, ExcelCellAddress cell, ExcelDocument document, bool addExternalDocuments = false,
+        ExcelVersion version = ExcelVersion.Excel100)
     {
         if (!TryToA1(text, cell, out string a1, out int references, quoteNames: true))
         {
@@ -34,7 +36,7 @@ internal static class R1C1Formula
         List<string>? newNames;
         try
         {
-            formula = ExcelFormulaParser.Parse(a1, document, ExcelVersion.Excel100, addExternalDocuments, out newNames, quotedNames: true);
+            formula = ExcelFormulaParser.Parse(a1, document, version, addExternalDocuments, out newNames, quotedNames: true);
         }
         catch (ExcelFormulaSyntaxException)
         {

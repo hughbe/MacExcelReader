@@ -616,7 +616,9 @@ the English `…ymdhmsE…`, so `a` is its year and `j` its day, and its General
 is refused (`French Formats`). Excel 1.00's
 compiler takes as a literal only a separator (space, `(`, `)`, `+`, `,`, `-`, `/`, `:`) and refuses any other
 character outside quotes; Excel 1.01 and later take any character that is not part of a format as a literal (`0 kg`;
-`Text Formats Plain`).
+`Text Formats Plain`), and take a comma as thousands only when a digit follows it, so the comma ending `#,##0,` is a
+literal and 1234.567 shows as `1,235,` where Excel 1.00 shows `1,235` (`TEXT Formats 1.5` imported by 1.01, 1.03 and
+1.04).
 
 | # | Format | # | Format |
 |--:|--------|--:|--------|
@@ -710,9 +712,8 @@ error. A format compiles to at most 255 bytes.
 Excel 1.5's compiler classifies characters by their place in its format-character string and
 checks the keywords `General`, `AM/PM`, `A/P` and the currency symbol first. It differs from 1.00 in this:
 
-* Any character it does not know is a literal.
-* A comma counts as thousands only when a digit follows it. Commas straight after the digits scale the
-  number, three less in `c` for each, and cannot be combined with `%`.
+* Commas straight after the digits scale the number, three less in `c` for each, and cannot be combined with `%`,
+  where 1.01 to 1.04 keep them as literals.
 * `[colour]` adds `24 n` after the number header (or first), once per section; a section with only a colour
   gets General.
 * `@` gives `23`, in a section without numbers or dates. That section is the text section and must be the last.
@@ -749,6 +750,12 @@ Entry:
 | Pascal string | Document name: usually a file name (`CASHBUDGET`, `GREAT BRITAIN`), but it can be a full path (`::sampler files - current 1/13:Files:DATA`). Excel 1.00's Save always writes the entry's name; Excel 1.03's writes a zero-length name for an entry that refers to this document itself. An entry named with the single character `0x00` stands for whichever sheet is active: `DB.FORM`'s macros use it as `!DATABASE` and `!FORM`, Excel 1.03 makes one for `=!A1` (`Links` sample), and the test harness's `GET.FORMULA(!B4)` reads B4 of the active document. |
 
 An external reference names its document by the entry's 1-based position in this table (§15.2, token `1A`).
+
+The name is the document as a formula writes it. Excel 1.00 and 1.01 keep it as typed. Excel 1.03 and 1.04 drop the
+colon of a file in the current folder written as a partial path, so `':DATA'!A1` is `DATA`, and keep `'::DATA'` and
+`':a b:DATA'`. Excel 1.5 resolves every partial path against the folder the document is in, so the name depends on
+where the file is: with the document at the top of its disk, `'::DATA'` and `'::::DATA'` are `DATA` and `'::a
+b:DATA'` is `:a b:DATA` (`T Ext Paths`, `S Ext Paths` in the `Imports` samples).
 
 **Row index.** Immediately after, `nRows` words, one per row. Mostly zero; 35 rows across the samples have a
 small non-zero value.

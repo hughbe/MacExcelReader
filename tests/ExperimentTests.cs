@@ -5390,6 +5390,14 @@ public class ExperimentTests
             return;
         }
 
+        // Font 1024, which no System has, set by Excel 1.5's import of `S Big Font`: the Font Manager gave it another
+        // font's metrics.
+        if (path == "Excel 1.5/Imports/S Big Font.slk saved")
+        {
+            Assert.Equal(1024, (int)saved.StandardFont);
+            return;
+        }
+
         // Saved on the Mac II under System 4.2, whose New York 18 is not 1.00's System's: measured with System 4.2's fonts.
         if (path == "Excel 1.5/Render Italic New York 18 1.5")
         {

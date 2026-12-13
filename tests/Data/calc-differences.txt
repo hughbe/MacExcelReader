@@ -13,6 +13,7 @@
 # The Calc Sweep LOOKUP lines are the same LOOKUP bug, and its MATCH line Excel's bug: a type that is not a number leaves MATCH's type to what is left over in memory (docs/ExcelBugs.md).
 # The Calc Fuzz S9 HLOOKUP and Leftover Flag lines are Excel's bug: LOGEST stops at text after taking ln of a negative and leaves the overflow flag set, which the next formula's first operator or function that checks it reports as #NUM! (docs/ExcelBugs.md).
 # The Calc Fuzz S12 lines are the LOGEST flag (S12 12, three formulas after LOGEST(D1:D8)) and LOOKUP bugs above, and S12 02's MATCH Excel 1.00 reading memory: alone, and after every formula before it on its sheet, it gave 2 (`Match After Dollar`, docs/ExcelBugs.md).
+# The SN lines are Excel's bug: a SYLK formula that names a name before its NN record stays #NAME? (docs/ExcelBugs.md).
 # The Excel 1.03 and 1.04 Calc Sweep 25 and Calc Fuzz S13 15 lines are the LOOKUP bug above.
 Excel 1.00/Array Constants	B2	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.00/Array Editing/Sort Array Column Off Sheet	A3	{=#REF!*2}	ours #REF!	Excel 4000000000000000 2
@@ -651,3 +652,9 @@ Excel 1.5/Union Growth/Select Union 1.5	B4	=1	ours 3FF0000000000000 1	Excel 0000
 Excel 1.5/Union Growth/Select Union With Whole Column 1.5	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Union Growth/Select Union With Whole Row 1.5	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
 Excel 1.5/Union Growth/Sum Of Range 1.5	B4	=1	ours 3FF0000000000000 1	Excel 0000000000000000 0
+Excel 1.00/Imports/SN 5 Later.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.00/Imports/SN 6 Abc Bcd.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.00/Imports/SN 7 Rel 1bad Fn.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.03/Imports/SN 5 Later.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.03/Imports/SN 6 Abc Bcd.slk saved	A2	=Two*2	ours 4010000000000000 4	Excel #NAME?
+Excel 1.03/Imports/SN 7 Rel 1bad Fn.slk saved	A2	=Rel*2	ours 4010000000000000 4	Excel #NAME?

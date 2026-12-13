@@ -431,7 +431,10 @@ internal sealed partial class FormulaEvaluator
 
     // Whether a name reads as a reference, which Excel 1.5 refuses as a name to set (15.08 there): a cell in A1 style
     // (R2) or rows, columns or a cell in R1C1 style (R, R2, C3, R1C1, R[-1]C).
-    internal static bool ReadsAsReference(ReadOnlySpan<char> name)
+    internal static bool ReadsAsReference(ReadOnlySpan<char> name) => ReadsAsA1Reference(name) || ReadsAsR1C1Reference(name);
+
+    // A1 to IV16384.
+    internal static bool ReadsAsA1Reference(ReadOnlySpan<char> name)
     {
         var span = name;
         int letters = 0;
@@ -446,23 +449,29 @@ internal sealed partial class FormulaEvaluator
             return true;
         }
 
+        return false;
+    }
+
+    private static int Digits(ReadOnlySpan<char> s)
+    {
+        foreach (char c in s)
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return -1;
+            }
+        }
+
+        return s.Length <= 5 ? int.Parse(s, System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
+    }
+
+    // R, C, RnCn and the like.
+    internal static bool ReadsAsR1C1Reference(ReadOnlySpan<char> span)
+    {
         int i = 0;
         bool any = Part(span, 'R', ref i);
         any |= Part(span, 'C', ref i);
         return any && i == span.Length;
-
-        static int Digits(ReadOnlySpan<char> s)
-        {
-            foreach (char c in s)
-            {
-                if (!char.IsAsciiDigit(c))
-                {
-                    return -1;
-                }
-            }
-
-            return s.Length <= 5 ? int.Parse(s, System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue;
-        }
 
         static bool Part(ReadOnlySpan<char> s, char letter, ref int i)
         {

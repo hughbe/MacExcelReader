@@ -14,9 +14,16 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
     // Excel's tokens (spec §15).
     private const byte Add = 0x03, Subtract = 0x04, Multiply = 0x05, Divide = 0x06, Power = 0x07, LessThan = 0x09,
         LessOrEqual = 0x0A, EqualTo = 0x0B, GreaterOrEqual = 0x0C, GreaterThan = 0x0D, NotEqual = 0x0E,
-        UnaryPlus = 0x12, Negate = 0x13, Percent = 0x14, Parentheses = 0x15, Attribute = 0x19, ErrorConstant = 0x1C,
+        Concatenate = 0x08, UnaryPlus = 0x12, Negate = 0x13, Percent = 0x14, Parentheses = 0x15,
+        MissingArgument = 0x16, StringConstant = 0x17, Attribute = 0x19, ErrorConstant = 0x1C,
         IntegerConstant = 0x1E, NumberConstant = 0x1F, FixedCall = 0x41, VariableCall = 0x42, Name = 0x43,
         Cell = 0x44, Area = 0x45;
+
+    // A call's token as FormulaTokens gives its code, fixed and variable, and for functions numbered 256 and up, whose
+    // tokens are 0x18 further on and hold the number less 256 (spec §15.3); the count's bit 7 marks a dialog form.
+    private const byte FunctionCode = 0x21, VariableFunctionCode = 0x22, HighFunctionCode = 0x39,
+        HighVariableFunctionCode = 0x3A, HighCallOffset = 0x18, CountMask = 0x7F;
+    private const int HighFunctions = 256;
 
     // The value-class tokens become reference-class ones by this much (spec §15.4); FormulaTokens gives a name token's
     // code in the reference class.
@@ -27,9 +34,17 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
 
     // Lotus's tokens.
     private const byte LotusNumber = 0x00, LotusCell = 0x01, LotusRange = 0x02, LotusReturn = 0x03,
-        LotusParentheses = 0x04, LotusInteger = 0x05, LotusNegate = 0x08, LotusFirstBinary = 0x09,
-        LotusLastBinary = 0x13, LotusAnd = 0x14, LotusOr = 0x15, LotusUnaryPlus = 0x17, LotusError = 0x20,
-        LotusPmt = 0x38, LotusPv = 0x39, LotusFv = 0x3A, LotusIf = 0x3B, LotusNpv = 0x56, LotusIrr = 0x59;
+        LotusParentheses = 0x04, LotusInteger = 0x05, LotusString = 0x06, LotusNegate = 0x08, LotusFirstBinary = 0x09,
+        LotusLastBinary = 0x13, LotusAnd = 0x14, LotusOr = 0x15, LotusUnaryPlus = 0x17, LotusConcatenate = 0x18,
+        LotusError = 0x20, LotusPmt = 0x38, LotusPv = 0x39, LotusFv = 0x3A, LotusIf = 0x3B, LotusYear = 0x3E,
+        LotusFind = 0x4C, LotusNpv = 0x56, LotusIrr = 0x59, LotusSum = 0x50, LotusAverage = 0x51, LotusCount = 0x52,
+        LotusMin = 0x53, LotusMax = 0x54, LotusVar = 0x57, LotusStdev = 0x58, LotusRate = 0x74, LotusTerm = 0x75,
+        LotusCterm = 0x76;
+
+    // The Lotus bytes Excel 1.5 drops after @FIND (+1) and @YEAR (+1900), which its own -1 and -1900 would cancel.
+    private static ReadOnlySpan<byte> PlusOne => [LotusInteger, 1, 0, 0x09];
+    private static ReadOnlySpan<byte> PlusNineteenHundred => [LotusInteger, 0x6C, 0x07, 0x09];
+    private const int NineteenHundred = 1900;
 
     // How tightly each token from Add to Percent binds, the same whether it is the operator being written or the byte
     // that made an operand. Any other byte binds loosest as an operator and tightest as an operand.
@@ -45,11 +60,12 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
     private const int Unknown = -1;
 
     private const int NameOperandLength = 7;
-    private const ushort RowWordMask = 0x3FFF;
+    private const ushort RowWordMask = 0x3FFF, NoColumn = 0xFFFF;
 
     private readonly byte[] _memory = new byte[BufferLength];
     private readonly Entry[] _stack = new Entry[MaxOperands + 12];
     private readonly List<(ExcelRange Area, int Index)> _names = [];
+    private readonly bool _excel15 = version >= ExcelVersion.Excel150;
     private int _top, _end;
 
     // The mask relative rows wrap with: 2,048 rows in a 1-2-3 release 1A file, 8,192 in any other.
@@ -121,13 +137,36 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                     }
 
                     double number = BinaryPrimitives.ReadDoubleLittleEndian(lotus[at..]);
-                    at += sizeof(double);
-                    if (!double.IsFinite(number))
+                    if (double.IsFinite(number))
+                    {
+                        _end = WriteNumber(_end, number);
+                    }
+                    else if (_excel15 && ReadNumber(lotus[at..]) is { Kind: ExcelValueKind.Error } error)
+                    {
+                        // Excel 1.5: ERR and a negative NaN are #VALUE!, NA #N/A (`W Err Constant`, `W Constants`).
+                        _end = WriteError(_end, error.Error);
+                    }
+                    else
                     {
                         return null;
                     }
 
-                    _end = WriteNumber(_end, number);
+                    at += sizeof(double);
+                    Merge(0, 0, before, null);
+                    break;
+                case LotusString when _excel15:
+                    // Excel 1.5: a text constant, its NUL-ended bytes (`W String Formula 1.5`).
+                    int nul = lotus[at..].IndexOf((byte)0);
+                    if (nul < 0 || nul > byte.MaxValue)
+                    {
+                        return null;
+                    }
+
+                    _memory[_end] = StringConstant;
+                    _memory[_end + 1] = (byte)nul;
+                    lotus.Slice(at, nul).CopyTo(_memory.AsSpan(_end + 2));
+                    _end += 2 + nul;
+                    at += nul + 1;
                     Merge(0, 0, before, null);
                     break;
                 case LotusInteger:
@@ -142,6 +181,15 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                     Merge(0, 0, before, null);
                     break;
                 case LotusCell:
+                    if (_excel15 && lotus.Length - at >= 4 && BinaryPrimitives.ReadUInt16LittleEndian(lotus[at..]) == NoColumn)
+                    {
+                        // Excel 1.5: a cell whose column word is FFFF is #VALUE! (`W Err Constant`).
+                        at += 4;
+                        _end = WriteError(_end, ExcelError.Value);
+                        Merge(0, 0, before, null);
+                        break;
+                    }
+
                     if (!TryCorner(lotus, ref at, cell, out ushort rowWord, out byte column))
                     {
                         return null;
@@ -167,14 +215,13 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                     Merge(0, 0, before, null);
                     break;
                 case LotusError:
-                    _memory[_end] = ErrorConstant;
-                    _memory[_end + 1] = (byte)ExcelError.Value;
-                    _end += 2;
+                    _end = WriteError(_end, ExcelError.Value);
                     Merge(0, 0, before, null);
                     break;
                 case LotusReturn:
                     return at == lotus.Length && _top == 1 ? Finish(volatileCall) : null;
                 case >= LotusFirstBinary and <= LotusLastBinary:
+                case LotusConcatenate when _excel15:
                     if (_top < 2)
                     {
                         return null;
@@ -244,7 +291,53 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
             }
         }
 
-        return ExcelFormula.FromCompiled(expression, fixups[..fixupLength]);
+        var formula = ExcelFormula.FromCompiled(expression, fixups[..fixupLength]);
+        return _excel15 && CallsReferenceFunction(expression) ? Recompile(formula) : formula;
+    }
+
+    // Excel 1.5 compiles a formula calling a function that can give a reference (IF, CHOOSE, INDEX) again from its text,
+    // so it gets the compiler's attributes (`W If Jumps`), compiled as an array formula's is, so its value operands are
+    // array-class (`WKS Precedence`: IF(A1,…) over text in A1 is then #VALUE!); the translation stands when the text
+    // does not compile.
+    private ExcelFormula Recompile(ExcelFormula formula)
+    {
+        const int MaxText = 1023;
+        string text = formula.ToText(document);
+        if (text.Length - 1 > MaxText)
+        {
+            return formula;
+        }
+
+        try
+        {
+            return ExcelFormula.ParseArrayFormula(text, document, version);
+        }
+        catch (ExcelFormulaSyntaxException)
+        {
+            return formula;
+        }
+    }
+
+    private bool CallsReferenceFunction(ReadOnlySpan<byte> expression)
+    {
+        foreach (var token in FormulaTokens.Enumerate(expression))
+        {
+            int number = token.Code switch
+            {
+                FunctionCode => expression[token.Offset + 1],
+                VariableFunctionCode => expression[token.Offset + 2],
+                HighFunctionCode => expression[token.Offset + 1] + HighFunctions,
+                HighVariableFunctionCode => expression[token.Offset + 2] + HighFunctions,
+                _ => -1,
+            };
+            if (number >= 0 && ExcelFunctions.Get(number, version) is { } function
+                && (function.ReturnType & ExcelValueTypes.Reference) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Excel's stale pointers can leave out a parenthesis the tokens need, so the formula shows as something it does not
@@ -288,11 +381,12 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                     }
 
                     break;
-                case FixedCall & 0x3F:
-                    operands = ExcelFunctions.Get(_memory[at + 1], version)?.MinArguments ?? 0;
+                case FunctionCode or HighFunctionCode:
+                    int number = _memory[at + 1] + (token.Code == HighFunctionCode ? HighFunctions : 0);
+                    operands = ExcelFunctions.Get(number, version)?.MinArguments ?? 0;
                     break;
-                case VariableCall & 0x3F:
-                    operands = _memory[at + 1];
+                case VariableFunctionCode or HighVariableFunctionCode:
+                    operands = _memory[at + 1] & CountMask;
                     break;
                 default:
                     operands = 0;
@@ -529,6 +623,13 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         ? WriteInteger(at, (ushort)value)
         : WriteDouble(at, value);
 
+    private int WriteError(int at, ExcelError error)
+    {
+        _memory[at] = ErrorConstant;
+        _memory[at + 1] = (byte)error;
+        return at + 2;
+    }
+
     private int WriteInteger(int at, ushort value)
     {
         _memory[at] = IntegerConstant;
@@ -544,7 +645,8 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
     }
 
     // A formula's reference: a column word then a row word, a word with bit 15 set an offset from the formula's cell
-    // that wraps at 256 columns and the file's rows. An absolute row is taken as it is, bits 14 and 15 and all.
+    // that wraps at 256 columns and the file's rows. Excel 1.00 takes an absolute row as it is, bits 14 and 15 and all;
+    // Excel 1.5 wraps it as it wraps the rows of cell records (`W Ref Row 16384` is $A$1).
     private bool TryCorner(ReadOnlySpan<byte> lotus, ref int at, ExcelCellAddress cell, out ushort rowWord, out byte column)
     {
         const ushort Relative = 0x8000, RelativeRow = 0x8000, RelativeColumn = 0x4000;
@@ -558,14 +660,15 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         ushort columnWord = BinaryPrimitives.ReadUInt16LittleEndian(lotus[at..]);
         ushort row = BinaryPrimitives.ReadUInt16LittleEndian(lotus[(at + 2)..]);
         at += 4;
-        if (columnWord == ushort.MaxValue)
+        if (columnWord == NoColumn)
         {
             return false;
         }
 
         bool relativeColumn = (columnWord & Relative) != 0;
         column = (byte)(relativeColumn ? cell.Column + columnWord : columnWord);
-        rowWord = (row & Relative) != 0 ? (ushort)(((cell.Row + row) & RowMask) | RelativeRow) : row;
+        rowWord = (row & Relative) != 0 ? (ushort)(((cell.Row + row) & RowMask) | RelativeRow)
+            : _excel15 ? (ushort)(row & RowMask) : row;
         if (relativeColumn)
         {
             rowWord |= RelativeColumn;
@@ -591,6 +694,12 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         if (firstColumn > lastColumn)
         {
             (firstColumn, lastColumn) = (lastColumn, firstColumn);
+        }
+
+        // Excel 1.5: an area down to Lotus's last row, from any other, runs to the sheet's last (`W Whole Column`).
+        if (_excel15 && (lastRow & RowWordMask) == RowMask && (firstRow & RowWordMask) != RowMask)
+        {
+            lastRow |= ExcelCellGrid.MaxRows - 1;
         }
 
         if (!TryWriteName(new ExcelRange(firstRow & RowWordMask, firstColumn, lastRow & RowWordMask, lastColumn)))
@@ -637,13 +746,15 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         0x10 => LessOrEqual,
         0x11 => GreaterOrEqual,
         0x12 => LessThan,
-        _ => GreaterThan,
+        0x13 => GreaterThan,
+        _ => Concatenate,
     };
 
     // A function: its argument count (AND, OR, NPV and IRR take 2, and PMT, PV, FV and IF 3, with no count byte and a
-    // variable call; any other takes Excel's count when Excel's is fixed, and otherwise the count byte that follows),
-    // the arguments rearranged where Excel's differ, then the call, combined with its arguments as though written at
-    // before, where the output ended before the rearranging.
+    // variable call; in Excel 1.5 the functions Lotus fixes and Excel does not take Lotus's count too; any other takes
+    // Excel's count when Excel's is fixed, and otherwise the count byte that follows), the arguments rearranged where
+    // Excel's differ, then the call, combined with its arguments as though written at before, where the output ended
+    // before the rearranging, and in Excel 1.5 whatever its result needs after it.
     private bool TryFunction(byte code, ReadOnlySpan<byte> lotus, ref int at, int before, ref bool volatileCall)
     {
         if (LotusFunction(code) is not { } number || ExcelFunctions.Get((int)number, version) is not { } function)
@@ -661,6 +772,10 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
         {
             count = 3;
         }
+        else if (_excel15 && ForcedCount(code) is { } lotusCount)
+        {
+            count = lotusCount;
+        }
         else if (function.HasFixedArguments)
         {
             count = function.MinArguments;
@@ -674,10 +789,18 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
             }
 
             count = lotus[at++];
-            if (count < function.MinArguments || count > function.MaxArguments)
+            // Excel 1.5 takes any count for the statistical functions (`W Sum 20`, `W Count Zero`).
+            bool anyCount = _excel15 && code is LotusSum or LotusAverage or LotusCount or LotusMin or LotusMax
+                or LotusVar or LotusStdev;
+            if (!anyCount && (count < function.MinArguments || count > function.MaxArguments))
             {
                 return false;
             }
+        }
+
+        if (_top < count)
+        {
+            return false;
         }
 
         switch (number)
@@ -691,7 +814,8 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                 Merge(0, 1, _end - 3, ExcelFunctions.Get((int)FunctionNumber.Count, version));
                 return true;
             case FunctionNumber.Dcount or FunctionNumber.Dsum or FunctionNumber.Daverage or FunctionNumber.Dmin
-                or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar:
+                or FunctionNumber.Dmax or FunctionNumber.Dstdev or FunctionNumber.Dvar or FunctionNumber.Dcounta
+                or FunctionNumber.Dstdevp or FunctionNumber.Dvarp:
                 // The field counts from 1.
                 if (!TryFix(1, negate: false))
                 {
@@ -731,30 +855,228 @@ internal sealed class WksFormulaReader(ExcelDocument document, ExcelVersion vers
                 }
 
                 break;
+            case FunctionNumber.Mid or FunctionNumber.Find:
+                // Excel 1.5: the start counts from 1 (`W New Functions`).
+                if (!TryFix(code == LotusFind ? 0 : 1, negate: false))
+                {
+                    return false;
+                }
+
+                break;
+            case FunctionNumber.Replace:
+                if (!TryFix(2, negate: false))
+                {
+                    return false;
+                }
+
+                break;
+            case FunctionNumber.Index:
+                // @INDEX(range, column, row) becomes INDEX(range, row + 1, column + 1).
+                if (!TryMoveArgument(1, 0) || !TryFix(0, negate: false) || !TryFix(1, negate: false))
+                {
+                    return false;
+                }
+
+                break;
+            case FunctionNumber.Rate:
+                // @RATE(future, present, term) becomes RATE(term, , -present, future).
+                if (!TryMoveArgument(0, 2) || !TryFix(0, negate: true) || !TryMoveArgument(1, 0) || !TryMissing(2))
+                {
+                    return false;
+                }
+
+                count++;
+                break;
+            case FunctionNumber.Nper when code == LotusTerm:
+                // @TERM(payment, interest, future) becomes NPER(interest, -payment, , future).
+                if (!TryMoveArgument(2, 0) || !TryFix(0, negate: true) || !TryMoveArgument(1, 0) || !TryMissing(1))
+                {
+                    return false;
+                }
+
+                count++;
+                break;
+            case FunctionNumber.Nper:
+                // @CTERM(interest, future, present) becomes NPER(interest, , -present, future).
+                if (!TryFix(0, negate: true) || !TryMoveArgument(1, 0) || !TryMissing(2))
+                {
+                    return false;
+                }
+
+                count++;
+                break;
+            case FunctionNumber.And or FunctionNumber.Or when _excel15:
+                // Excel 1.5: each argument that is a cell or area alone is taken as a number (`W And Refs`).
+                for (int distance = count - 1; distance >= 0; distance--)
+                {
+                    ref var operand = ref _stack[_top - distance];
+                    if (operand.Start == operand.MadeBy && Read(operand.MadeBy) is Cell or Area)
+                    {
+                        WrapInCall(distance, FunctionNumber.Abs);
+                    }
+                }
+
+                break;
         }
 
-        if (_top < count)
-        {
-            return false;
-        }
-
+        int high = (int)number >= HighFunctions ? HighCallOffset : 0;
         if (variable)
         {
-            _memory[_end++] = VariableCall;
+            _memory[_end++] = (byte)(VariableCall + high);
             _memory[_end++] = (byte)count;
         }
         else
         {
-            _memory[_end++] = FixedCall;
+            _memory[_end++] = (byte)(FixedCall + high);
         }
 
         _memory[_end++] = (byte)number;
         Merge(0, count, before, function);
         volatileCall |= function.IsVolatile;
+        if (!_excel15)
+        {
+            return true;
+        }
+
+        switch (number)
+        {
+            case FunctionNumber.Find:
+                // FIND(...) - 1, unless Lotus adds 1 straight after, which is dropped.
+                if (lotus[at..].StartsWith(PlusOne))
+                {
+                    at += PlusOne.Length;
+                }
+                else
+                {
+                    Append(1, Subtract);
+                }
+
+                break;
+            case FunctionNumber.Year:
+                // YEAR(...) - 1900, unless Lotus adds 1900 straight after, which is dropped.
+                if (lotus[at..].StartsWith(PlusNineteenHundred))
+                {
+                    at += PlusNineteenHundred.Length;
+                }
+                else
+                {
+                    Append(NineteenHundred, Subtract);
+                }
+
+                break;
+            case FunctionNumber.Exact:
+                // ABS(EXACT(...)): Lotus's 1 or 0.
+                WrapInCall(0, FunctionNumber.Abs);
+                break;
+        }
+
         return true;
     }
 
-    private static FunctionNumber? LotusFunction(byte code) => code switch
+    // An integer constant then an operator after the top operand, combined with it.
+    private void Append(ushort value, byte op)
+    {
+        int at = _end;
+        _end = WriteInteger(_end, value);
+        Merge(0, 0, at, null);
+        _memory[_end] = op;
+        Merge(0, 2, _end++, null);
+    }
+
+    // A call of a one-argument function after the operand distance entries below the top, combined with it.
+    private void WrapInCall(int distance, FunctionNumber number)
+    {
+        int index = _top - distance;
+        int after = index == _top ? _end : _stack[index + 1].Start;
+        _end = Move(after, after + 2, _end - after);
+        // Written reference-class (`W And Refs`: 21 18).
+        _memory[after] = FixedCall - ValueToReference;
+        _memory[after + 1] = (byte)number;
+        Merge(distance, 1, after, ExcelFunctions.Get((int)number, version));
+        Shift(index + 1, _top, 2);
+    }
+
+    // A missing argument put in to entries below the top.
+    private bool TryMissing(int to)
+    {
+        int at = _end;
+        _memory[_end++] = MissingArgument;
+        Merge(0, 0, at, null);
+        return TryMoveArgument(0, to);
+    }
+
+    // The argument count Excel 1.5 takes from Lotus where Excel's own count varies.
+    private static int? ForcedCount(byte code) => code switch
+    {
+        0x24 => 1, // @LOG
+        0x48 => 2, // @STRING
+        0x4C => 3, // @FIND
+        0x4F => 1, // @CELLPOINTER
+        0x62 => 3, // @INDEX
+        0x68 or 0x69 => 2, // @LEFT, @RIGHT
+        0x6C => 2, // @CELL
+        0x73 => 1, // @@
+        LotusRate or LotusTerm or LotusCterm => 3,
+        _ => null,
+    };
+
+    // Excel's function for a Lotus function: Excel 1.00's 53, or Excel 1.5's 92, some of the 53 changed.
+    private FunctionNumber? LotusFunction(byte code) => _excel15 ? LotusFunction15(code) : LotusFunction100(code);
+
+    private static FunctionNumber? LotusFunction15(byte code) => code switch
+    {
+        0x22 => FunctionNumber.Trunc,
+        0x24 => FunctionNumber.Log,
+        0x32 => FunctionNumber.Iserr,
+        0x40 => FunctionNumber.Time,
+        0x41 => FunctionNumber.Hour,
+        0x42 => FunctionNumber.Minute,
+        0x43 => FunctionNumber.Second,
+        0x44 => FunctionNumber.Isnontext,
+        0x45 => FunctionNumber.Istext,
+        0x46 => FunctionNumber.Len,
+        0x47 => FunctionNumber.Value,
+        0x48 => FunctionNumber.Fixed,
+        0x49 => FunctionNumber.Mid,
+        0x4A => FunctionNumber.Char,
+        0x4B => FunctionNumber.Code,
+        0x4C => FunctionNumber.Find,
+        0x4D => FunctionNumber.Datevalue,
+        0x4E => FunctionNumber.Timevalue,
+        0x4F => FunctionNumber.Cell,
+        0x52 => FunctionNumber.Counta,
+        0x57 => FunctionNumber.Varp,
+        0x58 => FunctionNumber.Stdevp,
+        0x5D => FunctionNumber.Dcounta,
+        0x60 => FunctionNumber.Dvarp,
+        0x61 => FunctionNumber.Dstdevp,
+        0x62 => FunctionNumber.Index,
+        0x63 => FunctionNumber.Columns,
+        0x64 => FunctionNumber.Rows,
+        0x65 => FunctionNumber.Rept,
+        0x66 => FunctionNumber.Upper,
+        0x67 => FunctionNumber.Lower,
+        0x68 => FunctionNumber.Left,
+        0x69 => FunctionNumber.Right,
+        0x6A => FunctionNumber.Replace,
+        0x6B => FunctionNumber.Proper,
+        0x6C => FunctionNumber.Cell,
+        0x6D => FunctionNumber.Trim,
+        0x6E => FunctionNumber.Clean,
+        0x6F => FunctionNumber.T,
+        0x70 => FunctionNumber.N,
+        0x71 => FunctionNumber.Exact,
+        0x73 => FunctionNumber.Indirect,
+        LotusRate => FunctionNumber.Rate,
+        LotusTerm or LotusCterm => FunctionNumber.Nper,
+        0x77 => FunctionNumber.Sln,
+        0x78 => FunctionNumber.Syd,
+        0x79 => FunctionNumber.Ddb,
+        _ => LotusFunction100(code),
+    };
+
+    private static FunctionNumber? LotusFunction100(byte code) => code switch
+
     {
         0x14 => FunctionNumber.And,
         0x15 => FunctionNumber.Or,

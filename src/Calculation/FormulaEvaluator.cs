@@ -211,9 +211,14 @@ internal sealed partial class FormulaEvaluator
                         }
 
                         byte mode = 0;
-                        if ((flags & 0x02) != 0 && _count > 0 && !_stack[_count - 1].IsArrayLike
-                            && TryBoolean(ToValue(_stack[_count - 1]), Version, out bool condition, out _))
+                        // An array-class reference to one cell is a single condition too (`WKS Precedence`).
+                        if ((flags & 0x02) != 0 && _count > 0 && _stack[_count - 1] is var test
+                            && (!test.IsArrayLike || (test.Kind == OperandKind.Reference && test.AreaCount == 1 && test.GetArea(0).IsCell)))
                         {
+                            // A condition that is not a logical value skips the first branch as FALSE does, and IF then
+                            // gives its error (`WKS Precedence`, Excel 1.5: IF(A1,B1+B2,FALSE()) with text in A1 is
+                            // #VALUE! where B2 is a circular reference, which working B1+B2 out would reach).
+                            bool condition = TryBoolean(ToValue(_stack[_count - 1]), Version, out bool logical, out _) && logical;
                             mode = condition ? (byte)1 : (byte)2;
                             if (!condition)
                             {

@@ -86,7 +86,8 @@ kept. Quotes never make a field text: `"123"` is the number 123 and `"=1+2"` a f
 * An empty field leaves the cell empty.
 
 A formula's names follow the compiler's rules (spec §11): a name must start with a letter, and one that reads as an
-R1C1 reference (`r`, `RC`, `R1C24`) must already be defined. So `=_x`, `=r` and `=R1C24` are kept as text, while
+R1C1 reference (`r`, `RC`, `R1C24`) must already be defined; Excel 1.5 lets a name start with `_`, so its `=_x` is
+`#NAME?`. So `=_x`, `=r` and `=R1C24` are kept as text, while
 `=Q1x`, `=IW1`, `=AAA1` and `=A0` are names, `#NAME?` until defined (`Names`). `=TABLE(,X1)` compiles as a call to
 TABLE in an ordinary cell, which typing could not enter.
 
@@ -154,7 +155,7 @@ value worked out after reading (`S Copy`). `P` locks the cell and turns on docum
 (`S Text Long`).
 
 **Formats (`F`).** `E` shows formulas, `G` hides gridlines and `H` headings. `N<font> <size>` sets the standard font
-(0–511, 4–127 points), `W<first> <last> <width>` gives columns a width in characters (the 0 of the standard font
+(0–511, any font number in Excel 1.5, 4–127 points; `S Big Font`), `W<first> <last> <width>` gives columns a width in characters (the 0 of the standard font
 times the width, plus 5 pixels, at most 765), and `K` turns on thousands separators for every later format made from a
 letter. `F` gives a format letter, its decimals and an alignment letter, `D` the same for the whole sheet followed by
 the sheet's column width:
@@ -204,10 +205,20 @@ macro, its first character the shortcut key, and `F` a function macro; on a work
 that uses a name before its `NN` record loses it ([Excel bugs and
 quirks](ExcelBugs.md#a-sylk-formula-naming-a-name-defined-later-points-at-another-name-excel-100)).
 
+Which names `NN` takes depends on the release and the workspace's reference style (`S NN 01`–`10` in the R1C1 style,
+`S NN L01`–`L06` in A1, `S Names`). Excel 1.00 skips a name the compiler would not take, as an error (`1abc`, `a b`,
+`R1C1`), except one that reads as an A1 reference and not an R1C1 one (`A1`): in the A1 style that is defined, and in
+R1C1 it stops the import in the "Name-reference conflict" dialog asking for another name. Excel 1.03 and later check
+nothing in the A1 style, defining `1abc`, `a b`, `R1C1` and `1bad` as they are; in the R1C1 style they stop at any name
+the compiler would not take, so Excel 1.5 defines `_x` and stops at the rest. The importer takes the dialog as Cancel
+and refuses the file.
+
 **Links (`NE`).** Unless `ID` had `E`, as Excel's own files do, `F` names a document, `S` its cells or a name and `E`
 the cells here that show them: one cell gets the formula `='doc'!source`, more an array formula.
 
-**Other documents.** A formula that refers to a document that is not open is worked out as Excel works it out on
+**Other documents.** A document's name is stored as the release's compiler stores it (spec §8): Excel 1.5's resolves
+a partial path against the folder the file was opened from, which the importer does not have, so it keeps `'::DATA'`
+as written. A formula that refers to a document that is not open is worked out as Excel works it out on
 opening: a formula that is only a link to another document's cell or area keeps 0, and any other reference into a
 document that is not open, or call to a macro on one, gives #REF! (`=D17/CASHBUDGET!$B$11`, `=AUSTRALIA!E14`).
 
@@ -366,6 +377,9 @@ tightly on a binary operator's right, gets the parenthesis that makes the text r
 the 175 formulas in Excel's imports of its own exports needs one; Lotus writes its own parentheses (token `04`), so
 only a formula without them can lose one.
 
+The bookkeeping can read a byte left over from memory: Excel 1.03 put a parenthesis round the index of
+`CHOOSE(A1,1,…,13)` in `WKS Mapping 02`, which 1.00, 1.04 and 1.5 do not.
+
 A formula fails past 255 bytes, 20 operands waiting or functions nested 8 deep. A formula that fails is a "Can't read
 record" error naming its cell, which keeps the value Lotus saved, or, for a positive NaN, only its format, after
 which every cell made takes that format
@@ -374,6 +388,85 @@ longer than its record is an error constant whose code is left over from memory.
 
 **Errors.** As for SYLK, each error is a "Can't read record" alert; `ImportWks` returns them as `ExcelImportError`s
 whose line is the record's number, from 1.
+
+### Excel 1.5
+
+Excel 1.5's reader (`76.00`–`76.0f`, the same procedures renumbered) reads WK1 files with WKS's rules, except where
+this section says. Each rule was checked against Excel 1.5's import of 24 probe files (`tests/Data/Imports`, the 1.5
+saves in `tests/Samples/Excel 1.5/Imports`) and of the 1.00 inputs. Excel 1.03 and 1.04 read WKS files as 1.00 does.
+
+**Records.** The record buffer is 503 bytes where 1.00's is 274, so longer records are read (`W Long Label`). A
+PASSWORD record (`4B`) refuses the file: "Can't open password protected sheet." (`W Password`). The range records
+1.00 skips define names, each only when its area reads (Lotus's "no range" has column `FFFF`):
+
+| Type | Record | Names |
+|---|---|---|
+| `18` | TABLE | Kind 1 or 2: `_Table1_Out`, `_Table1_In1`, `_Table1_In2` (or `_Table2_…`) |
+| `19` | QRANGE | `Database`, `Criteria` as in 1.00, and the output area as `_Database_Out` |
+| `1A` | PRANGE | `Print_Area` |
+| `1B` | SRANGE | `_Sort` |
+| `1C` | FRANGE | `_Fill` |
+| `1D` | KRANGE | `_Key1`, and `_Order1`, the byte after the area, as a number |
+| `20` | HRANGE | `_Dist_Values`, `_Dist_Bin` |
+| `23` | KRANGE2 | `_Key2`, `_Order2` |
+| `3C` | QUERY | As QRANGE |
+| `66` | PARSERANGES | `_Parse_In`, `_Parse_Out` |
+| `67` | RRANGES | `_Regression_X`, `_Regression_Y`, `_Regression_Out` |
+| `69` | MATRIXRANGES | `_MatInverse_In`, `_MatInverse_Out`, `_MatMult_A`, `_MatMult_B`, `_MatMult_AxB` |
+
+Formulas never use these names in place of a reference, as they do NAME's (`W Range Records`).
+
+**Names.** A NAME Excel will not take is mended rather than refused: every character but a letter, digit, `.`, `_` or
+`\` becomes `_`, and a name that still fails is tried as its first 14 characters and `_`, then `_` and its first 14,
+so `bad name` is `bad_name`, `%x` `_x`, `1st` `_1st` and `A1` `A1_` (`W Name Fixup`).
+
+**Addresses.** No address is refused but a column of `FFFF`, which drops the record. An absolute column is its low
+byte and an absolute row is wrapped at Lotus's last row (2,048 or 8,192), so a cell at row 8,193 of a WK1 file is in
+row 1 (`W Row Wrap WK1`, `W Row Wrap WKS`). In a formula an absolute row's bits 14 and 15 are dropped, so `W Ref Row
+16384` is `$A$1`, and an area ending on Lotus's last row and starting above it runs to row 16,384:
+`@SUM(A1..A8192)` is `=SUM($A$1:$A$16384)` (`W Whole Column`). A relative reference with column `FFFF` is `#VALUE!`.
+
+**STRING** gives its text only to a cell that is still empty: after a formula Excel translated the cell keeps the
+formula; after one it refused, the text (`W String After Formula`, `W String After Refused`). A refused formula whose
+value is a positive NaN gives its format to its own cell only, which grows the table, and later cells are not
+formatted (`W NaN Refused`).
+
+**Formulas.** A string constant (`06`) is a text constant, `&` (`18`) is `&`, an ERR or NA number is `#VALUE!` or
+`#N/A` (a positive NaN still fails the formula) (`W String Formula 1.5`, `W Err Constant`). The function map grows from
+53 to 92 entries, and some keep their names with another function (`W Changed Functions`, `W New Functions`):
+
+| Lotus | Excel 1.00 | Excel 1.5 |
+|---|---|---|
+| @INT | INT | TRUNC |
+| @LOG | LOG10 | LOG, one argument |
+| @ISERR | ISERROR | ISERR |
+| @COUNT | COUNT | COUNTA |
+| @VAR, @STD | VAR, STDEV | VARP, STDEVP |
+| @DCOUNT, @DVAR, @DSTD | DCOUNT, DVAR, DSTDEV | DCOUNTA, DVARP, DSTDEVP |
+
+The new functions are @TIME, @HOUR, @MINUTE, @SECOND, @ISNUMBER (ISNONTEXT), @ISSTRING (ISTEXT), @LENGTH (LEN),
+@VALUE, @STRING (FIXED, 2 arguments), @MID, @CHAR, @CODE, @FIND, @DATEVALUE, @TIMEVALUE, @CELLPOINTER (CELL, 1),
+@INDEX, @COLS (COLUMNS), @ROWS, @REPEAT (REPT), @UPPER, @LOWER, @LEFT, @RIGHT, @REPLACE, @PROPER, @CELL, @TRIM,
+@CLEAN, @S (T), @N, @EXACT, @@ (INDIRECT), @RATE, @TERM and @CTERM (NPER), @SLN, @SYD and @DDB; @CALL and the add-in
+functions still fail. Where Excel's function takes a varying count, 1.5 forces Lotus's. @SUM, @AVG, @COUNT, @MIN,
+@MAX, @VAR and @STD take any count Lotus gives, so `@SUM` of 20 arguments is `SUM` of 20 (`W Sum 20`, `W Count Zero`).
+Arguments are rearranged as for 1.00's functions, and:
+
+| Lotus | Excel |
+|---|---|
+| `@MID(s,start,n)`, `@REPLACE(s,start,n,new)` | `start+1` |
+| `@FIND(sub,s,start)` | `FIND(sub,s,start+1)-1`, or without the `-1` when Lotus adds 1 after it |
+| `@YEAR(d)` | `YEAR(d)-1900`, or without it when Lotus adds 1900 after it |
+| `@EXACT(a,b)` | `ABS(EXACT(a,b))`, a number as Lotus's |
+| `@INDEX(r,column,row)` | `INDEX(r,row+1,column+1)` |
+| `@RATE(fv,pv,term)` | `RATE(term,,-pv,fv)` |
+| `@TERM(pmt,rate,fv)` | `NPER(rate,-pmt,,fv)` |
+| `@CTERM(rate,fv,pv)` | `NPER(rate,,-pv,fv)` |
+| `a #AND# b`, `a #OR# b` | A single reference in either wrapped in ABS: `AND(ABS($A$1),ABS($B$1))` (`W And Refs`) |
+
+A formula calling a function that can return a reference (IF, CHOOSE, INDEX and the like) is then written out as text
+and compiled as a typed formula is, as an array formula's tokens are (`79.20`), so IF and CHOOSE get the compiler's
+jumps (`W If Jumps`).
 
 ## 5. Multiplan
 

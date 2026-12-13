@@ -78,6 +78,10 @@ The library targets .NET 9 and has no dependencies.
 - **Workspaces.** Read and write "Resume Excel" files: the settings and the windows Excel reopens.
 - **SYLK export.** `ExportSylk` writes a sheet as SYLK, byte for byte as Excel 1.00's or 1.5's Save As does,
   checked against 178 files the two exported. It allocates nothing per cell.
+- **Opening other formats.** `Import` picks the reader as Excel's Open does, from the Finder type and the first bytes,
+  and refuses what Excel 1.5 refuses. Every reader follows the release asked for: Excel 1.00, 1.03, 1.04 and 1.5's
+  imports of the same 261 files match ours cell for cell, but for Excel's bugs, NOW, RAND and memory it reads, with
+  Excel 1.5's Lotus reader (WK1 files, 39 more functions, range names) ported from its code.
 - **Text import.** `ImportText` reads a text file as Excel 1.00's Open does: tab-separated fields read as typed, formulas
   compiled and worked out, and every quirk of its quotes, line ends and limits. It matches Excel's import of 54 files,
   Excel's own text exports and probes of each rule among them, cell for cell.
@@ -273,11 +277,10 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   another document and function macro (RAND from Excel's own generator, NOW from a clock you can set, linked
   documents from a resolver you give it). Command macros run with `ExcelMacroRunner` (SELECT, FORMULA,
   DEFINE.NAME, the editing and formatting commands, FONT, COLUMN.WIDTH, PASTE.SPECIAL, DATA.SERIES, CREATE.NAMES, SORT, TABLE, FORMULA.GOTO,
-  FORMULA.FIND, the database, file, window and print commands (PRINT handing the host the pages Excel prints, a chart's included), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, the control commands, Excel 1.00's macro functions and Excel
+  FORMULA.FIND, the database, file, window and print commands (PRINT handing the host the pages Excel prints, a chart's included), Excel 1.5's SPLIT and FREEZE.PANES, NEW(2) charts, and Excel's settings, UNDO, the control commands, Excel 1.00's macro functions and Excel
   1.5's loops, GET.CELL, GET.DOCUMENT, GET.WINDOW, REFTEXT, TEXTREF, INDIRECT and DIALOG.BOX, answered by the host as INPUT and ALERT are), and the differences are listed in `tests/Data/calc-differences.txt`. A sweep of
   every macro command and macro-sheet function it can run, each argument given 57 values, 5,260 formulas in Excel 1.00
-  and 6,535 in 1.5, agrees with what Excel saved but where a run stops: at UNDO, which the runner keeps no record for,
-  and at TABLE with one argument, which reads memory, and so do 4,000 random macro commands run one after another, in
+  and 6,535 in 1.5, agrees with what Excel saved but where a run stops at TABLE with one argument, which reads memory, and so do 4,000 random macro commands run one after another, in
   2,000 of each release, but for Excel 1.00's INSERT on hidden columns, which reads memory too
   (`tests/Data/macro-differences.txt`). Set
   `document.State.RecalculationState = ExcelRecalculationState.Needed` to have Excel recalculate the sheet when

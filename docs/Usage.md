@@ -613,6 +613,19 @@ Editing a file you read is safe: only the cells you touch are re-encoded, and ev
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
 document read and saved without changes is byte-for-byte identical to the original.
 
+## Opening other formats
+
+`Import` reads a file that is not an Excel document as Excel's Open does ([Import](Import.md#1-choosing-a-reader)):
+Multiplan for Finder type `MPBN`, SYLK for a file starting `ID`, Lotus 1-2-3 for one starting with a zero word, and
+text for anything else. `ImportFormatOf` says which reader that is; Excel 1.5 refuses an Excel 2.x file
+(`ExcelImportFormat.Excel2`), and `Import` throws `ExcelFormatException` for it as for any file a reader refuses.
+`ExcelImportOptions.Version` picks the release whose rules every reader follows.
+
+```csharp
+var document = ExcelDocument.Import(File.ReadAllBytes("BUDGET"), out var errors, finderType: "MPBN",
+    options: new ExcelImportOptions { Version = ExcelVersion.Excel150 });
+```
+
 ## Importing text
 
 `ImportText` reads a text file as Excel's Open does ([Import](Import.md)): fields separated by tabs, a row per

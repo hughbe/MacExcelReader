@@ -322,6 +322,9 @@ public sealed class ExcelMacroRunner
     // What COPY (or CUT) took, for PASTE.
     internal (ExcelDocument Document, ExcelRange Range, bool Cut)? Clipboard { get; set; }
 
+    // What UNDO takes back: the last undoable command's record, null when there is nothing to undo.
+    internal UndoRecord? Undo { get; set; }
+
     // The windows of each document NEW.WINDOW gave a second window, newest first, and the document's name, which their
     // titles number from the oldest: Test:N:3, Test:N:2, Test:N:1, and Test:N again when one is left. A document's
     // window in front of its others is first in its ExcelDocument.Windows (`Window Commands`).

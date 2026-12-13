@@ -13,18 +13,93 @@ public class ImportTests
     public static TheoryData<string> Imports()
     {
         var data = new TheoryData<string>();
-        foreach (string release in Directory.GetDirectories(InputDirectory).Order(StringComparer.Ordinal))
+        foreach (string release in Releases.Keys)
         {
-            foreach (string input in Directory.GetFiles(release).Order(StringComparer.Ordinal))
+            string samples = TestData.SampleFile(Path.Combine(release, "Imports"));
+            if (!Directory.Exists(samples))
             {
-                if (File.Exists(TestData.SampleFile(Path.Combine(Path.GetFileName(release), "Imports", Path.GetFileName(input) + SavedSuffix))))
+                continue;
+            }
+
+            foreach (string saved in Directory.GetFiles(samples, "*" + SavedSuffix).Order(StringComparer.Ordinal))
+            {
+                string name = Path.GetFileName(saved)[..^SavedSuffix.Length];
+                if (InputFile(release, name) is not null)
                 {
-                    data.Add(Path.Combine(Path.GetFileName(release), Path.GetFileName(input)));
+                    data.Add(Path.Combine(release, name));
                 }
             }
         }
 
         return data;
+    }
+
+    // The release each folder of samples was imported by.
+    private static readonly Dictionary<string, ExcelVersion> Releases = new()
+    {
+        ["Excel 1.00"] = ExcelVersion.Excel100,
+        ["Excel 1.03"] = ExcelVersion.Excel103,
+        ["Excel 1.04"] = ExcelVersion.Excel104,
+        ["Excel 1.5"] = ExcelVersion.Excel150,
+    };
+
+    // An input is kept with the release that first imported it: a later release's saves of the same file find it in
+    // Excel 1.00's folder.
+    private static string? InputFile(string release, string name)
+    {
+        foreach (string folder in (string[])[release, "Excel 1.00"])
+        {
+            string path = Path.Combine(InputDirectory, folder, name);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
+
+    [Theory]
+    [InlineData(new byte[] { (byte)'I', (byte)'D', (byte)';' }, null, ExcelImportFormat.Sylk)]
+    [InlineData(new byte[] { 0, 0, 2, 0, 4, 6 }, null, ExcelImportFormat.Wks)]
+    [InlineData(new byte[] { 0x11, 0xAB }, "MPBN", ExcelImportFormat.Multiplan)]
+    [InlineData(new byte[] { (byte)'I', (byte)'D' }, "MPBN", ExcelImportFormat.Multiplan)]
+    [InlineData(new byte[] { (byte)'1' }, null, ExcelImportFormat.Text)]
+    [InlineData(new byte[] { 9, 0, 4, 0 }, null, ExcelImportFormat.Text)]
+    public void ImportFormatOf_PicksTheReaderAsOpenDoes(byte[] data, string? finderType, ExcelImportFormat expected)
+    {
+        Assert.Equal(expected, ExcelDocument.ImportFormatOf(data, finderType));
+    }
+
+    [Fact]
+    public void Import_RefusesAnExcel2FileInExcel15()
+    {
+        // Excel 1.00 reads `Bad BIFF2` as text; Excel 1.5 refuses it with an alert and saves nothing.
+        byte[] data = File.ReadAllBytes(InputFile("Excel 1.00", "Bad BIFF2.txt")!);
+        Assert.Equal(ExcelImportFormat.Excel2, ExcelDocument.ImportFormatOf(data, version: ExcelVersion.Excel150));
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.Import(data, options: new ExcelImportOptions { Version = ExcelVersion.Excel150 }));
+        Assert.Equal(ExcelDocumentKind.Worksheet, ExcelDocument.Import(data).Kind);
+    }
+
+    [Fact]
+    public void ImportWks_RefusesAPasswordInExcel15()
+    {
+        // Excel 1.00 reads `W Password` and skips the password record.
+        byte[] data = File.ReadAllBytes(InputFile("Excel 1.00", "W Password.wks")!);
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.Import(data, options: new ExcelImportOptions { Version = ExcelVersion.Excel150 }));
+        ExcelDocument.Import(data);
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel103)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ImportSylk_StopsAtANameExcelAsksToChange(ExcelVersion version)
+    {
+        // In the R1C1 style Excel 1.00 skips `1abc` and `a b` but stops at `A1`, a reference in the other style; later
+        // releases stop at `1abc` (`S Bad Name 1.5`, `S NN 01`–`10`). The importer takes the dialog as Cancel.
+        byte[] data = File.ReadAllBytes(InputFile("Excel 1.00", "S Bad Name 1.5.slk")!);
+        Assert.Throws<ExcelFormatException>(() => ExcelDocument.Import(data, options: new ExcelImportOptions { Version = version }));
     }
 
     [Fact]
@@ -132,13 +207,14 @@ public class ImportTests
     public void ImportMatchesExcel(string input)
     {
         string release = Path.GetDirectoryName(input)!;
-        var excel = ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile(Path.Combine(release, "Imports", Path.GetFileName(input) + SavedSuffix))));
+        string name = Path.GetFileName(input);
+        var excel = ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile(Path.Combine(release, "Imports", name + SavedSuffix))));
         var options = new ExcelImportOptions
         {
-            Version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100,
-            TimeProvider = new FixedClock(Clocks.GetValueOrDefault(Path.GetFileName(input), DefaultClock)),
+            Version = Releases[release],
+            TimeProvider = new FixedClock(Clocks.GetValueOrDefault((release, name), DefaultClock)),
         };
-        byte[] data = File.ReadAllBytes(Path.Combine(InputDirectory, input));
+        byte[] data = File.ReadAllBytes(InputFile(release, name)!);
         var imported = Path.GetExtension(input) switch
         {
             ".txt" => ExcelDocument.ImportText(data, options),
@@ -154,12 +230,17 @@ public class ImportTests
         Assert.Equal(excel.Windows[0].DisplayFormulas, ours.Windows[0].DisplayFormulas);
         Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (ours.Cells.RowCount, ours.Cells.ColumnCount));
         Assert.Equal(Settings(excel), Settings(ours));
-        Assert.Equal(Names(excel), Names(ours));
+        if (!KnownNameDifferences.Contains(input))
+        {
+            Assert.Equal(Names(excel), Names(ours));
+        }
+
         for (int row = 0; row < excel.Cells.RowCount; row++)
         {
             for (int column = 0; column < excel.Cells.ColumnCount; column++)
             {
-                if (KnownDifferences.Contains((Path.GetFileName(input), new ExcelCellAddress(row, column).ToString())))
+                string cell = new ExcelCellAddress(row, column).ToString();
+                if (KnownDifferences.Contains((name, cell)) || KnownDifferences.Contains((input, cell)))
                 {
                     continue;
                 }
@@ -210,13 +291,30 @@ public class ImportTests
     // The day the text imports take a date without a year in, and the times Excel imported the files with NOW in them.
     private static readonly DateTime DefaultClock = new(1986, 6, 1, 12, 0, 0);
 
-    private static readonly Dictionary<string, DateTime> Clocks = new()
+    private static readonly Dictionary<(string Release, string File), DateTime> Clocks = new()
     {
-        ["CLOCK.WS.slk"] = new(2026, 12, 12, 21, 10, 54),
-        ["INVOICE TEMPLATE.slk"] = new(2026, 12, 12, 21, 12, 33),
-        ["WKS Mapping 02.wks"] = new(2026, 12, 12, 21, 15, 32),
-        ["WKS Mapping 03.wks"] = new(2026, 12, 12, 21, 15, 43),
+        [("Excel 1.00", "CLOCK.WS.slk")] = new(2026, 12, 12, 21, 10, 54),
+        [("Excel 1.00", "INVOICE TEMPLATE.slk")] = new(2026, 12, 12, 21, 12, 33),
+        [("Excel 1.00", "WKS Mapping 02.wks")] = new(2026, 12, 12, 21, 15, 32),
+        [("Excel 1.00", "WKS Mapping 03.wks")] = new(2026, 12, 12, 21, 15, 43),
+        [("Excel 1.03", "CLOCK.WS.slk")] = new(2026, 12, 13, 10, 3, 43),
+        [("Excel 1.03", "INVOICE TEMPLATE.slk")] = new(2026, 12, 13, 10, 4, 46),
+        [("Excel 1.03", "WKS Mapping 02.wks")] = new(2026, 12, 13, 10, 17, 46),
+        [("Excel 1.03", "WKS Mapping 03.wks")] = new(2026, 12, 13, 10, 17, 54),
+        [("Excel 1.04", "CLOCK.WS.slk")] = new(2026, 12, 13, 10, 14, 41),
+        [("Excel 1.04", "INVOICE TEMPLATE.slk")] = new(2026, 12, 13, 10, 16, 4),
+        [("Excel 1.04", "WKS Mapping 02.wks")] = new(2026, 12, 13, 10, 38, 32),
+        [("Excel 1.04", "WKS Mapping 03.wks")] = new(2026, 12, 13, 10, 38, 43),
+        [("Excel 1.5", "CLOCK.WS.slk")] = new(2026, 12, 13, 9, 53, 26),
+        [("Excel 1.5", "INVOICE TEMPLATE.slk")] = new(2026, 12, 13, 9, 53, 55),
+        [("Excel 1.5", "WKS Mapping 02.wks")] = new(2026, 12, 13, 10, 22, 45),
+        [("Excel 1.5", "WKS Mapping 03.wks")] = new(2026, 12, 13, 10, 22, 49),
     };
+
+    // Imports whose names differ from Excel's: Excel 1.5 resolves a relative path in an external reference against the
+    // folder the file was opened from, which the importer does not have (docs/Import.md).
+    private static readonly HashSet<string> KnownNameDifferences =
+        [Path.Combine("Excel 1.5", "CORRECT MACROS.slk"), Path.Combine("Excel 1.5", "S Ext Paths.slk")];
 
     // Cells where the import differs from Excel's: Excel bugs the importer does not copy, values Excel left over from
     // memory, and RAND.
@@ -225,6 +323,28 @@ public class ImportTests
         // A formula naming a name that a later NN record defines: Excel's formula then points at another name
         // (docs/ExcelBugs.md).
         ("S Names.slk", "A2"),
+        ("SN 1 Abc.slk", "A2"),
+        ("SN 2 Rel.slk", "A2"),
+        ("SN 3 1bad.slk", "A2"),
+        ("SN 4 Fn.slk", "A2"),
+        ("SN 5 Later.slk", "A2"),
+        ("SN 6 Abc Bcd.slk", "A2"),
+        ("SN 7 Rel 1bad Fn.slk", "A2"),
+        ("SN 8 Zed.slk", "A2"),
+
+        // A parenthesis Excel 1.03's WKS reader adds round a CHOOSE index, which no other release adds: its bookkeeping
+        // reads a byte left over from memory (docs/Import.md).
+        (Path.Combine("Excel 1.03", "WKS Mapping 02.wks"), "B33"),
+
+        // Excel 1.5 resolves '::a b:DATA' and the like against the folder the file was opened from (docs/Import.md).
+        (Path.Combine("Excel 1.5", "S Ext Paths.slk"), "A1"),
+        (Path.Combine("Excel 1.5", "S Ext Paths.slk"), "A2"),
+        (Path.Combine("Excel 1.5", "S Ext Paths.slk"), "A6"),
+        (Path.Combine("Excel 1.5", "S Ext Paths.slk"), "A7"),
+        (Path.Combine("Excel 1.5", "T Ext Paths.txt"), "A1"),
+        (Path.Combine("Excel 1.5", "T Ext Paths.txt"), "A2"),
+        (Path.Combine("Excel 1.5", "T Ext Paths.txt"), "A6"),
+        (Path.Combine("Excel 1.5", "T Ext Paths.txt"), "A7"),
 
         // RAND.
         ("WKS Mapping 03.wks", "B77"),
