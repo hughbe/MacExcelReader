@@ -5,7 +5,7 @@ wrote and the oldest BIFF version. BIFF2 is described in OpenOffice.org's [Micro
 documentation](https://www.openoffice.org/sc/excelfileformat.pdf) (“OOo” below, cited by its section
 numbers); Excel 1.x by this repository's spec (“§” below).
 
-In short: the **formulas** are almost the same encoding, the **cell formatting bits** are close relatives, and
+The **formulas** are almost the same encoding, the **cell formatting bits** are close relatives, and
 many sheet settings carry the same values, but the **container** is entirely different. BIFF2 is a stream of
 self-describing little-endian records; an Excel 1.x file is a big-endian dump of Excel's memory, in fixed
 sections that have to be read in order.
