@@ -7,7 +7,7 @@ A fast .NET library for reading and writing Microsoft Excel 1.x for Macintosh do
 Excel 1.5 (1988): worksheets (Finder type `XLBN`), macro sheets (`XLPG`) and charts (`MCBN`).
 
 The file format was reverse-engineered from the code of Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5, and checked
-by running files in the real thing under an emulator. It is documented in full in the
+by running files in Excel itself under an emulator. It is documented in full in the
 [format specification](https://github.com/hughbe/MacExcelReader/blob/main/docs/Spec.md).
 
 ---
@@ -112,7 +112,7 @@ The library targets .NET 9 and has no dependencies.
   the Mac's international settings (`ExcelInternational`, read from a System file): the decimal point, separators,
   currency, date order and month names that Excel 1.01 and later type, show and export with, checked against Excel on
   French Systems.
-- **Robust.** Malformed input only ever raises `ExcelFormatException`, checked by fuzzing the samples with
+- **Malformed input.** Reading it only ever raises `ExcelFormatException`, checked by fuzzing the samples with
   hundreds of thousands of random corruptions.
 
 ---
