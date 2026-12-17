@@ -219,6 +219,7 @@ sealed class RunCommand : Command<RunSettings>
 
             if (!results.Contains("done"))
             {
+                keep = true;
                 AnsiConsole.MarkupLine($"[red]The run did not finish (MAME exit code {exit}).[/] The disk is unchanged; MAME's files are in {Markup.Escape(work)}.");
                 if (settings.Screen is null && File.Exists(Path.Combine(work, "screen.bin")))
                 {
@@ -226,7 +227,13 @@ sealed class RunCommand : Command<RunSettings>
                     AnsiConsole.MarkupLine($"The last screen is {Markup.Escape(Path.Combine(work, "screen.png"))}.");
                 }
 
-                keep = true;
+                // MAME's snapshot, which the script takes as it stops, shows the screen even after a crash.
+                string snapshots = Path.Combine(work, "snap");
+                if (Directory.Exists(snapshots) && Directory.GetFiles(snapshots, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal).LastOrDefault() is { } snapshot)
+                {
+                    AnsiConsole.MarkupLine($"MAME's snapshot of the screen is {Markup.Escape(snapshot)}.");
+                }
+
                 return 1;
             }
 
@@ -243,6 +250,18 @@ sealed class RunCommand : Command<RunSettings>
             File.Copy(disk, settings.Disk, overwrite: true);
             Directory.CreateDirectory(settings.Output);
             int missing = 0;
+
+            // Driver goes on when a SAVE.AS fails, as it does on a full disk, so a file with no save beside it is
+            // reported here: excel-test check cannot read every release's saves.
+            byte[] after = File.ReadAllBytes(disk);
+            var onDisk = MfsImage.Read(after).Files;
+            var savedNames = onDisk.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            var unsaved = onDisk.Where(f => ExcelTest.IsSaved(f) && !savedNames.Contains(ExcelTest.SavedName(f.Name))).Select(f => f.Name).ToList();
+            if (unsaved.Count > 0)
+            {
+                AnsiConsole.MarkupLine($"[yellow]Excel saved no copy of {unsaved.Count} file(s), with {MfsImage.FreeK(after)}K free on the disk: {Markup.Escape(string.Join(", ", unsaved))}.[/]");
+                missing += unsaved.Count;
+            }
             for (int i = 0; i < captures.Count; i++)
             {
                 string raw = Path.Combine(work, $"capture{i + 1}.bin");
@@ -851,6 +870,12 @@ sealed class RunCommand : Command<RunSettings>
         int height = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(6));
         int depth = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(8));
         int stride = (width * depth + 7) / 8;
+        if (depth is not (1 or 2 or 4 or 8) || width == 0 || height == 0
+            || dump.Length < 10 + stride * height + (depth > 1 ? 3 << depth : 0))
+        {
+            throw new InvalidDataException($"{path} holds a {width} by {height} screen of depth {depth} in {dump.Length} bytes.");
+        }
+
         int Pixel(int x, int y)
         {
             int bit = x * depth;

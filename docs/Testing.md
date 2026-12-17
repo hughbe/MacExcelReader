@@ -16,7 +16,9 @@ You need the Mac Plus ROM and each release's disks; none are included.
 dotnet run --project dumper -- excel-test pack Test.dsk FILE...
 ```
 
-This writes a 400K floppy image (800K if needed) holding the files and a generated macro sheet, **Driver**.
+This writes a 400K floppy image holding the files and a generated macro sheet, **Driver**, or an 800K one when the
+files and a save of each need more room. `pack` warns when they do not fit on 800K either; Driver goes on when a
+save fails, so the files it could not save would have no save beside them, which `run` reports.
 For each file, Driver:
 
 1. opens it, without updating links, so linked files don't stop it with a question;
@@ -335,7 +337,10 @@ resource `scsi` 128 in 6.0.8 (`scsi` 1 in System 5.0's). Under an earlier System
 through DABeeper (`$A9C`), which InitDialogs sets. Launched from the Finder, Excel would find the beep the Finder's
 own InitDialogs installed there, but the harness boots straight into Excel, so DABeeper still holds the `$FFFFFFFF` the ROM's memory test leaves there, and the beep jumps to
 an odd address, a system error with ID 02. Excel 2.2 saves its own format, BIFF2 (type `XLS `), which `check` does
-not read.
+not read. Excel 2.2 cannot convert six of the samples. It hangs at "Convert: 52%" opening `Window Commands/V05`
+and `V20`, and at "Convert: 100%" opening `Table Deleted Input` and Excel 1.5's `Macro Get/GM saved`. It stops
+after saving `Imports/SN 3 1bad.slk saved` and Excel 1.01's `Imports/Text Arrays.txt saved`, before the save
+reaches the disk.
 
 **The Mac II.** To see Excel 1.5 draw in colour, `--rom` takes the Mac II's ROM (`9779D2C4`, the 800K revision B;
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
@@ -465,9 +470,11 @@ How it works:
   `--work`). The two agree on every address of the ImageWriter's `PDEF 1`; `m68k.py` spells traps as Inside
   Macintosh does (`_DisposPtr`) and names auto-pop traps (`$ACF0`, `_StdPutPic`) that MAME leaves bare.
 - **Failures.** If Driver does not finish within `--timeout` seconds of emulated time (default 3600), `run`
-  leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png`. `--work DIR`
-  keeps it anyway, `--screen FILE` saves the last screen, and `--show` opens MAME's window at real speed to
-  watch.
+  leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png` and MAME's own
+  snapshot of it in `snap`. The script draws `screen.png` from the Mac's screen pixel map, which a crash can leave
+  unreadable; it then says so and saves no `screen.png`, and the snapshot, which needs nothing from the Mac's
+  memory, still shows the screen. `--work DIR` keeps the folder anyway, `--screen FILE` saves the last screen, and
+  `--show` opens MAME's window at real speed to watch.
 
 `excel-test experiment` takes the same `--excel`, `--program` and `--system`. `ExcelRunTests` runs Render Basics
 through `pack`, `run` and `check` and compares the capture with its golden for 1.00, and runs it in each later

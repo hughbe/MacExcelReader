@@ -376,6 +376,11 @@ end
 -- than 1 bit its colour table: each colour's red, green and blue, 8 bits each.
 local function save_screen(path)
   local s = screen()
+  -- After a crash the screen's pixel map can hold anything: such a screen is not saved.
+  if s.width < 1 or s.width > 4096 or s.height < 1 or s.height > 4096
+    or not (s.depth == 1 or s.depth == 2 or s.depth == 4 or s.depth == 8) then
+    error("the screen's pixel map is not set up (" .. s.width .. " by " .. s.height .. ", depth " .. s.depth .. ")")
+  end
   local t = { "SCRN", string.pack(">I2I2I2", s.width, s.height, s.depth) }
   local bytes = (s.width * s.depth + 7) // 8
   for y = 0, s.height - 1 do
@@ -848,7 +853,10 @@ emu.register_periodic(function()
     if not ok then say("error: " .. tostring(err) .. "; " .. describe(front())) end
     if ok and coroutine.status(co) ~= "dead" then say("error: timed out; " .. describe(front())) end
     finished = true
-    pcall(save_screen, "screen.bin")
+    local saved, why = pcall(save_screen, "screen.bin")
+    if not saved then say("no screen saved: " .. tostring(why)) end
+    -- MAME's own picture of the screen, which needs nothing from the Mac's memory.
+    pcall(function() manager.machine.video:snapshot() end)
     log:close()
     typed:close()
     manager.machine:exit()
