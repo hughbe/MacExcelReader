@@ -18,7 +18,7 @@ by running files in Excel itself under an emulator. It is documented in full in 
 dotnet add package MacExcelReader
 ```
 
-The library targets .NET 9 and has no dependencies.
+The library targets .NET 10 and has no dependencies.
 
 ---
 
