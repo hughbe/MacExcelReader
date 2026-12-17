@@ -297,10 +297,11 @@ Excel 1.x for Macintosh uses the **1904 date system**: serial 0 is 1 January 190
 ## Formulas
 
 ```csharp
-var formula = cell.Formula!;
+var address = ExcelCellAddress.Parse("B20");
+var formula = document.Cells[address].Formula!;
 string text = formula.ToText(document);     // "=IF(NOT(B19),RETURN())"
 ExcelValue result = formula.Result;         // the value Excel last calculated
-string shown = formula.ToDisplayText(document, new ExcelCellAddress(cell.Row, cell.Column));
+string shown = formula.ToDisplayText(document, address);
                                             // as the cell shows it with formulas shown: "=RC[-1]+1" in R1C1 style,
                                             // an array formula or table without braces
 string a1 = formula.ToDisplayText(document, address, ExcelReferenceStyle.A1);  // in a style of your choosing
