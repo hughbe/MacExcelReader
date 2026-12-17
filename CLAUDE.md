@@ -12,7 +12,7 @@ specification it is built from. The library is unreleased, so its API can change
   traps named (`python3 tools/m68k.py Imagewriter.rsrc PDEF 1 --base 0x100000`; needs Capstone,
   `python3 -m pip install --user capstone`, so run it without `-I`), `m68k-dasm.lua`, the same listing from MAME's
   debugger where Capstone is missing (docs/Testing.md), and `minivmac/` for running the harness by hand, the backup to
-  `excel-test run`, which runs it headless in MAME in every release from 1.00 to 1.5 (`--excel 1.03`).
+  `excel-test run`, which runs it headless in MAME in every release from 1.00 to 1.5 (`--excel 1.03`), and in Excel 2.2, which saves BIFF2.
 - `docs/Spec.md`: the format. `docs/Display.md`: how Excel formats values and draws cells and windows.
   `docs/Calculation.md`: what Excel calculates. `docs/Sylk.md`, `docs/Text.md`, `docs/Wks.md`: Excel's SYLK, text and WKS exports. `docs/ExcelBugs.md`: Excel's
   own bugs and quirks. `docs/Testing.md`: the harness and the results of every experiment run.

@@ -18,7 +18,7 @@ sealed class RunSettings : CommandSettings
     public required string Disk { get; init; }
 
     [CommandOption("--excel <VERSION>")]
-    [Description("The Excel to run: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5. Pack the disk with the same --excel.")]
+    [Description("The Excel to run: 1.0 (the default), 1.01, 1.03, 1.04, 1.06, 1.5 or 2.2. Pack the disk with the same --excel.")]
     public string Excel { get; init; } = "1.0";
 
     [CommandOption("--system <IMAGE>")]
@@ -115,7 +115,10 @@ sealed class RunCommand : Command<RunSettings>
     // Excel's name on the boot disk: the boot blocks name the startup application in 15 characters.
     private const int MaxStartupName = 15;
 
-    public static readonly string[] Releases = ["1.0", "1.01", "1.03", "1.04", "1.06", "1.5"];
+    public static readonly string[] Releases = ["1.0", "1.01", "1.03", "1.04", "1.06", "1.5", "2.2"];
+
+    // The releases that run Driver by itself as they open it (Auto_Open).
+    private static bool RunsAutoOpen(string release) => release is "1.5" or "2.2";
 
     // The environment variables' suffix for a release: none for 1.0, "_1_03" for 1.03 and so on.
     public static string Suffix(string release) => release == "1.0" ? "" : "_" + release.Replace('.', '_');
@@ -666,7 +669,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  driver = {Quote(ExcelTest.DriverName)},");
         config.AppendLine($"  finished = {Quote(ExcelTest.FinishedAlert)},");
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
-        config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
+        config.AppendLine($"  auto_open = {(RunsAutoOpen(settings.Excel) ? "true" : "false")},");
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");

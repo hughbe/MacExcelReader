@@ -5,7 +5,8 @@ files the library wrote, or any others, into a real Excel 1.x and checking what 
 for worksheets, macro sheets and charts.
 
 It runs headless, from the command line or the tests, in [MAME](https://www.mamedev.org/)'s Mac Plus
-(`brew install mame`), with no window and nobody at the keyboard, for Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5.
+(`brew install mame`), with no window and nobody at the keyboard, for Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5,
+and for Excel 2.2, whose saves show how Microsoft converted Excel 1.x files to BIFF2.
 You need the Mac Plus ROM and each release's disks; none are included.
 [Mini vMac](https://www.gryphel.com/c/minivmac/), by hand, remains the backup.
 
@@ -32,7 +33,7 @@ Finally Driver saves itself, so its cells keep Excel's answers, and shows the al
 | Excel | Running Driver by hand |
 |---|---|
 | 1.00, 1.01, 1.03, 1.04, 1.06 | Open Driver, then choose Macro > Run > `Driver!Run` (Option-Command-R; Macro > Exécuter in the French 1.01). `check` cannot turn the French 1.01's GET.FORMULA text into A1, so read it from Driver; it also adds French built-in names (`Base_de_données` and so on) to every sheet it saves. |
-| 1.5 | Open Driver. It runs by itself (Auto_Open). Pack with `--excel 1.5`. |
+| 1.5, 2.2 | Open Driver. It runs by itself (Auto_Open). Pack with `--excel 1.5` or `--excel 2.2`. |
 
 By hand, start Excel from its own disk, not by opening a document from the Finder, which may pick a newer Excel.
 To open a workspace (`XLIN`) file, which only the Finder can do, boot from a disk whose only Excel is the one
@@ -322,9 +323,19 @@ of three 100-formula sheets takes about five seconds, in any release. It needs:
 | `1.04` | `MACEXCEL_PROGRAM_1_04`: the 800K disk (WinWorld), with its own System Folder | not needed |
 | `1.06` | `MACEXCEL_PROGRAM_1_06`: the 800K disk (WinWorld) | `MACEXCEL_SYSTEM_1_06`: as for 1.01 |
 | `1.5` | `MACEXCEL_PROGRAM_1_5`: a folder holding `Microsoft Excel` with its resource fork and Finder info (macOS only), or a disk with it | `MACEXCEL_SYSTEM_1_5`: as for 1.01 |
+| `2.2` | `MACEXCEL_PROGRAM_2_2`: the 800K disk (WinWorld) | `MACEXCEL_SYSTEM_2_2`: a System 6 disk with Apple HD SC Setup, such as 6.0.8's Utilities 1; Mac II ROM only |
 
 The 1.03 and 1.04 disks both have System 3.2 and Finder 5.3, so every release after 1.00 runs under that System.
 The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
+
+**Excel 2.2.** Excel 2.2 needs System 6.0 or later, which with Excel overflows an 800K floppy, so it runs on the
+Mac II, from its hard disk (below), with `--system` a System 6 disk that has Apple HD SC Setup, whose driver is
+resource `scsi` 128 in 6.0.8 (`scsi` 1 in System 5.0's). Under an earlier System, Excel 2.2 shows the alert
+"Minimum requirements are a Mac Plus and System 6.0." before it calls InitDialogs. The Alert routine plays its beep
+through DABeeper (`$A9C`), which InitDialogs sets. Launched from the Finder, Excel would find the beep the Finder's
+own InitDialogs installed there, but the harness boots straight into Excel, so DABeeper still holds the `$FFFFFFFF` the ROM's memory test leaves there, and the beep jumps to
+an odd address, a system error with ID 02. Excel 2.2 saves its own format, BIFF2 (type `XLS `), which `check` does
+not read.
 
 **The Mac II.** To see Excel 1.5 draw in colour, `--rom` takes the Mac II's ROM (`9779D2C4`, the 800K revision B;
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh

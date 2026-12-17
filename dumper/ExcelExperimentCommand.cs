@@ -55,7 +55,7 @@ sealed class ExperimentSettings : CommandSettings
     public bool All { get; init; }
 
     [CommandOption("--excel <VERSION>")]
-    [Description("The Excel to run the files in: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5.")]
+    [Description("The Excel to run the files in: 1.0 (the default), 1.01, 1.03, 1.04, 1.06, 1.5 or 2.2.")]
     public string Excel { get; init; } = "1.0";
 
     [CommandOption("--system-code <CODE>")]

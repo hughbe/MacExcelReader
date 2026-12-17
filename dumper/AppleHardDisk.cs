@@ -34,11 +34,12 @@ static class AppleHardDisk
     public const string SetupCreator = "scsi";
 
     /// <summary>
-    /// Gets Apple's SCSI driver from Apple HD SC Setup's resource fork: resource <c>scsi</c> 1, which begins with the
-    /// branch the ROM jumps to.
+    /// Gets Apple's SCSI driver from Apple HD SC Setup's resource fork, which begins with the branch the ROM jumps to:
+    /// resource <c>scsi</c> 1 in System 5.0's Setup, <c>scsi</c> 128 in System 6.0.8's.
     /// </summary>
     public static byte[] Driver(byte[] setupResourceFork)
-        => ResourceFork.Get(setupResourceFork, "scsi", 1) ?? throw new InvalidOperationException("Apple HD SC Setup has no driver (resource scsi 1).");
+        => ResourceFork.Get(setupResourceFork, "scsi", 1) ?? ResourceFork.Get(setupResourceFork, "scsi", 128)
+            ?? throw new InvalidOperationException("Apple HD SC Setup has no driver (resource scsi 1 or 128).");
 
     /// <summary>Writes a disk holding <paramref name="driver"/> and the volume <paramref name="volume"/>, whole blocks.</summary>
     public static byte[] Write(byte[] driver, byte[] volume)
