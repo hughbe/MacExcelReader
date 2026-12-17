@@ -16,8 +16,8 @@ public sealed partial class ExcelDocument
     /// Makes what Excel writes to the Mac's clipboard for these cells when it converts its own clipboard
     /// (docs/Clipboard.md): <c>TEXT</c>, each cell as it is displayed in its column, as Save As Text writes it but
     /// without quotes; <c>VALU</c>, each number in General with room for 21 characters; and, from Excel 1.5 and when a
-    /// name is given, <c>LINK</c>. With the front window showing formulas there is only <c>TEXT</c>, each cell what it
-    /// shows then.
+    /// name is given, <c>LINK</c>. With the document's front window showing formulas there is only <c>TEXT</c>, each cell
+    /// what it shows then; the window in front of Excel's others does not matter.
     /// </summary>
     /// <param name="area">The cells copied, all of them, empty ones included.</param>
     /// <param name="version">The release whose clipboard to match.</param>

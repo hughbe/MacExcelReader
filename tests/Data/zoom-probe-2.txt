@@ -1,0 +1,24 @@
+# FULL(TRUE) on a new chart, which is closed, then another new chart (Excel 1.5, CZ Chart). Each command, then what Excel 1.00 gave (- not run) and what Excel 1.5 gave.
+=SELECT("R1C1")	-	TRUE
+=FORMULA("Qty")	-	TRUE
+=SELECT("R2C1")	-	TRUE
+=FORMULA("1")	-	TRUE
+=SELECT("R3C1")	-	TRUE
+=FORMULA("3")	-	TRUE
+=SELECT("R1C1:R3C1")	-	TRUE
+=NEW(2)	-	TRUE
+=FULL(TRUE)	-	TRUE
+=GET.WINDOW(3)	-	1
+=GET.WINDOW(4)	-	38
+=GET.WINDOW(5)	-	512
+=GET.WINDOW(6)	-	306
+=SAVE.AS("CZ Zoomed saved")	-	TRUE
+=CLOSE()	-	TRUE
+=SELECT("R1C1:R3C1")	-	TRUE
+=NEW(2)	-	TRUE
+=GET.WINDOW(3)	-	1
+=GET.WINDOW(4)	-	38
+=GET.WINDOW(5)	-	512
+=GET.WINDOW(6)	-	306
+=SAVE.AS("CZ Next saved")	-	TRUE
+=CLOSE()	-	TRUE

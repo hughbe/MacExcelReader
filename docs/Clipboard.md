@@ -77,9 +77,10 @@ its value the same way. `VALU`, which only Excel reads, holds each number in Gen
 number's minus sign there, so −7 is `7` ([Excel bugs](ExcelBugs.md#valu-leaves-out-the-minus-sign-excel-100)); Excel
 1.5 writes it (`-7`, `-0.5`). The library writes it in every release.
 
-With the window showing formulas, Excel writes only `TEXT`, each cell as the window then shows it (`Clip Shown`): a
+With the copied cells' window showing formulas, Excel writes only `TEXT`, each cell as the window then shows it (`Clip Shown`): a
 formula's text (`=1/3`, `="a"&CHAR(9)&"b"`), a number in General (`29221` for 1/2/84 in 1.00, its date `1/2/1984`
-in 1.5, as Save As Text writes it), and text, logical values and errors as they are.
+in 1.5, as Save As Text writes it), and text, logical values and errors as they are. Another window in front at
+conversion does not change this, whatever it shows (`Clip Front Values` and `Clip Front Shown`, in 1.00 and 1.5).
 
 Excel 1.5's `LINK` names the copied cells for other programs' Paste Link: `Excel!`, the document's name as its
 window title shows it, with its folder or disk (`Test:Clip Source saved`), `!`, and the area in R1C1 style
@@ -142,8 +143,3 @@ desk scrap cannot be pasted into a chart.
 
 The code is the same, renumbered (conversion `72.00`, cells `72.01`–`72.03`, paste `72.06`–`72.0b`), with the
 changes above: `LINK`, the minus sign in `VALU`, and unformatted values alone written as `TEXT`.
-
-## Open questions
-
-* Whether formulas shown is read from the copied cells' window or the front window, when another window is in
-  front at conversion **(unknown)**: the experiments convert with the copied cells' window in front.

@@ -307,7 +307,8 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   (pass `ExcelVersion.Excel103` for 1.03's one difference), in
   pixels of the sheet's font at any size, under Excel 1.00's System (every sample uses Geneva 10), where a family
   the System lacks is measured in Geneva as Excel does, or under any System whose fonts you load
-  (`ExcelDocument.Fonts`). Colours are not applied, and format text uses the US letters and separators.
+  (`ExcelDocument.Fonts`). `LayoutCell` gives each value its number format's colour, and every call takes the
+  language and the System's separators to write text with (`ExcelLanguage.WithSystem`).
 - **One writer at a time.** Any number of threads can read a document at once, but none of them may change it
   meanwhile, and saving a changed document counts as a change (it sorts the names and sizes the grid).
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.

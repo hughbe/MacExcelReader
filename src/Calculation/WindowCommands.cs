@@ -422,17 +422,29 @@ internal sealed partial class CommandSession
     {
         var (fullArgument, _) = arguments;
 
-        // A chart window zooms too, but its file keeps the window's own size, so only the argument shows (`Gallery
+        // A chart's window zooms as a sheet's does, sharing the flag, and its file keeps the window's own size (`Gallery
         // Probe`: FULL(FALSE), FULL("TRUE") and FULL() are TRUE and FULL("x") #VALUE! with a chart in front, in 1.00
-        // and 1.5).
-        if (!Runner.ClipboardShown && Runner.ActiveChart is not null)
+        // and 1.5; `Zoom Probe`: GET.WINDOW reads the screen while it is zoomed).
+        var chart = Runner.ClipboardShown ? null : Runner.ActiveChart;
+        ExcelDocument? document = null;
+        object window;
+        if (chart is not null)
         {
-            return fullArgument.IsGiven() && Logical(e, fullArgument) is null ? Operand.Of(ExcelError.Value) : Operand.Of(true);
+            window = chart;
         }
-
-        if (Runner.ClipboardShown || Runner.ActiveDocument is not { Windows: [var window, ..] } document || Runner.Mac.ScreenWidth is null || Runner.Mac.ScreenHeight is null)
+        else if (!Runner.ClipboardShown && Runner.ActiveDocument is { Windows: [var front, ..] } active)
+        {
+            (window, document) = (front, active);
+        }
+        else
         {
             return Operand.Missing;
+        }
+
+        if (Runner.Mac.ScreenWidth is null || Runner.Mac.ScreenHeight is null)
+        {
+            return chart is not null && fullArgument.IsGiven() && Logical(e, fullArgument) is null ? Operand.Of(ExcelError.Value)
+                : chart is not null ? Operand.Of(true) : Operand.Missing;
         }
 
         bool full = !Runner.Zoomed;
@@ -463,8 +475,12 @@ internal sealed partial class CommandSession
             Runner.ZoomedWindows.Add(window);
         }
 
-        PaneSplits.Fit(window, Runner.ScreenRect(window) ?? WindowRect.Of(window));
-        WindowPane.Refresh(window, document.State, Runner.ScreenRect(window));
+        if (window is ExcelWindow sheetWindow)
+        {
+            PaneSplits.Fit(sheetWindow, Runner.ScreenRect(sheetWindow) ?? WindowRect.Of(sheetWindow));
+            WindowPane.Refresh(sheetWindow, document!.State, Runner.ScreenRect(sheetWindow));
+        }
+
         return Operand.Of(true);
     }
 
@@ -839,9 +855,8 @@ internal sealed partial class CommandSession
         }
 
         // A zoomed window moves and sizes from where it shows, and is no longer zoomed.
-        var rect = chart is not null
-            ? new WindowRect(chart.WindowTop, chart.WindowLeft, (short)(chart.WindowTop + chart.WindowHeight), (short)(chart.WindowLeft + chart.WindowWidth))
-            : Runner.ScreenRect(window!) ?? WindowRect.Of(window!);
+        object shown = chart is not null ? chart : window!;
+        var rect = Runner.ScreenRect(shown) ?? (chart is not null ? WindowRect.Of(chart) : WindowRect.Of(window!));
         bool onScreen = e.Version < ExcelVersion.Excel103;
         int? screenWidth = Runner.Mac.ScreenWidth, screenHeight = Runner.Mac.ScreenHeight is { } workspace ? WindowLayout.ScreenBottom(workspace) : null;
         int left = rect.Left, top = rect.Top, width = rect.Width, height = rect.Height;
@@ -892,6 +907,11 @@ internal sealed partial class CommandSession
             height = Math.Min(Math.Max(newHeight - WindowGeometry.TitleBar, minHeight), maxHeight);
         }
 
+        if (Runner.ZoomedWindows.Remove(shown) && Runner.ZoomedWindow == shown)
+        {
+            Runner.Zoomed = false;
+        }
+
         if (chart is not null)
         {
             (chart.WindowTop, chart.WindowLeft, chart.WindowHeight, chart.WindowWidth) = ((short)top, (short)left, (short)height, (short)width);
@@ -901,11 +921,6 @@ internal sealed partial class CommandSession
             }
 
             return Operand.Of(true);
-        }
-
-        if (Runner.ZoomedWindows.Remove(window!) && Runner.ZoomedWindow == window)
-        {
-            Runner.Zoomed = false;
         }
 
         (window!.Top, window.Left, window.Bottom, window.Right) = ((short)top, (short)left, (short)(top + height), (short)(left + width));

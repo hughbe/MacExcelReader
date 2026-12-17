@@ -328,6 +328,11 @@ internal sealed partial class CommandSession
         }
         else
         {
+            if (Runner.ActiveChart is { } closingChart)
+            {
+                Runner.ZoomedWindows.Remove(closingChart);
+            }
+
             if (Runner.ActiveDocument is { } document)
             {
                 Runner.Changed.Remove(document);

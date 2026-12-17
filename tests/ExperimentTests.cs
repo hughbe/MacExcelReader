@@ -357,6 +357,7 @@ public class ExperimentTests
     [Theory]
     [InlineData("1.01", "101")]
     [InlineData("1.03", "103")]
+    [InlineData("1.04", "103")]
     [InlineData("1.5", "15")]
     public void FollowsTheSystemsCurrencyDateAndNameSettings(string release, string input)
     {
@@ -383,7 +384,7 @@ public class ExperimentTests
         {
             var cell = ours.Cells[row, 0];
             Assert.Equal(shown[row], ExcelValueFormatter.FormatCell(cell, ours, 0, version, language));
-            if (version == ExcelVersion.Excel101)
+            if (version is ExcelVersion.Excel101 or ExcelVersion.Excel104)
             {
                 Assert.Equal(excel.GetNumberFormat(excel.Cells[row, 0].NumberFormat)!.Body.ToArray(), ours.GetNumberFormat(cell.NumberFormat)!.Body.ToArray());
             }
@@ -405,6 +406,7 @@ public class ExperimentTests
     {
         "1.01" => ExcelVersion.Excel101,
         "1.03" => ExcelVersion.Excel103,
+        "1.04" => ExcelVersion.Excel104,
         _ => ExcelVersion.Excel150,
     };
 
@@ -4426,6 +4428,32 @@ public class ExperimentTests
         Assert.Equal(expected, ExcelTtyPrinter.Print(Load(sample), new ExcelPrintPreviewOptions { Title = title, Version = version }));
     }
 
+    [Theory]
+    [InlineData(true, "Page Setup Gridlines On", "VRAI")]
+    [InlineData(false, "Page Setup Gridlines Off", "FAUX")]
+    public void PageSetup_InTheFrench101StoresTheGridlinesInFrench(bool gridlines, string sample, string message)
+    {
+        // The French Excel 1.01 ran =PAGE.SETUP("","",0.75,0.75,1,1,FALSE,gridlines) on a blank sheet: the printer message
+        // it stores for the gridlines is the logical value as French text. The runner, given the French language, does
+        // the same.
+        var excel = Load($"Excel 1.01/{sample}").PrintSetup!;
+        Assert.Equal(message, excel.PrinterMessage);
+
+        var macros = ExcelDocument.CreateMacroSheet(ExcelLanguage.French);
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        macros.Cells[0, 0].SetFormula(ExcelFormula.Parse($"=PAGE.SETUP(\"\",\"\",0.75,0.75,1,1,FALSE,{(gridlines ? "TRUE" : "FALSE")})", macros, ExcelVersion.Excel101, language: ExcelLanguage.English));
+        macros.Cells[1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros, ExcelVersion.Excel101, language: ExcelLanguage.English));
+        var sheet = ExcelDocument.CreateWorksheet(ExcelLanguage.French);
+        var runner = new ExcelMacroRunner(macros, ExcelVersion.Excel101, ExcelLanguage.French) { MacroError = TestData.Continue, ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+
+        var setup = sheet.PrintSetup!;
+        Assert.Equal((excel.Header, excel.Footer, excel.PrinterMessage, excel.PrintHeadings, excel.PrintGridlines, excel.LeftMargin, excel.RightMargin, excel.TopMargin, excel.BottomMargin),
+            (setup.Header, setup.Footer, setup.PrinterMessage, setup.PrintHeadings, setup.PrintGridlines, setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin));
+    }
+
     [Fact]
     public void PageSetup_WithATtyPrinterSetsTheTtySettings()
     {
@@ -7109,6 +7137,53 @@ public class ExperimentTests
                 string name = save["=SAVE.AS(\"".Length..^"\")".Length];
                 AssertSameChart(sample, ChartDocument.Load(SamplePath($"Excel {release}/Chart Commands/" + sample)), ChartDocument.Read(disk[name]));
             }
+        }
+    }
+
+    [Theory]
+    [InlineData("zoom-probe-1.txt")]
+    [InlineData("zoom-probe-2.txt")]
+    [InlineData("zoom-probe-3.txt")]
+    public void Zoom_PassesToEachWindowThatComesForward(string data)
+    {
+        // Excel 1.5 ran these commands on a blank sheet (tests/Data/zoom-probe-*.txt). GET.WINDOW reads a chart's window as
+        // a sheet's, and the screen while FULL has it zoomed. While the zoom flag is set, every window that comes to the
+        // front (a new sheet or chart, the one CLOSE leaves in front) is zoomed in place of the one before, so FULL(FALSE)
+        // puts it back to its own size.
+        var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Format Blank Input")));
+        RunCommandsGivingWhatExcelGave(data, ExcelVersion.Excel150, sheet, runner =>
+        {
+            runner.Mac.ScreenWidth = 512;
+            runner.Mac.ScreenHeight = 305;
+            var worksheet1 = ExcelDocument.CreateWorksheet();
+            runner.DocumentResolver = name => name == "Worksheet1" ? worksheet1 : null;
+            runner.Windows.AddRange(["X:Zoom Probe", "Driver", "Worksheet1"]);
+            runner.WriteFile = (_, _) => true;
+        });
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00", "")]
+    [InlineData("Excel 1.5", " 1.5")]
+    public void CopyToClipboard_ShowsFormulasAsTheCopiedCellsWindowDoes(string release, string suffix)
+    {
+        // Excel copied A1:B2 of a sheet, brought another window forward with ACTIVATE.NEXT, and took a suspend event that
+        // converted the clipboard (excel-test run --then c --then suspend --then d --then suspend). Whether TEXT holds
+        // formulas follows the copied cells' window, not the front one: copied from a window showing values with a window
+        // showing formulas in front, Excel wrote the values and VALU (Clip Front Values); copied from a window showing
+        // formulas with one showing values in front, the formulas alone (Clip Front Shown). B2 is empty: FORMULA reads a
+        // formula's text in R1C1 style, so it refused =A2*2.
+        var version = release == "Excel 1.5" ? ExcelVersion.Excel150 : ExcelVersion.Excel100;
+        foreach (var (scrap, source, shown) in new[] { ("Clip Front Values", "Clip Front Values Source", false), ("Clip Front Shown", "Clip Front Shown Source", true) })
+        {
+            var excel = ExcelClipboardData.FromScrap(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Clipboard", scrap + suffix)));
+            var document = Load($"{release}/Clipboard/{source}");
+            Assert.Equal(shown, document.Windows[0].DisplayFormulas);
+            string name = "X:CF Source " + (shown ? "D" : "C");
+            var ours = document.CopyToClipboard(new ExcelRange(0, 0, 1, 1), version, name);
+            Assert.Equal(excel.Text, ours.Text);
+            Assert.Equal(excel.Values is null, ours.Values is null);
+            Assert.Equal(excel.Link, ours.Link);
         }
     }
 

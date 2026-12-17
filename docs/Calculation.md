@@ -532,8 +532,8 @@ its macro sheet `CM saved`, run with `RUN` on the worksheet in `tests/Data/Comma
   `Jan 31, 1984` d-mmm-yy, `1-Jan` d-mmm, `Jan-84` mmm-yy; `12:00` h:mm and `12:00:30` h:mm:ss, each with AM/PM when
   typed with it (`12:00 PM`, `3 PM`); a date with a time, in any of these forms, m/d/yy h:mm. The later releases'
   forms (above) take the same formats: `31 Jan 1984` d-mmm-yy, and from 1.03 a month and a day `Jan 31` d-mmm; two
-  numbers `1/31` are m/d/yy in 1.03 and d-mmm in 1.5 (`Typed Entries 1.01`, `1.03`, `1.5` and the `Typed Formats` and
-  `Typed Entries 2` of each). The French 1.01 enters its own names for the logical values, `vrai` and `faux` in any
+  numbers `1/31` are m/d/yy in 1.03 and d-mmm from 1.04 (`Typed Entries 1.01`, `1.03`, `1.5` and the `Typed Formats` and
+  `Typed Entries 2` of each; `Intl Probe 2` in 1.03 and 1.04). The French 1.01 enters its own names for the logical values, `vrai` and `faux` in any
   case, and keeps `true` as text. Empty text empties the cell and keeps its formats (`Name Removal`), and
   FORMULA.FILL and FORMULA.ARRAY of empty text empty every cell (`Clear Fill`, `Macro Probes`).
 * `DEFINE.NAME(name, refers to)` defines a name on the active document, as an absolute reference (`=$D$1`), R1C1
@@ -1003,7 +1003,8 @@ A series takes these values from its cells (spec §16.9):
 A new chart's window has contents 200 by 310 pixels, and the drawing size that leaves less the scroll bars (spec
 §16.6). Its top left is the standard window's, the one NEW gives a worksheet in the standard font (Window commands,
 below), stepped 12 pixels down and 8 right while another window starts there and the chart's would still end above
-the screen's bottom and left of its right edge (`30.01` in 1.00, `New Chart Windows`). On a Mac Plus that is (61, 9),
+the screen's bottom and left of its right edge (`30.01` in 1.00, `New Chart Windows`). While FULL's zoom flag is set
+it opens zoomed to the screen (FULL, below). On a Mac Plus that is (61, 9),
 so with Worksheet1 there every chart in `New Charts` went to (73, 17); eight charts open at once stepped to (145, 65)
 and the eighth stayed there, on the seventh, and a sheet moved to (73, 17) sent the next chart to (85, 25).
 `CreateFromRange` gives (73, 17), and `ExcelMacroRunner` places the window as Excel does.
@@ -1104,9 +1105,10 @@ setup included. 1.00 and 1.5 agree on everything both have.
 * Excel 1.5's `GET.DOCUMENT(type)` of a chart gives its name (1), #N/A for its folder while it was never saved (2),
   2 for a chart (3), TRUE for read-only (5) and FALSE for contents protected (7); a type below 1 or past the last gives
   #VALUE!, and with a document's name, `GET.DOCUMENT(type, name)`, #N/A for any name. `GET.WINDOW(type)` gives the
-  window's title (1), number 1 (2), 1 for its left edge (3), 512 for its width (5) and FALSE for hidden (7); with a
-  window's name it gives 0 for any name, as a missing window does. The left edge and width are the screen's, where the
-  chart's file keeps a window 310 wide at 33 **(unknown)** why.
+  window's title (1), number 1 (2), its place and size as a sheet's window gives them (3 to 6) and FALSE for hidden
+  (7); with a window's name it gives 0 for any name, as a missing window does. A new chart at (73, 17) gives 18, 56,
+  310 and 218, and while FULL has it zoomed the screen's 1, 38, 512 and 306, the file keeping its own window (`Zoom
+  Probe`). In the sweep the chart came up zoomed, as sweep 11 on the same disk had left the zoom on.
 
 * `GALLERY.AREA(n)`, `GALLERY.BAR`, `GALLERY.COLUMN`, `GALLERY.LINE`, `GALLERY.PIE`, `GALLERY.SCATTER` and
   `COMBINATION(n)` give the main chart Gallery format *n* (spec §16.10) and TRUE: Area has 5 formats, Bar, Column and
@@ -1194,7 +1196,11 @@ when carried out.
   `17.0c`). Excel keeps one flag, zoomed or not, for all windows, and the window it last zoomed: FULL(TRUE) while the
   flag is set and FULL(FALSE) while it is not do nothing, and FULL() turns it over. Unzooming puts the front window
   back to its own rectangle when it is the one last zoomed; otherwise FULL zooms the front window, the flag staying
-  set, and a window zoomed before stays large (FW1 to FW3, F12). A zoomed window's contents fill the screen's whole
+  set, and a window zoomed before stays large (FW1 to FW3, F12). While the flag is set, a window that comes to the
+  front by any means (NEW, OPEN, ACTIVATE, the one CLOSE leaves in front) is zoomed in place of the one last zoomed,
+  which goes back to its own rectangle, and becomes the one last zoomed (`17.32` in 1.00): a sheet or chart NEW makes
+  then fills the screen, and FULL(FALSE) puts it back to its own size (`Zoom Probe`, in 1.5). A chart zooms as a
+  sheet does, sharing the flag. A zoomed window's contents fill the screen's whole
   width, from the workspace's top, pixel 55 (the menu bar's 20, the formula bar's line of 16 and a title bar's 19), to
   a pixel past the bottom: 20 rows of 13 pixels (VPAGE scrolled 20, Z02). It scrolls by what it shows; the file keeps
   the window's own rectangle, with the rows and columns that shows (F02). A value that is not a logical gives #VALUE!.
@@ -1343,7 +1349,7 @@ case but for the printer driver's version in a new print record, docs/Display.md
   margin that is not a number, or headings or gridlines that are not logical give #VALUE! and change nothing, a
   document with no print record keeping none (PS04, PS16–PS37). Given gridlines also set the printer message, as the
   text TRUE or FALSE (Excel bugs; PS01, PS08, PS11, PS15), which in the French 1.01 is `VRAI` or `FAUX`, as a logical
-  value taken as text is (Text and conversion, above) **(inferred)**. With a TTY printer chosen it is
+  value taken as text is (Text and conversion, above; `Page Setup Gridlines On` and `Off`). With a TTY printer chosen it is
   `PAGE.SETUP(header, footer, left, width, top, length, headings, message)` (`51.05`): the third to sixth arguments
   set the print record's TTY left margin, print width, top margin and print length, numbers taken whole from −32767
   to 32767, and the eighth the printer message, leaving the margins in inches and the gridlines as they were (`TTY
@@ -1828,7 +1834,7 @@ From Excel 1.01 Excel copies the Mac's international settings (the System's `INT
 it starts (`04.0e` in 1.01, `02.11` in 1.03, `02.0d` in 1.04, `01.0c` in 1.5) and reads and writes text with them;
 Excel 1.00 reads none of them. Only text changes: the tokens and values are the same on every System. Two experiments on
 Systems patched to French settings show it: `Intl Probe` in the French 1.01 (a decimal comma, a point between
-thousands, `;` between list items, `F` before an amount, dates d.m.y), and `Intl Probe 2` in 1.01, 1.03 and 1.5 (a
+thousands, `;` between list items, `F` before an amount, dates d.m.y), and `Intl Probe 2` in 1.01, 1.03, 1.04 and 1.5 (a
 space between thousands, ` F` after an amount with a minus sign before a negative one, dates d/m/y, `.` between hours
 and minutes, French month and day names).
 
@@ -1863,7 +1869,7 @@ and minutes, French month and day names).
   (whose formats are built in the System's characters, `1.234,5`, `1.234,50 F`), GET.FORMULA, Save As Text, Copy and
   chart labels. Save As Text quotes a field holding a quote or the list separator, so a comma goes unquoted on a System
   whose list separator is `;`. From 1.03 GET.FORMULA and the formula view give a number in a date or time format as
-  m/d/yyyy and h:mm:ss AM/PM whatever the System's order (`6/5/1984` for 5 June; 1.04 **(inferred)**).
+  m/d/yyyy and h:mm:ss AM/PM whatever the System's order (`6/5/1984` for 5 June; `Intl Probe 2` in 1.03 and 1.04).
 * **SYLK** is written and read in American settings whatever the System, but the currency formats imports build follow
   it (docs/Import.md).
 * **Documents** carry the System's country, the high byte of the version word of its `INTL` 0 (spec §5): 0 in the
