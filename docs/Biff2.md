@@ -189,9 +189,12 @@ call, and BIFF5 reuses `39`–`3D` for tNameX and the 3D references; Excel 1.x c
 ordinary function tokens.
 
 **Function numbers.** Numbers 0–55 mean the same in both. From 56 on they differ, because Excel 1.x put
-COLUMN.WIDTH and FORMULA at 56 and 57 (§15.3). Excel 1.5 already numbers its functions in BIFF's order
-internally and translates on Save and Open (§2.2), so its internal number is the BIFF one: PV is 56 internally
-and in BIFF, and 58 in an Excel 1.x file. Appendix A of the spec lists every Excel 1.x number.
+COLUMN.WIDTH and FORMULA at 56 and 57 (§15.3). Excel 1.5 numbers its functions in BIFF's order internally and
+translates on Save and Open (§2.2): PV is 56 internally and in BIFF, and 58 in an Excel 1.x file. Its internal
+numbers are BIFF's up to LOG (109); from there it leaves out the functions it lacks, so CHAR is 110 internally and
+111 in BIFF, and its macro commands follow from 178 in the order of BIFF's separate command list (BEEP is command 0).
+Its translation table, 279 pairs of internal and file numbers, lists every function and command in that order.
+Appendix A of the spec lists every Excel 1.x number.
 
 **Dialog-box form.** Bit 7 of a variable-count call's argument count marks a command's dialog-box form, as in
 `RUN?()`, in Excel 1.x (§15.2) and in BIFF4 and later (OOo §3.7.2).

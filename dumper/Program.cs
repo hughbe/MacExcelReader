@@ -81,6 +81,10 @@ public sealed class Program
             config.AddCommand<SylkCommand>("sylk")
                 .WithDescription("Export the sheet as SYLK, byte for byte as Excel 1.00's Save As does.")
                 .WithExample("sylk", "Expenses", "-o", "Expenses.slk");
+            config.AddCommand<ConvertCommand>("convert")
+                .WithDescription("Export the sheet as an Excel workbook of today: .xlsx (.xlsm for a macro sheet) or Excel 97–2003 .xls, and list what it could not carry over.")
+                .WithExample("convert", "Expenses", "-o", "Expenses.xlsx")
+                .WithExample("convert", "Expenses", "--format", "xls");
             config.AddCommand<RenderCommand>("render")
                 .WithDescription("Draw a sheet's or chart's window as Excel 1.00 shows it, as a PNG, with the fonts of a System file.")
                 .WithExample("render", "Expenses", "--system", "Excel-Data.img", "-o", "Expenses.png");
@@ -939,6 +943,53 @@ sealed class SylkSettings : FileSettings
     [CommandOption("--excel <VERSION>")]
     [Description("Match this release's export: 1.00 (the default, also 1.01–1.06) or 1.5.")]
     public string? Excel { get; init; }
+}
+
+sealed class ConvertSettings : FileSettings
+{
+    [CommandOption("-o|--output <FILE>")]
+    [Description("The file to write. By default the input's name with .xlsx, .xlsm or .xls added.")]
+    public string? Output { get; init; }
+
+    [CommandOption("--format <FORMAT>")]
+    [Description("xlsx (the default, .xlsm for a macro sheet) or xls. Taken from the output's extension when it has one of these.")]
+    public string? Format { get; init; }
+
+    [CommandOption("--sheet <NAME>")]
+    [Description("The name of the workbook's one sheet (Sheet1 by default).")]
+    public string? Sheet { get; init; }
+}
+
+sealed class ConvertCommand : Command<ConvertSettings>
+{
+    public override int Execute(CommandContext context, ConvertSettings settings, CancellationToken cancellationToken)
+    {
+        var document = ExcelDocument.Load(settings.Input);
+        string? extension = settings.Output is null ? null : Path.GetExtension(settings.Output).ToLowerInvariant();
+        bool xls = (settings.Format?.ToLowerInvariant() ?? (extension == ".xls" ? "xls" : "xlsx")) switch
+        {
+            "xls" => true,
+            "xlsx" or "xlsm" => false,
+            var other => throw new ArgumentException($"Unknown format {other}: use xlsx or xls."),
+        };
+        string output = settings.Output ?? settings.Input + (xls ? ".xls" : document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx");
+        var options = new ExcelExportOptions { SheetName = settings.Sheet };
+
+        IReadOnlyList<ExcelExportIssue> issues;
+        using (var stream = File.Create(output))
+        {
+            _ = xls ? document.ExportXls(stream, out issues, options) : document.ExportXlsx(stream, out issues, options);
+        }
+
+        AnsiConsole.MarkupLine($"Wrote {Program.Escape(output)}");
+        foreach (var issue in issues)
+        {
+            string where = issue.Cell is { } cell ? cell.ToString() : issue.Name ?? "";
+            AnsiConsole.MarkupLine($"  {Program.Escape(where)}: {issue.Kind}");
+        }
+
+        return 0;
+    }
 }
 
 sealed class SylkCommand : Command<SylkSettings>

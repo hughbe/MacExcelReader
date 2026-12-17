@@ -786,6 +786,37 @@ bool complete = document.ExportWks(wks);      // give it Finder type LWKS; false
 document.ExportWks(wks, ExcelVersion.Excel150);    // as Excel 1.5 writes it: its own functions, folding and cursor
 ```
 
+## Exporting xlsx and xls
+
+`ExportXlsx` writes a worksheet as an Excel workbook of today (.xlsx), and a macro sheet as a macro-enabled one
+(.xlsm, its sheet an Excel 4 macro sheet). `ExportXls` writes either as an Excel 97–2003 workbook (.xls). Each
+writes one sheet with the cells, values, formulas, array formulas, tables, number formats, fonts, alignments,
+borders, protection, names, links, column widths, window settings and Page Setup. The formulas keep their last
+results, so the workbook shows them before it recalculates. [Export](Export.md) describes how each part carries over.
+
+```csharp
+var document = ExcelDocument.Load("Expenses");
+document.ExportXlsx("Expenses.xlsx");         // false if something was not carried over as it is
+document.ExportXls("Expenses.xls");
+
+bool complete = document.ExportXlsx(stream, out var issues, new ExcelExportOptions { SheetName = "Expenses" });
+foreach (var issue in issues)                 // issue.Kind, and issue.Cell or issue.Name
+{
+    Console.WriteLine($"{issue.Cell?.ToString() ?? issue.Name}: {issue.Kind}");
+}
+```
+
+The export reports what it could not carry over as it is (`ExcelExportIssueKind`). A formula the format cannot
+express is written as its value. A name is left out, or renamed because the larger grid reads it as a cell (`TAX1`
+becomes `_TAX1`). A table whose input cell was deleted is written as its values, and an error code Excel does not
+define as the text Excel shows for it.
+
+A link to another document becomes a link to another workbook. By default `Disk:Budget:Expenses` becomes
+`Expenses.xlsx` (or `.xls`), sheet `Sheet1`, which is right when every document of a folder is exported with the
+default options. `ExcelExportOptions.LinkTarget` maps a document's name to any workbook and sheet. Set
+`ExcelExportOptions.Language` for a document from a translated Excel, so that its built-in names
+(`Zone_d_impression`) become the print area and titles.
+
 ## The clipboard
 
 `CopyToClipboard` makes what Excel writes to the Mac's clipboard for copied cells ([Clipboard](Clipboard.md)): `TEXT`,
