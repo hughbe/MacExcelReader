@@ -18,7 +18,7 @@ by running files in Excel itself under an emulator. It is documented in full in 
 dotnet add package MacExcelReader
 ```
 
-The library targets .NET 9 and has no dependencies.
+The library targets .NET 10 and has no dependencies.
 
 ---
 
@@ -101,6 +101,10 @@ The library targets .NET 9 and has no dependencies.
 - **Text and WKS export.** `ExportText` and `ExportWks` write a sheet as Excel 1.00's or 1.5's Save As writes text
   and Lotus 1-2-3 WKS, byte for byte, formulas translated into Lotus's (checked against Excel's exports of every
   1.00 and 1.5 function, operator and format).
+- **xlsx and xls export.** `ExportXlsx` and `ExportXls` write a sheet as a workbook today's Excel opens: .xlsx (.xlsm
+  for a macro sheet) or Excel 97–2003 .xls, with formulas, arrays, tables, formats, names, links, windows and Page
+  Setup. Of the 196,000 formulas in the samples, all but 122 carry over as formulas, and LibreOffice reads the
+  exported worksheets back to the same formulas.
 - **Clipboard.** `CopyToClipboard` makes what Excel 1.00 or 1.5 writes to the Mac's clipboard for copied cells, its
   `TEXT`, `VALU` and `LINK` byte for byte, and `Paste` pastes the Mac's clipboard into a selection as Excel's Paste
   does, cell for cell (checked against the desk scrap and pastes Excel made under MAME).
@@ -194,6 +198,7 @@ The [usage guide](https://github.com/hughbe/MacExcelReader/blob/main/docs/Usage.
 | [How Excel 1.x exports text](https://github.com/hughbe/MacExcelReader/blob/main/docs/Text.md) | What Excel's Save As writes for the Text type, byte for byte |
 | [How Excel 1.x uses the clipboard](https://github.com/hughbe/MacExcelReader/blob/main/docs/Clipboard.md) | What Copy writes to the Mac's clipboard for other programs, and how Paste reads it back |
 | [How Excel 1.x opens other formats](https://github.com/hughbe/MacExcelReader/blob/main/docs/Import.md) | How Excel's Open picks a reader for SYLK, text, WKS and Multiplan files, and what each reader makes of each field, record and byte |
+| [Export to xlsx and xls](https://github.com/hughbe/MacExcelReader/blob/main/docs/Export.md) | How a document carries over to Excel's later formats, and what cannot |
 | [How Excel 1.x exports WKS](https://github.com/hughbe/MacExcelReader/blob/main/docs/Wks.md) | What Excel's Save As writes for the WKS (Lotus 1-2-3) type: records, formats and formula translation |
 | [Testing in a real Excel](https://github.com/hughbe/MacExcelReader/blob/main/docs/Testing.md) | The harness that runs files in Excel, headless under MAME or by hand in Mini vMac, and every experiment's results |
 | [Excel bugs and quirks](https://github.com/hughbe/MacExcelReader/blob/main/docs/ExcelBugs.md) | Excel's own bugs and oddities found along the way |
@@ -263,6 +268,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `export <file> [-o out.csv] [--tsv] [--formulas] [--raw] [-r range]` | The sheet as CSV or TSV: displayed values, raw values or formulas |
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
+| `convert <file> [-o out.xlsx] [--format xlsx\|xls] [--sheet NAME]` | The sheet as an .xlsx (.xlsm) or .xls workbook, with what it could not carry over |
 | `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K\|MacII] [--colour [--depth 1\|2\|4]]` | The sheet's or chart's window drawn as Excel 1.00 shows it, or with `--colour` as Excel 1.5 shows it on a colour screen (`--depth` its bits a pixel, 8 by default), as a PNG, with the fonts of a System file (Excel 1.00's Data disk image or Excel 1.04's HFS disk works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or the Print Preview window for page N, as a PNG (`--excel` for the release, `--screen 640x480` for a Mac II) |
 | `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |
@@ -309,6 +315,10 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
   the System lacks is measured in Geneva as Excel does, or under any System whose fonts you load
   (`ExcelDocument.Fonts`). `LayoutCell` gives each value its number format's colour, and every call takes the
   language and the System's separators to write text with (`ExcelLanguage.WithSystem`).
+- **Export to later formats.** Of the 196,000 formulas in the samples, 122 are written as their values, nearly all
+  from damaged files and imports: calls with more arguments than the function takes, tokens that do not form one
+  expression, references to names that do not exist, and array constants with element types no later format has. An active-sheet reference (`=!A1`) is kept on a macro sheet and written as its value on
+  a worksheet. Charts are not exported.
 - **One writer at a time.** Any number of threads can read a document at once, but none of them may change it
   meanwhile, and saving a changed document counts as a change (it sorts the names and sizes the grid).
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.

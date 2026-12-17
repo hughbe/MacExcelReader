@@ -1,0 +1,108 @@
+# Export to xlsx and xls
+
+`ExportXlsx` and `ExportXls` write an Excel 1.x worksheet or macro sheet as a workbook that later Excel opens: an
+Office Open XML workbook (.xlsx, or .xlsm for a macro sheet, [ECMA-376]) or an Excel 97–2003 workbook (.xls, BIFF8
+in a compound file, [MS-XLS] and [MS-CFB]). This document says how each part of the file carries over, and what
+cannot. Spec sections are cited as "spec §7". The API is in the [usage guide](Usage.md#exporting-xlsx-and-xls).
+
+## The workbook
+
+The workbook has one sheet, named `Sheet1` unless `ExcelExportOptions.SheetName` gives another. A macro sheet
+becomes an Excel 4 macro sheet: `xm:macrosheet` in a macro-enabled .xlsm, and a BOUNDSHEET of type 1 with a BOF of
+type `0x0040` in .xls. Dates count from 1904, as Excel 1.x's do (spec §9), so the workbook sets its 1904 date
+system. The calculation mode, iteration settings, reference style and precision setting carry over.
+
+## Cells
+
+Every cell with a value, and every empty cell whose format differs from the default, is written with its value.
+A formula cell keeps its last result, so the workbook shows the values Excel 1.x calculated until it
+recalculates. Text is written as shared strings; a text result of a formula is written in the cell (`t="str"`) or in
+a STRING record after the FORMULA record.
+
+An error code Excel does not define, which Excel leaves only where it reads memory it should not (a WKS record
+shorter than its formula, INSERT on hidden columns; [Excel bugs](ExcelBugs.md)), cannot be stored in either format. The cell gets the text Excel 1.x shows for it,
+such as `#ERR2`, and the export reports `ErrorWrittenAsText`.
+
+## Formats and styles
+
+Each combination of number format, font style, alignment, borders and protection becomes one cell format (an `xf`).
+A number format other than General is written as its text, with the codes Excel 1.5 reads where the document is one
+Excel 1.5 saved. The fonts are the sheet's font in four styles (plain, bold, italic, bold italic); a font family
+the library cannot name is written as Geneva. Borders are thin black lines.
+
+Column widths are written for every column whose width differs from the standard one: the width in characters of
+the sheet's font plus the cell's padding, which is how later Excel measures a column. A column of width 0 is hidden.
+Rows have the sheet's row height.
+
+## Formulas
+
+A formula is read from its tokens (spec §15) into a tree and written in the target format. Most parts map one for
+one: operators, constants, array constants, references, unions, intersections and ranges, names, and calls.
+
+- **Function numbers.** xlsx writes function names. BIFF numbers functions and macro commands in two separate
+  lists, where Excel 1.x numbers both in one (spec Appendix A). The exporter's table maps each Excel 1.x number to
+  BIFF's. It follows the order of Excel 1.5's own translation table, which lists its 279 functions and commands in
+  BIFF's order ([BIFF2](Biff2.md) §6). A command call sets bit 15 of the number, and a dialog-box form (`RUN?()`)
+  sets bit 7 of the argument count, as in Excel 1.x.
+- **IF and CHOOSE.** BIFF8 stores the jumps that let Excel skip the branches it does not take. The exporter works
+  them out from the tree; it does not copy Excel 1.x's, whose tokens differ in size.
+- **Whole rows and columns.** A range of every column of some rows is written as rows (`1:1`), and a range of every
+  row of some columns as columns (`A:A`), so it still covers the whole row or column of the larger grid.
+- **Names.** A name's relative references are offsets from the cell that uses it, in both formats. A name that the
+  larger grid reads as a cell (`TAX1`, column TAX of row 1) or that looks like an R1C1 reference gets a `_` in
+  front in xlsx, and the export reports `NameRenamed`. Print_Area, Print_Titles and Criteria become the built-in
+  names of later Excel; Database and Recorder stay ordinary names. `ExcelExportOptions.Language` says which names a
+  translated Excel treats as built in.
+- **Links.** A reference to another document becomes a reference to another workbook (`[1]Sheet1!A1`), through
+  `ExcelExportOptions.LinkTarget`. A reference to the document itself becomes a reference to its own sheet.
+- **Function macros.** A call to a function macro is a call to its name. A name with no definition, which Excel
+  1.00 makes for a function it does not have (`CHAR` in a sheet Excel 1.00 saved), is written in xlsx with OOXML's
+  prefix for an unknown function (`_xludf.CHAR(9)`), so that later Excel does not take it for its own function.
+- **Active-sheet references.** On a macro sheet, `=!A1` refers to the sheet that is active when the macro runs.
+  xlsx keeps the text `!A1`. In .xls it is a 3-D reference through a "same-sheet" supporting link: a SUPBOOK whose
+  path is one NUL character, with sheet −2 in its EXTERNSHEET entry ([MS-XLS] 2.4.271, 2.5.344). On a worksheet
+  such a reference has no meaning in later Excel, and the formula is written as its value.
+- **Array formulas and tables.** An array formula is written once with its range (`<f t="array">`, or an ARRAY
+  record), each other cell of the range holding its result. A table becomes a data table with its input cells. A
+  table whose input cell was deleted cannot be expressed, and its cells are written as values
+  (`TableWrittenAsValues`).
+
+A formula is written as its value, and the export reports `FormulaWrittenAsValue`, when the target cannot express it:
+
+- a call to a function number no Excel release defines, which a damaged file or an import leaves, or to one of
+  the three chart functions Excel 1.x numbers 176, 203 and 204, which have no name;
+- a call with fewer or more arguments than the function takes, as Excel 1.5's table gives them, such as `SUM()` or
+  a SUM of 20 arguments from an imported Multiplan or WKS file, which later Excel rejects;
+- tokens that do not form one expression, or a reference to a name the document does not have;
+- an array constant with an element type no later format has, such as Excel 1.5's type 255 (shown as `?255`);
+- an error constant Excel does not define.
+
+Of the 196,000 formulas in the samples, 122 are written as values, the same in both formats, nearly all from
+damaged files and imports.
+
+## Protection, windows and Page Setup
+
+Sheet protection carries over with its password hash, which Excel 1.x computes as BIFF and xlsx do (spec §6.2).
+The first window's settings carry over: formulas shown, gridlines and their colour, headings, the top-left cell,
+frozen panes and the selection. Page Setup carries over its margins, headings and gridlines settings, header and
+footer (with a `&C` added where the text starts with no section code) and the page breaks, each written at the row
+or column after the one Excel 1.x stores.
+
+## What is not exported
+
+Charts, which are separate files, and settings later formats have no place for: the workspace, the printer's
+own settings and the window's position on the Mac's screen.
+
+## Checks
+
+The tests export every sample sheet in both formats and read each value back, and walk every .xls formula's tokens
+to check their sizes and jumps.
+
+LibreOffice 26.8 opened every exported worksheet in both formats and saved it again as xlsx. Its formulas read the
+same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole
+row of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
+`#N/A` as `#REF!`, and it does not read Excel 4 macro commands, so the macro sheets could not be checked this way.
+
+[ECMA-376]: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+[MS-XLS]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/
+[MS-CFB]: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/
