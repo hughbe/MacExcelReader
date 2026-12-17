@@ -512,7 +512,7 @@ Seen in Excel 1.00 under MAME, December 2026 (`Print Commands` PS01, PS08, PS11,
 
 `PAGE.SETUP(header, footer, left, right, top, bottom, headings, gridlines)` takes its eighth argument for the Print
 Gridlines box and also stores it, as the text `TRUE` or `FALSE` (`VRAI` or `FAUX` in the French 1.01,
-**(inferred)**), as the printer message, the set-up string Excel
+`Page Setup Gridlines On` and `Off`), as the printer message, the set-up string Excel
 sends a TTY printer (spec §14): `PAGE.SETUP(,,,,,,1,0)` turns gridlines off and saves the message `FALSE`. With the
 eighth argument left out the message stays as it was. With a TTY printer chosen the eighth argument is the printer
 message itself (`51.05` in 1.00, `TTY Setup`; docs/Calculation.md): with a Macintosh printer Excel takes the same
@@ -583,4 +583,5 @@ does.
 
 Seen in Excel 1.03 under MAME, December 2026 (`Intl Currency` in tests/Samples/Excel 1.03), on the same System. The
 two cells whose format is `F$2` keep a format but lose their values; the cell in `F$0` keeps its value and gets `0 F`.
-Why is **(unknown)**. The library keeps the values, in the format Excel 1.01 builds.
+Why is **(unknown)**. Excel 1.04 keeps the values (`Intl Currency` in tests/Samples/Excel 1.04). The library keeps
+them, in the format Excel 1.01 builds.

@@ -789,21 +789,25 @@ internal static partial class WorksheetFunctions
             (document, title) = (named, open);
         }
 
-        // A chart in front (`Chart Sweep 1.5`): its title and number, never hidden, and a place and width that are the
-        // screen's, the left edge at 1 and the width 512 on a Mac Plus (inferred from that sweep alone; the chart's
-        // file keeps its own smaller window).
+        // A chart in front (`Chart Sweep 1.5`, `Zoom Probe`): its title and number, never hidden, and its window's place
+        // and size as a sheet's, the screen's while FULL has it zoomed.
         if (document is null)
         {
+            var chartRect = runner.ActiveChart is { } chart ? runner.ScreenRect(chart) ?? WindowRect.Of(chart) : (WindowRect?)null;
             switch (type)
             {
                 case WindowInfo.Title:
                     return Operand.Of(title);
                 case WindowInfo.Number:
                     return Operand.Of(1.0);
-                case WindowInfo.X:
-                    return Operand.Of(1.0);
-                case WindowInfo.Width when runner.Mac.ScreenWidth is int screenWidth:
-                    return Operand.Of((double)screenWidth);
+                case WindowInfo.X when chartRect is { } rect:
+                    return Operand.Of(rect.Left + (double)WindowGeometry.Frame);
+                case WindowInfo.Y when chartRect is { } rect:
+                    return Operand.Of(rect.Top - WindowGeometry.TitleBar + (double)WindowGeometry.Frame);
+                case WindowInfo.Width when chartRect is { } rect:
+                    return Operand.Of((double)rect.Width);
+                case WindowInfo.Height when chartRect is { } rect:
+                    return Operand.Of(rect.Height + (double)WindowGeometry.TitleBar);
                 case WindowInfo.Hidden:
                     return Operand.Of(false);
                 default:

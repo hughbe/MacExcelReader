@@ -188,7 +188,16 @@ public class MacroSweepTests
                 macros.Cells[row, OpenColumn].SetFormula(ExcelFormula.Parse("=NEW(1)", macros, version));
             }
 
-            macros.Cells[earlier, OpenColumn].SetFormula(ExcelFormula.Parse("=RETURN()", macros, version));
+            // Chart Sweep 1.5 11, on the same disk before 12, ended with FULL(), which left the zoom flag set: Excel hands
+            // the zoom to each window that comes forward, so 12's sheet and chart opened filling the screen (GET.WINDOW(3)
+            // is 1 with its chart in front).
+            int last = earlier;
+            if (Path.GetFileName(path) == "Chart Sweep 1.5 12 saved")
+            {
+                macros.Cells[last++, OpenColumn].SetFormula(ExcelFormula.Parse("=FULL(TRUE)", macros, version));
+            }
+
+            macros.Cells[last, OpenColumn].SetFormula(ExcelFormula.Parse("=RETURN()", macros, version));
             Assert.True(runner.Run(new ExcelCellAddress(0, OpenColumn)));
             runner.ActiveDocument = macros;
         }

@@ -8,6 +8,9 @@ internal readonly record struct WindowRect(short Top, short Left, short Bottom, 
     public int Width => Right - Left;
 
     public static WindowRect Of(ExcelWindow window) => new(window.Top, window.Left, window.Bottom, window.Right);
+
+    public static WindowRect Of(Charts.ChartDocument chart)
+        => new(chart.WindowTop, chart.WindowLeft, (short)(chart.WindowTop + chart.WindowHeight), (short)(chart.WindowLeft + chart.WindowWidth));
 }
 
 /// <summary>

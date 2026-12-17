@@ -84,6 +84,11 @@ public sealed class ExcelMacroRunner
                 ActiveChart = null;
             }
 
+            if (value is { Windows: [var front, ..] })
+            {
+                HandZoomTo(front);
+            }
+
             if (value is { Windows: [{ Selection.Count: > 0 } window, ..] })
             {
                 SetSelection(CollectionsMarshal.AsSpan(window.Selection));
@@ -189,6 +194,7 @@ public sealed class ExcelMacroRunner
         _charts[title] = chart;
         ActiveDocument = null;
         ActiveChart = chart;
+        HandZoomTo(chart);
     }
 
     internal Charts.ChartDocument? ChartTitled(string title) => _charts.GetValueOrDefault(title);
@@ -466,19 +472,65 @@ public sealed class ExcelMacroRunner
     }
 
     // FULL's state (17.0c in 1.00): whether it last zoomed a window, which window that was, and the windows it has left
-    // zoomed on the screen, which may be more than one, as FULL on another window zooms that one too.
+    // zoomed on the screen, which may be more than one, as FULL on another window zooms that one too. A window is a
+    // sheet's ExcelWindow or a chart's ChartDocument.
     internal bool Zoomed { get; set; }
 
     // The Gallery format last chosen, which the Gallery dialogs come up with: Excel keeps one for the session, starting
     // at the first.
     internal int LastGalleryFormat { get; set; } = 1;
 
-    internal ExcelWindow? ZoomedWindow { get; set; }
+    internal object? ZoomedWindow { get; set; }
 
-    internal HashSet<ExcelWindow> ZoomedWindows { get; } = [];
+    internal HashSet<object> ZoomedWindows { get; } = [];
+
+    // Hands the zoom to a window coming to the front (17.32 in 1.00, which NEW, OPEN, CLOSE, ACTIVATE and the rest bring
+    // a window forward with): while FULL has the flag set, that window is zoomed to the screen and becomes the one FULL
+    // last zoomed, and the one before goes back to its own rectangle (`Zoom Probe`: a sheet or chart made after FULL(TRUE)
+    // fills the screen, and FULL(FALSE) puts it back to its own size).
+    private void HandZoomTo(object front)
+    {
+        if (!Zoomed || ReferenceEquals(ZoomedWindow, front))
+        {
+            return;
+        }
+
+        if (ZoomedWindow is { } before && ZoomedWindows.Remove(before) && before is ExcelWindow unzoomed && DocumentShowing(unzoomed) is { } document)
+        {
+            PaneSplits.Fit(unzoomed, WindowRect.Of(unzoomed));
+            WindowPane.Refresh(unzoomed, document.State);
+        }
+
+        ZoomedWindow = front;
+        ZoomedWindows.Add(front);
+        if (front is ExcelWindow zoomed && DocumentShowing(zoomed) is { } shown && ScreenRect(zoomed) is { } screen)
+        {
+            PaneSplits.Fit(zoomed, screen);
+            WindowPane.Refresh(zoomed, shown.State, screen);
+        }
+    }
+
+    // The document a window shows, of those open.
+    private ExcelDocument? DocumentShowing(ExcelWindow window)
+    {
+        if (_active is { } active && active.Windows.Contains(window))
+        {
+            return active;
+        }
+
+        foreach (var document in _byTitle.Values)
+        {
+            if (document.Windows.Contains(window))
+            {
+                return document;
+            }
+        }
+
+        return null;
+    }
 
     // Where a window shows on the screen: the screen FULL zoomed it to, or null for its own rectangle.
-    internal WindowRect? ScreenRect(ExcelWindow window)
+    internal WindowRect? ScreenRect(object window)
         => ZoomedWindows.Contains(window) && Mac is { ScreenWidth: int width, ScreenHeight: int height } ? WindowLayout.Zoomed(width, height, WorkspaceTop) : null;
 
     // Whether MESSAGE(TRUE) shows its line below the formula bar, taking it from the workspace (61.0c in 1.00).
