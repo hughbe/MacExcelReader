@@ -669,7 +669,11 @@ Saving grows a worksheet's cell table to every cell its formulas refer to, as Ex
 
 Editing a file you read is safe: only the cells you touch are re-encoded, and everything the library does not
 model (unidentified fields, bytes left over from memory, embedded code) is written back exactly as it was read. A
-document read and saved without changes is byte-for-byte identical to the original.
+document read and saved without changes is byte-for-byte identical to the original, with one exception. Excel
+reads the cell records one after another in table order (spec §9), so a file whose cell data has bytes no record
+covers, or records out of order, will not open in Excel; such a file was changed or damaged after Excel saved it.
+`IsCellDataPacked` is false for one, `UnusedCellDataLength` counts the bytes no record covers, and saving writes the
+records packed, so Excel opens the result.
 
 ## Opening other formats
 

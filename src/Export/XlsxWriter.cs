@@ -728,7 +728,7 @@ internal sealed class XlsxWriter
     }
 
     // A table's formula: its results' range, and its input cells. With two inputs the first is the row input; with
-    // one, dtr says whether it is a row input.
+    // one, dtr says whether it is a row input. A deleted input is flagged with del1 or del2 and has no cell.
     private static void WriteTableFormula(XmlWriter w, ExportCell table)
     {
         w.WriteStartElement("f", Main);
@@ -738,17 +738,29 @@ internal sealed class XlsxWriter
         {
             w.WriteAttributeString("dt2D", "1");
             w.WriteAttributeString("dtr", "1");
-            w.WriteAttributeString("r1", CellName(rowInput.Row, rowInput.Column));
-            w.WriteAttributeString("r2", CellName(columnInput.Row, columnInput.Column));
+            WriteInput(w, "r1", "del1", rowInput, table.RowInputDeleted);
+            WriteInput(w, "r2", "del2", columnInput, table.ColumnInputDeleted);
         }
         else
         {
-            var input = (table.RowInput ?? table.ColumnInput)!.Value;
-            w.WriteAttributeString("dtr", table.RowInput is not null ? "1" : "0");
-            w.WriteAttributeString("r1", CellName(input.Row, input.Column));
+            bool row = table.RowInput is not null;
+            w.WriteAttributeString("dtr", row ? "1" : "0");
+            WriteInput(w, "r1", "del1", (table.RowInput ?? table.ColumnInput)!.Value, row ? table.RowInputDeleted : table.ColumnInputDeleted);
         }
 
         w.WriteEndElement();
+
+        static void WriteInput(XmlWriter w, string cell, string deletedFlag, ExcelCellAddress input, bool deleted)
+        {
+            if (deleted)
+            {
+                w.WriteAttributeString(deletedFlag, "1");
+            }
+            else
+            {
+                w.WriteAttributeString(cell, CellName(input.Row, input.Column));
+            }
+        }
     }
 
     private int SharedString(string text)

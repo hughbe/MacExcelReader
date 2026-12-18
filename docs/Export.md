@@ -67,9 +67,10 @@ one: operators, constants, array constants, references, unions, intersections an
   path is one NUL character, with sheet −2 in its EXTERNSHEET entry ([MS-XLS] 2.4.271, 2.5.344). On a worksheet
   such a reference has no meaning in later Excel, and the formula is written as its value.
 - **Array formulas and tables.** An array formula is written once with its range (`<f t="array">`, or an ARRAY
-  record), each other cell of the range holding its result. A table becomes a data table with its input cells. A
-  table whose input cell was deleted cannot be expressed, and its cells are written as values
-  (`TableWrittenAsValues`).
+  record), each other cell of the range holding its result. A table becomes a data table with its input cells. An
+  input cell that was deleted (`{=TABLE(#REF!,$X$5)}`) is marked deleted, by `del1` or `del2` in xlsx and the
+  TABLE record's deleted flag in .xls. A table whose record holds no input cells, as in a damaged file, is written
+  as its values (`TableWrittenAsValues`).
 
 A formula is written as its value, and the export reports `FormulaWrittenAsValue`, when the target cannot express it:
 
@@ -159,17 +160,18 @@ values.
 LibreOffice 26.8 opened every exported worksheet in both formats and saved it again as xlsx. Its formulas read the
 same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole
 row of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
-`#N/A` as `#REF!`, and it does not read Excel 4 macro commands, so the macro sheets could not be checked this way.
-It draws the exported charts with their series, labels, axes, text and arrows; a series that refers to another
-workbook draws only with `LinkChartSeries` off, as above.
+`#N/A` as `#REF!`, it does not read Excel 4 macro commands, so the macro sheets could not be checked this way, and
+it reads a table's deleted input as a reference to row 65,536. It draws the exported charts with their series,
+labels, axes, text and arrows; a series that refers to another workbook draws only with `LinkChartSeries` off, as
+above.
 
 Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
 formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes
-([BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Of the 196,387 formulas both files hold, 189,769 have the same
-tokens, and every operand has the same class. The other 6,618 differ where BIFF8 or the export differs from BIFF2
+([BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Of the 196,687 formulas both files hold, 190,067 have the same
+tokens, and every operand has the same class. The other 6,620 differ where BIFF8 or the export differs from BIFF2
 on purpose:
 
-- 6,247 call a function that BIFF8 calls with tFuncVar because later releases gave it optional arguments (HLOOKUP,
+- 6,249 call a function that BIFF8 calls with tFuncVar because later releases gave it optional arguments (HLOOKUP,
   VLOOKUP, WEEKDAY, TRUNC and six macro functions), where Excel 2.2 uses tFunc;
 - 158 are array formulas whose IF skips Excel 1.00's recalculation cleared to flags `00` (spec §15.2), which BIFF8
   has no form for; the export writes the skips;
@@ -181,7 +183,7 @@ on purpose:
 
 Excel 2.2 keeps 43 formulas that the export writes as values, copying their bytes: damaged formulas from Multiplan
 imports (`=1 ABS(2)`, `=SUM()`), names a SYLK import refers to but the sheet does not have, array constants with
-Excel 1.5's element type 255, and a SUM of 20 arguments. It could not convert 8 of the sheets ([Testing](Testing.md)).
+Excel 1.5's element type 255, and a SUM of 20 arguments. It could not convert 3 of the sheets, each for a formula that Excel 1.x itself left broken ([Testing](Testing.md#running-it-in-mame)).
 
 [ECMA-376]: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 [MS-XLS]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/

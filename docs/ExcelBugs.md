@@ -474,6 +474,9 @@ after the `NN` record finds the name. Names used before their definition by anot
 own exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
 the cell as a known difference.
 
+Excel 2.2 opens a sheet that holds `=NAME8*2` (`SN 3 1bad.slk saved`) but stops while saving it as BIFF2, before
+the save reaches the disk; with that cell cleared it saves the sheet (docs/Testing.md).
+
 ## A WKS formula shows without a parenthesis it still calculates with (Excel 1.00)
 
 Seen in Excel 1.00 under MAME, December 2026 (`W Lost Parentheses` in tests/Data/Imports). Excel's WKS reader adds
@@ -561,6 +564,9 @@ down, `=GROWTH({0,1,2})`, was saved with stray bytes in it. Why only these three
 indexes and bytes are left over from memory, so the import tests leave this file's names and cells unchecked. The
 library keeps the three names and calls them, as it does every other undefined name.
 
+Excel 2.2 stops saving the imported sheet as BIFF2, as it does on `=NAME8*2` above, and saves it once the 77 cells
+that call those names are cleared.
+
 ## AFFICHER.PRESSE-PAPIERS reads as a subtraction (Excel 1.01)
 
 Seen in the French Excel 1.01 under MAME, December 2026 (`French Hyphen` and `French Hyphen Sheet` in
@@ -585,3 +591,10 @@ Seen in Excel 1.03 under MAME, December 2026 (`Intl Currency` in tests/Samples/E
 two cells whose format is `F$2` keep a format but lose their values; the cell in `F$0` keeps its value and gets `0 F`.
 Why is **(unknown)**. Excel 1.04 keeps the values (`Intl Currency` in tests/Samples/Excel 1.04). The library keeps
 them, in the format Excel 1.01 builds.
+
+## A table that has lost its input hangs the conversion (Excel 2.2)
+
+Seen in Excel 2.2 under MAME, December 2026 (`Table Deleted Input` in tests/Samples/Excel 1.00). Excel 1.00 keeps a
+table whose row input cell was deleted, and shows it as `{=TABLE(#REF!,$X$5)}` (spec §12.6). Excel 2.2 opening the
+sheet stops at "Convert: 100%" and does not return. With the table's four cells cleared, it converts the sheet and
+saves it. The library's exports keep the table and mark its row input deleted ([Export](Export.md)).

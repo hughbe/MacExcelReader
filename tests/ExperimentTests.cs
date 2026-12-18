@@ -4126,7 +4126,7 @@ public class ExperimentTests
         }
 
         Assert.All(unsupported, text => Assert.Matches(@"GET\.(DOCUMENT\((2|4|5|8|18)[,)]|WINDOW\((7|1[12]|1[5-9])\)|WORKSPACE\(([35-9]|1[0-9])\))", text));
-        Assert.Equal(222, matched + unsupported.Count);                // of 225: Excel saved C123:C125 empty (spec §12)
+        Assert.Equal(225, matched + unsupported.Count);
     }
 
     // Excel 1.00 and 1.5 ran Go (tests/Data/macro-errors-*.txt) with error checking on, answering each "Macro error at
@@ -7717,6 +7717,31 @@ public class ExperimentTests
         byte[] tokens = excel.ArrayFormulas[(29, 1)];
         Assert.Equal(2, tokens.AsSpan().Count<byte>([0x19, 0x00]));
         Assert.Equal(1, tokens.AsSpan().Count<byte>([0x19, 0x02]));
+    }
+
+    [Fact]
+    public void Excel22_OpensTheRepairedCalcTypes04()
+    {
+        // Excel 2.2 could not open the sample while a lost sector had zeroed the table entries of A17:B24
+        // (docs/Testing.md). Restored from Excel 1.00's save of the same sheet, it opens, and Excel 2.2 saves every
+        // formula, the eight MATCH calls in B17:B24 among them.
+        var original = Load("Excel 1.00/Calc Types 04");
+        var excel = Biff2File.Read(File.ReadAllBytes(SampleFile("Excel 2.2/Calc Types 04 saved")));
+        int formulas = 0;
+        foreach (var entry in original.Cells.NonEmptyCells)
+        {
+            if (entry.GetCell().Formula is not null)
+            {
+                Assert.True(excel.Formulas.ContainsKey((entry.Row, entry.Column)), entry.Address.ToString());
+                formulas++;
+            }
+        }
+
+        Assert.Equal(formulas, excel.Formulas.Count);
+        for (int row = 16; row <= 23; row++)
+        {
+            Assert.StartsWith("=MATCH(", original.Cells[row, 1].Formula!.ToText(original), StringComparison.Ordinal);
+        }
     }
 
     [Fact]

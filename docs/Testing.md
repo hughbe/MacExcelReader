@@ -337,11 +337,40 @@ resource `scsi` 128 in 6.0.8 (`scsi` 1 in System 5.0's). Under an earlier System
 through DABeeper (`$A9C`), which InitDialogs sets. Launched from the Finder, Excel would find the beep the Finder's
 own InitDialogs installed there, but the harness boots straight into Excel, so DABeeper still holds the `$FFFFFFFF` the ROM's memory test leaves there, and the beep jumps to
 an odd address, a system error with ID 02. Excel 2.2 saves its own format, BIFF2 (type `XLS `), which `check` does
-not read. Excel 2.2 cannot convert eight of the samples. Its OPEN gives #VALUE! for `Calc Types 04` and Excel 1.5's
-`Dialog Box/DM8 saved`, for a reason not yet known (the other `Calc Types` and `DM` sheets open). It hangs at "Convert: 52%" opening `Window Commands/V05`
-and `V20`, and at "Convert: 100%" opening `Table Deleted Input` and Excel 1.5's `Macro Get/GM saved`. It stops
-after saving `Imports/SN 3 1bad.slk saved` and Excel 1.01's `Imports/Text Arrays.txt saved`, before the save
-reaches the disk.
+not read. Excel 2.2 could not convert eight of the samples. Five of them had lost a sector (below) and convert once
+repaired. Each of the other three holds a formula Excel 1.x left broken, and Excel 2.2 converts a copy with those
+cells cleared. It hangs at "Convert: 100%" on `Table Deleted Input`, whose TABLE has lost its row input (spec §12.6).
+It stops after saving, before the save reaches the disk, on `Imports/SN 3 1bad.slk saved` and Excel 1.01's
+`Imports/Text Arrays.txt saved`, whose formulas name entries past the end of the name table (1 cell and 77 cells),
+which their imports left ([Excel bugs](ExcelBugs.md)).
+
+### Lost sectors
+
+Before 11 December 2026 the harness handed MAME raw disk images, and MAME wrote as zeros a sector the Mac rewrote
+across a track's index. Five samples saved before then held a 512-byte block of zeros inside their cell table:
+`Calc Types 04`, `Window Commands/V05` and `V20` from Excel 1.00, and `Dialog Box/DM8 saved` and
+`Macro Get/GM saved` from Excel 1.5. The zeros wiped the table entries of the cells in that block, so those cells
+read as empty and their records were left in the cell data with no entry pointing at them. Excel's Open reads
+the records in table order without using the offsets (spec §9), so it read the wrong bytes. OPEN gave `#VALUE!`
+for `Calc Types 04` and `V05` in Excel 1.00 and 1.03, and for `DM8 saved` in Excel 1.5, which timed out opening
+`GM saved`. Excel 2.2's OPEN gave `#VALUE!` for `Calc Types 04` and `DM8 saved`, and it hung on the other three.
+Copies written by the library, which packs the cell data, opened in Excel 2.2, and so do the repaired samples.
+
+Each block was rebuilt from what Excel wrote in the same experiment:
+
+| Sample | Block | Rebuilt from |
+| --- | --- | --- |
+| `Calc Types 04` | 5 | Excel 1.00's save of the same sheet, built again with `sheet` from `tests/Data/calc-types.txt`: the same length and the same table outside the block |
+| `V05`, `V20` | 3 | `V04`; all 29 other `V` saves have the same bytes there |
+| `DM8 saved` | 103 | The table entries four rows up, which repeat the lost rows' values and formats, with offsets that run on to the first record after the block |
+| `GM saved` | 51 | Excel 1.5's save of the same experiment run again, with C123 to C125 pointed at the records left in the cell data |
+
+The scan for blocks of zeros also found 11 more Excel 1.00 samples with one inside their cell table, eight of
+them in `Window Commands`. Those blocks fell among cells with no value, so the samples still opened, but each had
+lost the locked flag of 85 or 86 cells. Each was rebuilt from a sibling saved from the same sheet (`Z05` for the
+`Window Commands` saves) or, where every neighbouring entry was a plain locked cell, from that entry. A
+`Charts` scan found no such blocks: the zero block 3 of every chart from Excel 1.00 to 1.5 is part of the format.
+The damaged `Calc Types 04` is kept as `tests/Data/Calc Types 04 Lost Sector`, to test that the library packs it.
 
 **The Mac II.** To see Excel 1.5 draw in colour, `--rom` takes the Mac II's ROM (`9779D2C4`, the 800K revision B;
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
@@ -809,6 +838,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.01 | PAGE.SETUP with gridlines TRUE and FALSE on a blank sheet in the French 1.01 (`Page Setup Gridlines On`, `Off`) | The printer message is `VRAI` and `FAUX`, the logical value as French text. The runner matches |
 | Dec 2026 | 1.5 | GET.WINDOW 3–6 on a new chart before and after MOVE, SIZE, FULL(TRUE) and FULL(FALSE); FULL(TRUE) on a chart, closed, then another new chart; FULL(TRUE) on a sheet, then NEW(1), FULL, CLOSE, NEW(2), FULL and CLOSE (`Zoom Probe`, `tests/Data/zoom-probe-*.txt`); FULL and window activation read in 1.00 (`17.0c`, `17.32`) | GET.WINDOW reads a chart's window as a sheet's, the screen's while zoomed. While the zoom flag is set every window that comes to the front is zoomed in place of the last one, which `Chart Sweep 1.5 12` showed after sweep 11's FULL(). The runner hands the zoom on the same way |
 | Dec 2026 | 1.00, 1.5 | Cells copied from a window showing values with one showing formulas brought in front by ACTIVATE.NEXT, and the reverse, each converted by a suspend (`Clip Front Values`, `Clip Front Shown`) | TEXT and VALU follow the copied cells' window, not the front one. B2 stayed empty, as FORMULA reads a formula's text in R1C1 style and refused `=A2*2` |
+| Dec 2026 | 1.00, 1.03, 1.5, 2.2 | Why Excel 2.2 could not open five samples: copies of `Calc Types 04` with a gap before, between or after the cell records, or a record moved to the end, in Excel 1.00 and 1.03; the damaged samples and the library's packed copies of them in Excel 1.00, 1.03, 1.5 and 2.2; `Calc Types 04` and the `Macro Get` experiment run again in Excel 1.00 and 1.5 to rebuild the lost sectors | Excel's Open reads the cell records in table order and ignores the offsets, so unpacked cell data gives `#VALUE!` or a system error (spec §9). The five samples had lost a sector to the harness before 11 December; repaired, they open in Excel 2.2, which saves their 300 formulas as the .xls export does apart from two VLOOKUP and HLOOKUP calls (`Excel 2.2/Calc Types 04 saved`, [Lost sectors](#lost-sectors)). Copies of the other three failures with cells cleared: Excel 2.2 converts `Table Deleted Input` without its TABLE, and `SN 3 1bad.slk saved` and `Text Arrays.txt saved` without the formulas that name entries past the end of the name table |
 | Dec 2026 | 2.2 | The 3,898 distinct sample sheets with formulas, opened and saved as BIFF2 in Excel 2.2 under System 6.0.8 on the Mac II, compared formula by formula with the .xls export | 3,890 saved. Of 196,387 formulas, 189,769 have the export's tokens and every operand has the export's class, once the export stopped writing some operands in the wrong class; the rest differ only where BIFF8 or the export differs on purpose ([Export](Export.md#checks), [BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Found two harness bugs, now fixed: `pack` gave Driver no room for its saves, and a failed save went unreported (`Excel 2.2/` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
