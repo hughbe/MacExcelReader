@@ -821,6 +821,24 @@ default options. `ExcelExportOptions.LinkTarget` maps a document's name to any w
 `ExcelExportOptions.Language` for a document from a translated Excel, so that its built-in names
 (`Zone_d_impression`) become the print area and titles.
 
+`ChartDocument.ExportXlsx` writes a chart as a workbook of one chart sheet, and a sheet's `ExportXlsx` adds the charts
+in `ExcelExportOptions.Charts` as chart sheets after the sheet. Series from the document named by
+`ExcelExportOptions.DocumentName` refer to the sheet; series from other documents refer to the workbooks
+`LinkTarget` gives, unless `LinkChartSeries` is false, which LibreOffice and Numbers need to draw them. Every series
+also keeps its values.
+
+```csharp
+var chart = ChartDocument.Load("Sales Chart");
+chart.ExportXlsx("Sales Chart.xlsx");          // series refer to Sales.xlsx, Sheet1
+
+var options = new ExcelExportOptions { SheetName = "Sales", DocumentName = "Sales" };
+options.Charts.Add(new ExcelExportChart(chart, "Sales Chart"));
+ExcelDocument.Load("Sales").ExportXlsx("Sales.xlsx", options);   // the chart refers to the Sales sheet
+```
+
+The chart export reports an overlay it left out because one of the two charts is a pie (`ChartOverlayLeftOut`), and
+free text it left out because the chart has never been drawn (`ChartTextLeftOut`).
+
 ## The clipboard
 
 `CopyToClipboard` makes what Excel writes to the Mac's clipboard for copied cells ([Clipboard](Clipboard.md)): `TEXT`,

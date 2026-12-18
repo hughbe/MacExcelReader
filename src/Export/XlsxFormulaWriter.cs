@@ -322,6 +322,30 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
         _text.Append('!');
     }
 
+    // A sheet as a reference names it, without the '!': quoted when it needs to be, after its workbook's number.
+    internal static string SheetPrefix(string sheet, int book)
+    {
+        var text = new StringBuilder(sheet.Length + 8);
+        bool quote = NeedsQuotes(sheet);
+        if (quote)
+        {
+            text.Append('\'');
+        }
+
+        if (book > 0)
+        {
+            text.Append('[').Append(book).Append(']');
+        }
+
+        text.Append(sheet.Replace("'", "''", StringComparison.Ordinal));
+        if (quote)
+        {
+            text.Append('\'');
+        }
+
+        return text.ToString();
+    }
+
     internal static bool NeedsQuotes(string sheet)
     {
         if (sheet.Length == 0 || char.IsAsciiDigit(sheet[0]))
