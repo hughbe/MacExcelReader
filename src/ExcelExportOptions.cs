@@ -101,6 +101,7 @@ public enum ExcelExportIssueKind
 
     /// <summary>
     /// A chart's free text or arrow was left out because the chart has never been drawn, so its place is not known.
+    /// The xlsx and .xls exports both report it.
     /// </summary>
     ChartTextLeftOut,
 }

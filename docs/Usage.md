@@ -838,7 +838,8 @@ ExcelDocument.Load("Sales").ExportXlsx("Sales.xlsx", options);   // the chart re
 ```
 
 The chart export reports an overlay it left out because one of the two charts is a pie (`ChartOverlayLeftOut`), and
-free text it left out (`ChartTextLeftOut`): in xlsx because the chart has never been drawn, and in .xls always.
+free text and arrows it left out because the chart has never been drawn, so their places are not known
+(`ChartTextLeftOut`).
 
 ## The clipboard
 

@@ -1062,13 +1062,19 @@ internal sealed class XlsxChartWriter
         };
         w.WriteAttributeString("w", (points * EmuPerPoint).ToString(CultureInfo.InvariantCulture));
         WriteSolid(w, "solidFill", pattern == ChartPattern.White ? ExcelColor.White : colour);
+        WriteDash(w, pattern);
+        w.WriteEndElement();
+    }
+
+    // The dashes a grey pattern makes of a thin line; the striped patterns are dashed, as Excel 2.2 converts them.
+    private static void WriteDash(XmlWriter w, ChartPattern pattern)
+    {
         string? dash = pattern switch
         {
             ChartPattern.DarkGray => "sysDash",
             ChartPattern.Gray => "sysDot",
             ChartPattern.LightGray => "dot",
             ChartPattern.Solid or ChartPattern.White => null,
-            // The striped patterns are dashed, as Excel 2.2 converts them.
             _ => "dash",
         };
         if (dash is not null)
@@ -1077,8 +1083,6 @@ internal sealed class XlsxChartWriter
             w.WriteAttributeString("val", dash);
             w.WriteEndElement();
         }
-
-        w.WriteEndElement();
     }
 
     // A colour as Excel 1.5 shows it on an 8-bit colour screen.
@@ -1091,9 +1095,8 @@ internal sealed class XlsxChartWriter
         w.WriteEndElement();
     }
 
-    // The free text and arrows (spec §16.7), placed by their boxes as fractions of the chart area: a text box with
-    // its text, and an arrow from the point of its box nearest the tip to the tip, its head at the tip. Excel measures
-    // twips up from the chart's bottom, and a drawing measures down from its top.
+    // The free text and arrows (spec §16.7), placed by their boxes as fractions of the chart area
+    // (ChartShapePlacement): a text box with its text, and an arrow with its head at the tip.
     public void WriteUserShapes(XmlWriter w)
     {
         var area = _document.MainChart.ChartArea.Box;
@@ -1103,7 +1106,6 @@ internal sealed class XlsxChartWriter
         int id = 2;
         foreach (var text in _shapes)
         {
-            var box = text.Area.Box;
             if (area.Width <= 0 || area.Height <= 0)
             {
                 _issues.Add(new ExcelExportIssue(ExcelExportIssueKind.ChartTextLeftOut, null, text.Text));
@@ -1113,19 +1115,14 @@ internal sealed class XlsxChartWriter
             w.WriteStartElement("cdr", "relSizeAnchor", ChartDrawingNamespace);
             if (text.IsArrow)
             {
-                var tip = text.ArrowTip;
-                int tailX = Math.Clamp((int)tip.X, box.Left, box.Left + box.Width);
-                int tailY = Math.Clamp((int)tip.Y, box.Top, box.Top + box.Height);
-                var (x1, y1) = Fraction(area, tailX, tailY);
-                var (x2, y2) = Fraction(area, tip.X, tip.Y);
+                var ((x1, y1), (x2, y2)) = ChartShapePlacement.Arrow(area, text);
                 WriteAnchor(w, "from", Math.Min(x1, x2), Math.Min(y1, y2));
                 WriteAnchor(w, "to", Math.Max(x1, x2), Math.Max(y1, y2));
                 WriteArrow(w, text, id++, (Math.Min(x1, x2), Math.Min(y1, y2), Math.Abs(x2 - x1), Math.Abs(y2 - y1)), flipH: x2 < x1, flipV: y2 < y1);
             }
             else
             {
-                var (left, bottom) = Fraction(area, box.Left, box.Top);
-                var (right, top) = Fraction(area, box.Left + box.Width, box.Top + box.Height);
+                var (left, top, right, bottom) = ChartShapePlacement.TextBox(area, text);
                 WriteAnchor(w, "from", left, top);
                 WriteAnchor(w, "to", right, bottom);
                 WriteTextBox(w, text, id++);
@@ -1136,10 +1133,6 @@ internal sealed class XlsxChartWriter
 
         w.WriteEndElement();
     }
-
-    // A point in twips, up from the chart area's bottom left, as fractions of the area across and down.
-    private static (double X, double Y) Fraction(ChartBox area, int x, int y)
-        => (Math.Clamp((double)(x - area.Left) / area.Width, 0, 1), Math.Clamp(1 - (double)(y - area.Top) / area.Height, 0, 1));
 
     private static void WriteAnchor(XmlWriter w, string element, double x, double y)
     {
@@ -1259,7 +1252,8 @@ internal sealed class XlsxChartWriter
             _ => 1,
         };
         w.WriteAttributeString("w", (points * EmuPerPoint).ToString(CultureInfo.InvariantCulture));
-        WriteSolid(w, "solidFill", line.Color);
+        WriteSolid(w, "solidFill", line.Pattern == ChartPattern.White ? ExcelColor.White : line.Color);
+        WriteDash(w, line.Pattern);
         if (arrow.HeadLength != ArrowHeadLength.None)
         {
             w.WriteStartElement("a", "tailEnd", DrawingNamespace);

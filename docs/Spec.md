@@ -2506,6 +2506,11 @@ How the reference is held:
 | 2 | Literal text |
 | 3 | Formula |
 
+A reference held as a formula is R1C1 reference text, as above. Excel 1.00 opens and saves a chart whose formula
+reference is not (Excel 1.00's `Column Fill`, whose values reference holds bytes left over from memory and whose
+categories reference is `=R1C1:R1C3`). Excel 2.2 will not convert it
+([Testing](Testing.md#running-it-in-mame)).
+
 Series type:
 
 | Value | Meaning |
