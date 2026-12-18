@@ -69,12 +69,15 @@ public partial class DocumentationTests
         return references;
     });
 
+    // A Windows checkout may give the documents CRLF line endings.
+    private static string ReadDocument(string file) => File.ReadAllText(Path.Combine(DocsDirectory, file)).ReplaceLineEndings("\n");
+
     public static TheoryData<string, int> Examples()
     {
         var data = new TheoryData<string, int>();
         foreach (string file in new[] { "README.md", "Usage.md" })
         {
-            string text = File.ReadAllText(Path.Combine(DocsDirectory, file));
+            string text = ReadDocument(file);
             foreach (Match block in CodeBlock().Matches(text))
             {
                 data.Add(file, LineOf(text, block.Index));
@@ -88,7 +91,7 @@ public partial class DocumentationTests
     [MemberData(nameof(Examples))]
     public void Example_Compiles(string file, int line)
     {
-        string text = File.ReadAllText(Path.Combine(DocsDirectory, file));
+        string text = ReadDocument(file);
         var block = CodeBlock().Matches(text).Single(match => LineOf(text, match.Index) == line);
 
         // `{ ... }` stands for code the reader writes; `using` directives go before the method.
