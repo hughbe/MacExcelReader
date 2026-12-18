@@ -900,7 +900,9 @@ thick, so a hairline starts 10 twips off (`38.06`). Axes, their ticks, gridlines
   when the value axis crosses at a category) and the plot area's foot plus the value's share of its height
   (`37.23`), mapped without the pen's offset. A stacked line chart plots each point at the running total of the
   values' sizes so far, as a stacked column stands (`Draw Stacked Line Labels`); its labels show the point's own
-  value.
+  value. In a line or scatter chart of one series, the point formats (spec §16.8) number the points, whether or
+  not the chart varies by category: each point takes its own format for its marker and for the segment to it
+  (`53.03`). With more than one series they number the series.
 
 **Markers** (`53.08`) are 8-pixel bitmaps from Excel's resources, from 4 pixels left of and above the point to 3
 right of and below it: Excel clears a mask a pixel larger than the marker, then draws the marker, so lines stop a

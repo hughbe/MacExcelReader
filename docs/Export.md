@@ -95,16 +95,19 @@ or column after the one Excel 1.x stores.
 
 ## Charts
 
-A chart becomes a chart sheet holding a DrawingML chart ([ECMA-376] Part 1, §21.2), sized as Excel last drew its
-chart area. `ChartDocument.ExportXlsx` writes a workbook of that one chart sheet, named `Chart1` unless
-`ExcelExportOptions.SheetName` gives another. A sheet's `ExportXlsx` adds a chart sheet after the sheet for each
-chart in `ExcelExportOptions.Charts`; the .xls export does not write charts.
+A chart becomes a chart sheet, sized as Excel last drew its chart area. In xlsx the sheet holds a DrawingML chart
+([ECMA-376] Part 1, §21.2), and in .xls the BIFF8 chart records ([MS-XLS] 2.1.7.20.1, the chart sheet substream).
+`ChartDocument.ExportXlsx` and `ChartDocument.ExportXls` write a workbook of that one chart sheet, named `Chart1`
+unless `ExcelExportOptions.SheetName` gives another. A sheet's `ExportXlsx` and `ExportXls` add a chart sheet after
+the sheet for each chart in `ExcelExportOptions.Charts`.
 
 **Series.** Each series keeps its name, its values and its categories, or a scatter chart's X values, as the chart
 file holds them (spec §16.9), so the chart draws without its source. A series whose reference is a range of cells
 also refers to them. A series from the document named by `ExcelExportOptions.DocumentName` refers to the
 workbook's own sheet (`Sales!$B$2:$D$2`). A series from another document refers to the workbook
-`ExcelExportOptions.LinkTarget` gives for it, `Sales.xlsx` by default, through an external link (`[1]Sheet1!$B$2:$D$2`).
+`ExcelExportOptions.LinkTarget` gives for it, `Sales.xlsx` or `Sales.xls` by default, through an external link
+(`[1]Sheet1!$B$2:$D$2`). In .xls the reference is a 3-D area through the workbook's EXTERNSHEET entries, as a
+formula's is, and the values and categories are also kept as the chart sheet's own data.
 Excel draws such a series from the values the workbook keeps and offers to update them. LibreOffice and Numbers draw
 nothing for a series whose cells are in another workbook, so `ExcelExportOptions.LinkChartSeries = false` gives
 those series only their values. A series held as chart data (a Microsoft Chart file's) has only its values.
@@ -144,6 +147,11 @@ nearest DrawingML preset (Gray as `pct50`, Diagonal Up as `dkUpDiag`), in the pa
 patterns become dashes, and its hairline, medium and thick weights 1, 2 and 3 points. The Mac's eight colours are
 those of its 8-bit screen.
 
+**In .xls.** The chart sheet holds the same series, chart types, axes, titles, labels, patterns and colours as the
+xlsx chart. A pattern becomes the nearest of BIFF8's fill patterns, and a line's grey patterns become its grey line
+styles and its other patterns a dash. An overlay with axes of its own is the second axis group. Free text and
+arrows, which BIFF8 keeps as drawing objects, are left out (`ChartTextLeftOut`).
+
 ## What is not exported
 
 Settings later formats have no place for: the workspace, the printer's own settings and the window's position on the
@@ -158,12 +166,12 @@ chart element's children come in the schema's order, which Excel requires, and r
 values.
 
 LibreOffice 26.8 opened every exported worksheet in both formats and saved it again as xlsx. Its formulas read the
-same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole
-row of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
+same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole row
+of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
 `#N/A` as `#REF!`, it does not read Excel 4 macro commands, so the macro sheets could not be checked this way, and
-it reads a table's deleted input as a reference to row 65,536. It draws the exported charts with their series,
-labels, axes, text and arrows; a series that refers to another workbook draws only with `LinkChartSeries` off, as
-above.
+it reads a table's deleted input as a reference to row 65,536. It draws the exported xlsx charts with their series,
+labels, axes, text and arrows, and the .xls charts with their series, labels and axes; a series that refers to
+another workbook draws only with `LinkChartSeries` off, as above.
 
 Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
 formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes
@@ -184,6 +192,25 @@ on purpose:
 Excel 2.2 keeps 43 formulas that the export writes as values, copying their bytes: damaged formulas from Multiplan
 imports (`=1 ABS(2)`, `=SUM()`), names a SYLK import refers to but the sheet does not have, array constants with
 Excel 1.5's element type 255, and a SUM of 20 arguments. It could not convert 3 of the sheets, each for a formula that Excel 1.x itself left broken ([Testing](Testing.md#running-it-in-mame)).
+
+Excel 2.2 also checks the .xls charts. It opened 1,390 of the 1,391 distinct sample charts and saved them as BIFF2,
+whose chart records BIFF8 keeps with the same numbers. Compared record by record, 1,058 hold the same chart types
+and options, series and references, axes, scales, tick marks, titles, labels, legend and formats as the export.
+The others differ where the export differs on purpose:
+
+- Excel 2.2 keeps automatic patterns, colours and markers automatic, where the export writes the ones Excel 1.5
+  draws, as the xlsx export does. Where a format is explicit, Excel 2.2 writes a filled marker white on black, an
+  area whose two colours are the same with both in that colour, and a white axis line black; the export keeps what
+  Excel 1.x draws, a filled marker in its colour, the area's background white and the axis line white.
+- An overlay that shares the main chart's value scale shares its axes in the export, as Excel 1.x draws it;
+  Excel 2.2 gives it axes of its own. An overlay on a pie, or a pie overlay, is left out, as in xlsx, and an
+  overlay with no series is not written.
+- A stacked column or bar chart has the overlap 100, where Excel 2.2 copies the file's (0 or −100), which Excel 1.x
+  does not use for a stacked chart.
+- The export marks a chart as varying by category only where Excel 1.x varies its colours: a pie, or a column or
+  area chart of one series. Excel 2.2 copies the flag.
+- A column chart's categories sit between its tick marks, a hidden axis has no tick marks, and the default legend
+  has its frame.
 
 [ECMA-376]: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 [MS-XLS]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/

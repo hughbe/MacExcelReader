@@ -115,6 +115,20 @@ internal sealed class SheetModel
     private static ReadOnlySpan<char> SheetNameInvalid => [':', '\\', '/', '?', '*', '[', ']'];
     public const int MaxSheetName = 31;
 
+    // A sheet name not yet in the workbook, whatever its case: the name cleaned, or with " (2)", " (3)" and so on.
+    public static string UniqueSheetName(string name, ISet<string> used)
+    {
+        string first = CleanSheetName(name);
+        string sheet = first;
+        for (int n = 2; !used.Add(sheet); n++)
+        {
+            string suffix = $" ({n})";
+            sheet = first[..Math.Min(first.Length, MaxSheetName - suffix.Length)] + suffix;
+        }
+
+        return sheet;
+    }
+
     public SheetModel(ExcelDocument document, ExcelExportOptions? options, string extension)
     {
         Document = document;

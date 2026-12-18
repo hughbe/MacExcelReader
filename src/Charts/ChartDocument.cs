@@ -498,6 +498,21 @@ public sealed partial class ChartDocument
     /// </summary>
     public int OpenedVersion => Version is 1 or 2 or 3 ? CurrentVersion : Version;
 
+    // The title Excel draws on a chart whose title has no text of its own: the main chart's one series' name, when
+    // the overlay holds no series (docs/Display.md, "Layout"); null when there is none.
+    internal string? AutomaticTitle
+    {
+        get
+        {
+            var series = SeriesOf(MainChart);
+            return series.Length == 1 && series[0].Name.Length > 0 && (OverlayChart is not { } overlay || SeriesOf(overlay).IsEmpty)
+                ? series[0].Name : null;
+        }
+    }
+
+    // The automatic title's font: Geneva 10, as Excel 1.03 and later set a new font descriptor (docs/Display.md).
+    internal static ChartFont AutomaticTitleFont => new(3, 10, Bold: false, Italic: false);
+
     /// <summary>
     /// Gets or sets the worksheet the series come from, if it is known. A series' number format of 19 or more is one of
     /// that sheet's user formats, which a chart file does not hold: Excel formats the value labels with it while the

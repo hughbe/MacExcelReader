@@ -1,13 +1,17 @@
 using System.Buffers.Binary;
 
+using MacExcelReader.Charts;
 using MacExcelReader.Internal;
+
+using static MacExcelReader.Export.Biff8Bytes;
 
 namespace MacExcelReader.Export;
 
-// Writes a document as an Excel 97–2003 workbook of one sheet: a BIFF8 "Workbook" stream ([MS-XLS]) in a compound
-// file. The workbook globals hold the fonts, formats, styles, the sheet's place, the links and the names; the sheet
-// substream holds the settings, column widths, cells, window and Page Setup.
-internal sealed class Biff8Writer
+// Writes a document as an Excel 97–2003 workbook of one sheet and any chart sheets: a BIFF8 "Workbook" stream
+// ([MS-XLS]) in a compound file. The workbook globals hold the fonts, formats, styles, the sheets' places, the links
+// and the names; the sheet substream holds the settings, column widths, cells, window and Page Setup, and each chart
+// sheet substream a chart (Biff8ChartWriter).
+internal sealed class Biff8Writer : IBiff8ChartWorkbook
 {
     // Record numbers ([MS-XLS] 2.3).
     private const ushort Bof = 0x0809, Eof = 0x000A, InterfaceHdr = 0x00E1, Mms = 0x00C1, InterfaceEnd = 0x00E2,
@@ -39,7 +43,7 @@ internal sealed class Biff8Writer
     // alignment byte (vertical bottom), and the attribute bits that say which of its parts a cell XF sets.
     private const ushort StyleXfFlags = 0xFFF5;
     private const byte BottomAlignment = 0x20, CellXfUsedAttributes = 0xF8;
-    private const ushort StyleXfUsedNone = 0x0000, StyleXfUsedAll = 0xF400;
+    internal const ushort StyleXfUsedNone = 0x0000, StyleXfUsedAll = 0xF400;
 
     // WINDOW1's window position and size in twips, and its tab bar width ([MS-XLS] 2.4.345).
     private const ushort WindowLeft = 0x0168, WindowTop = 0x001E, WindowWidth = 0x3A5C, WindowHeight = 0x2328,
@@ -65,11 +69,13 @@ internal sealed class Biff8Writer
         ShowZeros = 0x0010, AutomaticGridColour = 0x0020, ShowOutline = 0x0080, FrozenNoSplit = 0x0100, Selected = 0x0200,
         Shown = 0x0400;
     private const ushort GlobalsType = 0x0005, WorksheetType = 0x0010, MacroSheetType = 0x0040;
-    private const int MaxRecord = 8224;
+
+    // BOUNDSHEET's sheet types ([MS-XLS] 2.4.28).
+    private const byte WorksheetSheet = 0, MacroSheetSheet = 1, ChartSheet = 2;
     private const ushort Utf16CodePage = 1200;
 
     // The default cell XF follows the 15 style XFs every workbook starts with.
-    private const int FirstCellXf = 15;
+    internal const int FirstCellXf = 15;
     private const int FirstCustomFormat = 164;
 
     // The sheet index of a reference with no sheet: the active sheet, through a same-sheet supporting link.
@@ -91,10 +97,112 @@ internal sealed class Biff8Writer
     private readonly Dictionary<string, int> _stringIndex = new(StringComparer.Ordinal);
     private int _stringReferences;
 
+    // The number formats the workbook defines, by code, with their identifiers.
+    private readonly Dictionary<string, int> _formatCodes = new(StringComparer.Ordinal);
+
+    // The chart sheets, the fonts their text uses after the sheet's four, and the documents their series link to
+    // that the sheet's formulas do not.
+    private readonly List<(string Name, Biff8ChartWriter Writer)> _charts = [];
+    private readonly List<ChartFont> _chartFonts = [];
+    private readonly List<(string Document, ExcelExportLink Target)> _chartLinks = [];
+    private readonly string? _documentName;
+    private readonly bool _linkChartSeries;
+    private readonly Func<string, ExcelExportLink> _linkTarget;
+
+    // The EXTERNSHEET entries the sheet's formulas use after the sheet's own.
+    private int _formulaLinkEntries;
+
     public Biff8Writer(ExcelDocument document, ExcelExportOptions? options)
     {
         _model = new SheetModel(document, options, ".xls");
         _formulas = new Biff8FormulaWriter(_model, _links);
+        _documentName = options?.DocumentName;
+        _linkChartSeries = options?.LinkChartSeries ?? true;
+        _linkTarget = XlsxWriter.LinkTargetOf(options, ".xls");
+        if (options?.Charts is { Count: > 0 } charts)
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _model.SheetName };
+            foreach (var (chart, name) in charts)
+            {
+                ArgumentNullException.ThrowIfNull(chart);
+                if (chart.Charts.Count > 0)
+                {
+                    _charts.Add((SheetModel.UniqueSheetName(name, used), new Biff8ChartWriter(chart, this, _model.Issues)));
+                }
+            }
+        }
+    }
+
+    // The first font record's number after the sheet's four: FontX counts fonts from 1, and a record number of 5 or
+    // more is the same index whether or not the reader skips index 4 as XF records do ([MS-XLS] 2.4.123, 2.5.129).
+    private const int FirstChartFont = 5;
+
+    ushort IBiff8ChartWorkbook.Font(ChartFont font)
+    {
+        int index = _chartFonts.IndexOf(font);
+        if (index < 0)
+        {
+            index = _chartFonts.Count;
+            _chartFonts.Add(font);
+        }
+
+        return (ushort)(FirstChartFont + index);
+    }
+
+    ushort IBiff8ChartWorkbook.NumberFormat(string code) => (ushort)FormatId(code);
+
+    ushort IBiff8ChartWorkbook.CellXf => FirstCellXf;
+
+    // A chart series' source document: the sheet itself when it is the document exported, else the linked workbook
+    // it was exported to, linked here if the sheet's formulas do not already link it, or none when series are not
+    // linked.
+    int? IBiff8ChartWorkbook.SheetFor(string document)
+    {
+        if (_documentName is not null && string.Equals(SheetModel.LastPathPart(document), SheetModel.LastPathPart(_documentName), StringComparison.OrdinalIgnoreCase))
+        {
+            return _links.SelfSheet;
+        }
+
+        if (!_linkChartSeries)
+        {
+            return null;
+        }
+
+        foreach (var link in _model.Links)
+        {
+            if (!link.IsSelf && !link.IsActiveSheet && string.Equals(link.DocumentName, document, StringComparison.OrdinalIgnoreCase))
+            {
+                return _links.LinkSheet(link.Index);
+            }
+        }
+
+        for (int i = 0; i < _chartLinks.Count; i++)
+        {
+            if (string.Equals(_chartLinks[i].Document, document, StringComparison.OrdinalIgnoreCase))
+            {
+                return 1 + _formulaLinkEntries + i;
+            }
+        }
+
+        _chartLinks.Add((document, _linkTarget(document)));
+        return _formulaLinkEntries + _chartLinks.Count;
+    }
+
+    // A number format's identifier: General's, or one the workbook defines, numbered from the first custom format.
+    private int FormatId(string code)
+    {
+        if (code == "General")
+        {
+            return 0;
+        }
+
+        if (!_formatCodes.TryGetValue(code, out int id))
+        {
+            id = FirstCustomFormat + _formatCodes.Count;
+            _formatCodes[code] = id;
+        }
+
+        return id;
     }
 
     public IReadOnlyList<ExcelExportIssue> Issues => _model.Issues;
@@ -104,15 +212,37 @@ internal sealed class Biff8Writer
         // The sheet first, which fills the shared strings and says which names and links are needed; then the
         // globals, whose length places the sheet.
         PlanLinksAndNames();
-        var sheet = new RecordBuffer();
+        var sheet = new Biff8RecordBuffer();
         WriteSheet(sheet);
-        var globals = new RecordBuffer();
-        int boundSheetPosition = WriteGlobals(globals);
-        BinaryPrimitives.WriteInt32LittleEndian(globals.Span(boundSheetPosition, 4), globals.Length);
+        var charts = new Biff8RecordBuffer[_charts.Count];
+        for (int i = 0; i < charts.Length; i++)
+        {
+            charts[i] = new Biff8RecordBuffer();
+            _charts[i].Writer.Write(charts[i], selected: false);
+        }
 
-        var workbook = new byte[globals.Length + sheet.Length];
+        var globals = new Biff8RecordBuffer();
+        var boundSheets = WriteGlobals(globals);
+        int position = globals.Length;
+        BinaryPrimitives.WriteInt32LittleEndian(globals.Span(boundSheets[0], 4), position);
+        position += sheet.Length;
+        for (int i = 0; i < charts.Length; i++)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(globals.Span(boundSheets[i + 1], 4), position);
+            position += charts[i].Length;
+        }
+
+        var workbook = new byte[position];
         globals.CopyTo(workbook);
-        sheet.CopyTo(workbook.AsSpan(globals.Length));
+        position = globals.Length;
+        sheet.CopyTo(workbook.AsSpan(position));
+        position += sheet.Length;
+        foreach (var chart in charts)
+        {
+            chart.CopyTo(workbook.AsSpan(position));
+            position += chart.Length;
+        }
+
         CompoundFile.Write(stream, "Workbook", workbook);
     }
 
@@ -143,9 +273,12 @@ internal sealed class Biff8Writer
         {
             _links.SetName(_model.Names[i].Index, i + 1);
         }
+
+        _formulaLinkEntries = sheet - 1;
     }
 
-    private int WriteGlobals(RecordBuffer r)
+    // Writes the workbook globals; returns where each BOUNDSHEET's stream position goes, the sheet's first.
+    private int[] WriteGlobals(Biff8RecordBuffer r)
     {
         var state = _model.Document.State;
         r.Record(Bof, [.. Le16(Biff8), .. Le16(GlobalsType), .. Le16(Build), .. Le16(BuildYear), .. Le32(0), .. Le32(FileHistory)]);
@@ -165,47 +298,31 @@ internal sealed class Biff8Writer
         r.Record(Precision, Le16(state.FullPrecision ? (ushort)1 : (ushort)0));
         r.Record(BookBool, Le16(0));
 
-        // The sheet's font, plain, bold, italic and bold italic.
+        // The sheet's font, plain, bold, italic and bold italic, then the chart sheets' fonts.
         for (int font = 0; font < 4; font++)
         {
-            var record = new List<byte>();
-            record.AddRange(Le16((ushort)(_model.FontSize * 20)));
-            record.AddRange(Le16((ushort)((font & 2) != 0 ? ItalicFlag : 0)));
-            record.AddRange(Le16(AutomaticColour));
-            record.AddRange(Le16((ushort)((font & 1) != 0 ? 700 : 400)));
-            record.AddRange(Le16(0));      // superscript
-            record.Add(0);                  // underline
-            record.Add(0);                  // family
-            record.Add(0);                  // character set
-            record.Add(0);
-            record.Add((byte)_model.FontName.Length);
-            Biff8FormulaWriter.ShortString(record, _model.FontName);
-            r.Record(Font, [.. record]);
+            r.Record(Font, FontRecord(_model.FontName, _model.FontSize, bold: (font & 1) != 0, italic: (font & 2) != 0));
         }
 
-        // Number formats: every one the styles use but General, by its text.
+        foreach (var font in _chartFonts)
+        {
+            r.Record(Font, FontRecord(XlsxChartWriter.FontName(font.Family), font.Size, font.Bold, font.Italic));
+        }
+
+        // Number formats: every one the styles and charts use but General, by its text.
         var formatIds = new int[_model.Styles.Count];
-        var codes = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < _model.Styles.Count; i++)
         {
             int index = _model.Styles[i].NumberFormat;
-            if (index == 0)
-            {
-                continue;
-            }
+            formatIds[i] = index == 0 ? 0 : FormatId(_model.NumberFormatText(index));
+        }
 
-            string code = _model.NumberFormatText(index);
-            if (!codes.TryGetValue(code, out int id))
-            {
-                id = FirstCustomFormat + codes.Count;
-                codes[code] = id;
-                var record = new List<byte>();
-                record.AddRange(Le16((ushort)id));
-                LongString(record, code);
-                r.Record(Format, [.. record]);
-            }
-
-            formatIds[i] = id;
+        foreach (var (code, id) in _formatCodes)
+        {
+            var record = new List<byte>();
+            record.AddRange(Le16((ushort)id));
+            LongString(record, code);
+            r.Record(Format, [.. record]);
         }
 
         // The style XFs: Normal, then fourteen more as Excel writes them; then a cell XF for each style.
@@ -222,27 +339,69 @@ internal sealed class Biff8Writer
 
         r.Record(Style, [.. Le16(BuiltInStyle), NormalStyle, NoOutlineLevel]);
 
-        int boundSheet = r.Length + 4;
-        var sheetRecord = new List<byte>();
-        sheetRecord.AddRange(Le32(0));
-        sheetRecord.Add(0);   // visible
-        sheetRecord.Add(_model.IsMacroSheet ? (byte)1 : (byte)0);
-        sheetRecord.Add((byte)_model.SheetName.Length);
-        Biff8FormulaWriter.ShortString(sheetRecord, _model.SheetName);
-        r.Record(BoundSheet, [.. sheetRecord]);
+        var boundSheets = new int[1 + _charts.Count];
+        boundSheets[0] = WriteBoundSheet(r, _model.SheetName, _model.IsMacroSheet ? MacroSheetSheet : WorksheetSheet);
+        for (int i = 0; i < _charts.Count; i++)
+        {
+            boundSheets[i + 1] = WriteBoundSheet(r, _charts[i].Name, ChartSheet);
+        }
+
         r.Record(Country, [.. Le16(1), .. Le16(1)]);
 
         WriteLinks(r);
         WriteNames(r);
         WriteSharedStrings(r);
         r.Record(Eof, []);
-        return boundSheet;
+        return boundSheets;
     }
 
-    private static byte[] StyleXf(ushort font, ushort usedFlags) =>
+    // A FONT record: the height in twips, italic, automatic colour, the weight, and the name ([MS-XLS] 2.4.122).
+    internal static byte[] FontRecord(string name, int size, bool bold, bool italic)
+    {
+        var record = new List<byte>();
+        record.AddRange(Le16((ushort)(Math.Clamp(size, 1, 409) * 20)));
+        record.AddRange(Le16(italic ? ItalicFlag : (ushort)0));
+        record.AddRange(Le16(AutomaticColour));
+        record.AddRange(Le16((ushort)(bold ? 700 : 400)));
+        record.AddRange(Le16(0));      // superscript
+        record.Add(0);                  // underline
+        record.Add(0);                  // family
+        record.Add(0);                  // character set
+        record.Add(0);
+        record.Add((byte)name.Length);
+        Biff8FormulaWriter.ShortString(record, name);
+        return [.. record];
+    }
+
+    // A BOUNDSHEET record, visible; returns where its stream position goes.
+    private static int WriteBoundSheet(Biff8RecordBuffer r, string name, byte type)
+    {
+        int position = r.Length + 4;
+        var record = new List<byte>();
+        record.AddRange(Le32(0));
+        record.Add(0);
+        record.Add(type);
+        record.Add((byte)name.Length);
+        Biff8FormulaWriter.ShortString(record, name);
+        r.Record(BoundSheet, [.. record]);
+        return position;
+    }
+
+    internal static byte[] StyleXf(ushort font, ushort usedFlags) =>
     [
         .. Le16(font), .. Le16(0), .. Le16(StyleXfFlags), BottomAlignment, 0x00, 0x00, (byte)(usedFlags >> 8),
         .. Le32(0), .. Le32(0), .. Le16((ushort)(WindowTextColour | WindowBackgroundColour << 7)),
+    ];
+
+    // A linked workbook's path as SUPBOOK holds it: an encoded path, with 0x03 between folders ([MS-XLS] 2.5.277).
+    internal static string EncodePath(string workbook) => "\u0001" + workbook.Replace('/', '\u0003').Replace('\\', '\u0003');
+
+    // A cell XF of the Normal style with nothing set: General, unlocked cells' defaults, no borders.
+    internal static byte[] DefaultCellXf() =>
+    [
+        .. Le16(0), .. Le16(0), .. Le16(1), BottomAlignment, 0x00, 0x00, 0x00,
+        .. Le32((uint)WindowTextColour << 16 | (uint)WindowTextColour << 23), .. Le32(WindowTextColour | (uint)WindowTextColour << 7),
+        .. Le16((ushort)(WindowTextColour | WindowBackgroundColour << 7)),
     ];
 
     private static byte[] CellXf(CellStyle style, int format)
@@ -262,9 +421,9 @@ internal sealed class Biff8Writer
 
     // The SUPBOOK records: the workbook itself, then each linked workbook with its sheet and the EXTERNNAME records
     // of its names; then EXTERNSHEET, which the formulas' 3-D tokens index.
-    private void WriteLinks(RecordBuffer r)
+    private void WriteLinks(Biff8RecordBuffer r)
     {
-        r.Record(SupBook, [.. Le16(1), .. Le16(SelfReference)]);
+        r.Record(SupBook, [.. Le16(1 + _charts.Count), .. Le16(SelfReference)]);
         var entries = new List<(int SupBook, int Sheet)> { (0, 0) };
         int supBook = 1;
         foreach (var link in _model.Links)
@@ -287,10 +446,21 @@ internal sealed class Biff8Writer
 
             record.AddRange(Le16(1));
             // An encoded file name: 0x01, then the path, its folders separated by 0x03 where it has them.
-            LongString(record, "\u0001" + link.Target.Workbook.Replace('/', '\u0003').Replace('\\', '\u0003'));
+            LongString(record, EncodePath(link.Target.Workbook));
             LongString(record, link.Target.Sheet);
             r.Record(SupBook, [.. record]);
             WriteExternalNames(r, link);
+            entries.Add((supBook++, 0));
+        }
+
+        // The workbooks chart series refer to that the formulas do not.
+        foreach (var (_, target) in _chartLinks)
+        {
+            var record = new List<byte>();
+            record.AddRange(Le16(1));
+            LongString(record, EncodePath(target.Workbook));
+            LongString(record, target.Sheet);
+            r.Record(SupBook, [.. record]);
             entries.Add((supBook++, 0));
         }
 
@@ -307,7 +477,7 @@ internal sealed class Biff8Writer
     }
 
     // An EXTERNNAME record for each name a formula uses in a linked document.
-    private void WriteExternalNames(RecordBuffer r, ExportLink link)
+    private void WriteExternalNames(Biff8RecordBuffer r, ExportLink link)
     {
         foreach (string name in _model.Document.ExternalDocuments[link.Index - 1].Names)
         {
@@ -325,7 +495,7 @@ internal sealed class Biff8Writer
         }
     }
 
-    private void WriteNames(RecordBuffer r)
+    private void WriteNames(Biff8RecordBuffer r)
     {
         foreach (var name in _model.Names)
         {
@@ -384,7 +554,7 @@ internal sealed class Biff8Writer
 
     // The shared strings, split into CONTINUE records where a record fills; a string split between two records
     // repeats its flags byte at the start of the next. EXTSST then places every eighth string for readers' lookups.
-    private void WriteSharedStrings(RecordBuffer r)
+    private void WriteSharedStrings(Biff8RecordBuffer r)
     {
         const int bucketSize = 8;
         var positions = new List<(int Stream, int Offset)>();
@@ -408,7 +578,7 @@ internal sealed class Biff8Writer
             bool wide = !Biff8FormulaWriter.IsLatin1(text);
             int charSize = wide ? 2 : 1;
             // The length and flags must not be split from the first character.
-            if (record.Count + 3 + charSize > MaxRecord)
+            if (record.Count + 3 + charSize > Biff8RecordBuffer.MaxRecord)
             {
                 Flush();
             }
@@ -423,7 +593,7 @@ internal sealed class Biff8Writer
             int c = 0;
             while (c < text.Length)
             {
-                if (record.Count + charSize > MaxRecord)
+                if (record.Count + charSize > Biff8RecordBuffer.MaxRecord)
                 {
                     Flush();
                     record.Add(wide ? (byte)1 : (byte)0);
@@ -453,7 +623,7 @@ internal sealed class Biff8Writer
         r.Record(ExtSst, [.. ext]);
     }
 
-    private void WriteSheet(RecordBuffer r)
+    private void WriteSheet(Biff8RecordBuffer r)
     {
         var document = _model.Document;
         var state = document.State;
@@ -542,7 +712,7 @@ internal sealed class Biff8Writer
         return [.. record];
     }
 
-    private void WriteColumns(RecordBuffer r)
+    private void WriteColumns(Biff8RecordBuffer r)
     {
         var state = _model.Document.State;
         r.Record(DefColWidth, Le16((ushort)Math.Max(1, Math.Round(_model.ColumnCharacters(ExcelCellGrid.MaxColumns - 1)))));
@@ -569,7 +739,7 @@ internal sealed class Biff8Writer
         }
     }
 
-    private void WriteCells(RecordBuffer r)
+    private void WriteCells(Biff8RecordBuffer r)
     {
         var cells = _model.Cells;
         int lastRow = -1, lastColumn = -1;
@@ -604,7 +774,7 @@ internal sealed class Biff8Writer
         }
     }
 
-    private void WriteCell(RecordBuffer r, ExportCell cell)
+    private void WriteCell(Biff8RecordBuffer r, ExportCell cell)
     {
         ushort xf = (ushort)(FirstCellXf + cell.Style);
         byte[] position = [.. Le16((ushort)cell.Row), .. Le16((ushort)cell.Column), .. Le16(xf)];
@@ -675,7 +845,7 @@ internal sealed class Biff8Writer
 
     // A table: its results' range, its flags and its input cells. With two inputs the first is the row input. A
     // deleted input is flagged and written as row 65535, column -1 ([MS-XLS] 2.4.319).
-    private static void WriteTable(RecordBuffer r, ExcelRange range, ExportCell cell)
+    private static void WriteTable(Biff8RecordBuffer r, ExcelRange range, ExportCell cell)
     {
         const ushort rowInputFlag = 0x04, twoInputsFlag = 0x08, firstDeletedFlag = 0x10, secondDeletedFlag = 0x20;
         const ushort deletedInput = 0xFFFF;
@@ -718,7 +888,7 @@ internal sealed class Biff8Writer
 
     // A FORMULA record: the cell, its current value (a non-number marked by 0xFFFF in its last word), flags and the
     // tokens. A text result follows in a STRING record.
-    private void WriteFormula(RecordBuffer r, byte[] position, ExportCell cell, bool alwaysCalculate)
+    private void WriteFormula(Biff8RecordBuffer r, byte[] position, ExportCell cell, bool alwaysCalculate)
     {
         Span<byte> result = stackalloc byte[8];
         var value = cell.Value;
@@ -759,7 +929,7 @@ internal sealed class Biff8Writer
         r.Record(Formula, record);
     }
 
-    private static void WriteStringResult(RecordBuffer r, ExcelValue value)
+    private static void WriteStringResult(Biff8RecordBuffer r, ExcelValue value)
     {
         if (value.Kind == ExcelValueKind.Text && value.Text.Length > 0)
         {
@@ -769,7 +939,7 @@ internal sealed class Biff8Writer
         }
     }
 
-    private void WriteValue(RecordBuffer r, byte[] position, ExcelValue value)
+    private void WriteValue(Biff8RecordBuffer r, byte[] position, ExcelValue value)
     {
         switch (value.Kind)
         {
@@ -804,7 +974,7 @@ internal sealed class Biff8Writer
         return index;
     }
 
-    private void WriteWindow(RecordBuffer r)
+    private void WriteWindow(Biff8RecordBuffer r)
     {
         var window = _model.Document.Windows is [var first, ..] ? first : null;
         ushort flags = Selected | Shown;
@@ -867,65 +1037,6 @@ internal sealed class Biff8Writer
             }
 
             r.Record(Selection, [.. selection]);
-        }
-    }
-
-    // A string with a word of length: the length, a flags byte, then the characters.
-    private static void LongString(List<byte> output, string text)
-    {
-        output.AddRange(Le16((ushort)text.Length));
-        Biff8FormulaWriter.ShortString(output, text);
-    }
-
-    private static byte[] Le16(ushort value) => [(byte)value, (byte)(value >> 8)];
-
-    private static byte[] Le16(int value) => Le16((ushort)value);
-
-    private static byte[] Le32(uint value) => [(byte)value, (byte)(value >> 8), (byte)(value >> 16), (byte)(value >> 24)];
-
-    private static byte[] Le32(int value) => Le32((uint)value);
-
-    private static byte[] Le64(double value)
-    {
-        var bytes = new byte[8];
-        BinaryPrimitives.WriteDoubleLittleEndian(bytes, value);
-        return bytes;
-    }
-
-    // The stream being built: records of a 2-byte number, a 2-byte length and the data, longer data continued in
-    // CONTINUE records.
-    private sealed class RecordBuffer
-    {
-        private byte[] _buffer = new byte[4096];
-
-        public int Length { get; private set; }
-
-        public void Record(ushort number, ReadOnlySpan<byte> data)
-        {
-            int at = 0;
-            do
-            {
-                int length = Math.Min(MaxRecord, data.Length - at);
-                Ensure(4 + length);
-                BinaryPrimitives.WriteUInt16LittleEndian(_buffer.AsSpan(Length), at == 0 ? number : Continue);
-                BinaryPrimitives.WriteUInt16LittleEndian(_buffer.AsSpan(Length + 2), (ushort)length);
-                data.Slice(at, length).CopyTo(_buffer.AsSpan(Length + 4));
-                Length += 4 + length;
-                at += length;
-            }
-            while (at < data.Length);
-        }
-
-        public Span<byte> Span(int start, int length) => _buffer.AsSpan(start, length);
-
-        public void CopyTo(Span<byte> destination) => _buffer.AsSpan(0, Length).CopyTo(destination);
-
-        private void Ensure(int more)
-        {
-            if (Length + more > _buffer.Length)
-            {
-                Array.Resize(ref _buffer, Math.Max(_buffer.Length * 2, Length + more));
-            }
         }
     }
 }

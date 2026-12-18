@@ -89,13 +89,23 @@ internal sealed class XlsxChartWriter
         Value(w, "date1904", "1");
         Value(w, "roundedCorners", "0");
         w.WriteStartElement("chart", ChartNamespace);
-        var title = FindText(main, ChartTextKind.ChartTitle);
+        var title = Titled(FindText(main, ChartTextKind.ChartTitle));
         if (title is not null)
         {
             WriteTitle(w, title);
         }
+        else if (_document.AutomaticTitle is { } automatic)
+        {
+            // Excel 1.x titles a chart of one series with its name.
+            w.WriteStartElement("title", ChartNamespace);
+            w.WriteStartElement("tx", ChartNamespace);
+            WriteRichText(w, automatic, ChartDocument.AutomaticTitleFont, null, vertical: false);
+            w.WriteEndElement();
+            Value(w, "overlay", "0");
+            w.WriteEndElement();
+        }
 
-        Value(w, "autoTitleDeleted", title is null ? "1" : "0");
+        Value(w, "autoTitleDeleted", title is null && _document.AutomaticTitle is null ? "1" : "0");
         WritePlotArea(w);
         if (main.HasLegend)
         {
@@ -228,9 +238,7 @@ internal sealed class XlsxChartWriter
         w.WriteEndElement();
     }
 
-    // A pie, or a chart of one series that varies by category, gives each point a format of its own.
-    private bool VariesByPoint(Chart chart)
-        => chart.Type == ChartType.Pie ? chart.VaryByCategory : chart.VaryByCategory && _document.SeriesOf(chart).Length == 1;
+    private bool VariesByPoint(Chart chart) => ChartAutomaticFormat.VariesByPoint(_document, chart);
 
     private void WriteLines(XmlWriter w, string element, ChartLineFormat line)
     {
@@ -263,13 +271,7 @@ internal sealed class XlsxChartWriter
         {
             case ChartType.Line or ChartType.Scatter:
                 // A line or scatter series is its line; the markers have their own format.
-                var (linePattern, lineColour) = SeriesLine(chart, inChart, format, automatic);
-                if (chart.Type == ChartType.Scatter && format.AutomaticLine)
-                {
-                    // Excel 1.x joins a scatter chart's points only when its line is set.
-                    linePattern = ChartPattern.None;
-                }
-
+                var (linePattern, lineColour) = ChartAutomaticFormat.SeriesLine(_document, chart, format, automatic);
                 WriteLine(w, linePattern, lineColour, format.Line.Weight);
                 break;
             default:
@@ -278,8 +280,8 @@ internal sealed class XlsxChartWriter
                     WriteFill(w, chart, format, automatic);
                 }
 
-                WriteLine(w, format.AutomaticLine ? ChartPattern.Solid : format.Line.Pattern,
-                    format.AutomaticLine ? ExcelColor.Black : format.Line.Color, format.Line.Weight);
+                var (border, borderColour) = ChartAutomaticFormat.Border(format);
+                WriteLine(w, border, borderColour, format.Line.Weight);
                 break;
         }
 
@@ -294,12 +296,7 @@ internal sealed class XlsxChartWriter
             WriteMarker(w, chart, format, automatic);
         }
 
-        if (chart.Type == ChartType.Pie && format.Explosion != 0 && !byPoint)
-        {
-            Value(w, "explosion", format.Explosion.ToString(CultureInfo.InvariantCulture));
-        }
-
-        if (byPoint)
+        if (ChartAutomaticFormat.WritesPointFormats(_document, chart))
         {
             for (int point = 0; point < series.PointCount; point++)
             {
@@ -313,8 +310,30 @@ internal sealed class XlsxChartWriter
 
                 w.WriteStartElement("spPr", ChartNamespace);
                 WriteFill(w, chart, pointFormat, point);
-                WriteLine(w, pointFormat.AutomaticLine ? ChartPattern.Solid : pointFormat.Line.Pattern,
-                    pointFormat.AutomaticLine ? ExcelColor.Black : pointFormat.Line.Color, pointFormat.Line.Weight);
+                var (pointBorder, pointBorderColour) = ChartAutomaticFormat.Border(pointFormat);
+                WriteLine(w, pointBorder, pointBorderColour, pointFormat.Line.Weight);
+                w.WriteEndElement();
+                w.WriteEndElement();
+            }
+        }
+
+        if (ChartAutomaticFormat.PointsHaveOwnFormats(_document, chart))
+        {
+            // Each point after the first with a format of its own: its marker and the line to it.
+            for (int point = 1; point < series.PointCount; point++)
+            {
+                if (!ChartAutomaticFormat.HasOwnFormat(chart, point))
+                {
+                    continue;
+                }
+
+                var pointFormat = ChartAutomaticFormat.FormatOf(chart, point);
+                w.WriteStartElement("dPt", ChartNamespace);
+                Value(w, "idx", point.ToString(CultureInfo.InvariantCulture));
+                WriteMarker(w, chart, pointFormat, automatic);
+                w.WriteStartElement("spPr", ChartNamespace);
+                var (pointLine, pointLineColour) = ChartAutomaticFormat.SeriesLine(_document, chart, pointFormat, automatic);
+                WriteLine(w, pointLine, pointLineColour, pointFormat.Line.Weight);
                 w.WriteEndElement();
                 w.WriteEndElement();
             }
@@ -332,51 +351,17 @@ internal sealed class XlsxChartWriter
         w.WriteEndElement();
     }
 
-    // A series' line (3c.03 in 1.5): in a line chart of more than one series whose lines are automatic and which has
-    // no markers, Excel's colours in turn, and for each round of seven the next line pattern; otherwise its own,
-    // black while automatic.
-    private (ChartPattern Pattern, ExcelColor Colour) SeriesLine(Chart chart, int series, ChartPointFormat format, int index)
+    // An area's fill (ChartAutomaticFormat.Fill).
+    private static void WriteFill(XmlWriter w, Chart chart, ChartPointFormat format, int index)
     {
-        if (chart.Type == ChartType.Line && format.AutomaticLine && !format.AutomaticMarker && format.Marker == ChartMarker.None
-            && _document.SeriesOf(chart).Length > 1)
-        {
-            return ((ChartPattern)(index / ChartAutomaticFormat.AutomaticColours % ChartAutomaticFormat.PatternCount + 1),
-                ChartAutomaticFormat.Colour(index, ChartAutomaticFormat.AvoidedColour(chart, index)));
-        }
-
-        return format.AutomaticLine ? (ChartPattern.Solid, ExcelColor.Black) : (format.Line.Pattern, format.Line.Color);
+        var (pattern, fore, back) = ChartAutomaticFormat.Fill(chart, format, index);
+        WriteFill(w, pattern, fore, back);
     }
 
-    // An area's fill: its own pattern and colours, or for an automatic area the pattern and colour of its turn
-    // (3c.03, 3c.08, 3c.09 in 1.5). An automatic pie slice is filled only when the pie varies by category.
-    private void WriteFill(XmlWriter w, Chart chart, ChartPointFormat format, int index)
+    // A marker (ChartAutomaticFormat.Marker).
+    private static void WriteMarker(XmlWriter w, Chart chart, ChartPointFormat format, int index)
     {
-        if (!format.AutomaticArea)
-        {
-            var fore = format.AreaForegroundColor;
-            WriteFill(w, format.AreaPattern, fore, format.AreaBackgroundColor == fore ? ExcelColor.White : format.AreaBackgroundColor);
-            return;
-        }
-
-        if (chart.Type == ChartType.Pie && !chart.VaryByCategory)
-        {
-            WriteFill(w, ChartPattern.None, ExcelColor.Black, ExcelColor.White);
-            return;
-        }
-
-        var skip = index <= ChartAutomaticFormat.ExcelColours && chart.DropLines.Pattern != ChartPattern.None
-            ? chart.DropLines.Color : ChartAutomaticFormat.AvoidedColour(chart, index);
-        var colour = ChartAutomaticFormat.Colour(index, skip);
-        WriteFill(w, ChartAutomaticFormat.ColourPattern(index), colour, colour == ExcelColor.White ? ExcelColor.Black : ExcelColor.White);
-    }
-
-    // A marker (3c.03 in 1.5): an automatic one takes the markers in turn, a round of colours each, a line chart's in
-    // Excel's colours after white and a scatter chart's in its series' area colours.
-    private void WriteMarker(XmlWriter w, Chart chart, ChartPointFormat format, int index)
-    {
-        var marker = format.AutomaticMarker
-            ? (ChartMarker)(index / ChartAutomaticFormat.AutomaticColours % ChartAutomaticFormat.MarkerCount15 + 1)
-            : format.Marker;
+        var (marker, colour, inside) = ChartAutomaticFormat.Marker(chart, format, index);
         w.WriteStartElement("marker", ChartNamespace);
         string symbol = marker switch
         {
@@ -392,27 +377,9 @@ internal sealed class XlsxChartWriter
         if (marker != ChartMarker.None)
         {
             Value(w, "size", "5");
-            ExcelColor colour;
-            if (chart.Type == ChartType.Scatter && format.AutomaticArea)
-            {
-                var skip = ChartAutomaticFormat.AvoidedColour(chart, index);
-                colour = ChartAutomaticFormat.Colour(index, skip);
-            }
-            else
-            {
-                colour = format.AutomaticMarker ? ChartAutomaticFormat.Colour(index, ExcelColor.White) : format.AreaForegroundColor;
-            }
-
             w.WriteStartElement("spPr", ChartNamespace);
-            bool filled = marker is ChartMarker.FilledDiamond or ChartMarker.FilledSquare or ChartMarker.FilledTriangle;
-            if (filled)
-            {
-                WriteSolid(w, "solidFill", colour);
-            }
-            else
-            {
-                w.WriteElementString("noFill", DrawingNamespace, null);
-            }
+            // A hollow marker's inside takes its mask's colour.
+            WriteSolid(w, "solidFill", ChartAutomaticFormat.IsFilled(marker) ? colour : inside);
 
             WriteLine(w, ChartPattern.Solid, colour, ChartLineWeight.Hairline);
             w.WriteEndElement();
@@ -714,7 +681,7 @@ internal sealed class XlsxChartWriter
         }
 
         w.WriteEndElement();
-        WriteAxisBody(w, chart.CategoryAxis, categoryPosition, FindText(chart, ChartTextKind.CategoryAxisTitle), valueId,
+        WriteAxisBody(w, chart.CategoryAxis, categoryPosition, Titled(FindText(chart, ChartTextKind.CategoryAxisTitle)), valueId,
             NumberFormatOf(chart, categories: true));
 
         // Where the category axis crosses the value axis: at the value scale's crossing point.
@@ -748,7 +715,7 @@ internal sealed class XlsxChartWriter
         w.WriteStartElement("scaling", ChartNamespace);
         WriteScaling(w, chart.ValueScale);
         w.WriteEndElement();
-        WriteAxisBody(w, chart.ValueAxis, valuePosition, FindText(chart, ChartTextKind.ValueAxisTitle), categoryId,
+        WriteAxisBody(w, chart.ValueAxis, valuePosition, Titled(FindText(chart, ChartTextKind.ValueAxisTitle)), categoryId,
             NumberFormatOf(chart, categories: false));
 
         // Where the value axis crosses the category axis: a category number, the last category, or for a scatter
@@ -941,9 +908,11 @@ internal sealed class XlsxChartWriter
             return text.Text ?? string.Empty;
         }
 
-        var series = _document.SeriesOf(_document.MainChart);
-        return text.Kind == ChartTextKind.ChartTitle && series.Length == 1 ? series[0].Name : string.Empty;
+        return text.Kind == ChartTextKind.ChartTitle ? _document.AutomaticTitle ?? string.Empty : string.Empty;
     }
+
+    // A title Excel draws: one with text, its own or automatic. An automatic axis title shows nothing.
+    private ChartText? Titled(ChartText? title) => title is not null && TextOf(title).Length > 0 ? title : null;
 
     private static ChartText? FindText(Chart chart, ChartTextKind kind)
     {
@@ -958,7 +927,7 @@ internal sealed class XlsxChartWriter
         return null;
     }
 
-    private static void WriteRichText(XmlWriter w, string text, ChartFont font, ChartFontDescriptor descriptor, bool vertical)
+    private static void WriteRichText(XmlWriter w, string text, ChartFont font, ChartFontDescriptor? descriptor, bool vertical)
     {
         w.WriteStartElement("rich", ChartNamespace);
         w.WriteStartElement("a", "bodyPr", DrawingNamespace);
@@ -1000,13 +969,13 @@ internal sealed class XlsxChartWriter
 
     // A run's font: the Mac family by name, its size, bold and italic, and Excel 1.5's text colour when it is not
     // automatic.
-    internal static void WriteRunProperties(XmlWriter w, string element, ChartFont font, ChartFontDescriptor descriptor)
+    internal static void WriteRunProperties(XmlWriter w, string element, ChartFont font, ChartFontDescriptor? descriptor)
     {
         w.WriteStartElement("a", element, DrawingNamespace);
         w.WriteAttributeString("sz", (Math.Clamp(font.Size, 1, 4000) * FontSizeUnit).ToString(CultureInfo.InvariantCulture));
         w.WriteAttributeString("b", font.Bold ? "1" : "0");
         w.WriteAttributeString("i", font.Italic ? "1" : "0");
-        if (!descriptor.AutomaticColor && descriptor.Color != ExcelColor.Black)
+        if (descriptor is { AutomaticColor: false } && descriptor.Color != ExcelColor.Black)
         {
             WriteSolid(w, "solidFill", descriptor.Color);
         }
@@ -1018,7 +987,7 @@ internal sealed class XlsxChartWriter
     }
 
     // A Mac font number's family: 0 the System font, Chicago, and 1 the application font, Geneva.
-    private static string FontName(int family) => family == 1 ? "Geneva" : MacFont.FamilyName(family) ?? "Geneva";
+    internal static string FontName(int family) => family == 1 ? "Geneva" : MacFont.FamilyName(family) ?? "Geneva";
 
     // A chart, plot or legend area, or a text box: its background and border.
     private static void WriteAreaProperties(XmlWriter w, ChartAreaFormat area)
@@ -1098,7 +1067,9 @@ internal sealed class XlsxChartWriter
             ChartPattern.DarkGray => "sysDash",
             ChartPattern.Gray => "sysDot",
             ChartPattern.LightGray => "dot",
-            _ => null,
+            ChartPattern.Solid or ChartPattern.White => null,
+            // The striped patterns are dashed, as Excel 2.2 converts them.
+            _ => "dash",
         };
         if (dash is not null)
         {
