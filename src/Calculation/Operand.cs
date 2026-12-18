@@ -76,7 +76,8 @@ internal readonly struct Operand
     public static Operand Of(ExcelValue value)
         => new(OperandKind.Value, value.TextOrNull, BitConverter.DoubleToInt64Bits(value.NumberBits), valueKind: value.Kind);
 
-    public static Operand Of(ExcelError error) => Of(ExcelValue.FromError(error));
+    // The code may be one Excel does not define, read from a damaged formula: it is kept as it came, like a cell's.
+    public static Operand Of(ExcelError error) => Of(ExcelValue.FromErrorCode((byte)error));
 
     public static Operand Of(double number) => Of(ExcelValue.FromNumber(number));
 

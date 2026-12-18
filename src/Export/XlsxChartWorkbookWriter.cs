@@ -236,7 +236,7 @@ internal sealed class XlsxChartWorkbookWriter
         w.WriteAttributeString("id", Relationships, "rId1");
         w.WriteStartElement("sheetNames", Main);
         w.WriteStartElement("sheetName", Main);
-        w.WriteAttributeString("val", sheet);
+        w.WriteAttributeString("val", XlsxWriter.Escape(sheet));
         w.WriteEndElement();
         w.WriteEndElement();
         w.WriteEndElement();

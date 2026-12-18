@@ -609,6 +609,14 @@ internal sealed class MultiplanFormulaReader(ExcelVersion version)
     {
         int length = _memoryCode == MemoryFunction ? 2 : 5;
         int run = _end - _runStart;
+        if (_runStart == Unknown || run < 0)
+        {
+            // A damaged formula can end a run that never started, or end it before it starts: the formula is refused
+            // like one too long.
+            _end = MaxExpression + 1;
+            return 0;
+        }
+
         _memory.AsSpan(_runStart, run).CopyTo(_memory.AsSpan(_runStart + length));
         _end += length;
         _memory[_runStart] = (byte)(_memoryCode + _runClass);

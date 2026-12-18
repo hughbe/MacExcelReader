@@ -192,7 +192,7 @@ format list, all of which it writes. A pre-release build saved it: its Finder da
 1988, with ten other sampler files, all version 17, 17 days before the released application was built (19 May
 1988), and its embedded code is already the released 1.5's (§2.3). Its window is a new window's (no frozen panes,
 automatic gridlines), and of all the samples it alone has the user format `General;` (number 21), General with an
-empty negative section, which the released check passes: that build's check flagged it **(inferred)**.
+empty negative section, which the released check passes.
 
 A version-17 document can also need a later release without changing its version, because it uses a function
 the reader lacks. The function count at the start of the data area (§5) records that, and Excel 1.5 warns

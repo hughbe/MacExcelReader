@@ -128,6 +128,23 @@ internal sealed partial class FormulaEvaluator
         return true;
     }
 
+    // How many operands an operator takes off the stack: two for a binary operator, and one for a unary one, an
+    // attribute that acts on the value below it (SUM, IF, CHOOSE, a skip) and parentheses. A function call checks
+    // its own arguments, as an IF's skipped branches stand in for some of them.
+    private static int OperandsTaken(FormulaToken token, ReadOnlySpan<byte> expression)
+    {
+        int p = token.Offset + 1;
+        return token.Code switch
+        {
+            >= 0x03 and <= 0x11 => 2,
+            >= 0x12 and <= 0x15 => 1,
+            0x19 => (expression[p] & ~VolatileAttribute) != 0 ? 1 : 0,
+            _ => 0,
+        };
+    }
+
+    private const byte VolatileAttribute = 0x01;
+
     private void Run(ReadOnlySpan<byte> expression, ref FormulaDecompiler.FixupSource fixups, bool definition)
     {
         // Memory-error tokens (0x27) stand for an error in place of the subexpression that follows them, whose length in
@@ -159,6 +176,14 @@ internal sealed partial class FormulaEvaluator
             }
 
             int p = token.Offset + 1;
+            if (_count < OperandsTaken(token, expression))
+            {
+                // A damaged formula whose operator has too few operands: Excel would read what lies below its stack,
+                // so the formula keeps the value it was saved with.
+                Unsupported();
+                return;
+            }
+
             switch (token.Code)
             {
                 case >= 0x03 and <= 0x0E:
@@ -287,6 +312,13 @@ internal sealed partial class FormulaEvaluator
                 case 0x20:
                     if (fixups.TryNextArray(out var block))
                     {
+                        if (BinaryPrimitives.ReadUInt16BigEndian(block[1..]) == 0)
+                        {
+                            // An array of no rows, which only a damaged formula holds.
+                            Unsupported();
+                            return;
+                        }
+
                         Push(Operand.Of(ReadArray(block)));
                         ApplyClass(token.RawCode);
                     }
@@ -397,6 +429,12 @@ internal sealed partial class FormulaEvaluator
             while (pendingErrors > 0 && errorEnds[pendingErrors - 1] == end)
             {
                 pendingErrors--;
+                if (_count == 0)
+                {
+                    Unsupported();
+                    return;
+                }
+
                 _stack[_count - 1] = Operand.Of((ExcelError)errors[pendingErrors]);
             }
         }
@@ -526,7 +564,7 @@ internal sealed partial class FormulaEvaluator
                 {
                     ExcelValueTypes.Number => ExcelValue.FromNumber(BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p))),
                     ExcelValueTypes.Logical => ExcelValue.FromBoolean(block[p + 1] != 0),
-                    ExcelValueTypes.Error => ExcelValue.FromError((ExcelError)block[p + 1]),
+                    ExcelValueTypes.Error => ExcelValue.FromErrorCode(block[p + 1]),
                     _ => ExcelValue.Empty,
                 };
                 p += 8;
@@ -588,7 +626,9 @@ internal sealed partial class FormulaEvaluator
 
         var (rows, columns) = Dimensions(operand);
         int r = rows == 1 ? 0 : row, c = columns == 1 ? 0 : column;
-        if (r >= rows || c >= columns)
+
+        // A damaged array formula can have a cell before its anchor, whose element is not in the array either.
+        if (r >= rows || c >= columns || r < 0 || c < 0)
         {
             return ExcelValue.FromError(ExcelError.NotAvailable);
         }

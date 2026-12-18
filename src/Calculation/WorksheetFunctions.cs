@@ -443,7 +443,7 @@ internal static partial class WorksheetFunctions
             {
                 if (!FormulaEvaluator.TryBoolean(e.Element(conditionArgument, r, c), e.Language, out bool condition, out var error))
                 {
-                    result[r, c] = ExcelValue.FromError(error);
+                    result[r, c] = ExcelValue.FromErrorCode((byte)error);
                     continue;
                 }
 
@@ -497,7 +497,7 @@ internal static partial class WorksheetFunctions
             {
                 if (!e.TryNumber(e.Element(arguments[0], r, c), out double index, out var error))
                 {
-                    result[r, c] = ExcelValue.FromError(error);
+                    result[r, c] = ExcelValue.FromErrorCode((byte)error);
                     continue;
                 }
 

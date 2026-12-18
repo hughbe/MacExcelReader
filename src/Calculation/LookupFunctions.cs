@@ -64,19 +64,20 @@ internal static partial class WorksheetFunctions
         return Operand.Of((int)type);
     }
 
-    // A grid of values: a reference's first area, an array, or a single value.
+    // A grid of values: a reference's first area, an array, or a single value. A memory area stored with no areas
+    // (spec §15.2) is a reference to no cells, a grid of none.
     private readonly struct Grid(FormulaEvaluator e, Operand operand)
     {
         public int Rows => operand.Kind switch
         {
-            OperandKind.Reference => operand.GetArea(0).Rows,
+            OperandKind.Reference => operand.AreaCount == 0 ? 0 : operand.GetArea(0).Rows,
             OperandKind.Array => operand.Array!.GetLength(0),
             _ => 1,
         };
 
         public int Columns => operand.Kind switch
         {
-            OperandKind.Reference => operand.GetArea(0).Columns,
+            OperandKind.Reference => operand.AreaCount == 0 ? 0 : operand.GetArea(0).Columns,
             OperandKind.Array => operand.Array!.GetLength(1),
             _ => 1,
         };

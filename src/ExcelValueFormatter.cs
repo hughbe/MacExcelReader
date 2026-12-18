@@ -685,9 +685,8 @@ public static class ExcelValueFormatter
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentOutOfRangeException.ThrowIfNegative(column);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(column, ExcelCellGrid.MaxColumns);
         int left = 0;
-        for (int c = 0; c < column; c++)
+        for (int c = 0; c < Math.Min(column, ExcelCellGrid.MaxColumns); c++)
         {
             left += document.State.GetColumnWidth(c);
         }
@@ -762,7 +761,7 @@ public static class ExcelValueFormatter
             int runRight = right;
             for (int c = column + 1; c < ExcelCellGrid.MaxColumns; c++)
             {
-                int w = state.GetColumnWidth(c);
+                int w = ColumnWidth(state, c);
                 if (w != 0 && !(document.Cells.GetCellType(row, c) == ExcelCellType.Empty && document.Cells.GetAlignment(row, c) == ExcelAlignment.Fill))
                 {
                     break;
@@ -803,7 +802,7 @@ public static class ExcelValueFormatter
             {
                 for (int c = column + 1; x + textWidth > clipRight && c < ExcelCellGrid.MaxColumns && Passes(document, row, c); c++)
                 {
-                    clipRight += state.GetColumnWidth(c);
+                    clipRight += ColumnWidth(state, c);
                 }
             }
 
@@ -811,7 +810,7 @@ public static class ExcelValueFormatter
             {
                 for (int c = column - 1; x < clipLeft && c >= 0 && Passes(document, row, c); c--)
                 {
-                    clipLeft -= state.GetColumnWidth(c);
+                    clipLeft -= ColumnWidth(state, c);
                 }
             }
         }
@@ -829,7 +828,7 @@ public static class ExcelValueFormatter
 
     // Whether text running on passes over a cell: a blank one, or any in a hidden column.
     private static bool Passes(ExcelDocument document, int row, int column)
-        => document.State.GetColumnWidth(column) == 0 || document.Cells.GetCellType(row, column) == ExcelCellType.Empty;
+        => ColumnWidth(document.State, column) == 0 || document.Cells.GetCellType(row, column) == ExcelCellType.Empty;
 
     /// <summary>
     /// Gets the height of every row of a sheet, and how far below a row's top its text sits, in pixels
@@ -846,12 +845,11 @@ public static class ExcelValueFormatter
             : (state.CachedRowHeight, state.CachedAscent);
     }
 
-    // A column's width in pixels. The table's margin column, one past IV (spec §6.1), is never drawn: it has no width,
-    // like a hidden column.
+    // A column's width in pixels. The table's margin column, one past IV (spec §6.1), and the columns past it that
+    // Excel 1.00's text import fills (docs/ExcelBugs.md) are never drawn: they have no width, like a hidden column.
     private static int ColumnWidth(ExcelSheetState state, int column)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(column);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(column, ExcelCellGrid.MaxColumns);
         return column < ExcelCellGrid.MaxColumns ? state.GetColumnWidth(column) : 0;
     }
 

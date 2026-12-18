@@ -445,7 +445,7 @@ internal static class FormulaTree
                     values[i] = ExcelValue.FromBoolean(block[p + 1] != 0);
                     break;
                 case ArrayElementError when Enum.IsDefined((ExcelError)block[p + 1]):
-                    values[i] = ExcelValue.FromError((ExcelError)block[p + 1]);
+                    values[i] = ExcelValue.FromErrorCode(block[p + 1]);
                     break;
                 default:
                     return null;

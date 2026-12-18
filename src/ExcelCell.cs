@@ -300,10 +300,17 @@ public sealed class ExcelCell
             throw new ArgumentOutOfRangeException(nameof(error), error, "Not an Excel error.");
         }
 
+        SetErrorCode((byte)error);
+    }
+
+    // Stores an error code as it came, which may be one Excel does not define: a value read from a cell or a damaged
+    // file keeps its code, as Excel copies the byte.
+    private void SetErrorCode(byte code)
+    {
         Changing();
         ClearValue();
         Type = ExcelCellType.BooleanOrError;
-        Word0 = (ushort)(0x100 | (byte)error);
+        Word0 = (ushort)(0x100 | code);
     }
 
     /// <summary>
@@ -353,7 +360,7 @@ public sealed class ExcelCell
                 SetBoolean(value.Boolean);
                 break;
             case ExcelValueKind.Error:
-                SetError(value.Error);
+                SetErrorCode((byte)value.Error);
                 break;
             default:
                 Clear();

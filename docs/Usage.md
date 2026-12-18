@@ -1040,8 +1040,20 @@ cells are decoded lazily, a damaged cell surfaces when you read it (or when you 
 it), not from `Read`; a document saved unchanged is written as it was read.
 Programming errors such as an out-of-range column, a text value over 255 characters or a number that is
 infinite or not a number throw the usual `ArgumentException` family, when the value is set rather than when the
-document is saved. The test suite corrupts the sample files at random and checks that nothing
-else is ever thrown.
+document is saved.
+
+The rest of the library treats a damaged document the same way. Drawing a chart that uses a pattern, colour or
+scale Excel does not define throws `ExcelFormatException`. Where Excel itself would carry on, the library does
+too:
+- A formula whose tokens do not add up, such as an operator with nothing to work on, keeps the value it was saved
+  with when the sheet is recalculated, as do the formulas the library cannot work out.
+- An error code Excel does not define is kept as it is, so a formula that copies it stores the same code.
+- An export leaves out a window's split, frozen panes or selection when they lie off the sheet, and turns
+  characters a name or link cannot hold into underscores (reported as `NameRenamed`) or escapes.
+- A chart drawn at a size of nothing, or with a scale of no units, draws without the parts that would need them.
+
+The test suite corrupts the sample files at random, then reads, recalculates, formats, draws, prints and exports
+each one, and checks that nothing but `ExcelFormatException` is ever thrown.
 
 ## Inspecting files
 

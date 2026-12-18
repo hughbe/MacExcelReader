@@ -527,7 +527,7 @@ internal static class CellEditing
             };
             // Dividing by 0 or overflowing enters the error, #DIV/0! or #NUM!, and the paste goes on (`Array Editing`
             // W22–W25).
-            target.SetValue(arithmetic.TakeError() is { } error ? ExcelValue.FromError(error) : result);
+            target.SetValue(arithmetic.TakeError() is { } error ? ExcelValue.FromErrorCode((byte)error) : result);
         }
 
         if (part == PastePart.All)

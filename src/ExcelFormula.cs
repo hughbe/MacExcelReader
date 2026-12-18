@@ -153,6 +153,13 @@ public sealed class ExcelFormula
             throw new ArgumentOutOfRangeException(nameof(value), value.Number, "Excel numbers are finite: it gives #NUM! for an overflow.");
         }
 
+        StoreResult(value);
+    }
+
+    // Stores a calculated value. Excel never makes an infinity or NaN, but a formula that copies one from a cell that
+    // holds it (docs/ExcelBugs.md) gives it, and Excel stores the bytes as they came.
+    internal void StoreResult(ExcelValue value)
+    {
         value.WriteFormulaBytes(Writable[..8]);
         _rawTextOffset = -1;
         _text = value.Kind == ExcelValueKind.Text ? value.Text : null;
