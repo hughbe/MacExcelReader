@@ -320,7 +320,9 @@ dotnet run --project dumper -- parse '=IF(A1>0,SUM(A1:A3),-1)'
 - **Export to later formats.** Of the 196,000 formulas in the samples, 122 are written as their values, nearly all
   from damaged files and imports: calls with more arguments than the function takes, tokens that do not form one
   expression, references to names that do not exist, and array constants with element types no later format has. An active-sheet reference (`=!A1`) is kept on a macro sheet and written as its value on
-  a worksheet. Charts are not exported.
+  a worksheet. A chart loses an overlay on a pie or a pie overlay, which later formats cannot combine with another
+  chart, and the free text and arrows of a chart that has never been drawn, whose places are not known. Later Excel
+  lays out the plot area, legend and titles again ([Export](https://github.com/hughbe/MacExcelReader/blob/main/docs/Export.md)).
 - **One writer at a time.** Any number of threads can read a document at once, but none of them may change it
   meanwhile, and saving a changed document counts as a change (it sorts the names and sizes the grid).
 - **Empty embedded code.** New documents carry empty copies of the code segments every Excel document embeds.
