@@ -91,6 +91,7 @@ public class ExportTests
     [InlineData("=SUM(A1:A3,(B1,C1))", "SUM(A1:A3,(B1,C1))")]
     [InlineData("=A:A", "A:A")]
     [InlineData("=1:1", "1:1")]
+    [InlineData("=SUM($A$1:$IV$16384)", "SUM($1:$1048576)")]
     [InlineData("={1,2;\"a\",TRUE}", "{1,2;\"a\",TRUE}")]
     [InlineData("=\"say \"\"hi\"\"\"", "\"say \"\"hi\"\"\"")]
     [InlineData("=#DIV/0!", "#DIV/0!")]
@@ -159,6 +160,74 @@ public class ExportTests
         Assert.Equal(100, FunctionAtEnd(formulas[3]));
 
         static int FunctionAtEnd(byte[] tokens) => BinaryPrimitives.ReadUInt16LittleEndian(tokens.AsSpan(tokens.Length - 2));
+    }
+
+    [Fact]
+    public void Xls_WholeColumnsAndTheWholeSheetRunToTheLastRow()
+    {
+        // Excel 1.x's last row is 16,384 and BIFF8's 65,536. A:B and the whole sheet keep covering every row; a
+        // single cell in the last row keeps its row.
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["B1"].SetFormula(ExcelFormula.Parse("=SUM(A:B)", document));
+        document.Cells["B2"].SetFormula(ExcelFormula.Parse("=SUM($A$1:$IV$16384)", document));
+        document.Cells["B3"].SetFormula(ExcelFormula.Parse("=$IV$16384", document));
+        using var stream = new MemoryStream();
+        Assert.True(document.ExportXls(stream));
+        var formulas = Biff8File.Read(stream.ToArray()).Formulas;
+        Assert.Equal(65_535, BinaryPrimitives.ReadUInt16LittleEndian(formulas[0].AsSpan(3)));
+        Assert.Equal(65_535, BinaryPrimitives.ReadUInt16LittleEndian(formulas[1].AsSpan(3)));
+        Assert.Equal(16_383, BinaryPrimitives.ReadUInt16LittleEndian(formulas[2].AsSpan(1)));
+    }
+
+    [Fact]
+    public void Xls_KeepsEachOperandsClass()
+    {
+        // BIFF8 keeps a token's class in bits 6-5, as Excel 1.x does (spec §15.4), and Excel 2.2 writes the same
+        // classes when it saves an Excel 1.x sheet as BIFF2: a cell formula's references in value class (0x44), SUM's
+        // area in reference class (0x25), and the areas of an array formula's SUM in array class (0x65).
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["B1"].SetFormula(ExcelFormula.Parse("=A1+1", document));
+        document.Cells["B2"].SetFormula(ExcelFormula.Parse("=SUM(A1:A3)", document));
+        document.SetArrayFormula(ExcelRange.Parse("B3"), "{=SUM(A1:A2*A3:A4)}");
+        using var stream = new MemoryStream();
+        Assert.True(document.ExportXls(stream));
+        var file = Biff8File.Read(stream.ToArray());
+        Assert.Equal(0x44, file.Formulas[0][0]);
+        Assert.Equal(0x25, file.Formulas[1][0]);
+        Assert.Equal([0x65, 0x65], file.ArrayFormulas.Values.Single().Where(t => t >= 0x20 && (t & 0x1F) == 0x05).ToArray());
+    }
+
+    [Theory]
+    [InlineData("Array Formula Classes")]
+    [InlineData("Array Formulas")]
+    [InlineData("Calc 2")]
+    public void Xls_OperandClassesMatchExcel22(string name)
+    {
+        // Excel 2.2 opened these Excel 1.00 samples and saved them as BIFF2, which keeps each operand's class as BIFF8
+        // does. Every reference, area, name and array constant the export writes has the class Excel 2.2 wrote.
+        using var stream = new MemoryStream();
+        ExcelDocument.Load(SampleFile($"Excel 1.00/{name}")).ExportXls(stream);
+        var ours = Biff8File.Read(stream.ToArray());
+        var excel = Biff2File.Read(File.ReadAllBytes(SampleFile($"Excel 2.2/{name} saved")));
+        int compared = 0;
+        foreach (var (theirs, mine) in Pairs(excel.Formulas, ours.FormulaCells).Concat(Pairs(excel.ArrayFormulas, ours.ArrayFormulas)))
+        {
+            Assert.Equal(Biff2File.OperandClasses(theirs), Biff8File.OperandClasses(mine));
+            compared++;
+        }
+
+        Assert.True(compared > 10);
+
+        static IEnumerable<(byte[], byte[])> Pairs(Dictionary<(int, int), byte[]> excel, Dictionary<(int, int), byte[]> ours)
+        {
+            foreach (var (cell, tokens) in excel)
+            {
+                if (ours.TryGetValue(cell, out byte[]? mine))
+                {
+                    yield return (tokens, mine);
+                }
+            }
+        }
     }
 
     [Fact]
@@ -267,6 +336,12 @@ public class ExportTests
 
         public List<byte[]> Formulas { get; } = [];
 
+        // Each FORMULA record's tokens, array-formula and table cells included, by cell.
+        public Dictionary<(int Row, int Column), byte[]> FormulaCells { get; } = [];
+
+        // The shared expression of each array formula (ARRAY records), by the first cell of its range.
+        public Dictionary<(int Row, int Column), byte[]> ArrayFormulas { get; } = [];
+
         public List<(int SupBook, (int First, int Last) Sheets)> ExternSheets { get; } = [];
 
         public List<(bool IsSameSheet, int Count)> SupBooks { get; } = [];
@@ -330,6 +405,7 @@ public class ExportTests
                         (pendingRow, pendingColumn) = special && value[0] == 0 ? cell : (-1, -1);
                         int count = BinaryPrimitives.ReadUInt16LittleEndian(data[20..]);
                         byte[] tokens = data.Slice(22, count).ToArray();
+                        result.FormulaCells[cell] = tokens;
                         if (tokens[0] is not 0x01 and not 0x02)
                         {
                             result.Formulas.Add(tokens);
@@ -338,6 +414,10 @@ public class ExportTests
                         break;
                     }
 
+                    case 0x0221:
+                        result.ArrayFormulas[(BinaryPrimitives.ReadUInt16LittleEndian(data), data[4])]
+                            = data.Slice(14, BinaryPrimitives.ReadUInt16LittleEndian(data[12..])).ToArray();
+                        break;
                     case 0x0207 when pendingRow >= 0:
                         result.Cells[(pendingRow, pendingColumn)] = ExcelValue.FromText(ReadString(data, wordLength: true, out _));
                         pendingRow = -1;
@@ -486,27 +566,8 @@ public class ExportTests
             while (p < tokens.Length)
             {
                 starts.Add(p);
-                byte code = tokens[p];
-                int baseCode = code >= 0x20 ? (code & 0x1F) | 0x20 : code;
-                int size = baseCode switch
-                {
-                    >= 0x03 and <= 0x16 => 1,
-                    0x01 or 0x02 => 5,
-                    0x17 => 3 + tokens[p + 1] * ((tokens[p + 2] & 1) != 0 ? 2 : 1),
-                    0x19 => AttributeSize(tokens, p),
-                    0x1C or 0x1D => 2,
-                    0x1E => 3,
-                    0x1F => 9,
-                    0x20 => 8,
-                    0x21 => 3,
-                    0x22 => 4,
-                    0x23 or 0x24 or 0x2A => 5,
-                    0x25 or 0x2B => 9,
-                    0x39 => 7,
-                    0x3A or 0x3C => 7,
-                    0x3B or 0x3D => 11,
-                    _ => throw new Xunit.Sdk.XunitException($"Unknown token {code:X2} at {p}"),
-                };
+                int baseCode = BaseCode(tokens[p]);
+                int size = TokenSize(tokens, p);
                 if (baseCode == 0x19)
                 {
                     int offset = BinaryPrimitives.ReadUInt16LittleEndian(tokens.AsSpan(p + 2));
@@ -542,6 +603,44 @@ public class ExportTests
                 Assert.True(afterCall ? functionVarEnds.Contains(target) : starts.Contains(target), $"A jump to {target} misses a token");
             }
         }
+
+        // The class of each reference, area, name and array constant, in order: bits 6-5 of the token.
+        public static List<(int Token, int Class)> OperandClasses(byte[] tokens)
+        {
+            var classes = new List<(int, int)>();
+            for (int p = 0; p < tokens.Length; p += TokenSize(tokens, p))
+            {
+                int baseCode = BaseCode(tokens[p]);
+                if (baseCode is 0x20 or 0x23 or 0x24 or 0x25 or 0x2A or 0x2B)
+                {
+                    classes.Add((baseCode, tokens[p] >> 5 & 3));
+                }
+            }
+
+            return classes;
+        }
+
+        private static int BaseCode(byte code) => code >= 0x20 ? (code & 0x1F) | 0x20 : code;
+
+        private static int TokenSize(byte[] tokens, int p) => BaseCode(tokens[p]) switch
+        {
+            >= 0x03 and <= 0x16 => 1,
+            0x01 or 0x02 => 5,
+            0x17 => 3 + tokens[p + 1] * ((tokens[p + 2] & 1) != 0 ? 2 : 1),
+            0x19 => AttributeSize(tokens, p),
+            0x1C or 0x1D => 2,
+            0x1E => 3,
+            0x1F => 9,
+            0x20 => 8,
+            0x21 => 3,
+            0x22 => 4,
+            0x23 or 0x24 or 0x2A => 5,
+            0x25 or 0x2B => 9,
+            0x39 => 7,
+            0x3A or 0x3C => 7,
+            0x3B or 0x3D => 11,
+            _ => throw new Xunit.Sdk.XunitException($"Unknown token {tokens[p]:X2} at {p}"),
+        };
 
         private static int AttributeSize(byte[] tokens, int p) => tokens[p + 1] == 0x04
             ? 4 + 2 * (BinaryPrimitives.ReadUInt16LittleEndian(tokens.AsSpan(p + 2)) + 1)

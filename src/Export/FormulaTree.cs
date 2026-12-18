@@ -76,7 +76,13 @@ internal sealed class AreaNode(CellPart first, CellPart last, bool offsets) : Fo
     public bool WholeRows => (!Offsets || !First.ColumnRelative && !Last.ColumnRelative)
         && First.Column == 0 && Last.Column == ExcelCellGrid.MaxColumns - 1;
 
-    public bool WholeColumns => !WholeRows && (!Offsets || !First.RowRelative && !Last.RowRelative)
+    public bool WholeColumns => !WholeRows && SpansRows;
+
+    // An area over every row and every column is the whole sheet. It is written as whole rows that run to the
+    // larger grid's last row.
+    public bool WholeSheet => WholeRows && SpansRows;
+
+    private bool SpansRows => (!Offsets || !First.RowRelative && !Last.RowRelative)
         && First.Row == 0 && Last.Row == ExcelCellGrid.MaxRows - 1;
 }
 

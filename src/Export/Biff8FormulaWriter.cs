@@ -24,7 +24,8 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
     private const byte ArrayEmpty = 0x00, ArrayNumber = 0x01, ArrayText = 0x02, ArrayBoolean = 0x04, ArrayError = 0x10;
 
     private const byte AttributeVolatile = 0x01, AttributeIf = 0x02, AttributeChoose = 0x04, AttributeSkip = 0x08, AttributeSum = 0x10;
-    private const byte ClassReference = 0x20, ClassValue = 0x40, ClassArray = 0x60;
+    // An operand token's class, in bits 6-5. The token constants above are the reference-class forms.
+    private const byte ClassReference = 0x20, ClassValue = 0x40, ClassArray = 0x60, ClassMask = 0x60;
     private const ushort RowRelativeBit = 0x8000, ColumnRelativeBit = 0x4000;
     private const ushort CommandBit = 0x8000;
     private const byte PromptBit = 0x80;
@@ -125,36 +126,36 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
             case CellNode cell:
                 if (_definition)
                 {
-                    _tokens.Add((byte)(TokenRef3d | cls));
+                    _tokens.Add(Classed(TokenRef3d, cls));
                     Word(links.SelfSheet);
                 }
                 else
                 {
-                    _tokens.Add((byte)(TokenRef | cls));
+                    _tokens.Add(Classed(TokenRef, cls));
                 }
 
                 return Cell(cell.Cell, cell.Offsets);
             case AreaNode area:
                 if (_definition)
                 {
-                    _tokens.Add((byte)(TokenArea3d | cls));
+                    _tokens.Add(Classed(TokenArea3d, cls));
                     Word(links.SelfSheet);
                 }
                 else
                 {
-                    _tokens.Add((byte)(TokenArea | cls));
+                    _tokens.Add(Classed(TokenArea, cls));
                 }
 
                 return Area(area);
             case DeletedNode deleted:
                 if (_definition)
                 {
-                    _tokens.Add((byte)((deleted.Area ? TokenAreaError3d : TokenRefError3d) | cls));
+                    _tokens.Add(Classed(deleted.Area ? TokenAreaError3d : TokenRefError3d, cls));
                     Word(links.SelfSheet);
                 }
                 else
                 {
-                    _tokens.Add((byte)((deleted.Area ? TokenAreaError : TokenRefError) | cls));
+                    _tokens.Add(Classed(deleted.Area ? TokenAreaError : TokenRefError, cls));
                 }
 
                 Zeros(deleted.Area ? 8 : 4);
@@ -165,7 +166,7 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
                     return false;
                 }
 
-                _tokens.Add((byte)(TokenName | cls));
+                _tokens.Add(Classed(TokenName, cls));
                 Word(index);
                 Word(0);
                 return true;
@@ -245,12 +246,12 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
         ushort number = (ushort)(function.Number | (function.IsCommand ? CommandBit : 0));
         if (function.Fixed && !call.Dialog)
         {
-            _tokens.Add((byte)(TokenFunction | cls));
+            _tokens.Add(Classed(TokenFunction, cls));
             Word(number);
         }
         else
         {
-            _tokens.Add((byte)(TokenFunctionVar | cls));
+            _tokens.Add(Classed(TokenFunctionVar, cls));
             _tokens.Add((byte)(count | (call.Dialog ? PromptBit : 0)));
             Word(number);
         }
@@ -259,6 +260,9 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
     }
 
     // An argument keeps the class Excel 1.x gave its token; a node that has none (an operator's result) is a value.
+    // An operand token with its class bits replaced by the given class.
+    private static byte Classed(byte token, byte cls) => (byte)((token & ~ClassMask) | cls);
+
     private static byte ArgumentClass(FormulaNode node) => node.Class != 0 ? node.Class : ClassValue;
 
     // IF: the condition, a jump past the true branch when it is false, the true branch and a skip to the end, the
@@ -291,7 +295,7 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
 
         // Each skip reaches the function token, minus one.
         int callStart = _tokens.Count;
-        _tokens.Add((byte)(TokenFunctionVar | cls));
+        _tokens.Add(Classed(TokenFunctionVar, cls));
         _tokens.Add((byte)call.Arguments.Length);
         Word(Biff8Functions.Get((int)FunctionNumber.If)!.Value.Number);
         SetWord(skip1 + 2, callStart - (skip1 + 4) + 3);
@@ -330,7 +334,7 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
 
         SetWord(table + 2 * choices, _tokens.Count - table);
         int callStart = _tokens.Count;
-        _tokens.Add((byte)(TokenFunctionVar | cls));
+        _tokens.Add(Classed(TokenFunctionVar, cls));
         _tokens.Add((byte)call.Arguments.Length);
         Word(Biff8Functions.Get((int)FunctionNumber.Choose)!.Value.Number);
         foreach (int skip in skips)
@@ -365,17 +369,17 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
                     return false;
                 }
 
-                _tokens.Add((byte)(TokenNameX | cls));
+                _tokens.Add(Classed(TokenNameX, cls));
                 Word(sheet);
                 Word(nameIndex);
                 Word(0);
                 return true;
             case CellNode cell:
-                _tokens.Add((byte)(TokenRef3d | cls));
+                _tokens.Add(Classed(TokenRef3d, cls));
                 Word(sheet);
                 return Cell(cell.Cell, cell.Offsets);
             case AreaNode area:
-                _tokens.Add((byte)(TokenArea3d | cls));
+                _tokens.Add(Classed(TokenArea3d, cls));
                 Word(sheet);
                 return Area(area);
             default:
@@ -396,7 +400,7 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
     {
         var (first, last) = (area.First, area.Last);
         int firstRow = RowValue(first, area.Offsets), lastRow = RowValue(last, area.Offsets);
-        if (area.WholeColumns)
+        if (area.WholeColumns || area.WholeSheet)
         {
             // Excel 1.x's whole columns end at row 16,384; BIFF8's at 65,536.
             firstRow = 0;
@@ -427,7 +431,7 @@ internal sealed class Biff8FormulaWriter(SheetModel model, Biff8Links links)
             return false;
         }
 
-        _tokens.Add((byte)(TokenArray | (cls == ClassReference ? ClassArray : cls)));
+        _tokens.Add(Classed(TokenArray, cls == ClassReference ? ClassArray : cls));
         Zeros(7);
         _extra.Add((byte)(array.Columns - 1));
         _extra.Add((byte)(array.Rows - 1));

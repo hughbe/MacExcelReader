@@ -337,7 +337,8 @@ resource `scsi` 128 in 6.0.8 (`scsi` 1 in System 5.0's). Under an earlier System
 through DABeeper (`$A9C`), which InitDialogs sets. Launched from the Finder, Excel would find the beep the Finder's
 own InitDialogs installed there, but the harness boots straight into Excel, so DABeeper still holds the `$FFFFFFFF` the ROM's memory test leaves there, and the beep jumps to
 an odd address, a system error with ID 02. Excel 2.2 saves its own format, BIFF2 (type `XLS `), which `check` does
-not read. Excel 2.2 cannot convert six of the samples. It hangs at "Convert: 52%" opening `Window Commands/V05`
+not read. Excel 2.2 cannot convert eight of the samples. Its OPEN gives #VALUE! for `Calc Types 04` and Excel 1.5's
+`Dialog Box/DM8 saved`, for a reason not yet known (the other `Calc Types` and `DM` sheets open). It hangs at "Convert: 52%" opening `Window Commands/V05`
 and `V20`, and at "Convert: 100%" opening `Table Deleted Input` and Excel 1.5's `Macro Get/GM saved`. It stops
 after saving `Imports/SN 3 1bad.slk saved` and Excel 1.01's `Imports/Text Arrays.txt saved`, before the save
 reaches the disk.
@@ -808,6 +809,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.01 | PAGE.SETUP with gridlines TRUE and FALSE on a blank sheet in the French 1.01 (`Page Setup Gridlines On`, `Off`) | The printer message is `VRAI` and `FAUX`, the logical value as French text. The runner matches |
 | Dec 2026 | 1.5 | GET.WINDOW 3–6 on a new chart before and after MOVE, SIZE, FULL(TRUE) and FULL(FALSE); FULL(TRUE) on a chart, closed, then another new chart; FULL(TRUE) on a sheet, then NEW(1), FULL, CLOSE, NEW(2), FULL and CLOSE (`Zoom Probe`, `tests/Data/zoom-probe-*.txt`); FULL and window activation read in 1.00 (`17.0c`, `17.32`) | GET.WINDOW reads a chart's window as a sheet's, the screen's while zoomed. While the zoom flag is set every window that comes to the front is zoomed in place of the last one, which `Chart Sweep 1.5 12` showed after sweep 11's FULL(). The runner hands the zoom on the same way |
 | Dec 2026 | 1.00, 1.5 | Cells copied from a window showing values with one showing formulas brought in front by ACTIVATE.NEXT, and the reverse, each converted by a suspend (`Clip Front Values`, `Clip Front Shown`) | TEXT and VALU follow the copied cells' window, not the front one. B2 stayed empty, as FORMULA reads a formula's text in R1C1 style and refused `=A2*2` |
+| Dec 2026 | 2.2 | The 3,898 distinct sample sheets with formulas, opened and saved as BIFF2 in Excel 2.2 under System 6.0.8 on the Mac II, compared formula by formula with the .xls export | 3,890 saved. Of 196,387 formulas, 189,769 have the export's tokens and every operand has the export's class, once the export stopped writing some operands in the wrong class; the rest differ only where BIFF8 or the export differs on purpose ([Export](Export.md#checks), [BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Found two harness bugs, now fixed: `pack` gave Driver no room for its saves, and a failed save went unreported (`Excel 2.2/` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

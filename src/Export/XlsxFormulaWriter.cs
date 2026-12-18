@@ -352,7 +352,14 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
         {
             AppendRowPart(area.First, area.Offsets);
             _text.Append(':');
-            AppendRowPart(area.Last, area.Offsets);
+            if (area.WholeSheet)
+            {
+                _text.Append(area.Last.RowRelative ? "" : "$").Append(Rows);
+            }
+            else
+            {
+                AppendRowPart(area.Last, area.Offsets);
+            }
         }
         else if (area.WholeColumns)
         {

@@ -44,10 +44,13 @@ one: operators, constants, array constants, references, unions, intersections an
   BIFF's. It follows the order of Excel 1.5's own translation table, which lists its 279 functions and commands in
   BIFF's order ([BIFF2](Biff2.md) §6). A command call sets bit 15 of the number, and a dialog-box form (`RUN?()`)
   sets bit 7 of the argument count, as in Excel 1.x.
+- **Classes.** Each reference, name, array constant and call in .xls keeps the class Excel 1.x gave it (spec
+  §15.4), in the same bits 6–5 of the token.
 - **IF and CHOOSE.** BIFF8 stores the jumps that let Excel skip the branches it does not take. The exporter works
   them out from the tree; it does not copy Excel 1.x's, whose tokens differ in size.
 - **Whole rows and columns.** A range of every column of some rows is written as rows (`1:1`), and a range of every
-  row of some columns as columns (`A:A`), so it still covers the whole row or column of the larger grid.
+  row of some columns as columns (`A:A`), so it still covers the whole row or column of the larger grid. A range of
+  the whole sheet, `$A$1:$IV$16384`, runs to the larger grid's last row (`$1:$1048576`).
 - **Names.** A name's relative references are offsets from the cell that uses it, in both formats. A name that the
   larger grid reads as a cell (`TAX1`, column TAX of row 1) or that looks like an R1C1 reference gets a `_` in
   front in xlsx, and the export reports `NameRenamed`. Print_Area, Print_Titles and Criteria become the built-in
@@ -102,6 +105,26 @@ LibreOffice 26.8 opened every exported worksheet in both formats and saved it ag
 same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole
 row of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
 `#N/A` as `#REF!`, and it does not read Excel 4 macro commands, so the macro sheets could not be checked this way.
+
+Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
+formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes
+([BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Of the 196,387 formulas both files hold, 189,769 have the same
+tokens, and every operand has the same class. The other 6,618 differ where BIFF8 or the export differs from BIFF2
+on purpose:
+
+- 6,247 call a function that BIFF8 calls with tFuncVar because later releases gave it optional arguments (HLOOKUP,
+  VLOOKUP, WEEKDAY, TRUNC and six macro functions), where Excel 2.2 uses tFunc;
+- 158 are array formulas whose IF skips Excel 1.00's recalculation cleared to flags `00` (spec §15.2), which BIFF8
+  has no form for; the export writes the skips;
+- 147 are IF and CHOOSE from Excel 1.00's WKS and Multiplan imports, which have no jump attributes; the export adds
+  them;
+- 36 refer to Excel 1.x's last row: a whole column, which the export runs to BIFF8's last row, or a cell in row
+  16,384, which keeps its row;
+- 30 call PRINTER.SETUP, which Excel 2.2 for the Macintosh lacks and saves as its value, and which BIFF8 has.
+
+Excel 2.2 keeps 43 formulas that the export writes as values, copying their bytes: damaged formulas from Multiplan
+imports (`=1 ABS(2)`, `=SUM()`), names a SYLK import refers to but the sheet does not have, array constants with
+Excel 1.5's element type 255, and a SUM of 20 arguments. It could not convert 8 of the sheets ([Testing](Testing.md)).
 
 [ECMA-376]: https://ecma-international.org/publications-and-standards/standards/ecma-376/
 [MS-XLS]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/
