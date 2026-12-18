@@ -18,7 +18,7 @@ sealed class RunSettings : CommandSettings
     public required string Disk { get; init; }
 
     [CommandOption("--excel <VERSION>")]
-    [Description("The Excel to run: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5. Pack the disk with the same --excel.")]
+    [Description("The Excel to run: 1.0 (the default), 1.01, 1.03, 1.04, 1.06, 1.5 or 2.2. Pack the disk with the same --excel.")]
     public string Excel { get; init; } = "1.0";
 
     [CommandOption("--system <IMAGE>")]
@@ -115,7 +115,10 @@ sealed class RunCommand : Command<RunSettings>
     // Excel's name on the boot disk: the boot blocks name the startup application in 15 characters.
     private const int MaxStartupName = 15;
 
-    public static readonly string[] Releases = ["1.0", "1.01", "1.03", "1.04", "1.06", "1.5"];
+    public static readonly string[] Releases = ["1.0", "1.01", "1.03", "1.04", "1.06", "1.5", "2.2"];
+
+    // The releases that run Driver by itself as they open it (Auto_Open).
+    private static bool RunsAutoOpen(string release) => release is "1.5" or "2.2";
 
     // The environment variables' suffix for a release: none for 1.0, "_1_03" for 1.03 and so on.
     public static string Suffix(string release) => release == "1.0" ? "" : "_" + release.Replace('.', '_');
@@ -216,6 +219,7 @@ sealed class RunCommand : Command<RunSettings>
 
             if (!results.Contains("done"))
             {
+                keep = true;
                 AnsiConsole.MarkupLine($"[red]The run did not finish (MAME exit code {exit}).[/] The disk is unchanged; MAME's files are in {Markup.Escape(work)}.");
                 if (settings.Screen is null && File.Exists(Path.Combine(work, "screen.bin")))
                 {
@@ -223,7 +227,13 @@ sealed class RunCommand : Command<RunSettings>
                     AnsiConsole.MarkupLine($"The last screen is {Markup.Escape(Path.Combine(work, "screen.png"))}.");
                 }
 
-                keep = true;
+                // MAME's snapshot, which the script takes as it stops, shows the screen even after a crash.
+                string snapshots = Path.Combine(work, "snap");
+                if (Directory.Exists(snapshots) && Directory.GetFiles(snapshots, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal).LastOrDefault() is { } snapshot)
+                {
+                    AnsiConsole.MarkupLine($"MAME's snapshot of the screen is {Markup.Escape(snapshot)}.");
+                }
+
                 return 1;
             }
 
@@ -240,6 +250,18 @@ sealed class RunCommand : Command<RunSettings>
             File.Copy(disk, settings.Disk, overwrite: true);
             Directory.CreateDirectory(settings.Output);
             int missing = 0;
+
+            // Driver goes on when a SAVE.AS fails, as it does on a full disk, so a file with no save beside it is
+            // reported here: excel-test check cannot read every release's saves.
+            byte[] after = File.ReadAllBytes(disk);
+            var onDisk = MfsImage.Read(after).Files;
+            var savedNames = onDisk.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            var unsaved = onDisk.Where(f => ExcelTest.IsSaved(f) && !savedNames.Contains(ExcelTest.SavedName(f.Name))).Select(f => f.Name).ToList();
+            if (unsaved.Count > 0)
+            {
+                AnsiConsole.MarkupLine($"[yellow]Excel saved no copy of {unsaved.Count} file(s), with {MfsImage.FreeK(after)}K free on the disk: {Markup.Escape(string.Join(", ", unsaved))}.[/]");
+                missing += unsaved.Count;
+            }
             for (int i = 0; i < captures.Count; i++)
             {
                 string raw = Path.Combine(work, $"capture{i + 1}.bin");
@@ -666,7 +688,7 @@ sealed class RunCommand : Command<RunSettings>
         config.AppendLine($"  driver = {Quote(ExcelTest.DriverName)},");
         config.AppendLine($"  finished = {Quote(ExcelTest.FinishedAlert)},");
         config.AppendLine($"  timeout = {settings.Timeout.ToString(CultureInfo.InvariantCulture)},");
-        config.AppendLine($"  auto_open = {(settings.Excel == "1.5" ? "true" : "false")},");
+        config.AppendLine($"  auto_open = {(RunsAutoOpen(settings.Excel) ? "true" : "false")},");
         config.AppendLine($"  captures = {{ {string.Join(", ", captures.Take(settings.Capture.Length).Select(c => Quote(MacRoman(c.Title))))} }},");
         config.AppendLine($"  modal = {{ {string.Join(", ", captures.Skip(settings.Capture.Length).Select((c, i) => ModalEntry(c.Title, settings.Capture.Length + i + 1)))} }},");
         config.AppendLine($"  memory = {(settings.Memory ? "true" : "false")},");
@@ -848,6 +870,12 @@ sealed class RunCommand : Command<RunSettings>
         int height = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(6));
         int depth = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(dump.AsSpan(8));
         int stride = (width * depth + 7) / 8;
+        if (depth is not (1 or 2 or 4 or 8) || width == 0 || height == 0
+            || dump.Length < 10 + stride * height + (depth > 1 ? 3 << depth : 0))
+        {
+            throw new InvalidDataException($"{path} holds a {width} by {height} screen of depth {depth} in {dump.Length} bytes.");
+        }
+
         int Pixel(int x, int y)
         {
             int bit = x * depth;

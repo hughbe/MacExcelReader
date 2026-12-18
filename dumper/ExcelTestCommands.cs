@@ -28,7 +28,7 @@ sealed class PackSettings : CommandSettings
     public string Volume { get; init; } = "Test";
 
     [CommandOption("--excel <VERSION>")]
-    [Description("The Excel that will run Driver: 1.0 (the default), 1.01, 1.03, 1.04, 1.06 or 1.5, where Driver also runs by itself when opened (Auto_Open).")]
+    [Description("The Excel that will run Driver: 1.0 (the default), 1.01, 1.03, 1.04, 1.06, 1.5 or 2.2; in 1.5 and 2.2 Driver also runs by itself when opened (Auto_Open).")]
     public string Excel { get; init; } = "1.0";
 
     [CommandOption("--system-code <CODE>")]
@@ -104,6 +104,10 @@ static class ExcelTest
         => [.. MacRoman.GetString(data).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t', columns))];
 
     // The suffix keeps names within the 31 characters Excel's dialogs allow.
+    // Whether Driver saves a copy of this file of the test disk: a sheet, macro sheet or chart other than Driver.
+    public static bool IsSaved(MfsFile file) => file.Name != DriverName && !file.Name.EndsWith(SavedSuffix, StringComparison.Ordinal)
+        && file.Type is "XLBN" or "XLPG" or "MCBN";
+
     public static string SavedName(string name) => (name.Length + SavedSuffix.Length > 31 ? name[..(31 - SavedSuffix.Length)] : name) + SavedSuffix;
 
     // Finder type of a Multiplan document, which Open hands to its Multiplan reader.
@@ -128,7 +132,8 @@ sealed class PackCommand : Command<PackSettings>
 
     public override int Execute(CommandContext context, PackSettings settings, CancellationToken cancellationToken)
     {
-        var version = settings.Excel switch { "1.5" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, _ => ExcelVersion.Excel100 };
+        // Excel 2.2 opens Excel 1.5's files, so it gets Excel 1.5's Driver, which runs itself (Auto_Open).
+        var version = settings.Excel switch { "1.5" or "2.2" => ExcelVersion.Excel150, "1.04" or "1.06" => ExcelVersion.Excel104, _ => ExcelVersion.Excel100 };
         var files = new List<MfsFile>();
         var targets = new List<(string Name, ExcelDocument? Sheet)>();
         var commands = new Dictionary<string, string[]>();
@@ -228,7 +233,15 @@ sealed class PackCommand : Command<PackSettings>
             throw new InvalidOperationException("--disk-size is 400 or 800.");
         }
 
-        int size = settings.DiskSize ?? (files.Sum(f => (f.Data.Length + 1023) / 1024 + 1) <= 380 ? 400 : 800);
+        // Driver saves a copy of each file beside it, so the disk needs room for the files and as much again for the
+        // saves. A save in another format (BIFF2 from Excel 2.2, text) is about the same size or smaller.
+        int needed = files.Sum(f => (f.Data.Length + 1023) / 1024 + 1)
+            + files.Where(ExcelTest.IsSaved).Sum(f => (f.Data.Length + 1023) / 1024 + 1);
+        int size = settings.DiskSize ?? (needed <= 380 ? 400 : 800);
+        if (needed > size - 20)
+        {
+            AnsiConsole.MarkupLine($"[yellow]The files and their saves need about {needed}K, more than the {size}K disk holds; Excel cannot save them all. Pack fewer files.[/]");
+        }
         File.WriteAllBytes(settings.Disk, MfsImage.Write(settings.Volume, files, size));
         AnsiConsole.MarkupLine($"Wrote [bold]{Markup.Escape(settings.Disk)}[/] ({size}K, volume \"{Markup.Escape(settings.Volume)}\"): Driver and {targets.Count} file(s), {probes} formula cells to probe.");
         // Excel 1.03 ran out of memory opening a small file after a 345-row Driver had recompiled a 100-formula sheet.
@@ -238,7 +251,7 @@ sealed class PackCommand : Command<PackSettings>
         }
 
         AnsiConsole.MarkupLine(version == ExcelVersion.Excel150
-            ? "In Excel 1.5: open Driver; it runs by itself. Then run [bold]excel-test check[/]."
+            ? "In Excel 1.5 or 2.2: open Driver; it runs by itself. Then run [bold]excel-test check[/]."
             : "Run [bold]excel-test run[/] (Excel in MAME), or in Excel open Driver and choose Macro > Run > Driver!Run (Option-Command-R). Then run [bold]excel-test check[/].");
         return 0;
     }
@@ -524,7 +537,7 @@ sealed class CheckCommand : Command<CheckSettings>
             : [];
 
         int problems = 0;
-        var originals = files.Where(f => f.Name != ExcelTest.DriverName && !f.Name.EndsWith(ExcelTest.SavedSuffix, StringComparison.Ordinal) && f.Type is "XLBN" or "XLPG" or "MCBN");
+        var originals = files.Where(ExcelTest.IsSaved);
         foreach (var original in originals)
         {
             AnsiConsole.Write(new Rule($"[bold]{Markup.Escape(original.Name)}[/]").LeftJustified());

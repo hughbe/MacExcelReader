@@ -5,7 +5,8 @@ files the library wrote, or any others, into a real Excel 1.x and checking what 
 for worksheets, macro sheets and charts.
 
 It runs headless, from the command line or the tests, in [MAME](https://www.mamedev.org/)'s Mac Plus
-(`brew install mame`), with no window and nobody at the keyboard, for Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5.
+(`brew install mame`), with no window and nobody at the keyboard, for Excel 1.00, 1.01, 1.03, 1.04, 1.06 and 1.5,
+and for Excel 2.2, whose saves show how Microsoft converted Excel 1.x files to BIFF2.
 You need the Mac Plus ROM and each release's disks; none are included.
 [Mini vMac](https://www.gryphel.com/c/minivmac/), by hand, remains the backup.
 
@@ -15,7 +16,9 @@ You need the Mac Plus ROM and each release's disks; none are included.
 dotnet run --project dumper -- excel-test pack Test.dsk FILE...
 ```
 
-This writes a 400K floppy image (800K if needed) holding the files and a generated macro sheet, **Driver**.
+This writes a 400K floppy image holding the files and a generated macro sheet, **Driver**, or an 800K one when the
+files and a save of each need more room. `pack` warns when they do not fit on 800K either; Driver goes on when a
+save fails, so the files it could not save would have no save beside them, which `run` reports.
 For each file, Driver:
 
 1. opens it, without updating links, so linked files don't stop it with a question;
@@ -32,7 +35,7 @@ Finally Driver saves itself, so its cells keep Excel's answers, and shows the al
 | Excel | Running Driver by hand |
 |---|---|
 | 1.00, 1.01, 1.03, 1.04, 1.06 | Open Driver, then choose Macro > Run > `Driver!Run` (Option-Command-R; Macro > Exécuter in the French 1.01). `check` cannot turn the French 1.01's GET.FORMULA text into A1, so read it from Driver; it also adds French built-in names (`Base_de_données` and so on) to every sheet it saves. |
-| 1.5 | Open Driver. It runs by itself (Auto_Open). Pack with `--excel 1.5`. |
+| 1.5, 2.2 | Open Driver. It runs by itself (Auto_Open). Pack with `--excel 1.5` or `--excel 2.2`. |
 
 By hand, start Excel from its own disk, not by opening a document from the Finder, which may pick a newer Excel.
 To open a workspace (`XLIN`) file, which only the Finder can do, boot from a disk whose only Excel is the one
@@ -322,9 +325,23 @@ of three 100-formula sheets takes about five seconds, in any release. It needs:
 | `1.04` | `MACEXCEL_PROGRAM_1_04`: the 800K disk (WinWorld), with its own System Folder | not needed |
 | `1.06` | `MACEXCEL_PROGRAM_1_06`: the 800K disk (WinWorld) | `MACEXCEL_SYSTEM_1_06`: as for 1.01 |
 | `1.5` | `MACEXCEL_PROGRAM_1_5`: a folder holding `Microsoft Excel` with its resource fork and Finder info (macOS only), or a disk with it | `MACEXCEL_SYSTEM_1_5`: as for 1.01 |
+| `2.2` | `MACEXCEL_PROGRAM_2_2`: the 800K disk (WinWorld) | `MACEXCEL_SYSTEM_2_2`: a System 6 disk with Apple HD SC Setup, such as 6.0.8's Utilities 1; Mac II ROM only |
 
 The 1.03 and 1.04 disks both have System 3.2 and Finder 5.3, so every release after 1.00 runs under that System.
 The Mac Plus has 4MB, MAME's default, which is enough for 1.5.
+
+**Excel 2.2.** Excel 2.2 needs System 6.0 or later, which with Excel overflows an 800K floppy, so it runs on the
+Mac II, from its hard disk (below), with `--system` a System 6 disk that has Apple HD SC Setup, whose driver is
+resource `scsi` 128 in 6.0.8 (`scsi` 1 in System 5.0's). Under an earlier System, Excel 2.2 shows the alert
+"Minimum requirements are a Mac Plus and System 6.0." before it calls InitDialogs. The Alert routine plays its beep
+through DABeeper (`$A9C`), which InitDialogs sets. Launched from the Finder, Excel would find the beep the Finder's
+own InitDialogs installed there, but the harness boots straight into Excel, so DABeeper still holds the `$FFFFFFFF` the ROM's memory test leaves there, and the beep jumps to
+an odd address, a system error with ID 02. Excel 2.2 saves its own format, BIFF2 (type `XLS `), which `check` does
+not read. Excel 2.2 cannot convert eight of the samples. Its OPEN gives #VALUE! for `Calc Types 04` and Excel 1.5's
+`Dialog Box/DM8 saved`, for a reason not yet known (the other `Calc Types` and `DM` sheets open). It hangs at "Convert: 52%" opening `Window Commands/V05`
+and `V20`, and at "Convert: 100%" opening `Table Deleted Input` and Excel 1.5's `Macro Get/GM saved`. It stops
+after saving `Imports/SN 3 1bad.slk saved` and Excel 1.01's `Imports/Text Arrays.txt saved`, before the save
+reaches the disk.
 
 **The Mac II.** To see Excel 1.5 draw in colour, `--rom` takes the Mac II's ROM (`9779D2C4`, the 800K revision B;
 MAME's set also lists revision A, `97851DB6`, for which `run` writes a stand-in). MAME's Mac II has a Macintosh
@@ -454,9 +471,11 @@ How it works:
   `--work`). The two agree on every address of the ImageWriter's `PDEF 1`; `m68k.py` spells traps as Inside
   Macintosh does (`_DisposPtr`) and names auto-pop traps (`$ACF0`, `_StdPutPic`) that MAME leaves bare.
 - **Failures.** If Driver does not finish within `--timeout` seconds of emulated time (default 3600), `run`
-  leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png`. `--work DIR`
-  keeps it anyway, `--screen FILE` saves the last screen, and `--show` opens MAME's window at real speed to
-  watch.
+  leaves the disk unchanged and keeps MAME's working folder, with the last screen as `screen.png` and MAME's own
+  snapshot of it in `snap`. The script draws `screen.png` from the Mac's screen pixel map, which a crash can leave
+  unreadable; it then says so and saves no `screen.png`, and the snapshot, which needs nothing from the Mac's
+  memory, still shows the screen. `--work DIR` keeps the folder anyway, `--screen FILE` saves the last screen, and
+  `--show` opens MAME's window at real speed to watch.
 
 `excel-test experiment` takes the same `--excel`, `--program` and `--system`. `ExcelRunTests` runs Render Basics
 through `pack`, `run` and `check` and compares the capture with its golden for 1.00, and runs it in each later
@@ -790,6 +809,7 @@ window, so they differ from the renderer where it lies.
 | Dec 2026 | 1.01 | PAGE.SETUP with gridlines TRUE and FALSE on a blank sheet in the French 1.01 (`Page Setup Gridlines On`, `Off`) | The printer message is `VRAI` and `FAUX`, the logical value as French text. The runner matches |
 | Dec 2026 | 1.5 | GET.WINDOW 3–6 on a new chart before and after MOVE, SIZE, FULL(TRUE) and FULL(FALSE); FULL(TRUE) on a chart, closed, then another new chart; FULL(TRUE) on a sheet, then NEW(1), FULL, CLOSE, NEW(2), FULL and CLOSE (`Zoom Probe`, `tests/Data/zoom-probe-*.txt`); FULL and window activation read in 1.00 (`17.0c`, `17.32`) | GET.WINDOW reads a chart's window as a sheet's, the screen's while zoomed. While the zoom flag is set every window that comes to the front is zoomed in place of the last one, which `Chart Sweep 1.5 12` showed after sweep 11's FULL(). The runner hands the zoom on the same way |
 | Dec 2026 | 1.00, 1.5 | Cells copied from a window showing values with one showing formulas brought in front by ACTIVATE.NEXT, and the reverse, each converted by a suspend (`Clip Front Values`, `Clip Front Shown`) | TEXT and VALU follow the copied cells' window, not the front one. B2 stayed empty, as FORMULA reads a formula's text in R1C1 style and refused `=A2*2` |
+| Dec 2026 | 2.2 | The 3,898 distinct sample sheets with formulas, opened and saved as BIFF2 in Excel 2.2 under System 6.0.8 on the Mac II, compared formula by formula with the .xls export | 3,890 saved. Of 196,387 formulas, 189,769 have the export's tokens and every operand has the export's class, once the export stopped writing some operands in the wrong class; the rest differ only where BIFF8 or the export differs on purpose ([Export](Export.md#checks), [BIFF2](Biff2.md#15-how-excel-22-converts-formulas)). Found two harness bugs, now fixed: `pack` gave Driver no room for its saves, and a failed save went unreported (`Excel 2.2/` samples) |
 
 The files Excel saved in these experiments are samples in `tests/Samples` (named for what they show, such as
 `Errors`, `Column Widths` and `Pie Exploded`), and `tests/ExperimentTests.cs` checks what each one showed. Every

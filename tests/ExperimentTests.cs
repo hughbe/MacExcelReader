@@ -7693,4 +7693,40 @@ public class ExperimentTests
             Assert.Equal(excel.Cells[row, 1].Value, sheet.Cells[row, 1].Value);
         }
     }
+
+    [Fact]
+    public void Excel22_WritesACommandItLacksAsItsValue()
+    {
+        // Excel 2.2 opened the Excel 1.00 sample and saved it as BIFF2. Its Macintosh release has no PRINTER.SETUP,
+        // so it saved each call as the formula's last result, FALSE (tBool 0).
+        var original = Load("Formulas 1.0 Sheet 4");
+        var excel = Biff2File.Read(File.ReadAllBytes(SampleFile("Excel 2.2/Formulas 1.0 Sheet 4 saved")));
+        for (int row = 73; row <= 76; row++)
+        {
+            Assert.StartsWith("=PRINTER.SETUP", original.Cells[row, 1].Formula!.ToText(original), StringComparison.Ordinal);
+            Assert.Equal([0x1D, 0x00], excel.Formulas[(row, 1)]);
+        }
+    }
+
+    [Fact]
+    public void Excel22_KeepsTheSkipsRecalculationCleared()
+    {
+        // {=IF(T1:T3>1,"y","n")}: Excel 1.00's recalculation clears the skips after an array formula's IF branches to
+        // flags 00 (spec §15.2), and Excel 2.2 saves them so in BIFF2, an attribute with one byte of data.
+        var excel = Biff2File.Read(File.ReadAllBytes(SampleFile("Excel 2.2/Array Formulas saved")));
+        byte[] tokens = excel.ArrayFormulas[(29, 1)];
+        Assert.Equal(2, tokens.AsSpan().Count<byte>([0x19, 0x00]));
+        Assert.Equal(1, tokens.AsSpan().Count<byte>([0x19, 0x02]));
+    }
+
+    [Fact]
+    public void Excel22_CallsHLookupWithAFixedArgumentCount()
+    {
+        // HLOOKUP takes exactly three arguments in Excel 1.x and 2.2, so Excel 2.2 calls it with tFunc (0x41 in value
+        // class, function 101). BIFF8 calls it with tFuncVar, as it may take a fourth.
+        var original = Load("Calc 2");
+        Assert.Equal("=HLOOKUP(2,{1,2,3;4,5,6},2)", original.Cells["B105"].Formula!.ToText(original));
+        var excel = Biff2File.Read(File.ReadAllBytes(SampleFile("Excel 2.2/Calc 2 saved")));
+        Assert.Equal([0x41, 101], excel.Formulas[(104, 1)][^2..]);
+    }
 }

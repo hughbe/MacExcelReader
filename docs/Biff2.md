@@ -26,6 +26,7 @@ sections that have to be read in order.
 12. [Page setup](#12-page-setup)
 13. [Only in one format](#13-only-in-one-format)
 14. [Converting Excel 1.x to BIFF2](#14-converting-excel-1x-to-biff2)
+15. [How Excel 2.2 converts formulas](#15-how-excel-22-converts-formulas)
 
 ## 1. At a glance
 
@@ -338,3 +339,29 @@ A reader of either format that wants to write the other needs, beyond moving fie
 
 The library does the Excel 1.x half: `ExcelDocument` gives cells, formulas as text and tokens, formats, names,
 windows and page setup as objects ([usage guide](Usage.md)).
+
+## 15. How Excel 2.2 converts formulas
+
+Excel 2.2 for the Macintosh opened the 3,898 distinct sample sheets that have formulas and saved 3,890 of them,
+with 196,387 formulas, as BIFF2 ([Testing](Testing.md#running-it-in-mame)). Beyond the changes
+[section 14](#14-converting-excel-1x-to-biff2) lists, its formulas keep Excel 1.x's tokens as follows:
+
+* **Classes.** Every operand keeps the class Excel 1.x gave it (§15.4): reference class for SUM's area, value class
+  for a reference in arithmetic, array class in an array formula's arguments.
+* **Calls.** A function that takes one number of arguments is tFunc (`21`), any other tFuncVar (`22`), and a macro
+  command tFuncCE (`38`), with the argument count and a one-byte command number. A SUM of one argument stays the
+  attribute `10`.
+* **Bytes kept as they are.** The skips after an array formula's IF branches that Excel 1.00's recalculation
+  clears to flags `00` (§15.2), IF and CHOOSE without their jump attributes, as Excel 1.00's WKS and Multiplan
+  imports compile them, and the damaged formulas those imports leave (`=1 ABS(2)`, `=SUM()`) are saved unchanged.
+* **Appended data.** Each memory area's list of areas and each array constant's elements follow the tokens in
+  token order, as Excel 1.x's fix-ups do (§12.5).
+* **External names.** Each EXTERNSHEET record is followed by the names used from that document, spelled as in the
+  Excel 1.x file, and a name token between `1A` and `1B` counts from 1 among them.
+* **Commands it does not have.** Excel 2.2 for the Macintosh has no PRINTER.SETUP, which Excel 1.x numbers 111.
+  A formula that calls it is saved as its last result, `=FALSE` (`1D 00`).
+
+The library's .xls export ([Export](Export.md)) writes the same classes and the same calls, apart from the
+functions BIFF8 calls with tFuncVar because later releases gave them optional arguments: HLOOKUP, VLOOKUP,
+WEEKDAY, TRUNC, HALT, WINDOWS, SERIES, DOCUMENTS, GET.NAME and GET.BAR. The samples `Excel 2.2/Array Formula Classes saved`,
+`Array Formulas saved`, `Calc 2 saved` and `Formulas 1.0 Sheet 4 saved` show each of these.

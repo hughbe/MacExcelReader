@@ -306,6 +306,18 @@ static class MfsImage
         throw new FileNotFoundException($"No file {name} on the disk.");
     }
 
+    // The volume's free space in K: its free allocation blocks (drFreeBks) times their size (drAlBlkSiz).
+    public static int FreeK(byte[] image)
+    {
+        var mdb = image.AsSpan(1024);
+        if (BinaryPrimitives.ReadUInt16BigEndian(mdb) != Signature)
+        {
+            throw new InvalidDataException("Not an MFS disk image.");
+        }
+
+        return (int)((long)BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(34)) * BinaryPrimitives.ReadUInt32BigEndian(mdb.Slice(20)) / 1024);
+    }
+
     public static (string Volume, List<MfsFile> Files) Read(byte[] image)
     {
         var mdb = image.AsSpan(1024);
