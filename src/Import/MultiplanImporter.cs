@@ -247,6 +247,11 @@ internal sealed class MultiplanImporter
     private void ReadCells(ReadOnlySpan<byte> main, ReadOnlySpan<byte> data)
     {
         int rows = Word(main, RowsOffset), columns = Word(main, ColumnsOffset);
+        if (rows > ExcelCellGrid.MaxRows || columns > ExcelCellGrid.MaxColumns)
+        {
+            throw InvalidFormat($"the cell table, {rows} rows by {columns} columns, is larger than a sheet.");
+        }
+
         int table = Word(main, FormatsEndOffset), cellBase = Word(main, CellBaseOffset), sharedBase = Word(main, SharedBaseOffset);
         for (int row = 0; row < rows; row++)
         {
@@ -378,7 +383,7 @@ internal sealed class MultiplanImporter
 
                 return ExcelValue.FromText(MacRoman.GetString(text));
             case ValueType.Error:
-                return ExcelValue.FromError((ExcelError)DataByte(data, at));
+                return ExcelValue.FromErrorCode(DataByte(data, at));
             default:
                 return ExcelValue.FromBoolean(DataByte(data, at) != 0);
         }
@@ -467,6 +472,14 @@ internal sealed class MultiplanImporter
     // language: the French 1.01 reads `M External`'s Third R5C3 as =Third!$C$5, not a name.
     private void Copy(string reference, ExcelRange destination)
     {
+        if (destination.LastRow < destination.FirstRow || destination.LastColumn < destination.FirstColumn)
+        {
+            // A damaged file's copy whose last cell comes before its first: it is reported like one that cannot be
+            // entered.
+            _errors.Add(new ExcelImportError(0, null, null));
+            return;
+        }
+
         var anchor = new ExcelCellAddress(destination.FirstRow, destination.FirstColumn);
         if (destination.FirstRow == destination.LastRow && destination.FirstColumn == destination.LastColumn)
         {

@@ -600,11 +600,13 @@ public sealed partial class ExcelDocument
         document.ReadNumberFormats(reader);
         document.ReadExternalDocuments(reader, rows);
         int cellTable = reader.Position;
-        reader.Position = checked(cellTable + rows * columns * CellWords.EntrySize);
-        if (reader.Position > data.Length)
+        long cellTableEnd = cellTable + (long)rows * columns * CellWords.EntrySize;
+        if (cellTableEnd > data.Length)
         {
             throw new ExcelFormatException("The cell table runs past the end of the file.");
         }
+
+        reader.Position = (int)cellTableEnd;
 
         // Section 3: for each external document, the names used from it, ending with a zero byte.
         foreach (var external in document.ExternalDocuments)

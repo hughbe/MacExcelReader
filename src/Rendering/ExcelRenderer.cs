@@ -147,6 +147,11 @@ public static class ExcelRenderer
         ArgumentOutOfRangeException.ThrowIfGreaterThan(height, MaxSize, nameof(options));
 
         var state = document.State;
+        if (state.StandardFontSize <= 0)
+        {
+            throw new ExcelFormatException($"The sheet's standard font has size {state.StandardFontSize}, which Excel cannot draw.");
+        }
+
         var font = fonts.GetFont(state.StandardFont, state.StandardFontSize)
             ?? throw new InvalidOperationException($"The fonts have no font of family {state.StandardFont}, the sheet's standard font.");
 

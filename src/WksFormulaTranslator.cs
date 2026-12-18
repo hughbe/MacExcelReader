@@ -329,8 +329,15 @@ internal sealed class FormulaTranslator
         return true;
     }
 
+    // An operator, unless the formula holds too few operands for it, as some of Multiplan's damaged formulas do: the
+    // cell is then written as its value.
     private bool Operator(byte code, int operands)
     {
+        if (_count < operands)
+        {
+            return false;
+        }
+
         int mark = _length;
         Write([code]);
         Combine(keep: 0, operands, mark);

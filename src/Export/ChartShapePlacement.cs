@@ -21,8 +21,9 @@ internal static class ChartShapePlacement
     {
         var box = arrow.Area.Box;
         var tip = arrow.ArrowTip;
-        int tailX = Math.Clamp((int)tip.X, box.Left, box.Left + box.Width);
-        int tailY = Math.Clamp((int)tip.Y, box.Top, box.Top + box.Height);
+        // A damaged file's box can have a negative width or height: its edges are taken in either order.
+        int tailX = Math.Clamp((int)tip.X, Math.Min(box.Left, box.Left + box.Width), Math.Max(box.Left, box.Left + box.Width));
+        int tailY = Math.Clamp((int)tip.Y, Math.Min(box.Top, box.Top + box.Height), Math.Max(box.Top, box.Top + box.Height));
         return (Fraction(area, tailX, tailY), Fraction(area, tip.X, tip.Y));
     }
 

@@ -427,7 +427,8 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
 
     internal static void AppendColumnName(StringBuilder text, int column)
     {
-        Span<char> letters = stackalloc char[3];
+        // Three letters reach XFD; a damaged file's cell past it takes more.
+        Span<char> letters = stackalloc char[7];
         int n = 0;
         column++;
         while (column > 0)

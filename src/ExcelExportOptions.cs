@@ -81,7 +81,9 @@ public enum ExcelExportIssueKind
     /// <summary>A name the format cannot express was left out.</summary>
     NameLeftOut,
 
-    /// <summary>A name was renamed because the format reads it as something else, such as a cell (<c>TAX1</c>).</summary>
+    /// <summary>A name was renamed because the format reads it as something else, such as a cell (<c>TAX1</c>), or
+    /// because it holds a control character, which only a damaged file puts in a name, and each became an
+    /// underscore.</summary>
     NameRenamed,
 
     /// <summary>A table whose record holds no input cells, as in a damaged file, was written as its values.</summary>

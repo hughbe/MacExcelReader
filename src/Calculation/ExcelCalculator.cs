@@ -732,7 +732,7 @@ public sealed class ExcelCalculator
         foreach (var (key, value) in _results)
         {
             // The cell's type follows its formula's result (spec §12.4).
-            _document.Cells[CellKey.Row(key), CellKey.Column(key)].Formula?.SetResult(value);
+            _document.Cells[CellKey.Row(key), CellKey.Column(key)].Formula?.StoreResult(value);
         }
     }
 

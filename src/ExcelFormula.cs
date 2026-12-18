@@ -153,6 +153,13 @@ public sealed class ExcelFormula
             throw new ArgumentOutOfRangeException(nameof(value), value.Number, "Excel numbers are finite: it gives #NUM! for an overflow.");
         }
 
+        StoreResult(value);
+    }
+
+    // Stores a calculated value. Excel never makes an infinity or NaN, but a formula that copies one from a cell that
+    // holds it (docs/ExcelBugs.md) gives it, and Excel stores the bytes as they came.
+    internal void StoreResult(ExcelValue value)
+    {
         value.WriteFormulaBytes(Writable[..8]);
         _rawTextOffset = -1;
         _text = value.Kind == ExcelValueKind.Text ? value.Text : null;
@@ -554,6 +561,26 @@ public sealed class ExcelFormula
 
         fixupsOffset = position;
         return position + FormulaTokens.MeasureFixups(tail.Slice(ExpressionOffset, expressionLength), tail.Slice(position));
+    }
+
+    /// <summary>
+    /// Measures the part of a formula record at the start of <paramref name="tail"/> before its fix-ups: the value,
+    /// the expression and any text result. -1 when that runs past the end of <paramref name="tail"/>.
+    /// </summary>
+    internal static int MeasureFixedPart(ReadOnlySpan<byte> tail)
+    {
+        if (tail.Length < ExpressionOffset)
+        {
+            return -1;
+        }
+
+        int position = ExpressionOffset + tail[14];
+        if (tail[0] == 0xFF && tail[1] == 0xFF && tail[2] == 0 && position < tail.Length)
+        {
+            position += 1 + tail[position];
+        }
+
+        return position <= tail.Length ? position : -1;
     }
 
     /// <summary>

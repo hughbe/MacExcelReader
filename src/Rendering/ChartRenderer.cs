@@ -485,8 +485,14 @@ public static class ChartRenderer
                 }
             }
 
+            // Only the slabs that reach the clip and the bitmap are filled; the edges step on over the rest. A damaged
+            // file can put a point millions of pixels out, and its line would otherwise be walked a scanline at a time.
+            int first = Math.Max(y1, Math.Max(_clip.Top, -_y) - PenSize.Height + 1);
+            int last = Math.Min(y2, Math.Min(_clip.Bottom, _bitmap.Height - _y) - 1);
+            leftEdge += (long)slope * (first - y1);
+            rightEdge += (long)slope * (first - y1);
             int minX = Math.Min(x1, x2), maxX = Math.Max(x1, x2) + 1;
-            for (int y = y1; y <= y2; y++)
+            for (int y = first; y <= last; y++)
             {
                 int left = Math.Max((int)(leftEdge >> 16), minX), right = Math.Min((int)(rightEdge >> 16), maxX);
                 if (right > left)
@@ -542,13 +548,25 @@ public static class ChartRenderer
                 right = Math.Max(right, x);
             }
 
-            int width = right - left + 1, rows = bottom - top + 1;
+            // Only the rows and columns inside the clip and the bitmap are drawn, so only they are filled: a chart
+            // drawn far larger than its window, as a damaged file's tiny drawing size gives, has points millions of
+            // pixels out.
+            top = Math.Max(top, Math.Max(_clip.Top, -_y));
+            bottom = Math.Min(bottom, Math.Min(_clip.Bottom, _bitmap.Height - _y) - 1);
+            left = Math.Max(left, Math.Max(_clip.Left, -_x));
+            right = Math.Min(right, Math.Min(_clip.Right, _bitmap.Width - _x));
+            if (top > bottom || left > right)
+            {
+                return;
+            }
+
+            int width = right - left + 1;
             var flips = new List<(int Y, int X)>();
             for (int i = 0; i < points.Length; i++)
             {
                 var (x1, y1) = points[i];
                 var (x2, y2) = points[(i + 1) % points.Length];
-                PutLine(x1, y1, x2, y2, flips);
+                PutLine(x1, y1, x2, y2, flips, top, bottom);
             }
 
             var parity = new bool[width + 1];
@@ -587,8 +605,9 @@ public static class ChartRenderer
             }
         }
 
-        // PutLine: a line as inversion points, in pairs on the scanlines where it steps.
-        private static void PutLine(int h1, int v1, int h2, int v2, List<(int Y, int X)> flips)
+        // PutLine: a line as inversion points, in pairs on the scanlines where it steps, kept only on the rows from
+        // `first` to `last`.
+        private static void PutLine(int h1, int v1, int h2, int v2, List<(int Y, int X)> flips, int first, int last)
         {
             if (h1 == h2)
             {
@@ -597,8 +616,12 @@ public static class ChartRenderer
 
             if (v1 == v2)
             {
-                flips.Add((v1, h1));
-                flips.Add((v2, h2));
+                if (v1 >= first && v1 <= last)
+                {
+                    flips.Add((v1, h1));
+                    flips.Add((v2, h2));
+                }
+
                 return;
             }
 
@@ -620,7 +643,18 @@ public static class ChartRenderer
             }
 
             int old = h1;
-            for (int v = v1; v < v2; v++)
+            int v = v1;
+            if (first - 1 > v1)
+            {
+                // The rows above the first are passed over: where the line stood on the row before it is where the
+                // walk would have left it.
+                h += (long)slope * (first - 1 - v1);
+                old = (int)(h >> 16);
+                h += slope;
+                v = first;
+            }
+
+            for (int end = Math.Min(v2, last + 1); v < end; v++)
             {
                 int now = (int)(h >> 16);
                 if (now != old)
@@ -633,7 +667,7 @@ public static class ChartRenderer
                 h += slope;
             }
 
-            if (old != h2)
+            if (v2 <= last && old != h2)
             {
                 flips.Add((v2, old));
                 flips.Add((v2, h2));
@@ -672,6 +706,13 @@ public static class ChartRenderer
             int width = right - left, height = bottom - top;
             if (width <= 0 || height <= 0 || arcAngle == 0)
             {
+                return;
+            }
+
+            if (width > QuickDrawPlane || height > QuickDrawPlane)
+            {
+                // QuickDraw's coordinates are 16-bit, so no oval is wider or taller than its plane. Only a damaged
+                // file's tiny drawing size, scaled up to the window, gives one, and it is not drawn.
                 return;
             }
 
@@ -778,6 +819,9 @@ public static class ChartRenderer
         // An oval's pixels on each scanline (InitOval, BumpOval): from the centre, half-pixel steps out while the sum of
         // the odd multiples of (h/w)² (16.16 squared to 32.32) has an integer part below h² − (2y)², then back while
         // it is above; y is twice the distance from the centre to the row's middle.
+        // The width and height of QuickDraw's coordinate plane, from -32768 to 32767.
+        private const int QuickDrawPlane = 65535;
+
         private static (int Left, int Right)[] OvalRows(int left, int width, int height)
         {
             var rows = new (int, int)[Math.Max(0, height)];
@@ -982,7 +1026,7 @@ public static class ChartRenderer
             if (shadow || format.BackgroundPattern != ChartPattern.None)
             {
                 var background = format.BackgroundPattern == ChartPattern.None ? ChartPattern.White : format.BackgroundPattern;
-                canvas.Pattern(left, top, right, bottom, Patterns[(int)background - 1]);
+                canvas.Pattern(left, top, right, bottom, PatternBits(background));
             }
 
             // The border's pen takes its line's colour (38.00).
@@ -990,7 +1034,7 @@ public static class ChartRenderer
             if (format.Border.Pattern != ChartPattern.None)
             {
                 // FrameRect with the border's pen (38.00): bands as wide and high as the pen, inside the box.
-                var pen = Patterns[(int)format.Border.Pattern - 1];
+                var pen = PatternBits(format.Border.Pattern);
                 var (width, height) = PenSize(format.Border.Weight);
                 for (int i = 0; i < height; i++)
                 {
@@ -1126,7 +1170,7 @@ public static class ChartRenderer
                 return;
             }
 
-            var pen = Patterns[(int)line.Pattern - 1];
+            var pen = PatternBits(line.Pattern);
             var (tipH, tipV) = arrow.ArrowTip;
             var box = arrow.Area.Box;
             int tailH = tipH > box.Left + box.Width ? box.Left + box.Width : tipH < box.Left ? box.Left : box.Width / 2 + box.Left;
@@ -1226,6 +1270,12 @@ public static class ChartRenderer
             Span<char> text = stackalloc char[256];
             int format = _engine.NumberLabelFormatFor(xAxis: false);
             int count = TickCount(value: true);
+            if (count == 0)
+            {
+                // A major unit more than twice the range, which only a damaged file holds, leaves no labels.
+                return;
+            }
+
             for (int i = 0; i <= count; i++)
             {
                 double value = scale.Minimum + i * scale.MajorUnit;
@@ -1369,6 +1419,12 @@ public static class ChartRenderer
             0x8041221408142241, 0xFCF9F3E7CF9F3F7E, 0x03060C183060C081, 0x3F9FCFE7F3F9FC7E, 0xC06030180C060381,
         ];
 
+        // A pattern's bits; a damaged file can hold a number past the 15 patterns.
+        private static ulong PatternBits(ChartPattern pattern)
+            => pattern is > ChartPattern.None and <= ChartPattern.ThinDiagonalDown
+                ? Patterns[(int)pattern - 1]
+                : throw new ExcelFormatException($"The chart uses pattern {(int)pattern}, which Excel does not define.");
+
         private ChartPointFormat SeriesFormat(int series) => ChartAutomaticFormat.FormatOf(chart, series);
 
         private int AutomaticIndex(Chart owner, int series) => ChartAutomaticFormat.Index(document, owner, series);
@@ -1509,7 +1565,7 @@ public static class ChartRenderer
             var all = document.GetSeries(chart);
             int categories = Math.Max(1, _engine.CategoryCount());
             bool between = chart.ValueAxisCrossesBetweenCategories;
-            int spans = TickCount(value: false);
+            int spans = Math.Max(1, TickCount(value: false));
             int start = bar ? plot.Top : plot.Left, length = bar ? plot.Height : plot.Width;
             int category = length / spans;
             // A stacked column runs from the running total of the values' sizes below it; it still stands beside the
@@ -1520,7 +1576,7 @@ public static class ChartRenderer
             int halfGap = (int)((long)width * chart.ClusterSpacing / 100) / 2;
             int step = (int)((long)width * chart.Overlap / 100) + width;
             var scale = chart.ValueScale;
-            int baseAt = ValueAt(Math.Clamp(scale.CrossesAt, scale.Minimum, scale.Maximum));
+            int baseAt = ValueAt(Math.Min(Math.Max(scale.CrossesAt, scale.Minimum), scale.Maximum));
             var labels = new List<(int Series, int Point, int Middle, int End, bool Below, bool Centred)>();
             // Stacked columns and bars of more than one series are labelled over the middle of their own part (39.01,
             // 39.04): a column's label centred on it both ways, a bar's centred across with its foot on the bar's upper
@@ -1585,7 +1641,7 @@ public static class ChartRenderer
                     {
                         var (fore, back) = AreaColours(s);
                         canvas.SetColours(fore, back);
-                        canvas.Pattern(x1, y1, x2, y2, Patterns[(int)pattern - 1]);
+                        canvas.Pattern(x1, y1, x2, y2, PatternBits(pattern));
                     }
 
                     if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
@@ -1751,11 +1807,11 @@ public static class ChartRenderer
                 var pattern = AreaPattern(s);
                 var (fore, back) = AreaColours(s);
                 canvas.SetColours(fore, back);
-                canvas.FillPolygon(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points), pattern == ChartPattern.None ? null : Patterns[(int)pattern - 1]);
+                canvas.FillPolygon(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points), pattern == ChartPattern.None ? null : PatternBits(pattern));
 
                 var format = SeriesFormat(s);
                 canvas.SetColours(LineColour(format), ExcelColor.White);
-                if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
+                if (count > 0 && (format.AutomaticLine || format.Line.Pattern != ChartPattern.None))
                 {
                     // The border (55.01) runs along the tops, clipped short of the last point; down the right side a
                     // pen in, from the last point (a pen lower when the tops fall to it) to a pen above the base; and
@@ -1928,7 +1984,7 @@ public static class ChartRenderer
                 {
                     var (fore, back) = AreaColours(chart, i, format);
                     canvas.SetColours(fore, back);
-                    canvas.Arc(x1 + dx, y1 + dy, x2 + dx, y2 + dy, start, arc, hollow: false, Patterns[(int)pattern - 1]);
+                    canvas.Arc(x1 + dx, y1 + dy, x2 + dx, y2 + dy, start, arc, hollow: false, PatternBits(pattern));
                 }
 
                 if (format.AutomaticLine || format.Line.Pattern != ChartPattern.None)
@@ -2203,7 +2259,7 @@ public static class ChartRenderer
                     {
                         var (fore, back) = AreaColours(owner, counted, format);
                         canvas.SetColours(fore, back);
-                        canvas.Pattern(left, baseline - ascent, left + width, baseline, Patterns[(int)pattern - 1]);
+                        canvas.Pattern(left, baseline - ascent, left + width, baseline, PatternBits(pattern));
                     }
 
                     canvas.SetColours(LineColour(format), ExcelColor.White);
@@ -2262,7 +2318,7 @@ public static class ChartRenderer
                         if (drawn)
                         {
                             canvas.SetColours(lineColour, ExcelColor.White);
-                            canvas.Line(start.X, start.Y, start.X + dx, start.Y + dy, Patterns[(int)linePattern - 1]);
+                            canvas.Line(start.X, start.Y, start.X + dx, start.Y + dy, PatternBits(linePattern));
                             canvas.ResetColours();
                         }
                         else
@@ -2365,7 +2421,7 @@ public static class ChartRenderer
             canvas.Clip((Math.Max(left - 4, areaLeft), top, Math.Min(right + 4, areaRight), bottom));
             SetPen(line);
             var (px, py) = LinePoint(x, y);
-            canvas.Line(px, py, px, py + canvas.Down(y - axis), Patterns[(int)line.Pattern - 1]);
+            canvas.Line(px, py, px, py + canvas.Down(y - axis), PatternBits(line.Pattern));
             ResetPen();
             ClipToLines();
         }
@@ -2397,7 +2453,7 @@ public static class ChartRenderer
                 if (low <= high)
                 {
                     var (px, py) = LinePoint(CategoryAt(i, categories), low);
-                    canvas.Line(px, py, px, py - canvas.Down(high - low), Patterns[(int)line.Pattern - 1]);
+                    canvas.Line(px, py, px, py - canvas.Down(high - low), PatternBits(line.Pattern));
                 }
             }
 
@@ -2518,7 +2574,7 @@ public static class ChartRenderer
                 if (valueAxis.MinorGridlines.Pattern != ChartPattern.None)
                 {
                     SetPen(valueAxis.MinorGridlines);
-                    var pen = Patterns[(int)valueAxis.MinorGridlines.Pattern - 1];
+                    var pen = PatternBits(valueAxis.MinorGridlines.Pattern);
                     double range = scale.Maximum - scale.Minimum;
                     if (scale.IsLogarithmic)
                     {
@@ -2537,7 +2593,7 @@ public static class ChartRenderer
                     else if (scale.MinorUnit > 0)
                     {
                         int minors = (int)Math.Round(range / scale.MinorUnit);
-                        for (int i = 0; i <= minors && minors <= 1000; i++)
+                        for (int i = 0; i <= minors && minors is > 0 and <= 1000; i++)
                         {
                             ValueGridline((double)i / minors, pen);
                         }
@@ -2547,7 +2603,7 @@ public static class ChartRenderer
                 if (valueAxis.MajorGridlines.Pattern != ChartPattern.None)
                 {
                     SetPen(valueAxis.MajorGridlines);
-                    var pen = Patterns[(int)valueAxis.MajorGridlines.Pattern - 1];
+                    var pen = PatternBits(valueAxis.MajorGridlines.Pattern);
                     for (int i = 0; i <= count; i++)
                     {
                         ValueGridline((double)i / count, pen);
@@ -2560,7 +2616,7 @@ public static class ChartRenderer
             if (categoryAxis.MinorGridlines.Pattern != ChartPattern.None)
             {
                 SetPen(categoryAxis.MinorGridlines);
-                var pen = Patterns[(int)categoryAxis.MinorGridlines.Pattern - 1];
+                var pen = PatternBits(categoryAxis.MinorGridlines.Pattern);
                 for (int i = 0; i <= 2 * spans; i++)
                 {
                     if (i % 2 != 0 || categoryAxis.MajorGridlines.Pattern == ChartPattern.None)
@@ -2573,7 +2629,7 @@ public static class ChartRenderer
             if (categoryAxis.MajorGridlines.Pattern != ChartPattern.None)
             {
                 SetPen(categoryAxis.MajorGridlines);
-                var pen = Patterns[(int)categoryAxis.MajorGridlines.Pattern - 1];
+                var pen = PatternBits(categoryAxis.MajorGridlines.Pattern);
                 for (int i = 0; i <= spans; i++)
                 {
                     CategoryGridline((double)i / spans, pen);
@@ -2642,7 +2698,7 @@ public static class ChartRenderer
                 SetPen(upright.Line);
                 int x = upright.LineAt;
                 var (px, py) = LinePoint(x, bottom);
-                var pen = Patterns[(int)upright.Line.Pattern - 1];
+                var pen = PatternBits(upright.Line.Pattern);
                 canvas.Line(px, py, px, py - canvas.Down(top - bottom), pen);
                 if (upright.MinorTickMarks != TickMarkType.Invisible)
                 {
@@ -2666,7 +2722,7 @@ public static class ChartRenderer
                 SetPen(across.Line);
                 int y = across.LineAt;
                 var (px, py) = LinePoint(left, y);
-                var pen = Patterns[(int)across.Line.Pattern - 1];
+                var pen = PatternBits(across.Line.Pattern);
                 canvas.Line(px, py, px + canvas.Across(right - left), py, pen);
                 if (across.MinorTickMarks != TickMarkType.Invisible)
                 {
@@ -2692,17 +2748,31 @@ public static class ChartRenderer
         {
             if (value)
             {
-                var scale = chart.ValueScale;
-                return scale.MajorUnit <= 0 || scale.Maximum <= scale.Minimum ? 0 : (int)Math.Round((scale.Maximum - scale.Minimum) / scale.MajorUnit);
+                return Ticks(chart.ValueScale);
             }
 
             if (chart.XScale is { } x)
             {
-                return x.MajorUnit <= 0 || x.Maximum <= x.Minimum ? 0 : (int)Math.Round((x.Maximum - x.Minimum) / x.MajorUnit);
+                return Ticks(x);
             }
 
             int categories = Math.Max(1, _engine.CategoryCount());
             return chart.ValueAxisCrossesBetweenCategories ? categories : Math.Max(1, categories - 1);
+        }
+
+        // The major units from a scale's minimum to its maximum. Excel counts them in a 16-bit integer, so a scale with
+        // more, which only a damaged file holds, is refused rather than drawn tick by tick.
+        private static int Ticks(ChartScale scale)
+        {
+            if (scale.MajorUnit <= 0 || scale.Maximum <= scale.Minimum)
+            {
+                return 0;
+            }
+
+            double ticks = Math.Round((scale.Maximum - scale.Minimum) / scale.MajorUnit);
+            return ticks <= short.MaxValue
+                ? (int)ticks
+                : throw new ExcelFormatException("The chart's scale has more major units than Excel can count.");
         }
 
         // The length ticks are drawn (3a.00): a 70th of the plot area's smaller side, and at least a pixel and a half.
@@ -2765,8 +2835,9 @@ public static class ChartRenderer
             }
             else if (scale.MinorUnit > 0)
             {
+                // A minor unit more than twice the range rounds to no minor units, and none are drawn.
                 int minors = (int)Math.Round(range / scale.MinorUnit);
-                for (int i = 0; i <= minors && minors <= 1000; i++)
+                for (int i = 0; i <= minors && minors is > 0 and <= 1000; i++)
                 {
                     offsets.Add((int)((long)length * i / minors));
                 }

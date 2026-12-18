@@ -424,6 +424,7 @@ public class DisplayTests
             ExcelValueFormatter.FormatCell(margin, document, ExcelCellGrid.MaxColumns));
         Assert.Null(ExcelValueFormatter.LayoutCell(document, 0, 255));
         Assert.Null(ExcelValueFormatter.LayoutCell(document, 0, ExcelCellGrid.MaxColumns));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ExcelValueFormatter.LayoutCell(document, 0, ExcelCellGrid.MaxColumns + 1));
+        // Excel 1.00's text import fills columns further past IV (`Wide.txt`), which are not drawn either.
+        Assert.Null(ExcelValueFormatter.LayoutCell(document, 0, ExcelCellGrid.MaxColumns + 1));
     }
 }

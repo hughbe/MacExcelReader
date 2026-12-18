@@ -302,7 +302,7 @@ internal static partial class WorksheetFunctions
 
         if (e.Language.TryParseError(text, out var error))
         {
-            value = ExcelValue.FromError(error);
+            value = ExcelValue.FromErrorCode((byte)error);
             return true;
         }
 

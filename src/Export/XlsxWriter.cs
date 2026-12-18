@@ -161,13 +161,42 @@ internal sealed class XlsxWriter
         w.WriteStartElement("Relationship", PackageRelationships);
         w.WriteAttributeString("Id", id);
         w.WriteAttributeString("Type", type);
-        w.WriteAttributeString("Target", target);
+        w.WriteAttributeString("Target", external ? EscapeTarget(target) : target);
         if (external)
         {
             w.WriteAttributeString("TargetMode", "External");
         }
 
         w.WriteEndElement();
+    }
+
+    // Whether a window's cell is on Excel 1.x's sheet. A damaged file's window can name one past it, which is left out.
+    private static bool OnSheet(int row, int column)
+        => row is >= 0 and < ExcelCellGrid.MaxRows && column is >= 0 and < ExcelCellGrid.MaxColumns;
+
+    // An external workbook's path with the characters a URI and XML cannot hold, the control characters a damaged
+    // file can put in a document name, written as %XX.
+    private static string EscapeTarget(string target)
+    {
+        if (!target.AsSpan().ContainsAnyInRange('\0', '\x1F') && !target.Contains('\x7F'))
+        {
+            return target;
+        }
+
+        var result = new StringBuilder(target.Length + 8);
+        foreach (char c in target)
+        {
+            if (c < 0x20 || c == 0x7F)
+            {
+                result.Append('%').Append(((int)c).ToString("X2", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                result.Append(c);
+            }
+        }
+
+        return result.ToString();
     }
 
     // Gives each name the text formulas use for it: a built-in name its _xlnm. form, and a name the larger grid would
@@ -184,7 +213,24 @@ internal sealed class XlsxWriter
             }
 
             string text = name.Name;
-            if (XlsxFormulaWriter.IsCellLike(text))
+            if (text.AsSpan().ContainsAnyInRange('\0', '\x1F'))
+            {
+                // A control character, which only a damaged file puts in a name, cannot be written in XML.
+                text = string.Create(text.Length, text, static (span, name) =>
+                {
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        span[i] = name[i] < 0x20 ? '_' : name[i];
+                    }
+                });
+                while (used.Contains(text))
+                {
+                    text = "_" + text;
+                }
+
+                _model.Issues.Add(new ExcelExportIssue(ExcelExportIssueKind.NameRenamed, null, name.Name));
+            }
+            else if (XlsxFormulaWriter.IsCellLike(text))
             {
                 text = "_" + text;
                 while (used.Contains(text))
@@ -476,7 +522,7 @@ internal sealed class XlsxWriter
             }
 
             w.WriteAttributeString("tabSelected", "1");
-            if (window.TopRow != 0 || window.LeftColumn != 0)
+            if ((window.TopRow != 0 || window.LeftColumn != 0) && OnSheet(window.TopRow, window.LeftColumn))
             {
                 w.WriteAttributeString("topLeftCell", CellName(window.TopRow, window.LeftColumn));
             }
@@ -489,7 +535,8 @@ internal sealed class XlsxWriter
 
             w.WriteAttributeString("workbookViewId", "0");
             string? pane = null;
-            if (window.PanesFrozen && window.FrozenRow is { } frozenRow && window.FrozenColumn is { } frozenColumn)
+            if (window.PanesFrozen && window.FrozenRow is { } frozenRow && window.FrozenColumn is { } frozenColumn
+                && OnSheet(frozenRow, frozenColumn))
             {
                 int rows = Math.Max(0, frozenRow - window.TopRow), columns = Math.Max(0, frozenColumn - window.LeftColumn);
                 if (rows > 0 || columns > 0)
@@ -519,8 +566,12 @@ internal sealed class XlsxWriter
                 w.WriteAttributeString("pane", pane);
             }
 
-            w.WriteAttributeString("activeCell", CellName(window.ActiveRow, window.ActiveColumn));
-            if (window.Selection.Count > 0)
+            if (OnSheet(window.ActiveRow, window.ActiveColumn))
+            {
+                w.WriteAttributeString("activeCell", CellName(window.ActiveRow, window.ActiveColumn));
+            }
+
+            if (window.Selection.Count > 0 && window.Selection.All(range => OnSheet(range.LastRow, range.LastColumn)))
             {
                 var sqref = new StringBuilder();
                 foreach (var range in window.Selection)
@@ -1082,7 +1133,7 @@ internal sealed class XlsxWriter
         w.WriteAttributeString("id", Relationships, "rId1");
         w.WriteStartElement("sheetNames", Main);
         w.WriteStartElement("sheetName", Main);
-        w.WriteAttributeString("val", link.Target.Sheet);
+        w.WriteAttributeString("val", Escape(link.Target.Sheet));
         w.WriteEndElement();
         w.WriteEndElement();
         var names = link.Index >= 1 ? _model.Document.ExternalDocuments[link.Index - 1].Names : [];
@@ -1092,7 +1143,7 @@ internal sealed class XlsxWriter
             foreach (string name in names)
             {
                 w.WriteStartElement("definedName", Main);
-                w.WriteAttributeString("name", name);
+                w.WriteAttributeString("name", Escape(name));
                 w.WriteEndElement();
             }
 

@@ -75,7 +75,7 @@ internal sealed partial class FormulaEvaluator
     {
         if (!TryNumber(left, out double a, out var error) || !TryNumber(right, out double b, out error))
         {
-            return ExcelValue.FromError(error);
+            return ExcelValue.FromErrorCode((byte)error);
         }
 
         if (code == 0x06 && b == 0)
@@ -102,7 +102,7 @@ internal sealed partial class FormulaEvaluator
     {
         if (!TryText(left, out string a, out var error) || !TryText(right, out string b, out error))
         {
-            return ExcelValue.FromError(error);
+            return ExcelValue.FromErrorCode((byte)error);
         }
 
         // Text is at most 255 characters: a longer join is cut short (`Joins and Times 1.00`).
@@ -196,10 +196,10 @@ internal sealed partial class FormulaEvaluator
     }
 
     private void Negate() => Unary(value
-        => TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromError(error));
+        => TryNumber(value, out double number, out var error) ? ExcelValue.FromNumber(ExcelArithmetic.Negate(number)) : ExcelValue.FromErrorCode((byte)error));
 
     private void Percent() => Unary(value
-        => TryNumber(value, out double number, out var error) ? _arithmetic.Divide(number, 100) : ExcelValue.FromError(error));
+        => TryNumber(value, out double number, out var error) ? _arithmetic.Divide(number, 100) : ExcelValue.FromErrorCode((byte)error));
 
     // The reference operators: intersection (space), union (comma) and range (colon).
     private void ReferenceOperator(byte code)

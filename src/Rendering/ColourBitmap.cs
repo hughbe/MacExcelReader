@@ -73,7 +73,7 @@ public sealed class ColourBitmap
             ExcelColor.Yellow => depth == ColourDepth ? 0xFCF305 : 0xFFFF00,
             ExcelColor.Magenta => depth == ColourDepth ? 0xF20884 : 0xFF0099,
             ExcelColor.Cyan => depth == ColourDepth ? 0x02ABEA : 0x0099FF,
-            _ => throw new ArgumentOutOfRangeException(nameof(colour)),
+            _ => throw new ExcelFormatException($"The colour {(int)colour} is not one Excel defines."),
         };
     }
 

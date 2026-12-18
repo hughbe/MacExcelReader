@@ -1115,7 +1115,8 @@ internal sealed class ChartLayoutEngine
 
     private static int FormatInRoom(double value, int room, LabelFont font, Span<char> destination, char decimalPoint)
     {
-        int digits = (room - (value < 0 ? font.Measure("-") : 0)) / font.Measure("0");
+        // A font of size 0, which only a damaged file names, has digits no wide.
+        int digits = (room - (value < 0 ? font.Measure("-") : 0)) / Math.Max(1, font.Measure("0"));
         return ExcelValueFormatter.FormatGeneral(value, Math.Clamp(digits, 0, 64), destination, decimalPoint);
     }
 
