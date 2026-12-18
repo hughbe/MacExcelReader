@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes MacExcelReader to NuGet when a version tag such as v1.0.0 is pushed. The package version is the tag
-# without its "v". It uses NuGet Trusted Publishing: nuget.org trusts this workflow file through a policy on the
-# account, and NuGet/login swaps the workflow's GitHub identity for a short-lived API key, so no key is stored.
+# Publishes MacExcelReader and the macexcel tool (MacExcelReader.Tool) to NuGet when a version tag such as v1.0.0 is
+# pushed. The packages' version is the tag without its "v". It uses NuGet Trusted Publishing: nuget.org trusts this
+# workflow file through a policy on the account, and NuGet/login swaps the workflow's GitHub identity for a
+# short-lived API key, so no key is stored.
 # Needs the repository secret NUGET_USER, the nuget.org account name the policy belongs to.
 on:
   push:
@@ -38,7 +39,9 @@ jobs:
         run: dotnet test tests --configuration Release --no-build
 
       - name: Pack
-        run: dotnet pack src --configuration Release --no-build --output packages -p:Version=${{ steps.version.outputs.version }}
+        run: |
+          dotnet pack src --configuration Release --no-build --output packages -p:Version=${{ steps.version.outputs.version }}
+          dotnet pack cli --configuration Release --no-build --output packages -p:Version=${{ steps.version.outputs.version }}
 
       - name: Log in to NuGet with Trusted Publishing
         id: login

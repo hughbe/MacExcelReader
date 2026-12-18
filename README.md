@@ -20,6 +20,12 @@ dotnet add package MacExcelReader
 
 The library targets .NET 10 and has no dependencies.
 
+To convert documents without writing code, install the `macexcel` command (see [Converting documents](#converting-documents)):
+
+```sh
+dotnet tool install --global MacExcelReader.Tool
+```
+
 ---
 
 ## Features
@@ -254,6 +260,39 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 
 ---
 
+## Converting documents
+
+`macexcel convert` converts Excel 1.x documents to workbooks that Excel opens today. A worksheet becomes an .xlsx
+workbook, a macro sheet an .xlsm workbook, and a chart a workbook of one chart sheet. With `--format xls` they
+become Excel 97–2003 .xls workbooks. It takes files, folders and names with `*` or `?`, writes each workbook
+beside its document or to the folder `--output` names, and lists what each conversion could not carry over,
+such as a formula written as its value.
+
+```sh
+macexcel convert Expenses
+macexcel convert "Old disk" --recursive --output Converted --attach-charts
+macexcel convert "Old disk/*" --format xls --report report.csv
+```
+
+| Option | What it does |
+|--------|--------------|
+| `-f`, `--format <xlsx\|xls>` | The format to write: xlsx (the default) or Excel 97–2003 xls |
+| `-o`, `--output <folder>` | Writes the workbooks to this folder instead of beside each document |
+| `-r`, `--recursive` | Converts the documents in the folders' subfolders too, keeping the subfolders under `--output` |
+| `--attach-charts` | Puts each chart into the workbook of the sheet it plots when that sheet is converted too |
+| `--no-chart-links` | Gives chart series from other documents only their values, for LibreOffice and Numbers |
+| `--overwrite` | Replaces workbooks that already exist; without it, they are kept and the document is not converted |
+| `--report <file>` | Writes every document's result and issues to a CSV file |
+
+A workbook takes its document's name with the new extension, so `Expenses` becomes `Expenses.xlsx`; an
+extension such as `.xls` that a PC gave the document is replaced. Files in a folder that are not Excel 1.x
+documents are skipped. The command exits with 0 when every document was converted, 1 when one or more could not
+be (a damaged file, or a workbook that already exists), and 2 when the command line is wrong. The issues are the
+ones `ExportXlsx` and `ExportXls` report, described in
+[Exporting](https://github.com/hughbe/MacExcelReader/blob/main/docs/Export.md).
+
+---
+
 ## Dumper
 
 `dumper` is a command-line tool for inspecting files. It accepts worksheets, macro sheets and charts.
@@ -347,8 +386,8 @@ and `tests/ExperimentTests.cs` checks each one.
 
 ### Releasing
 
-Push a version tag, such as `v1.0.0`. The Release workflow builds and tests that commit, packs it with the tag
-as the version and publishes it to nuget.org with NuGet Trusted Publishing.
+Push a version tag, such as `v1.0.0`. The Release workflow builds and tests that commit, packs the library and
+the `macexcel` tool with the tag as the version and publishes both to nuget.org with NuGet Trusted Publishing.
 
 ---
 
