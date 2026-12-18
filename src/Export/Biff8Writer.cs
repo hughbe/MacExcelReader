@@ -673,29 +673,47 @@ internal sealed class Biff8Writer
         WriteStringResult(r, cell.Value);
     }
 
-    // A table: its results' range, its flags and its input cells. With two inputs the first is the row input.
+    // A table: its results' range, its flags and its input cells. With two inputs the first is the row input. A
+    // deleted input is flagged and written as row 65535, column -1 ([MS-XLS] 2.4.319).
     private static void WriteTable(RecordBuffer r, ExcelRange range, ExportCell cell)
     {
-        const ushort rowInputFlag = 0x04, twoInputsFlag = 0x08;
+        const ushort rowInputFlag = 0x04, twoInputsFlag = 0x08, firstDeletedFlag = 0x10, secondDeletedFlag = 0x20;
+        const ushort deletedInput = 0xFFFF;
         ushort flags = 0;
         ExcelCellAddress first, second = default;
+        bool firstDeleted, secondDeleted = false;
         if (cell.RowInput is { } rowInput && cell.ColumnInput is { } columnInput)
         {
             flags = twoInputsFlag;
             (first, second) = (rowInput, columnInput);
+            (firstDeleted, secondDeleted) = (cell.RowInputDeleted, cell.ColumnInputDeleted);
         }
         else if (cell.RowInput is { } onlyRow)
         {
             flags = rowInputFlag;
             first = onlyRow;
+            firstDeleted = cell.RowInputDeleted;
         }
         else
         {
             first = cell.ColumnInput!.Value;
+            firstDeleted = cell.ColumnInputDeleted;
+        }
+
+        if (firstDeleted)
+        {
+            flags |= firstDeletedFlag;
+        }
+
+        if (secondDeleted)
+        {
+            flags |= secondDeletedFlag;
         }
 
         r.Record(Table, [.. Le16((ushort)range.FirstRow), .. Le16((ushort)range.LastRow), (byte)range.FirstColumn, (byte)range.LastColumn,
-            .. Le16(flags), .. Le16((ushort)first.Row), .. Le16((ushort)first.Column), .. Le16((ushort)second.Row), .. Le16((ushort)second.Column)]);
+            .. Le16(flags),
+            .. Le16(firstDeleted ? deletedInput : (ushort)first.Row), .. Le16(firstDeleted ? deletedInput : (ushort)first.Column),
+            .. Le16(secondDeleted ? deletedInput : (ushort)second.Row), .. Le16(secondDeleted ? deletedInput : (ushort)second.Column)]);
     }
 
     // A FORMULA record: the cell, its current value (a non-number marked by 0xFFFF in its last word), flags and the

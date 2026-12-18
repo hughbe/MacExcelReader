@@ -55,7 +55,7 @@ public enum ExcelExportIssueKind
     /// <summary>A name was renamed because the format reads it as something else, such as a cell (<c>TAX1</c>).</summary>
     NameRenamed,
 
-    /// <summary>A table whose input cell was deleted was written as its values.</summary>
+    /// <summary>A table whose record holds no input cells, as in a damaged file, was written as its values.</summary>
     TableWrittenAsValues,
 
     /// <summary>

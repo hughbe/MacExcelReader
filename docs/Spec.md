@@ -841,7 +841,11 @@ section5_start + (word0 << 4) + (word1 >> 12)
 ```
 
 Data records appear in section 5 in the same order as their cells appear in the table, with no gaps, so the
-offsets are strictly increasing.
+offsets are strictly increasing. Save writes them that way, working out each cell's offset as it goes from the
+lengths of the records before it. Open does not use the offsets: it reads each cell's record straight after the
+one before, and reads the windows (§13) straight after the last. A file whose records lie in another order, or
+with bytes before, between or after them, does not open in Excel 1.00, 1.03, 1.5 or 2.2: depending on the bytes
+Excel reads in place of the records, OPEN gives `#VALUE!` or Excel stops with a system error ([Testing](Testing.md#lost-sectors)).
 
 Dates are serial numbers in the **1904 system**: Excel 1.00 gives `DATE(1984,1,1)` as 29220 (`Literals`).
 
@@ -994,12 +998,6 @@ memory), and its block, `01 00 06` followed by six elements, follows the names.
 The cell table (§9) holds integers, TRUE, FALSE and errors itself. Every other value lives here: numbers,
 text and formulas, one record per cell, in the order of the cell table. A cell's entry gives the offset of
 its record (§9). Records carry no type of their own; the cell type says how to read each one.
-
-The section is Excel's cell heap as it stands, so a sheet changed since it was opened can break that order. A
-record Excel moved, to hold a larger result, lies after the others, and the old copy stays where it was, pointed
-at by no cell; a cell emptied keeps its record there too. Excel 1.5's `Macro Get` macro sheet, saved by the
-macro running in it, holds 117 such bytes after C122: the records of C123 to C125, which it saved as empty cells
-although they had run. A reader goes by each cell's offset; a writer may leave the bytes out.
 
 ### 12.1 Number (type 2)
 

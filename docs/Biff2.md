@@ -342,8 +342,8 @@ windows and page setup as objects ([usage guide](Usage.md)).
 
 ## 15. How Excel 2.2 converts formulas
 
-Excel 2.2 for the Macintosh opened the 3,898 distinct sample sheets that have formulas and saved 3,890 of them,
-with 196,387 formulas, as BIFF2 ([Testing](Testing.md#running-it-in-mame)). Beyond the changes
+Excel 2.2 for the Macintosh opened the 3,898 distinct sample sheets that have formulas and saved 3,895 of them,
+with 196,687 formulas, as BIFF2 ([Testing](Testing.md#running-it-in-mame)). Beyond the changes
 [section 14](#14-converting-excel-1x-to-biff2) lists, its formulas keep Excel 1.x's tokens as follows:
 
 * **Classes.** Every operand keeps the class Excel 1.x gave it (§15.4): reference class for SUM's area, value class

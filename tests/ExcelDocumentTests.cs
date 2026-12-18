@@ -28,6 +28,57 @@ public class ExcelDocumentTests
         Assert.Equal(original, written);
     }
 
+    private static List<string> CellTexts(ExcelDocument document)
+    {
+        var texts = new List<string>();
+        foreach (var entry in document.Cells.NonEmptyCells)
+        {
+            var cell = entry.GetCell();
+            texts.Add($"{entry.Address} {cell.Type} {cell.Formula?.ToText(document)} {cell.Value}");
+        }
+
+        return texts;
+    }
+
+    [Theory]
+    [MemberData(nameof(Samples))]
+    public void EverySample_HasPackedCellData(string name)
+    {
+        // Excel's Save writes each cell's record straight after the one before (spec §9).
+        var document = ExcelDocument.Read(File.ReadAllBytes(TestData.SampleFile(name)));
+        Assert.True(document.IsCellDataPacked);
+        Assert.Equal(0, document.UnusedCellDataLength);
+    }
+
+    [Fact]
+    public void Save_PacksCellDataWithBytesNoRecordCovers()
+    {
+        // Excel 1.00's save of Calc Types 04 as the harness's disk handling left it before December 11: one sector of
+        // zeros, which wiped the cell table's entries for A17:B24 and left their 625 bytes of records behind
+        // (docs/Testing.md). Excel cannot open it; the library reads the other cells and saves a file Excel opens.
+        var original = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Calc Types 04 Lost Sector"));
+        var document = ExcelDocument.Read(original);
+        Assert.False(document.IsCellDataPacked);
+        Assert.Equal(625, document.UnusedCellDataLength);
+
+        var written = document.ToArray();
+        var reread = ExcelDocument.Read(written);
+        Assert.True(reread.IsCellDataPacked);
+        Assert.Equal(0, reread.UnusedCellDataLength);
+        Assert.Equal(original.Length - 625, written.Length);
+        Assert.Equal(CellTexts(document), CellTexts(reread));
+        Assert.Equal(written, reread.ToArray());
+    }
+
+    [Fact]
+    public void IsCellDataPacked_IsTrueForANewDocument()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetText("x");
+        Assert.True(document.IsCellDataPacked);
+        Assert.Equal(0, document.UnusedCellDataLength);
+    }
+
     [Theory]
     [MemberData(nameof(Samples))]
     public void Read_Sample_DecompilesEveryFormula(string name)

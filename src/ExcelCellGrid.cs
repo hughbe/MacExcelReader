@@ -57,6 +57,11 @@ public sealed class ExcelCellGrid
     private int _sourceColumns;
     private int _dataEnd;
 
+    // Whether the file's cell data is packed and how many of its bytes no record covers; -1 until measured.
+    private bool _sourceDataPacked;
+    private bool _sourceDataRepackable;
+    private int _sourceUnusedData = -1;
+
     /// <summary>Gets the number of rows.</summary>
     public int RowCount => _rowCount;
 
@@ -513,6 +518,7 @@ public sealed class ExcelCellGrid
         _source = source;
         _tableStart = tableStart;
         _dataStart = dataStart;
+        _sourceUnusedData = -1;
         _sourceRows = rows;
         _sourceColumns = columns;
         ColumnCount = columns;
@@ -523,17 +529,164 @@ public sealed class ExcelCellGrid
     internal bool IsUntouched => _source is not null && !_edited && _rowCount == _sourceRows && ColumnCount == _sourceColumns;
 
     /// <summary>Records where the file's cell data ends (the windows' start), so it can be copied whole.</summary>
-    internal void SetSourceDataEnd(int end) => _dataEnd = end;
+    internal void SetSourceDataEnd(int end)
+    {
+        _dataEnd = end;
+        _sourceUnusedData = -1;
+    }
 
     /// <summary>
-    /// Gets the file's whole cell table and cell data when no cell has changed since reading and the grid is the
-    /// size it was read at, so the writer can copy them as they are: Excel's cell data can hold records no cell points
-    /// at (spec §12), which writing cell by cell would drop.
+    /// Gets whether the file's cell data holds each cell's record in the order of the cell table, from the section's
+    /// start, with nothing between or after them (spec §9). True for a grid not read from a file.
+    /// </summary>
+    internal bool SourceDataPacked
+    {
+        get
+        {
+            MeasureSourceData();
+            return _sourceDataPacked;
+        }
+    }
+
+    /// <summary>Gets whether the file's cell data is not packed but its records are whole and do not overlap, so that writing it cell by cell packs it.</summary>
+    internal bool SourceDataRepackable
+    {
+        get
+        {
+            MeasureSourceData();
+            return _sourceDataRepackable;
+        }
+    }
+
+    /// <summary>Gets the number of bytes of the file's cell data that no cell's record covers. 0 for a grid not read from a file, or one whose records cannot all be read.</summary>
+    internal int SourceUnusedData
+    {
+        get
+        {
+            MeasureSourceData();
+            return _sourceUnusedData;
+        }
+    }
+
+    // Walks the file's cell table as Excel's Open reads the cell data: each record in table order, one after another.
+    // Cell data that is not packed can be packed when its records are well formed, lie inside the section and do not
+    // overlap; otherwise it is damaged in a way the writer cannot mend, and is copied as it is.
+    private void MeasureSourceData()
+    {
+        if (_sourceUnusedData >= 0)
+        {
+            return;
+        }
+
+        _sourceDataPacked = true;
+        _sourceDataRepackable = false;
+        _sourceUnusedData = 0;
+        if (_source is null || _dataEnd < _dataStart)
+        {
+            return;
+        }
+
+        int size = _dataEnd - _dataStart;
+        int next = 0, records = 0;
+        bool inOrder = true, measurable = true;
+        int entries = _sourceRows * _sourceColumns;
+        for (int i = 0; i < entries; i++)
+        {
+            if (!TryMeasureSourceRecord(i, size, out int offset, out int length))
+            {
+                if (offset >= 0)
+                {
+                    measurable = false;
+                }
+
+                continue;
+            }
+
+            records++;
+            inOrder &= offset == next;
+            next = offset + length;
+        }
+
+        if (inOrder && measurable && next == size)
+        {
+            return;
+        }
+
+        _sourceDataPacked = false;
+        if (!measurable)
+        {
+            return;
+        }
+
+        // Sort the records by offset to find the bytes none covers, and whether any overlap.
+        var spans = new (int Offset, int Length)[records];
+        for (int i = 0, n = 0; i < entries; i++)
+        {
+            if (TryMeasureSourceRecord(i, size, out int offset, out int length))
+            {
+                spans[n++] = (offset, length);
+            }
+        }
+
+        Array.Sort(spans);
+        int end = 0, used = 0;
+        foreach (var (offset, length) in spans)
+        {
+            if (offset < end)
+            {
+                return;
+            }
+
+            end = offset + length;
+            used += length;
+        }
+
+        _sourceDataRepackable = true;
+        _sourceUnusedData = size - used;
+    }
+
+    // Measures the record of the table entry at the given index. False with an offset of -1 for a cell with no record;
+    // false with the offset for a record that cannot be read or runs past the section.
+    private bool TryMeasureSourceRecord(int index, int size, out int offset, out int length)
+    {
+        var entry = _source.AsSpan(_tableStart + index * EntrySize);
+        ushort word0 = BinaryPrimitives.ReadUInt16BigEndian(entry);
+        ushort word1 = BinaryPrimitives.ReadUInt16BigEndian(entry.Slice(2));
+        var type = CellWords.Type(word1);
+        length = 0;
+        if (!HasCellData(type))
+        {
+            offset = -1;
+            return false;
+        }
+
+        offset = (word0 << 4) + (word1 >> 12);
+        if (offset >= size)
+        {
+            return false;
+        }
+
+        try
+        {
+            length = ExcelFormula.MeasureCellData(type, _source.AsSpan(_dataStart + offset, size - offset));
+        }
+        catch (Exception e) when (e is ExcelFormatException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            return false;
+        }
+
+        return offset + length <= size;
+    }
+
+    /// <summary>
+    /// Gets the file's whole cell table and cell data when no cell has changed since reading and the grid is the size it
+    /// was read at, so the writer can copy them as they are. Cell data that is not packed but can be is written cell by
+    /// cell instead, which packs it, since Excel cannot open a file whose cell data is not packed (spec §9).
     /// </summary>
     internal bool TryGetSourceSections(int rows, int columns, out ReadOnlySpan<byte> table, out ReadOnlySpan<byte> data)
     {
         table = data = default;
-        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns)
+        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns || SourceDataRepackable)
         {
             return false;
         }
