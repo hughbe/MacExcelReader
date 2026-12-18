@@ -1482,6 +1482,26 @@ public class ExperimentTests
     }
 
     [Fact]
+    public void ColumnFill_HoldsReferencesExcel22CannotRead()
+    {
+        // An early library built Column Fill with its values reference empty and its categories reference with an
+        // "=", both held as formulas; Excel 1.00 saved it with bytes left over from memory in the empty one. Excel 2.2
+        // refuses to convert a chart whose reference held as a formula is not reference text (docs/Testing.md).
+        var chart = ChartDocument.Load(SamplePath("Column Fill"));
+        int row = 0;
+        foreach (var series in chart.Series)
+        {
+            row++;
+            Assert.Equal((ChartReferenceKind.Formula, ChartReferenceKind.Formula), (series.ValuesHeldAs, series.CategoriesHeldAs));
+            Assert.Equal($"=R{row}C1:R{row}C3", series.CategoriesReference);
+            Assert.DoesNotContain(':', series.ValuesReference);
+            Assert.Equal("", series.SourceDocument);
+        }
+
+        Assert.Equal(2, row);
+    }
+
+    [Fact]
     public void ChartPointFormatListHead_IsZeroWhenThereAreNoPointFormats()
     {
         // Record offset 362 heads Excel's list of data-point formats. With junk there and no formats, Excel 1.00 kept
