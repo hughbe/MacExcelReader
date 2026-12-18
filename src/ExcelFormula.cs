@@ -564,6 +564,26 @@ public sealed class ExcelFormula
     }
 
     /// <summary>
+    /// Measures the part of a formula record at the start of <paramref name="tail"/> before its fix-ups: the value,
+    /// the expression and any text result. -1 when that runs past the end of <paramref name="tail"/>.
+    /// </summary>
+    internal static int MeasureFixedPart(ReadOnlySpan<byte> tail)
+    {
+        if (tail.Length < ExpressionOffset)
+        {
+            return -1;
+        }
+
+        int position = ExpressionOffset + tail[14];
+        if (tail[0] == 0xFF && tail[1] == 0xFF && tail[2] == 0 && position < tail.Length)
+        {
+            position += 1 + tail[position];
+        }
+
+        return position <= tail.Length ? position : -1;
+    }
+
+    /// <summary>
     /// Measures the cell data of a cell of the given type at the start of <paramref name="tail"/>.
     /// </summary>
     internal static int MeasureCellData(ExcelCellType type, ReadOnlySpan<byte> tail)

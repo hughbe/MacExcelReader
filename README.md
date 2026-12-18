@@ -227,10 +227,10 @@ Measured with BenchmarkDotNet (`benchmarks/`) on an Apple Silicon Mac with .NET 
 | Read large sheet, `copyData: false` | 0.32 µs | 1.8 KB |
 | Read large sheet, `copyData: false`, and sum every number via `NonEmptyCells` | 140 µs | 1.8 KB |
 | Read large sheet and create every cell object (`GetCell`) | 1.35 ms | 3.5 MB |
-| Read and re-save Expenses unchanged | 4.5 µs | 32 KB |
-| Read Expenses with `copyData: false` and write it to a stream | 3.7 µs | 1.8 KB |
-| Read and re-save the large sheet unchanged | 477 µs | 1.7 MB |
-| Read the large sheet, change one cell and re-save it | 0.87 ms | 1.7 MB |
+| Read and re-save Expenses unchanged | 3.0 µs | 32 KB |
+| Read Expenses with `copyData: false` and write it to a stream | 2.3 µs | 1.8 KB |
+| Read and re-save the large sheet unchanged | 145 µs | 1.7 MB |
+| Read the large sheet, change one cell and re-save it | 0.89 ms | 1.7 MB |
 | Read DB.FORM and decompile all 275 formulas | 46 µs | 101 KB |
 | Format every DB.FORM cell for display, as strings | 12.5 µs | 20 KB |
 | Format every DB.FORM cell for display, into a span (`TryFormatCell`) | 12.7 µs | 0 B |
@@ -245,6 +245,10 @@ Displaying values allocates only the strings it returns, and nothing through the
 `ExcelFormula.TryFormatText`): formatting every cell of DB.FORM that way allocates 0 bytes.
 
 Before the lazy design, reading Expenses took 36 µs (192 KB) and the large sheet 3.4 ms (7.6 MB).
+
+Saving a document whose cells are unchanged copies its cell data in one piece only when the data is packed, each
+record straight after the one before, as Excel's Open needs (spec §9). Checking that walks the cell table once and
+measures a formula's fix-ups only where the next record does not follow its fixed part.
 
 Run them yourself:
 

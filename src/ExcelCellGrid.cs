@@ -645,6 +645,77 @@ public sealed class ExcelCellGrid
         _sourceUnusedData = size - used;
     }
 
+    // Whether the file's cell data is packed, found without measuring most formulas' fix-ups, which takes walking their
+    // tokens: the records lie in table order, each where the one before ends, and the last ends the section. A formula
+    // is measured in full only when the next record does not start right after its value, expression and text. False
+    // means the full measurement has to decide. A file Excel saved takes one pass over the table.
+    private bool SourceDataQuicklyPacked()
+    {
+        if (_source is null)
+        {
+            return true;
+        }
+
+        var data = _source.AsSpan(_dataStart, _dataEnd - _dataStart);
+        var table = _source.AsSpan(_tableStart, _sourceRows * _sourceColumns * EntrySize);
+        int next = 0, formula = -1;
+        for (int at = 0; at < table.Length; at += EntrySize)
+        {
+            ushort word1 = BinaryPrimitives.ReadUInt16BigEndian(table[(at + 2)..]);
+            var type = CellWords.Type(word1);
+            if (!HasCellData(type))
+            {
+                continue;
+            }
+
+            int offset = (BinaryPrimitives.ReadUInt16BigEndian(table[at..]) << 4) + (word1 >> 12);
+            if ((offset != next && !FormulaEndsAt(data, formula, offset)) || offset >= data.Length)
+            {
+                return false;
+            }
+
+            int length;
+            if (type == ExcelCellType.Number)
+            {
+                (length, formula) = (8, -1);
+            }
+            else if (type == ExcelCellType.Text)
+            {
+                (length, formula) = (1 + data[offset], -1);
+            }
+            else
+            {
+                (length, formula) = (ExcelFormula.MeasureFixedPart(data[offset..]), offset);
+                if (length < 0)
+                {
+                    return false;
+                }
+            }
+
+            next = offset + length;
+        }
+
+        return next == data.Length || FormulaEndsAt(data, formula, data.Length);
+    }
+
+    // Whether the formula record at `formula` (-1 for none) ends at `end` once its fix-ups are measured.
+    private static bool FormulaEndsAt(ReadOnlySpan<byte> data, int formula, int end)
+    {
+        if (formula < 0 || end <= formula || end > data.Length)
+        {
+            return false;
+        }
+
+        try
+        {
+            return formula + ExcelFormula.MeasureRecord(data[formula..end], out _, out _) == end;
+        }
+        catch (Exception e) when (e is ExcelFormatException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
     // Measures the record of the table entry at the given index. False with an offset of -1 for a cell with no record;
     // false with the offset for a record that cannot be read or runs past the section.
     private bool TryMeasureSourceRecord(int index, int size, out int offset, out int length)
@@ -686,7 +757,8 @@ public sealed class ExcelCellGrid
     internal bool TryGetSourceSections(int rows, int columns, out ReadOnlySpan<byte> table, out ReadOnlySpan<byte> data)
     {
         table = data = default;
-        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns || SourceDataRepackable)
+        if (!IsUntouched || _dataEnd < _dataStart || rows != _sourceRows || columns != _sourceColumns
+            || (!SourceDataQuicklyPacked() && SourceDataRepackable))
         {
             return false;
         }
