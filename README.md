@@ -103,10 +103,10 @@ The library targets .NET 10 and has no dependencies.
   1.00 and 1.5 function, operator and format).
 - **xlsx and xls export.** `ExportXlsx` and `ExportXls` write a sheet as a workbook today's Excel opens: .xlsx (.xlsm
   for a macro sheet) or Excel 97–2003 .xls, with formulas, arrays, tables, formats, names, links, windows and Page
-  Setup. `ChartDocument.ExportXlsx` writes a chart as an .xlsx chart sheet with its series, axes, labels, text and
-  colours, and a sheet's .xlsx can carry its charts. Of the 196,000 formulas in the samples, all but 122 carry over as formulas. LibreOffice reads the
+  Setup. `ChartDocument.ExportXlsx` and `ExportXls` write a chart as a chart sheet with its series, axes, labels,
+  text and colours, and a sheet's workbook can carry its charts. Of the 196,000 formulas in the samples, all but 122 carry over as formulas. LibreOffice reads the
   exported worksheets back to the same formulas, and the .xls formulas match Excel 2.2's own conversion of the
-  samples to BIFF2 wherever BIFF8 allows.
+  samples to BIFF2 wherever BIFF8 allows, as the .xls charts match its conversion of the sample charts.
 - **Clipboard.** `CopyToClipboard` makes what Excel 1.00 or 1.5 writes to the Mac's clipboard for copied cells, its
   `TEXT`, `VALU` and `LINK` byte for byte, and `Paste` pastes the Mac's clipboard into a selection as Excel's Paste
   does, cell for cell (checked against the desk scrap and pastes Excel made under MAME).

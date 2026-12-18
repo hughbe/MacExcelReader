@@ -28,16 +28,7 @@ internal sealed class XlsxChartSheets
                 continue;
             }
 
-            // Sheet names are unique in a workbook, whatever their case.
-            string first = SheetModel.CleanSheetName(name);
-            string sheet = first;
-            for (int n = 2; !usedNames.Add(sheet); n++)
-            {
-                string suffix = $" ({n})";
-                sheet = first[..Math.Min(first.Length, SheetModel.MaxSheetName - suffix.Length)] + suffix;
-            }
-
-            _charts.Add((sheet, new XlsxChartWriter(chart, sheetFor, issues)));
+            _charts.Add((SheetModel.UniqueSheetName(name, usedNames), new XlsxChartWriter(chart, sheetFor, issues)));
         }
     }
 

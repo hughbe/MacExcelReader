@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 using MacExcelReader.Charts;
 using MacExcelReader.Rendering;
 using static MacExcelReader.Tests.TestData;
@@ -7753,5 +7755,65 @@ public class ExperimentTests
         Assert.Equal("=HLOOKUP(2,{1,2,3;4,5,6},2)", original.Cells["B105"].Formula!.ToText(original));
         var excel = Biff2File.Read(File.ReadAllBytes(SampleFile("Excel 2.2/Calc 2 saved")));
         Assert.Equal([0x41, 101], excel.Formulas[(104, 1)][^2..]);
+    }
+
+    // Excel 2.2 opened sample charts and saved them as BIFF2, whose chart records BIFF8 keeps with the same numbers
+    // and layouts. Each test reads a record of its save and the same record of the .xls export (docs/Export.md).
+    private static List<(int Number, byte[] Data)> Excel22Chart(string sample)
+        => Biff2File.Records(File.ReadAllBytes(SampleFile("Excel 2.2/" + sample + " saved")));
+
+    [Fact]
+    public void Excel22_StackedLineChart_SetsTheStackedFlag()
+    {
+        // A stacked line chart: fStacked is bit 0 of the Line record (0x1018).
+        const int line = 0x1018;
+        var excel = Excel22Chart("Draw Stacked Line Labels").Single(record => record.Number == line).Data;
+        var ours = ChartExportTests.ExportXls(ChartDocument.Load(SamplePath("Draw Stacked Line Labels"))).Single(record => record.Number == line).Data;
+        Assert.Equal([0x01, 0x00], excel);
+        Assert.Equal(excel, ours);
+    }
+
+    [Fact]
+    public void Excel22_LogarithmicScale_KeepsItsExponents()
+    {
+        // Excel 1.00's fixed minimum of a logarithmic scale is 10^0.5; Excel 2.2 writes the exponent, 0.5, and sets
+        // fLog (bit 5) in the ValueRange record (0x101F), as the export does.
+        const int valueRange = 0x101F;
+        var excel = Excel22Chart("Scale Log Fixed Minimum").Single(record => record.Number == valueRange).Data;
+        var ours = ChartExportTests.ExportXls(ChartDocument.Load(SamplePath("Scale Log Fixed Minimum"))).Single(record => record.Number == valueRange).Data;
+        Assert.Equal(0.5, BinaryPrimitives.ReadDoubleLittleEndian(excel));
+        Assert.Equal(0.5, BinaryPrimitives.ReadDoubleLittleEndian(ours));
+        Assert.NotEqual(0, BinaryPrimitives.ReadUInt16LittleEndian(excel.AsSpan(40)) & 0x20);
+        Assert.NotEqual(0, BinaryPrimitives.ReadUInt16LittleEndian(ours.AsSpan(40)) & 0x20);
+    }
+
+    [Fact]
+    public void Excel22_PieThatDoesNotVary_KeepsItsPulledOutSlice()
+    {
+        // The pie does not vary by category, yet its second slice is pulled out 25%: a DataFormat record (0x1006) for
+        // point 1, then its PieFormat (0x100B). Excel 2.2 also writes the chart's automatic title, a Text linked to
+        // the chart (ObjectLink 0x1027, object 1).
+        const int dataFormat = 0x1006, pieFormat = 0x100B, objectLink = 0x1027;
+        var chart = ChartDocument.Load(SamplePath("Draw Pie Exploded Point"));
+        Assert.False(chart.MainChart.VaryByCategory);
+        foreach (var records in new[] { Excel22Chart("Draw Pie Exploded Point"), ChartExportTests.ExportXls(chart) })
+        {
+            int point = -1;
+            var explosions = new Dictionary<int, int>();
+            foreach (var (number, data) in records)
+            {
+                if (number == dataFormat)
+                {
+                    point = BinaryPrimitives.ReadInt16LittleEndian(data);
+                }
+                else if (number == pieFormat)
+                {
+                    explosions[point] = BinaryPrimitives.ReadUInt16LittleEndian(data);
+                }
+            }
+
+            Assert.Equal(25, explosions[1]);
+            Assert.Contains(records, record => record.Number == objectLink && BinaryPrimitives.ReadUInt16LittleEndian(record.Data) == 1);
+        }
     }
 }

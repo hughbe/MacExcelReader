@@ -353,7 +353,7 @@ public class ExportTests
 
     // A reader for the parts of an Excel 97–2003 workbook the tests check: the compound file's Workbook stream, its
     // shared strings, links and the sheet's cells and formulas ([MS-CFB], [MS-XLS]).
-    private sealed class Biff8File
+    internal sealed class Biff8File
     {
         public bool IsMacroSheet { get; private set; }
 
@@ -531,7 +531,7 @@ public class ExportTests
 
         // The Workbook stream of a version 3 compound file: follow its chain of 512-byte sectors through the
         // allocation table, whose sectors the header and the DIFAT sectors list.
-        private static byte[] WorkbookStream(byte[] file)
+        internal static byte[] WorkbookStream(byte[] file)
         {
             const int sector = 512;
             Assert.Equal(3, BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(0x1A)));

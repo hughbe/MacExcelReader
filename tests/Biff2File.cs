@@ -13,6 +13,20 @@ internal sealed class Biff2File
 
     public Dictionary<(int Row, int Column), byte[]> ArrayFormulas { get; } = [];
 
+    // Every record of a BIFF2 file, in order: a chart's records keep BIFF8's numbers ([MS-XLS] 2.3).
+    public static List<(int Number, byte[] Data)> Records(byte[] file)
+    {
+        var records = new List<(int, byte[])>();
+        for (int position = 0; position + 4 <= file.Length;)
+        {
+            int length = BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(position + 2));
+            records.Add((BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(position)), file.AsSpan(position + 4, length).ToArray()));
+            position += 4 + length;
+        }
+
+        return records;
+    }
+
     public static Biff2File Read(byte[] file)
     {
         var result = new Biff2File();

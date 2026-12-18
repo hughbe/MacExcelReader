@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Xml.Linq;
 
@@ -221,6 +222,262 @@ public class ChartExportTests
         var fills = space.Descendants(C + "ser").Select(s => (string?)s.Element(C + "spPr")!.Element(A + "solidFill")?.Element(A + "srgbClr")?.Attribute("val")).ToList();
         Assert.Equal(["DD0000", "008800"], fills);
     }
+
+    [Theory]
+    [MemberData(nameof(AllCharts), MemberType = typeof(TestData))]
+    public void Xls_EveryChartExports(string sample)
+    {
+        var chart = ChartDocument.Load(SampleFile(sample));
+        using var stream = new MemoryStream();
+        chart.ExportXls(stream, out var issues);
+        var records = ChartSubstream(stream.ToArray());
+
+        // Each Begin has its End, and no record is longer than BIFF8 allows.
+        int depth = 0;
+        foreach (var (number, data) in records)
+        {
+            Assert.True(data.Length <= 8224);
+            depth += number == BeginRecord ? 1 : number == EndRecord ? -1 : 0;
+            Assert.True(depth >= 0);
+        }
+
+        Assert.Equal(0, depth);
+        Assert.Equal(EofRecord, records[^1].Number);
+
+        // Every series is there, main chart first, with its name and its values in the chart's own data.
+        var expected = new List<ChartSeries>(chart.GetSeries(chart.MainChart));
+        if (chart.OverlayChart is { } overlay && !issues.Any(issue => issue.Kind == ExcelExportIssueKind.ChartOverlayLeftOut))
+        {
+            expected.AddRange(chart.GetSeries(overlay));
+        }
+
+        // A series' name follows its first BRAI (id 0), which follows its Series record and Begin; an unnamed series
+        // has no SeriesText.
+        var names = new List<string>();
+        for (int i = 0; i + 3 < records.Count; i++)
+        {
+            if (records[i].Number == SeriesRecord)
+            {
+                Assert.Equal((BeginRecord, BraiRecord, 0), (records[i + 1].Number, records[i + 2].Number, (int)records[i + 2].Data[0]));
+                names.Add(records[i + 3].Number == SeriesTextRecord ? SeriesText(records[i + 3].Data) : "");
+            }
+        }
+
+        Assert.Equal(expected.Count, records.Count(record => record.Number == SeriesRecord));
+        Assert.Equal(expected.Select(series => Truncated(series.Name)), names);
+        var values = SeriesValues(records);
+        for (int i = 0; i < expected.Count; i++)
+        {
+            Assert.Equal(expected[i].Values.Select(v => v.ToDouble()), values.GetValueOrDefault(i, []));
+        }
+    }
+
+    [Fact]
+    public void Xls_SheetWithItsChart_RefersToTheSheet()
+    {
+        var sheet = ExcelDocument.CreateWorksheet();
+        sheet.Cells["B1"].SetValue("Jan");
+        sheet.Cells["C1"].SetValue("Feb");
+        sheet.Cells["A2"].SetValue("Apples");
+        sheet.Cells["B2"].SetValue(1);
+        sheet.Cells["C2"].SetValue(2);
+        var chart = ChartDocument.CreateFromRange(sheet, ExcelRange.Parse("A1:C2"), "Disk:Sales");
+
+        var options = new ExcelExportOptions { SheetName = "Sales", DocumentName = "Sales" };
+        options.Charts.Add(new ExcelExportChart(chart, "Sales Chart"));
+        using var stream = new MemoryStream();
+        Assert.True(sheet.ExportXls(stream, options));
+        byte[] file = stream.ToArray();
+
+        var globals = GlobalRecords(file);
+        var sheets = globals.Where(record => record.Number == BoundSheetRecord).ToList();
+        Assert.Equal([0, 2], sheets.Select(record => (int)record.Data[5]));
+        Assert.Equal(["Sales", "Sales Chart"], sheets.Select(record => ShortText(record.Data.AsSpan(6))));
+
+        // The values and categories are tArea3d references through an EXTERNSHEET entry for the workbook's own
+        // first sheet.
+        var workbook = ExportTests.Biff8File.Read(file);
+        var references = ChartSubstream(file).Where(record => record.Number == BraiRecord && record.Data[0] is 1 or 2)
+            .Select(record => record.Data).ToList();
+        Assert.Equal(2, references.Count);
+        foreach (byte[] reference in references)
+        {
+            Assert.Equal(2, reference[1]);
+            Assert.Equal(0x3B, reference[8]);
+            var (book, (first, last)) = workbook.ExternSheets[BinaryPrimitives.ReadUInt16LittleEndian(reference.AsSpan(9))];
+            Assert.True(workbook.SupBooks[book].Count > 0 && !workbook.SupBooks[book].IsSameSheet);
+            Assert.Equal((0, 0), (first, last));
+        }
+
+        // Values B2:C2, then categories B1:C1: rows and columns from 0.
+        Assert.Equal(Le([1, 1, 1, 2]), references[0].AsSpan(11, 8).ToArray());
+        Assert.Equal(Le([0, 0, 1, 2]), references[1].AsSpan(11, 8).ToArray());
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line, false, false, 0)]
+    [InlineData(ChartType.Line, true, false, 1)]
+    [InlineData(ChartType.Line, false, true, 3)]
+    [InlineData(ChartType.Area, true, false, 1)]
+    [InlineData(ChartType.Area, false, true, 3)]
+    public void Xls_StackedLinesAndAreas_SetBiff8sFlags(ChartType type, bool stacked, bool percent, int flags)
+    {
+        // [MS-XLS] 2.4.157 and 2.4.3: fStacked is bit 0 and f100 bit 1, which needs fStacked.
+        var chart = ChartFromRange();
+        chart.MainChart.Type = type;
+        chart.MainChart.IsStacked = stacked;
+        chart.MainChart.IsPercent = percent;
+        var record = ExportXls(chart).Single(record => record.Number == (type == ChartType.Line ? LineRecord : AreaRecord));
+        Assert.Equal(flags, BinaryPrimitives.ReadUInt16LittleEndian(record.Data));
+    }
+
+    [Fact]
+    public void Xls_LogarithmicScale_KeepsItsExponents()
+    {
+        // Excel 1.x and BIFF8 both hold a logarithmic scale's ends as exponents of ten: 10 to 1000 is 1 to 3.
+        var chart = ChartFromRange();
+        var scale = chart.MainChart.ValueScale;
+        scale.IsLogarithmic = true;
+        (scale.Minimum, scale.AutomaticMinimum) = (1, false);
+        (scale.Maximum, scale.AutomaticMaximum) = (3, false);
+        var range = ExportXls(chart).Single(record => record.Number == ValueRangeRecord).Data;
+        Assert.Equal(1.0, BinaryPrimitives.ReadDoubleLittleEndian(range));
+        Assert.Equal(3.0, BinaryPrimitives.ReadDoubleLittleEndian(range.AsSpan(8)));
+        Assert.NotEqual(0, BinaryPrimitives.ReadUInt16LittleEndian(range.AsSpan(40)) & 0x20);
+    }
+
+    [Fact]
+    public void Xls_ChartOfOneNamedSeries_IsTitledWithItsName()
+    {
+        // Excel 1.x titles a chart of one named series with that name when the chart has no title of its own.
+        string? last = null;
+        bool titled = false;
+        foreach (var (number, data) in ExportXls(ChartFromRange()))
+        {
+            if (number == SeriesTextRecord)
+            {
+                last = SeriesText(data);
+            }
+            else if (number == ObjectLinkRecord && BinaryPrimitives.ReadUInt16LittleEndian(data) == 1)
+            {
+                Assert.Equal("Apples", last);
+                titled = true;
+            }
+        }
+
+        Assert.True(titled);
+    }
+
+    [Fact]
+    public void Xls_PieSlice_KeepsItsExplosion()
+    {
+        var chart = ChartFromRange();
+        chart.MainChart.Type = ChartType.Pie;
+        chart.MainChart.AddPointFormat(1).Explosion = 25;
+        var records = ExportXls(chart);
+        var slices = new Dictionary<int, int>();
+        int point = -1;
+        foreach (var (number, data) in records)
+        {
+            if (number == DataFormatRecord)
+            {
+                point = BinaryPrimitives.ReadInt16LittleEndian(data);
+            }
+            else if (number == PieFormatRecord)
+            {
+                slices[point] = BinaryPrimitives.ReadUInt16LittleEndian(data);
+            }
+        }
+
+        // The series' own format, then each slice's, counted from 0: the second slice is pulled out.
+        Assert.Equal(0, slices[-1]);
+        Assert.Equal(0, slices[0]);
+        Assert.Equal(25, slices[1]);
+    }
+
+    private const int EofRecord = 0x000A, BoundSheetRecord = 0x0085, NumberRecord = 0x0203, SeriesRecord = 0x1003,
+        DataFormatRecord = 0x1006, PieFormatRecord = 0x100B, SeriesTextRecord = 0x100D, LineRecord = 0x1018,
+        AreaRecord = 0x101A, ValueRangeRecord = 0x101F, ObjectLinkRecord = 0x1027, BeginRecord = 0x1033,
+        EndRecord = 0x1034, BraiRecord = 0x1051, SIIndexRecord = 0x1065;
+
+    // The chart sheet's records of a chart exported as .xls.
+    internal static List<(int Number, byte[] Data)> ExportXls(ChartDocument chart)
+    {
+        using var stream = new MemoryStream();
+        chart.ExportXls(stream);
+        return ChartSubstream(stream.ToArray());
+    }
+
+    private static List<(int Number, byte[] Data)> Records(byte[] stream, int position, bool stopAtEof)
+    {
+        var records = new List<(int, byte[])>();
+        while (position + 4 <= stream.Length)
+        {
+            int number = BinaryPrimitives.ReadUInt16LittleEndian(stream.AsSpan(position));
+            int length = BinaryPrimitives.ReadUInt16LittleEndian(stream.AsSpan(position + 2));
+            records.Add((number, stream.AsSpan(position + 4, length).ToArray()));
+            position += 4 + length;
+            if (stopAtEof && number == EofRecord)
+            {
+                break;
+            }
+        }
+
+        return records;
+    }
+
+    private static List<(int Number, byte[] Data)> GlobalRecords(byte[] file)
+        => Records(ExportTests.Biff8File.WorkbookStream(file), 0, stopAtEof: true);
+
+    // The records of the workbook's chart sheet, from its BOF, which its BOUNDSHEET record points at.
+    private static List<(int Number, byte[] Data)> ChartSubstream(byte[] file)
+    {
+        byte[] stream = ExportTests.Biff8File.WorkbookStream(file);
+        var sheet = Records(stream, 0, stopAtEof: true).Single(record => record.Number == BoundSheetRecord && record.Data[5] == 2);
+        int position = BinaryPrimitives.ReadInt32LittleEndian(sheet.Data);
+        var records = Records(stream, position, stopAtEof: true);
+        Assert.Equal((0x0809, 0x0600, 0x0020), (records[0].Number, BinaryPrimitives.ReadUInt16LittleEndian(records[0].Data), BinaryPrimitives.ReadUInt16LittleEndian(records[0].Data.AsSpan(2))));
+        return records;
+    }
+
+    // Each series' values, from the Number records after SIIndex 1: a record's row is the point and its column the
+    // series.
+    private static Dictionary<int, List<double>> SeriesValues(List<(int Number, byte[] Data)> records)
+    {
+        var values = new Dictionary<int, List<double>>();
+        int index = 0;
+        foreach (var (number, data) in records)
+        {
+            if (number == SIIndexRecord)
+            {
+                index = BinaryPrimitives.ReadUInt16LittleEndian(data);
+            }
+            else if (number == NumberRecord && index == 1)
+            {
+                int series = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(2));
+                var list = values.TryGetValue(series, out var found) ? found : values[series] = [];
+                Assert.Equal(list.Count, BinaryPrimitives.ReadUInt16LittleEndian(data));
+                list.Add(BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(6)));
+            }
+        }
+
+        return values;
+    }
+
+    // SeriesText ([MS-XLS] 2.4.254): two reserved bytes, then a ShortXLUnicodeString.
+    private static string SeriesText(byte[] data) => ShortText(data.AsSpan(2));
+
+    private static string ShortText(ReadOnlySpan<byte> data)
+    {
+        int length = data[0];
+        return data[1] == 0
+            ? string.Concat(data.Slice(2, length).ToArray().Select(b => (char)b))
+            : System.Text.Encoding.Unicode.GetString(data.Slice(2, 2 * length));
+    }
+
+    private static string Truncated(string text) => text.Length > byte.MaxValue ? text[..byte.MaxValue] : text;
+
+    private static byte[] Le(ushort[] words) => [.. words.SelectMany(word => new[] { (byte)word, (byte)(word >> 8) })];
 
     private static ChartDocument ChartFromRange()
     {
