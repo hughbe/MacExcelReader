@@ -77,9 +77,14 @@ public readonly record struct ChartTextColours(ExcelColor Text, ExcelColor Backg
             return null;
         }
 
-        bool mostlySet = (MostlySetPatterns & (1 << (int)pattern)) != 0;
-        var (most, other) = mostlySet ? (area.ForegroundColor, area.BackgroundColor) : (area.BackgroundColor, area.ForegroundColor);
+        var (most, other) = Colours(area);
         bool erases = whiteOut || colour == most || (pattern is not (ChartPattern.Solid or ChartPattern.White) && colour == other);
         return new(colour, colour == most ? other : most, erases);
     }
+
+    // An area's two colours: the one its pattern shows most of, then the other.
+    internal static (ExcelColor Most, ExcelColor Other) Colours(ChartAreaFormat area)
+        => (MostlySetPatterns & (1 << (int)area.BackgroundPattern)) != 0
+            ? (area.ForegroundColor, area.BackgroundColor)
+            : (area.BackgroundColor, area.ForegroundColor);
 }

@@ -270,6 +270,73 @@ public class ChartExportTests
         {
             Assert.Equal(expected[i].Values.Select(v => v.ToDouble()), values.GetValueOrDefault(i, []));
         }
+
+        // The free text and arrows of a chart that has been drawn are shapes in the chart sheet's drawing, in the order
+        // the chart holds them: a text box with its text, or a line. The drawing group in the globals is there when
+        // the drawing is. A chart never drawn leaves them out and says so.
+        var charts = new List<Chart> { chart.MainChart };
+        if (expected.Count > chart.GetSeries(chart.MainChart).Count)
+        {
+            charts.Add(chart.OverlayChart!);
+        }
+
+        var shapes = charts.SelectMany(c => c.Texts).Where(text => text.Kind is ChartTextKind.FreeText or ChartTextKind.Unattached).ToList();
+        var drawn = chart.MainChart.ChartArea.Box is { Width: > 0, Height: > 0 } ? shapes : [];
+        Assert.Equal(shapes.Count - drawn.Count, issues.Count(issue => issue.Kind == ExcelExportIssueKind.ChartTextLeftOut));
+        var (types, texts) = Drawing(records);
+        Assert.Equal(drawn.Select(text => text.IsArrow ? LineShape : TextBoxShape), types);
+        Assert.Equal(drawn.Where(text => !text.IsArrow).Select(text => Truncated((text.Text ?? "").Replace('\r', '\n'))), texts);
+        Assert.Equal(drawn.Count > 0, GlobalRecords(stream.ToArray()).Any(record => record.Number == MsoDrawingGroupRecord));
+    }
+
+    [Fact]
+    public void Xls_SheetWithTwoChartsOfShapes_NumbersEachDrawing()
+    {
+        // BREAKEVEN with its two charts, each with free text and an arrow: the drawing group in the globals has a
+        // cluster for each chart sheet's drawing (OfficeArtFDGG, [MS-ODRAW] 2.2.48), its id from 1, and each drawing's
+        // OfficeArtFDG gives its id as its instance and counts its shapes with the group shape.
+        var options = new ExcelExportOptions();
+        foreach (string name in new[] { "BREAK CHART", "PROFIT CHART" })
+        {
+            options.Charts.Add(new ExcelExportChart(ChartDocument.Load(SampleFile("Excel 1.5/" + name)), name));
+        }
+
+        using var stream = new MemoryStream();
+        ExcelDocument.Load(SampleFile("Excel 1.5/BREAKEVEN")).ExportXls(stream, options);
+        byte[] file = stream.ToArray();
+        byte[] stream8 = ExportTests.Biff8File.WorkbookStream(file);
+        var group = GlobalRecords(file).Single(record => record.Number == MsoDrawingGroupRecord).Data;
+        Assert.Equal(3, BinaryPrimitives.ReadInt32LittleEndian(group.AsSpan(20)));   // clusters + 1
+        Assert.Equal(2, BinaryPrimitives.ReadInt32LittleEndian(group.AsSpan(28)));   // drawings
+        var charts = GlobalRecords(file).Where(record => record.Number == BoundSheetRecord && record.Data[5] == 2).ToList();
+        Assert.Equal(2, charts.Count);
+        for (int i = 0; i < charts.Count; i++)
+        {
+            var records = Records(stream8, BinaryPrimitives.ReadInt32LittleEndian(charts[i].Data), stopAtEof: true);
+            var fdg = OfficeArtRecords(records).First(record => record.Type == FdgRecord).Data;
+            Assert.Equal(i + 1, BinaryPrimitives.ReadUInt16LittleEndian(fdg) >> 4);
+            int shapes = Drawing(records).Types.Count;
+            Assert.Equal(shapes + 1, BinaryPrimitives.ReadInt32LittleEndian(fdg.AsSpan(8)));
+            Assert.Equal((i + 1, shapes + 1), (BinaryPrimitives.ReadInt32LittleEndian(group.AsSpan(32 + 8 * i)), BinaryPrimitives.ReadInt32LittleEndian(group.AsSpan(36 + 8 * i))));
+        }
+    }
+
+    [Fact]
+    public void Xls_FreeTextAndArrows_ArePlacedInTheChartArea()
+    {
+        // BREAK CHART's "Revenue" box is 840 by 300 twips at (6374, 3016) up from the foot of a 9113 by 4821 chart
+        // area; its arrow runs from (4528, 3247) to (5091, 2630). The drawing places them in 4000ths of the area
+        // across and down.
+        var records = ExportXls(ChartDocument.Load(SampleFile("Excel 1.5/BREAK CHART")));
+        var anchors = Anchors(records);
+        var texts = Drawing(records).Texts;
+        int revenue = texts.IndexOf("Revenue");
+        Assert.Equal((Sprc(6374, 9113), Sprc(4821 - 3316, 4821), Sprc(7214, 9113), Sprc(4821 - 3016, 4821)), anchors[revenue].Box);
+        var arrow = anchors[^1];
+        Assert.Equal((Sprc(4528, 9113), Sprc(4821 - 3247, 4821), Sprc(5091, 9113), Sprc(4821 - 2630, 4821)), arrow.Box);
+        Assert.Equal(0u, arrow.Flags & 0xC0);
+
+        static int Sprc(int twips, int size) => (int)Math.Round(4000.0 * twips / size);
     }
 
     [Fact]
@@ -395,6 +462,14 @@ public class ChartExportTests
         Assert.Equal(25, slices[1]);
     }
 
+    // OfficeArt's shape types for a line and a text box ([MS-ODRAW] 2.4.24), and its records: a container's version,
+    // OfficeArtFSP and OfficeArtClientAnchorChart.
+    internal const int LineShape = 20, TextBoxShape = 202;
+
+    private const int ContainerVersion = 0xF, FdgRecord = 0xF008, FspRecord = 0xF00A, ClientAnchorRecord = 0xF010;
+
+    private const int MsoDrawingGroupRecord = 0x00EB, MsoDrawingRecord = 0x00EC, TxORecord = 0x01B6, ContinueRecord = 0x003C;
+
     private const int EofRecord = 0x000A, BoundSheetRecord = 0x0085, NumberRecord = 0x0203, SeriesRecord = 0x1003,
         DataFormatRecord = 0x1006, PieFormatRecord = 0x100B, SeriesTextRecord = 0x100D, LineRecord = 0x1018,
         AreaRecord = 0x101A, ValueRangeRecord = 0x101F, ObjectLinkRecord = 0x1027, BeginRecord = 0x1033,
@@ -462,6 +537,98 @@ public class ChartExportTests
         }
 
         return values;
+    }
+
+    // The shapes of a chart sheet's drawing, in order, and the text of each text box. The OfficeArt records of every
+    // MsoDrawing record together must nest exactly: each container holds whole records. A TxO record's text is in the
+    // CONTINUE record after it, a flags byte then the characters.
+    internal static (List<int> Types, List<string> Texts) Drawing(List<(int Number, byte[] Data)> records)
+    {
+        var types = new List<int>();
+        foreach (var (_, header, data) in OfficeArtRecords(records))
+        {
+            if (header == FspRecord && !IsGroupShape(data))
+            {
+                types.Add(Instance(data));
+            }
+        }
+
+        var texts = new List<string>();
+        for (int i = 0; i < records.Count; i++)
+        {
+            if (records[i].Number == TxORecord)
+            {
+                int length = BinaryPrimitives.ReadUInt16LittleEndian(records[i].Data.AsSpan(10));
+                if (length == 0)
+                {
+                    texts.Add("");
+                    continue;
+                }
+
+                Assert.Equal(ContinueRecord, records[i + 1].Number);
+                var characters = records[i + 1].Data;
+                texts.Add(characters[0] == 0
+                    ? string.Concat(characters.Skip(1).Take(length).Select(b => (char)b))
+                    : System.Text.Encoding.Unicode.GetString(characters, 1, 2 * length));
+            }
+        }
+
+        return (types, texts);
+
+        static bool IsGroupShape(byte[] fsp) => (BinaryPrimitives.ReadUInt32LittleEndian(fsp.AsSpan(12)) & 1) != 0;
+        static int Instance(byte[] record) => BinaryPrimitives.ReadUInt16LittleEndian(record) >> 4;
+    }
+
+    // Each shape's anchor in the chart: its corners in 4000ths of the chart area, and its shape's flags.
+    private static List<((int Left, int Top, int Right, int Bottom) Box, uint Flags)> Anchors(List<(int Number, byte[] Data)> records)
+    {
+        var anchors = new List<((int, int, int, int), uint)>();
+        uint flags = 0;
+        foreach (var (_, header, data) in OfficeArtRecords(records))
+        {
+            if (header == FspRecord)
+            {
+                flags = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(12));
+            }
+            else if (header == ClientAnchorRecord)
+            {
+                var corner = data.AsSpan(10);
+                anchors.Add(((BinaryPrimitives.ReadInt32LittleEndian(corner), BinaryPrimitives.ReadInt32LittleEndian(corner[4..]),
+                    BinaryPrimitives.ReadInt32LittleEndian(corner[8..]), BinaryPrimitives.ReadInt32LittleEndian(corner[12..])), flags));
+            }
+        }
+
+        return anchors;
+    }
+
+    // The OfficeArt records of the MsoDrawing records, innermost first within each container: each a depth, its type
+    // and its whole bytes from its header.
+    private static List<(int Depth, int Type, byte[] Data)> OfficeArtRecords(List<(int Number, byte[] Data)> records)
+    {
+        byte[] drawing = [.. records.Where(record => record.Number == MsoDrawingRecord).SelectMany(record => record.Data)];
+        var found = new List<(int, int, byte[])>();
+        Walk(0, drawing.Length, 0);
+        return found;
+
+        void Walk(int position, int end, int depth)
+        {
+            while (position < end)
+            {
+                int version = BinaryPrimitives.ReadUInt16LittleEndian(drawing.AsSpan(position)) & 0xF;
+                int type = BinaryPrimitives.ReadUInt16LittleEndian(drawing.AsSpan(position + 2));
+                int length = BinaryPrimitives.ReadInt32LittleEndian(drawing.AsSpan(position + 4));
+                Assert.True(position + 8 + length <= end);
+                found.Add((depth, type, drawing.AsSpan(position, 8 + length).ToArray()));
+                if (version == ContainerVersion)
+                {
+                    Walk(position + 8, position + 8 + length, depth + 1);
+                }
+
+                position += 8 + length;
+            }
+
+            Assert.Equal(end, position);
+        }
     }
 
     // SeriesText ([MS-XLS] 2.4.254): two reserved bytes, then a ShortXLUnicodeString.

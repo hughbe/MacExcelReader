@@ -7816,4 +7816,52 @@ public class ExperimentTests
             Assert.Contains(records, record => record.Number == objectLink && BinaryPrimitives.ReadUInt16LittleEndian(record.Data) == 1);
         }
     }
+
+    [Fact]
+    public void Excel22_FreeTextAndArrows_AreKept()
+    {
+        // Excel 2.2 keeps the chart's free text, "Break-even Point", as a Text record (0x1025) with no ObjectLink
+        // (0x1027) among its children, and each of its two arrows as a record (0x102D) that later BIFF has no form for.
+        // The export makes them shapes in the chart sheet's drawing: a text box with the text, and two lines.
+        const int text = 0x1025, seriesText = 0x100D, objectLink = 0x1027, arrow = 0x102D, begin = 0x1033, end = 0x1034;
+        var excel = Excel22Chart("Draw Arrow Heads");
+        var free = new List<string>();
+        int depth = 0;
+        for (int i = 0; i < excel.Count; i++)
+        {
+            depth += excel[i].Number == begin ? 1 : excel[i].Number == end ? -1 : 0;
+            if (excel[i].Number != text || depth != 1)
+            {
+                continue;
+            }
+
+            // The Text's children run from the Begin after it to the matching End.
+            int inner = 0, j = i + 1;
+            string? found = null;
+            bool linked = false;
+            do
+            {
+                inner += excel[j].Number == begin ? 1 : excel[j].Number == end ? -1 : 0;
+                linked |= excel[j].Number == objectLink;
+                if (excel[j].Number == seriesText)
+                {
+                    var data = excel[j].Data;
+                    found = System.Text.Encoding.Latin1.GetString(data, 3, data[2]);
+                }
+
+                j++;
+            }
+            while (inner > 0);
+            if (!linked && found is not null)
+            {
+                free.Add(found);
+            }
+        }
+
+        Assert.Equal(["Break-even Point"], free);
+        Assert.Equal(2, excel.Count(record => record.Number == arrow));
+        var (types, texts) = ChartExportTests.Drawing(ChartExportTests.ExportXls(ChartDocument.Load(SamplePath("Draw Arrow Heads"))));
+        Assert.Equal(free, texts);
+        Assert.Equal(2, types.Count(type => type == ChartExportTests.LineShape));
+    }
 }

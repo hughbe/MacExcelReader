@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 using MacExcelReader.Charts;
 
 using static MacExcelReader.Export.Biff8Bytes;
@@ -8,8 +10,11 @@ namespace MacExcelReader.Export;
 // EXTERNSHEET entry of a series' source document, and the XF its cached values take.
 internal interface IBiff8ChartWorkbook
 {
-    // The FontX index of a font, added to the workbook's fonts if it is not there.
-    ushort Font(ChartFont font);
+    // The FontX index of a font in a colour (null for automatic), added to the workbook's fonts if it is not there.
+    ushort Font(ChartFont font, ExcelColor? colour = null);
+
+    // The workbook's drawings, to which a chart sheet with free text or arrows adds its own.
+    Biff8DrawingGroup Drawings { get; }
 
     // The IFmt of a number format code, added to the workbook's formats if it is not built in or there.
     ushort NumberFormat(string code);
@@ -23,7 +28,8 @@ internal interface IBiff8ChartWorkbook
 
 // Writes a chart document as a BIFF8 chart sheet substream ([MS-XLS] 2.1.7.20.1): the chart and its overlay as chart
 // groups, their series with references to the cells they plot and the values the chart file holds, axes, scales,
-// legend, titles, data labels and formats. Free text and arrows have no chart record in BIFF8 and are left out.
+// legend, titles, data labels and formats. Free text and arrows have no chart record in BIFF8, so they are shapes in
+// the chart sheet's drawing.
 internal sealed class Biff8ChartWriter
 {
     // Record numbers ([MS-XLS] 2.3).
@@ -37,7 +43,19 @@ internal sealed class Biff8ChartWriter
         AxcExt = 0x1062, ValueRange = 0x101F, IFmtRecord = 0x104E, Tick = 0x101E, AxisLine = 0x1021,
         PlotArea = 0x1035, ChartFormat = 0x1014, Bar = 0x1017, Line = 0x1018, Pie = 0x1019, Area = 0x101A,
         Scatter = 0x101B, CrtLink = 0x1022, SeriesList = 0x1016, Legend = 0x1015, CrtLine = 0x101C,
-        Dimensions = 0x0200, SIIndex = 0x1065, Number = 0x0203, Label = 0x0204, Window2 = 0x023E;
+        Dimensions = 0x0200, SIIndex = 0x1065, Number = 0x0203, Label = 0x0204, Window2 = 0x023E,
+        MsoDrawing = 0x00EC, Obj = 0x005D, TxO = 0x01B6, Continue = 0x003C;
+
+    // Obj's common data ([MS-XLS] 2.5.143): its field type and length, the types of a line and a text box, and the
+    // flags locked, printed, automatic fill and automatic line.
+    private const ushort CommonObjectData = 0x0015, CommonObjectDataLength = 0x0012, LineObject = 1, TextObject = 6,
+        ObjectFlags = 0x6011;
+
+    // TxO's flag that locks the text, and its orientation of stacked letters ([MS-XLS] 2.4.329).
+    private const ushort LockText = 0x0200, StackedText = 1;
+
+    // A point in EMUs, the unit of OfficeArt's line widths.
+    private const uint EmuPerPoint = 12700;
 
     private const ushort Biff8 = 0x0600, ChartSubstream = 0x0020;
 
@@ -168,6 +186,9 @@ internal sealed class Biff8ChartWriter
     private readonly List<Chart> _charts = [];
     private readonly List<(Chart Chart, ChartSeries Series, int InChart)> _series = [];
 
+    // The free text and arrows, which the chart sheet's drawing holds.
+    private readonly List<ChartText> _shapes = [];
+
     public Biff8ChartWriter(ChartDocument document, IBiff8ChartWorkbook workbook, List<ExcelExportIssue> issues)
     {
         _document = document;
@@ -200,11 +221,19 @@ internal sealed class Biff8ChartWriter
                 _series.Add((chart, series[i], i));
             }
 
+            // A chart that has never been drawn has no boxes to place its free text and arrows by.
             foreach (var text in chart.Texts)
             {
                 if (text.Kind is ChartTextKind.FreeText or ChartTextKind.Unattached)
                 {
-                    issues.Add(new ExcelExportIssue(ExcelExportIssueKind.ChartTextLeftOut, null, text.IsArrow ? "arrow" : text.Text));
+                    if (area.Width > 0 && area.Height > 0)
+                    {
+                        _shapes.Add(text);
+                    }
+                    else
+                    {
+                        issues.Add(new ExcelExportIssue(ExcelExportIssueKind.ChartTextLeftOut, null, text.IsArrow ? "arrow" : text.Text));
+                    }
                 }
             }
         }
@@ -218,6 +247,7 @@ internal sealed class Biff8ChartWriter
     {
         r.Record(Bof, [.. Le16(Biff8), .. Le16(ChartSubstream), .. Le16(Build), .. Le16(BuildYear), .. Le32(0), .. Le32(FileHistory)]);
         WritePageSetup(r);
+        WriteDrawing(r);
         r.Record(Units, Le16(0));
         r.Record(ChartRecord, [.. Le32(0), .. Le32(0), .. Le32(FixedPoint(_width)), .. Le32(FixedPoint(_height))]);
         r.Record(Begin, []);
@@ -936,6 +966,217 @@ internal sealed class Biff8ChartWriter
         ExcelColor.Magenta => [0xFF, 0, 0xFF, 0],
         ExcelColor.Cyan => [0, 0xFF, 0xFF, 0],
         _ => [0, 0, 0, 0],
+    };
+
+    // The free text and arrows: a drawing ([MS-XLS] 2.4.171, [MS-ODRAW] 2.2.13) whose group shape holds a text box
+    // for each text and a line for each arrow, placed as the xlsx export places them (ChartShapePlacement), in SPRC.
+    // Each shape's records run up to its client data; an Obj record follows ([MS-XLS] 2.4.181), and a text box's
+    // client text box, TxO record and text after it. A container's length counts what the later records hold.
+    private void WriteDrawing(Biff8RecordBuffer r)
+    {
+        if (_shapes.Count == 0)
+        {
+            return;
+        }
+
+        int drawing = _workbook.Drawings.Add(_shapes.Count);
+        int groupId = drawing * Biff8DrawingGroup.ShapeIdsPerDrawing;
+        var area = _document.MainChart.ChartArea.Box;
+        var shapes = new List<byte[]>(_shapes.Count);
+        for (int i = 0; i < _shapes.Count; i++)
+        {
+            shapes.Add(ShapeRecords(_shapes[i], area, groupId + 1 + i));
+        }
+
+        const int groupShape = 8 + 24 + 16, clientTextbox = 8;
+        int spgr = groupShape;
+        for (int i = 0; i < shapes.Count; i++)
+        {
+            spgr += shapes[i].Length + (_shapes[i].IsArrow ? 0 : clientTextbox);
+        }
+
+        var first = new List<byte>();
+        OfficeArt.Header(first, OfficeArt.ContainerVersion, 0, OfficeArt.DgContainer, 16 + 8 + spgr);
+        OfficeArt.Header(first, 0, drawing, OfficeArt.Fdg, 8);
+        first.AddRange(Le32(_shapes.Count + 1));
+        first.AddRange(Le32(groupId + _shapes.Count));
+        OfficeArt.Header(first, OfficeArt.ContainerVersion, 0, OfficeArt.SpgrContainer, spgr);
+        OfficeArt.Header(first, OfficeArt.ContainerVersion, 0, OfficeArt.SpContainer, 24 + 16);
+        OfficeArt.Header(first, OfficeArt.FspgrVersion, 0, OfficeArt.Fspgr, 16);
+        first.AddRange(new byte[16]);
+        OfficeArt.Header(first, OfficeArt.FspVersion, 0, OfficeArt.Fsp, 8);
+        first.AddRange(Le32(groupId));
+        first.AddRange(Le32(OfficeArt.Group | OfficeArt.Patriarch));
+        for (int i = 0; i < _shapes.Count; i++)
+        {
+            var text = _shapes[i];
+            r.Record(MsoDrawing, i == 0 ? [.. first, .. shapes[i]] : shapes[i]);
+            r.Record(Obj, ObjRecord(text.IsArrow ? LineObject : TextObject, i + 1));
+            if (!text.IsArrow)
+            {
+                var textbox = new List<byte>();
+                OfficeArt.Header(textbox, 0, 0, OfficeArt.ClientTextbox, 0);
+                r.Record(MsoDrawing, [.. textbox]);
+                WriteTextObject(r, text);
+            }
+        }
+    }
+
+    // A shape's container up to its client data: OfficeArtFSP, its properties, its anchor in the chart (the bounding
+    // rectangle of a line, flipped so that it runs from its tail to its tip) and the empty client data.
+    private byte[] ShapeRecords(ChartText text, ChartBox area, int id)
+    {
+        double left, top, right, bottom;
+        uint flags = OfficeArt.HaveAnchor | OfficeArt.HaveShapeType;
+        var properties = new List<(ushort Id, uint Value)>();
+        if (text.IsArrow)
+        {
+            var (tail, tip) = ChartShapePlacement.Arrow(area, text);
+            (left, top, right, bottom) = (Math.Min(tail.X, tip.X), Math.Min(tail.Y, tip.Y), Math.Max(tail.X, tip.X), Math.Max(tail.Y, tip.Y));
+            flags |= (tip.X < tail.X ? OfficeArt.FlipH : 0) | (tip.Y < tail.Y ? OfficeArt.FlipV : 0);
+            var line = text.ArrowLine;
+            properties.Add((OfficeArt.FillSwitches, OfficeArt.NotFilled));
+            AddLine(properties, line);
+            if (text.HeadLength != ArrowHeadLength.None)
+            {
+                properties.Add((OfficeArt.LineEndArrowhead, text.HeadStyle == ArrowHeadStyle.Open ? OfficeArt.OpenHead : OfficeArt.TriangleHead));
+                properties.Add((OfficeArt.LineEndArrowWidth, (uint)Math.Clamp((int)text.HeadWidth, 0, 2)));
+                properties.Add((OfficeArt.LineEndArrowLength, (uint)Math.Clamp((int)text.HeadLength - 1, 0, 2)));
+            }
+
+            properties.Add((OfficeArt.LineSwitches, OfficeArt.LineOn));
+        }
+        else
+        {
+            (left, top, right, bottom) = ChartShapePlacement.TextBox(area, text);
+            properties.Add((OfficeArt.TextLeft, 0));
+            properties.Add((OfficeArt.TextTop, 0));
+            properties.Add((OfficeArt.TextRight, 0));
+            properties.Add((OfficeArt.TextBottom, 0));
+            properties.Add((OfficeArt.WrapText, OfficeArt.NoWrap));
+            properties.Add((OfficeArt.AnchorText, text.VerticalAlignment switch
+            {
+                ChartVerticalAlignment.Center => OfficeArt.AnchorMiddle,
+                ChartVerticalAlignment.Bottom => OfficeArt.AnchorBottom,
+                _ => OfficeArt.AnchorTop,
+            }));
+
+            // A patterned area fills with the colour its pattern shows most, as Excel 1.5 erases text over it.
+            bool filled = text.Area.BackgroundPattern != ChartPattern.None;
+            if (filled)
+            {
+                properties.Add((OfficeArt.FillColour, Colour(ChartTextColours.Colours(text.Area).Most)));
+            }
+
+            properties.Add((OfficeArt.FillSwitches, filled ? OfficeArt.Filled : OfficeArt.NotFilled));
+            var border = text.Area.Border;
+            bool lined = border.Pattern != ChartPattern.None;
+            if (lined)
+            {
+                AddLine(properties, border);
+            }
+
+            properties.Add((OfficeArt.LineSwitches, lined ? OfficeArt.LineOn : OfficeArt.LineOff));
+        }
+
+        var shape = new List<byte>();
+        int length = 16 + 8 + 6 * properties.Count + 26 + 8 + (text.IsArrow ? 0 : 8);
+        OfficeArt.Header(shape, OfficeArt.ContainerVersion, 0, OfficeArt.SpContainer, length);
+        OfficeArt.Header(shape, OfficeArt.FspVersion, text.IsArrow ? OfficeArt.LineShape : OfficeArt.TextBoxShape, OfficeArt.Fsp, 8);
+        shape.AddRange(Le32(id));
+        shape.AddRange(Le32(flags));
+        OfficeArt.Header(shape, OfficeArt.FoptVersion, properties.Count, OfficeArt.Fopt, 6 * properties.Count);
+        foreach (var (property, value) in properties)
+        {
+            shape.AddRange(Le16(property));
+            shape.AddRange(Le32(value));
+        }
+
+        // OfficeArtClientAnchorChart ([MS-XLS] 2.5.191): resizes with the chart, then its corners in SPRC.
+        OfficeArt.Header(shape, 0, 0, OfficeArt.ClientAnchor, 18);
+        shape.AddRange(Le16(0));
+        shape.AddRange(Le32(Spc(left)));
+        shape.AddRange(Le32(Spc(top)));
+        shape.AddRange(Le32(Spc(right)));
+        shape.AddRange(Le32(Spc(bottom)));
+        OfficeArt.Header(shape, 0, 0, OfficeArt.ClientData, 0);
+        return [.. shape];
+
+        static int Spc(double fraction) => (int)Math.Round(fraction * Sprc);
+    }
+
+    // Obj: its common data (FtCmo, [MS-XLS] 2.5.143), the object's type, id and flags (locked, printed, automatic fill
+    // and line), then the end.
+    private static byte[] ObjRecord(ushort type, int id)
+        => [.. Le16(CommonObjectData), .. Le16(CommonObjectDataLength), .. Le16(type), .. Le16(id), .. Le16(ObjectFlags), .. new byte[12], .. new byte[4]];
+
+    // TxO ([MS-XLS] 2.4.329): the alignment, the orientation (stacked letters for vertical text), the text's length,
+    // the length of its runs and its font, then the text and the runs in CONTINUE records: one run from the start in
+    // the text's font, and the last, which holds the length.
+    private void WriteTextObject(Biff8RecordBuffer r, ChartText text)
+    {
+        string content = (text.Text ?? string.Empty).Replace('\r', '\n');
+        if (content.Length > byte.MaxValue)
+        {
+            content = content[..byte.MaxValue];
+        }
+
+        ushort font = _workbook.Font(text.GetFont(), TextColour(text.Font));
+        byte horizontal = text.HorizontalAlignment switch
+        {
+            ChartHorizontalAlignment.Left => AlignNear,
+            ChartHorizontalAlignment.Right => AlignFar,
+            _ => AlignCentre,
+        };
+        byte vertical = text.VerticalAlignment switch
+        {
+            ChartVerticalAlignment.Center => AlignCentre,
+            ChartVerticalAlignment.Bottom => AlignFar,
+            _ => AlignNear,
+        };
+        int runs = content.Length > 0 ? 16 : 0;
+        r.Record(TxO, [.. Le16((ushort)(horizontal << 1 | vertical << 4 | LockText)), .. Le16(text.IsVertical ? StackedText : (ushort)0),
+            .. new byte[6], .. Le16(content.Length), .. Le16(runs), .. Le16(font), .. Le16(0)]);
+        if (content.Length == 0)
+        {
+            return;
+        }
+
+        var characters = new List<byte>();
+        Biff8FormulaWriter.ShortString(characters, content);
+        r.Record(Continue, [.. characters]);
+        r.Record(Continue, [.. Le16(0), .. Le16(font), .. new byte[4], .. Le16(content.Length), .. new byte[6]]);
+    }
+
+    // A line's colour, width and dashes, as the xlsx export draws it: white for the white pattern, and the dashes a
+    // grey pattern makes of a thin line, the striped patterns dashed as Excel 2.2 converts them ([MS-ODRAW] 2.4.15).
+    private static void AddLine(List<(ushort Id, uint Value)> properties, ChartLineFormat line)
+    {
+        properties.Add((OfficeArt.LineColour, Colour(line.Pattern == ChartPattern.White ? ExcelColor.White : line.Color)));
+        properties.Add((OfficeArt.LineWidth, LineWidth(line.Weight)));
+        uint? dashing = line.Pattern switch
+        {
+            ChartPattern.DarkGray => OfficeArt.SystemDash,
+            ChartPattern.Gray => OfficeArt.SystemDot,
+            ChartPattern.LightGray => OfficeArt.Dot,
+            ChartPattern.Solid or ChartPattern.White => null,
+            _ => OfficeArt.Dash,
+        };
+        if (dashing is { } value)
+        {
+            properties.Add((OfficeArt.LineDashing, value));
+        }
+    }
+
+    // A colour as OfficeArt's RGB value (OfficeArtCOLORREF, [MS-ODRAW] 2.2.2): red, green and blue bytes.
+    private static uint Colour(ExcelColor colour) => BinaryPrimitives.ReadUInt32LittleEndian(Rgb(colour));
+
+    // A line's width in EMUs: a hairline 1 point, medium 2 and thick 3, as in xlsx.
+    private static uint LineWidth(ChartLineWeight weight) => weight switch
+    {
+        ChartLineWeight.Medium => 2 * EmuPerPoint,
+        ChartLineWeight.Thick => 3 * EmuPerPoint,
+        _ => EmuPerPoint,
     };
 
     // The values the chart file holds, as the chart sheet's cache: each series' values, then its categories, in the

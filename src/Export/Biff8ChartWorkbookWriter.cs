@@ -49,7 +49,8 @@ internal sealed class Biff8ChartWorkbookWriter : IBiff8ChartWorkbook
     private readonly string _sheetName;
     private readonly Biff8ChartWriter _chart;
     private readonly List<(string Document, ExcelExportLink Target)> _links = [];
-    private readonly List<ChartFont> _fonts = [];
+    private readonly List<(ChartFont Font, ExcelColor? Colour)> _fonts = [];
+    private readonly Biff8DrawingGroup _drawings = new();
     private readonly Dictionary<string, int> _formats = new(StringComparer.Ordinal);
     private readonly List<ExcelExportIssue> _issues = [];
 
@@ -65,17 +66,19 @@ internal sealed class Biff8ChartWorkbookWriter : IBiff8ChartWorkbook
 
     ushort IBiff8ChartWorkbook.CellXf => Biff8Writer.FirstCellXf;
 
-    ushort IBiff8ChartWorkbook.Font(ChartFont font)
+    ushort IBiff8ChartWorkbook.Font(ChartFont font, ExcelColor? colour)
     {
-        int index = _fonts.IndexOf(font);
+        int index = _fonts.IndexOf((font, colour));
         if (index < 0)
         {
             index = _fonts.Count;
-            _fonts.Add(font);
+            _fonts.Add((font, colour));
         }
 
         return (ushort)(FirstChartFont + index);
     }
+
+    Biff8DrawingGroup IBiff8ChartWorkbook.Drawings => _drawings;
 
     ushort IBiff8ChartWorkbook.NumberFormat(string code)
     {
@@ -132,9 +135,9 @@ internal sealed class Biff8ChartWorkbookWriter : IBiff8ChartWorkbook
             r.Record(Font, Biff8Writer.FontRecord(DefaultFont, DefaultFontSize, bold: (font & 1) != 0, italic: (font & 2) != 0));
         }
 
-        foreach (var font in _fonts)
+        foreach (var (font, colour) in _fonts)
         {
-            r.Record(Font, Biff8Writer.FontRecord(XlsxChartWriter.FontName(font.Family), font.Size, font.Bold, font.Italic));
+            r.Record(Font, Biff8Writer.FontRecord(XlsxChartWriter.FontName(font.Family), font.Size, font.Bold, font.Italic, colour));
         }
 
         foreach (var (code, id) in _formats)
@@ -184,6 +187,7 @@ internal sealed class Biff8ChartWorkbookWriter : IBiff8ChartWorkbook
             r.Record(ExternSheet, [.. entries]);
         }
 
+        _drawings.Write(r);
         r.Record(Eof, []);
         BinaryPrimitives.WriteInt32LittleEndian(r.Span(boundSheet, 4), r.Length);
 

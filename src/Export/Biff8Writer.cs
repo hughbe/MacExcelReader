@@ -103,7 +103,8 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
     // The chart sheets, the fonts their text uses after the sheet's four, and the documents their series link to
     // that the sheet's formulas do not.
     private readonly List<(string Name, Biff8ChartWriter Writer)> _charts = [];
-    private readonly List<ChartFont> _chartFonts = [];
+    private readonly List<(ChartFont Font, ExcelColor? Colour)> _chartFonts = [];
+    private readonly Biff8DrawingGroup _drawings = new();
     private readonly List<(string Document, ExcelExportLink Target)> _chartLinks = [];
     private readonly string? _documentName;
     private readonly bool _linkChartSeries;
@@ -137,17 +138,19 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
     // more is the same index whether or not the reader skips index 4 as XF records do ([MS-XLS] 2.4.123, 2.5.129).
     private const int FirstChartFont = 5;
 
-    ushort IBiff8ChartWorkbook.Font(ChartFont font)
+    ushort IBiff8ChartWorkbook.Font(ChartFont font, ExcelColor? colour)
     {
-        int index = _chartFonts.IndexOf(font);
+        int index = _chartFonts.IndexOf((font, colour));
         if (index < 0)
         {
             index = _chartFonts.Count;
-            _chartFonts.Add(font);
+            _chartFonts.Add((font, colour));
         }
 
         return (ushort)(FirstChartFont + index);
     }
+
+    Biff8DrawingGroup IBiff8ChartWorkbook.Drawings => _drawings;
 
     ushort IBiff8ChartWorkbook.NumberFormat(string code) => (ushort)FormatId(code);
 
@@ -304,9 +307,9 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
             r.Record(Font, FontRecord(_model.FontName, _model.FontSize, bold: (font & 1) != 0, italic: (font & 2) != 0));
         }
 
-        foreach (var font in _chartFonts)
+        foreach (var (font, colour) in _chartFonts)
         {
-            r.Record(Font, FontRecord(XlsxChartWriter.FontName(font.Family), font.Size, font.Bold, font.Italic));
+            r.Record(Font, FontRecord(XlsxChartWriter.FontName(font.Family), font.Size, font.Bold, font.Italic, colour));
         }
 
         // Number formats: every one the styles and charts use but General, by its text.
@@ -350,18 +353,19 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
 
         WriteLinks(r);
         WriteNames(r);
+        _drawings.Write(r);
         WriteSharedStrings(r);
         r.Record(Eof, []);
         return boundSheets;
     }
 
     // A FONT record: the height in twips, italic, automatic colour, the weight, and the name ([MS-XLS] 2.4.122).
-    internal static byte[] FontRecord(string name, int size, bool bold, bool italic)
+    internal static byte[] FontRecord(string name, int size, bool bold, bool italic, ExcelColor? colour = null)
     {
         var record = new List<byte>();
         record.AddRange(Le16((ushort)(Math.Clamp(size, 1, 409) * 20)));
         record.AddRange(Le16(italic ? ItalicFlag : (ushort)0));
-        record.AddRange(Le16(AutomaticColour));
+        record.AddRange(Le16(colour is { } c ? (ushort)(FirstPaletteColour + (int)c) : AutomaticColour));
         record.AddRange(Le16((ushort)(bold ? 700 : 400)));
         record.AddRange(Le16(0));      // superscript
         record.Add(0);                  // underline

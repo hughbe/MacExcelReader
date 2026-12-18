@@ -136,9 +136,10 @@ category, and its point labels the value or, where the slice's format says so, t
 series label shows the series' name in the middle of the series. Other charts' labels show each value, and a label
 with text of its own keeps it. The labels sit where Excel 1.x puts them: outside a slice, beyond a column's end,
 centred in a stacked column's part, and right of a line or scatter point. Free text and arrows go in a drawing over
-the chart, placed by their boxes, which Excel measures in twips up from the chart's bottom; an arrow keeps its
-weight, colour and head. A chart that has never been drawn has no boxes, so its free text is left out
-(`ChartTextLeftOut`).
+the chart, placed by their boxes, which Excel measures in twips up from the chart's bottom. A text box keeps its
+text, font, colour, alignment, fill and border; an arrow keeps its weight, colour and head, and a grey or striped
+arrow is dashed as a line is below. A chart that has never been drawn has no boxes, so its free text and arrows are
+left out (`ChartTextLeftOut`).
 
 **Patterns and colours.** The export takes the look of Excel 1.5 on a colour screen ([Display](Display.md)): an
 automatic area takes Excel's pattern and colour of its turn, an automatic line chart of more than one series takes
@@ -150,7 +151,8 @@ those of its 8-bit screen.
 **In .xls.** The chart sheet holds the same series, chart types, axes, titles, labels, patterns and colours as the
 xlsx chart. A pattern becomes the nearest of BIFF8's fill patterns, and a line's grey patterns become its grey line
 styles and its other patterns a dash. An overlay with axes of its own is the second axis group. Free text and
-arrows, which BIFF8 keeps as drawing objects, are left out (`ChartTextLeftOut`).
+arrows, which BIFF8 has no chart record for, are shapes in the chart sheet's drawing ([MS-XLS] 2.4.171, [MS-ODRAW]):
+a text box for each text, with its text in a TxO record, and a line for each arrow, placed and drawn as in xlsx.
 
 ## What is not exported
 
@@ -170,8 +172,8 @@ same as the export's, apart from how it writes numbers (`1E+020`) and references
 of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
 `#N/A` as `#REF!`, it does not read Excel 4 macro commands, so the macro sheets could not be checked this way, and
 it reads a table's deleted input as a reference to row 65,536. It draws the exported xlsx charts with their series,
-labels, axes, text and arrows, and the .xls charts with their series, labels and axes; a series that refers to
-another workbook draws only with `LinkChartSeries` off, as above.
+labels, axes, text and arrows, and the .xls charts with their series, labels, axes, text and arrows; a series that
+refers to another workbook draws only with `LinkChartSeries` off, as above.
 
 Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
 formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes
@@ -212,6 +214,12 @@ The others differ where the export differs on purpose:
 - A column chart's categories sit between its tick marks, a hidden axis has no tick marks, and the default legend
   has its frame.
 
+Every one of the 1,390 charts has the same free text and the same number of arrows in Excel 2.2's save as in the
+export. Excel 2.2 keeps them in BIFF2 records that later BIFF dropped: free text as a Text record linked to nothing,
+and an arrow as record `0x102D`. Excel 2.2 measures their places in its own window, so they differ from Excel 1.x's
+by up to 160 twips, and the comparison does not cover them.
+
 [ECMA-376]: https://ecma-international.org/publications-and-standards/standards/ecma-376/
+[MS-ODRAW]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-odraw/
 [MS-XLS]: https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/
 [MS-CFB]: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/
