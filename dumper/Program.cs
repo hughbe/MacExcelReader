@@ -82,7 +82,7 @@ public sealed class Program
                 .WithDescription("Export the sheet as SYLK, byte for byte as Excel 1.00's Save As does.")
                 .WithExample("sylk", "Expenses", "-o", "Expenses.slk");
             config.AddCommand<ConvertCommand>("convert")
-                .WithDescription("Export the sheet as an Excel workbook of today: .xlsx (.xlsm for a macro sheet) or Excel 97–2003 .xls, and list what it could not carry over.")
+                .WithDescription("Export a sheet as an Excel workbook of today, .xlsx (.xlsm for a macro sheet) or Excel 97–2003 .xls, or a chart as an .xlsx workbook, and list what it could not carry over.")
                 .WithExample("convert", "Expenses", "-o", "Expenses.xlsx")
                 .WithExample("convert", "Expenses", "--format", "xls");
             config.AddCommand<RenderCommand>("render")
@@ -956,15 +956,22 @@ sealed class ConvertSettings : FileSettings
     public string? Format { get; init; }
 
     [CommandOption("--sheet <NAME>")]
-    [Description("The name of the workbook's one sheet (Sheet1 by default).")]
+    [Description("The name of the workbook's sheet (Sheet1 by default, Chart1 for a chart).")]
     public string? Sheet { get; init; }
+
+    [CommandOption("--chart <FILE>")]
+    [Description("A chart to add to the .xlsx workbook as a chart sheet; give it once for each chart. Series from the sheet refer to its cells.")]
+    public string[] Charts { get; init; } = [];
+
+    [CommandOption("--no-chart-links")]
+    [Description("Give chart series from other documents only their values, for LibreOffice and Numbers, which draw nothing for a series whose cells are in another workbook.")]
+    public bool NoChartLinks { get; init; }
 }
 
 sealed class ConvertCommand : Command<ConvertSettings>
 {
     public override int Execute(CommandContext context, ConvertSettings settings, CancellationToken cancellationToken)
     {
-        var document = ExcelDocument.Load(settings.Input);
         string? extension = settings.Output is null ? null : Path.GetExtension(settings.Output).ToLowerInvariant();
         bool xls = (settings.Format?.ToLowerInvariant() ?? (extension == ".xls" ? "xls" : "xlsx")) switch
         {
@@ -972,12 +979,36 @@ sealed class ConvertCommand : Command<ConvertSettings>
             "xlsx" or "xlsm" => false,
             var other => throw new ArgumentException($"Unknown format {other}: use xlsx or xls."),
         };
-        string output = settings.Output ?? settings.Input + (xls ? ".xls" : document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx");
-        var options = new ExcelExportOptions { SheetName = settings.Sheet };
-
+        var options = new ExcelExportOptions { SheetName = settings.Sheet, LinkChartSeries = !settings.NoChartLinks };
+        string output;
         IReadOnlyList<ExcelExportIssue> issues;
-        using (var stream = File.Create(output))
+        if (Program.IsChart(settings.Input))
         {
+            if (xls || settings.Charts.Length > 0)
+            {
+                throw new ArgumentException("A chart is exported as .xlsx only, on its own.");
+            }
+
+            output = settings.Output ?? settings.Input + ".xlsx";
+            using var stream = File.Create(output);
+            _ = ChartDocument.Load(settings.Input).ExportXlsx(stream, out issues, options);
+        }
+        else
+        {
+            var document = ExcelDocument.Load(settings.Input);
+            if (xls && settings.Charts.Length > 0)
+            {
+                throw new ArgumentException("Charts are exported to .xlsx only.");
+            }
+
+            options.DocumentName = Path.GetFileName(settings.Input);
+            foreach (string chart in settings.Charts)
+            {
+                options.Charts.Add(new ExcelExportChart(ChartDocument.Load(chart), Path.GetFileName(chart)));
+            }
+
+            output = settings.Output ?? settings.Input + (xls ? ".xls" : document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx");
+            using var stream = File.Create(output);
             _ = xls ? document.ExportXls(stream, out issues, options) : document.ExportXlsx(stream, out issues, options);
         }
 

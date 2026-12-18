@@ -108,7 +108,7 @@ internal sealed class SheetModel
 {
     // Characters a sheet name cannot hold.
     private static ReadOnlySpan<char> SheetNameInvalid => [':', '\\', '/', '?', '*', '[', ']'];
-    private const int MaxSheetName = 31;
+    public const int MaxSheetName = 31;
 
     public SheetModel(ExcelDocument document, ExcelExportOptions? options, string extension)
     {
@@ -328,5 +328,5 @@ internal sealed class SheetModel
     }
 
     // The document's own name from a Mac path: the part after the last colon.
-    private static string LastPathPart(string path) => path[(path.LastIndexOf(':') + 1)..];
+    public static string LastPathPart(string path) => path[(path.LastIndexOf(':') + 1)..];
 }

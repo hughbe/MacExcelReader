@@ -2,8 +2,9 @@
 
 `ExportXlsx` and `ExportXls` write an Excel 1.x worksheet or macro sheet as a workbook that later Excel opens: an
 Office Open XML workbook (.xlsx, or .xlsm for a macro sheet, [ECMA-376]) or an Excel 97–2003 workbook (.xls, BIFF8
-in a compound file, [MS-XLS] and [MS-CFB]). This document says how each part of the file carries over, and what
-cannot. Spec sections are cited as "spec §7". The API is in the [usage guide](Usage.md#exporting-xlsx-and-xls).
+in a compound file, [MS-XLS] and [MS-CFB]). `ChartDocument.ExportXlsx` writes a chart as an .xlsx workbook, and a
+sheet's .xlsx export can add charts as chart sheets. This document says how each part of the file carries over, and
+what cannot. Spec sections are cited as "spec §7". The API is in the [usage guide](Usage.md#exporting-xlsx-and-xls).
 
 ## The workbook
 
@@ -91,20 +92,76 @@ frozen panes and the selection. Page Setup carries over its margins, headings an
 footer (with a `&C` added where the text starts with no section code) and the page breaks, each written at the row
 or column after the one Excel 1.x stores.
 
+## Charts
+
+A chart becomes a chart sheet holding a DrawingML chart ([ECMA-376] Part 1, §21.2), sized as Excel last drew its
+chart area. `ChartDocument.ExportXlsx` writes a workbook of that one chart sheet, named `Chart1` unless
+`ExcelExportOptions.SheetName` gives another. A sheet's `ExportXlsx` adds a chart sheet after the sheet for each
+chart in `ExcelExportOptions.Charts`; the .xls export does not write charts.
+
+**Series.** Each series keeps its name, its values and its categories, or a scatter chart's X values, as the chart
+file holds them (spec §16.9), so the chart draws without its source. A series whose reference is a range of cells
+also refers to them. A series from the document named by `ExcelExportOptions.DocumentName` refers to the
+workbook's own sheet (`Sales!$B$2:$D$2`). A series from another document refers to the workbook
+`ExcelExportOptions.LinkTarget` gives for it, `Sales.xlsx` by default, through an external link (`[1]Sheet1!$B$2:$D$2`).
+Excel draws such a series from the values the workbook keeps and offers to update them. LibreOffice and Numbers draw
+nothing for a series whose cells are in another workbook, so `ExcelExportOptions.LinkChartSeries = false` gives
+those series only their values. A series held as chart data (a Microsoft Chart file's) has only its values.
+
+**Charts and overlays.** Column and bar charts become `barChart`, with the cluster spacing as the gap width and the
+overlap as the overlap (100% for a stacked chart); line, area and scatter charts become `lineChart`, `areaChart` and
+`scatterChart`; a pie becomes `pieChart` with its first slice's angle and each slice's explosion. The stacked and 100%
+options become the grouping. An overlay is written as a second chart in the same plot area. It shares the main
+chart's axes when the file says it shares the value axis's scale (spec §16.5: Excel shares it when either chart's
+value axis is hidden), and otherwise has axes of its own, drawn where the main chart's are, as Excel 1.x draws them.
+A pie cannot share a plot area with another chart, so an overlay on a pie, or a pie overlay, is left out
+(`ChartOverlayLeftOut`).
+
+**Axes.** Each axis keeps its tick marks, tick-label position, gridlines, line, font and title, and is deleted when
+its line's pattern is none, which is how Chart > Axes hides an axis (spec §16.5). The value axis keeps its fixed
+minimum, maximum and units, its logarithmic scale (whose ends the file holds as powers of ten), reverse order and
+crossing point; the category axis keeps its reverse order, the categories between tick labels, and where the value
+axis crosses it (a category number, the last category, or between categories). An automatic field is left for the
+reader to work out. Value labels take the first series' values format, and number or date categories their format
+([Display](Display.md)).
+
+**Text.** The chart title and the axis titles keep their text, font, colour, border and fill. An automatic chart title shows
+the only series' name, as Excel 1.x's does. Data labels follow Excel's rules ([Display](Display.md#drawing-a-chart)):
+the default series format decides between series labels and point labels. A pie's series labels show each slice's
+category, and its point labels the value or, where the slice's format says so, the percentage in `0.00%`. An area's
+series label shows the series' name in the middle of the series. Other charts' labels show each value, and a label
+with text of its own keeps it. The labels sit where Excel 1.x puts them: outside a slice, beyond a column's end,
+centred in a stacked column's part, and right of a line or scatter point. Free text and arrows go in a drawing over
+the chart, placed by their boxes, which Excel measures in twips up from the chart's bottom; an arrow keeps its
+weight, colour and head. A chart that has never been drawn has no boxes, so its free text is left out
+(`ChartTextLeftOut`).
+
+**Patterns and colours.** The export takes the look of Excel 1.5 on a colour screen ([Display](Display.md)): an
+automatic area takes Excel's pattern and colour of its turn, an automatic line chart of more than one series takes
+the colours in turn, and an automatic marker the markers in turn, as the renderer draws them. A pattern becomes the
+nearest DrawingML preset (Gray as `pct50`, Diagonal Up as `dkUpDiag`), in the pattern's two colours; a line's grey
+patterns become dashes, and its hairline, medium and thick weights 1, 2 and 3 points. The Mac's eight colours are
+those of its 8-bit screen.
+
 ## What is not exported
 
-Charts, which are separate files, and settings later formats have no place for: the workspace, the printer's
-own settings and the window's position on the Mac's screen.
+Settings later formats have no place for: the workspace, the printer's own settings and the window's position on the
+Mac's screen. A chart's shadows, and where Excel 1.x laid out its plot area, legend and titles: later Excel lays them
+out again.
 
 ## Checks
 
 The tests export every sample sheet in both formats and read each value back, and walk every .xls formula's tokens
-to check their sizes and jumps.
+to check their sizes and jumps. They export every sample chart, check that its package is complete and that each
+chart element's children come in the schema's order, which Excel requires, and read back every series' name and
+values.
 
 LibreOffice 26.8 opened every exported worksheet in both formats and saved it again as xlsx. Its formulas read the
 same as the export's, apart from how it writes numbers (`1E+020`) and references (`$A$2:$A$2` as `$A$2`, a whole
 row of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it reads every error constant but
 `#N/A` as `#REF!`, and it does not read Excel 4 macro commands, so the macro sheets could not be checked this way.
+It draws the exported charts with their series, labels, axes, text and arrows; a series that refers to another
+workbook draws only with `LinkChartSeries` off, as above.
 
 Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
 formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes

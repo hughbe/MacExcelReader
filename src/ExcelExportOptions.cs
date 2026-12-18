@@ -30,7 +30,36 @@ public sealed class ExcelExportOptions
     /// (<c>Zone_d_impression</c> in the French Excel 1.01 is the print area). Null is English.
     /// </summary>
     public ExcelLanguage? Language { get; set; }
+
+    /// <summary>
+    /// Gets the charts to add to the workbook, each as a chart sheet after the document's sheet. A series whose source
+    /// document is <see cref="DocumentName"/> refers to the workbook's sheet; one from another document refers to the
+    /// workbook <see cref="LinkTarget"/> gives for it. <see cref="Charts.ChartDocument.ExportXlsx(Stream, ExcelExportOptions?)"/>
+    /// writes a chart on its own.
+    /// </summary>
+    public IList<ExcelExportChart> Charts { get; } = [];
+
+    /// <summary>
+    /// Gets or sets the name the document has in Excel 1.x, as a chart's series names its source document
+    /// (<c>Sales</c>), so that the series of <see cref="Charts"/> from it refer to the workbook's sheet.
+    /// </summary>
+    public string? DocumentName { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether a chart's series from another document refer to its cells in the workbook
+    /// <see cref="LinkTarget"/> gives (the default), or hold only their values. Excel draws a linked series from the
+    /// values the workbook keeps and offers to update them; LibreOffice and Numbers draw nothing for a series whose
+    /// cells are in another workbook, so set this to false for them. Series from <see cref="DocumentName"/> always
+    /// refer to the workbook's own sheet.
+    /// </summary>
+    public bool LinkChartSeries { get; set; } = true;
 }
+
+/// <summary>A chart to add to a workbook as a chart sheet.</summary>
+/// <param name="Chart">The chart.</param>
+/// <param name="Name">The name of its chart sheet; characters a sheet name cannot hold become underscores, and the name
+/// is cut to 31 characters.</param>
+public readonly record struct ExcelExportChart(Charts.ChartDocument Chart, string Name);
 
 /// <summary>Where a linked Excel 1.x document went: the workbook's path and the name of its sheet.</summary>
 /// <param name="Workbook">The path of the workbook, as the link stores it.</param>
@@ -63,4 +92,15 @@ public enum ExcelExportIssueKind
     /// it (<c>#ERR2</c>).
     /// </summary>
     ErrorWrittenAsText,
+
+    /// <summary>
+    /// A chart's overlay was left out because one of the two charts is a pie, which has no axes to share a plot area
+    /// with another chart.
+    /// </summary>
+    ChartOverlayLeftOut,
+
+    /// <summary>
+    /// A chart's free text or arrow was left out because the chart has never been drawn, so its place is not known.
+    /// </summary>
+    ChartTextLeftOut,
 }

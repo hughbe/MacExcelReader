@@ -6,7 +6,7 @@ namespace MacExcelReader.Charts;
 /// <summary>
 /// An Excel 1.x chart document, saved in Microsoft Chart format (Finder type MCBN, spec §16).
 /// </summary>
-public sealed class ChartDocument
+public sealed partial class ChartDocument
 {
     /// <summary>The magic number of chart files.</summary>
     public const ushort Magic = 0x018C;

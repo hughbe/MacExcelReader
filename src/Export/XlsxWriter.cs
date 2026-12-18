@@ -42,10 +42,18 @@ internal sealed class XlsxWriter
     private readonly Dictionary<string, int> _formatIds = new(StringComparer.Ordinal);
     private readonly List<string> _strings = [];
     private readonly Dictionary<string, int> _stringIndex = new(StringComparer.Ordinal);
+    private readonly XlsxChartSheets? _chartSheets;
+    private readonly string? _documentName;
+    private readonly bool _linkChartSeries;
+    private readonly Func<string, ExcelExportLink> _linkTarget;
 
     public XlsxWriter(ExcelDocument document, ExcelExportOptions? options)
     {
-        _model = new SheetModel(document, options, document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx");
+        string extension = document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx";
+        _model = new SheetModel(document, options, extension);
+        _documentName = options?.DocumentName;
+        _linkChartSeries = options?.LinkChartSeries ?? true;
+        _linkTarget = LinkTargetOf(options, extension);
         foreach (var link in _model.Links)
         {
             if (!link.IsSelf && !link.IsActiveSheet)
@@ -57,6 +65,50 @@ internal sealed class XlsxWriter
 
         NameNames();
         _formulas = new XlsxFormulaWriter(_model, _names, _linkNumbers);
+        if (options?.Charts is { Count: > 0 } charts)
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _model.SheetName };
+            _chartSheets = new XlsxChartSheets(charts, ChartSheetFor, _model.Issues, used);
+        }
+    }
+
+    // Where a link to another document goes: LinkTarget's workbook and sheet, by default the document's name with the
+    // format's extension, and its sheet cleaned as a sheet name must be.
+    internal static Func<string, ExcelExportLink> LinkTargetOf(ExcelExportOptions? options, string extension)
+    {
+        var target = options?.LinkTarget ?? (name => new ExcelExportLink(SheetModel.LastPathPart(name) + extension, ExcelExportOptions.DefaultSheetName));
+        return name =>
+        {
+            var link = target(name);
+            return link with { Sheet = SheetModel.CleanSheetName(link.Sheet) };
+        };
+    }
+
+    // The sheet a chart's series refers to: the workbook's own for the exported document, else the sheet of a linked
+    // workbook, linked here if the document's formulas do not already link it, or none when series are not linked.
+    private string? ChartSheetFor(string document)
+    {
+        if (_documentName is not null && string.Equals(SheetModel.LastPathPart(document), SheetModel.LastPathPart(_documentName), StringComparison.OrdinalIgnoreCase))
+        {
+            return XlsxFormulaWriter.SheetPrefix(_model.SheetName, 0);
+        }
+
+        if (!_linkChartSeries)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < _writtenLinks.Count; i++)
+        {
+            if (string.Equals(_writtenLinks[i].DocumentName, document, StringComparison.OrdinalIgnoreCase))
+            {
+                return XlsxFormulaWriter.SheetPrefix(_writtenLinks[i].Target.Sheet, i + 1);
+            }
+        }
+
+        var target = _linkTarget(document);
+        _writtenLinks.Add(new ExportLink(0, document, target));
+        return XlsxFormulaWriter.SheetPrefix(target.Sheet, _writtenLinks.Count);
     }
 
     public IReadOnlyList<ExcelExportIssue> Issues => _model.Issues;
@@ -67,6 +119,9 @@ internal sealed class XlsxWriter
         // The sheet goes first: it fills the shared strings.
         string sheetPath = _model.IsMacroSheet ? "xl/macrosheets/sheet1.xml" : "xl/worksheets/sheet1.xml";
         WritePart(zip, sheetPath, WriteSheet);
+
+        // The charts go next: they add links to the documents their series come from.
+        _chartSheets?.WriteParts((path, write) => WritePart(zip, path, write));
         WritePart(zip, "[Content_Types].xml", WriteContentTypes);
         WritePart(zip, "_rels/.rels", w =>
         {
@@ -91,7 +146,7 @@ internal sealed class XlsxWriter
         }
     }
 
-    private static void WritePart(ZipArchive zip, string path, Action<XmlWriter> write)
+    internal static void WritePart(ZipArchive zip, string path, Action<XmlWriter> write)
     {
         var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
         using var stream = entry.Open();
@@ -101,7 +156,7 @@ internal sealed class XlsxWriter
         writer.WriteEndDocument();
     }
 
-    private static void Relationship(XmlWriter w, string id, string type, string target, bool external = false)
+    internal static void Relationship(XmlWriter w, string id, string type, string target, bool external = false)
     {
         w.WriteStartElement("Relationship", PackageRelationships);
         w.WriteAttributeString("Id", id);
@@ -163,6 +218,7 @@ internal sealed class XlsxWriter
             Override(w, $"/xl/externalLinks/externalLink{i}.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml");
         }
 
+        _chartSheets?.WriteContentTypes((part, type) => Override(w, part, type));
         w.WriteEndElement();
 
         static void Default(XmlWriter w, string extension, string type)
@@ -194,6 +250,11 @@ internal sealed class XlsxWriter
             Relationship(w, $"rId{3 + i}", RelationshipBase + "externalLink", $"externalLinks/externalLink{i}.xml");
         }
 
+        for (int i = 0; i < (_chartSheets?.Count ?? 0); i++)
+        {
+            Relationship(w, $"rId{4 + _writtenLinks.Count + i}", XlsxChartSheets.RelationshipType, XlsxChartSheets.Target(i));
+        }
+
         w.WriteEndElement();
     }
 
@@ -219,6 +280,15 @@ internal sealed class XlsxWriter
         w.WriteAttributeString("sheetId", "1");
         w.WriteAttributeString("id", Relationships, "rId1");
         w.WriteEndElement();
+        for (int i = 0; i < (_chartSheets?.Count ?? 0); i++)
+        {
+            w.WriteStartElement("sheet", Main);
+            w.WriteAttributeString("name", _chartSheets!.NameAt(i));
+            w.WriteAttributeString("sheetId", (2 + i).ToString(CultureInfo.InvariantCulture));
+            w.WriteAttributeString("id", Relationships, $"rId{4 + _writtenLinks.Count + i}");
+            w.WriteEndElement();
+        }
+
         w.WriteEndElement();
 
         if (_writtenLinks.Count > 0)
@@ -1003,7 +1073,7 @@ internal sealed class XlsxWriter
         w.WriteAttributeString("val", link.Target.Sheet);
         w.WriteEndElement();
         w.WriteEndElement();
-        var names = _model.Document.ExternalDocuments[link.Index - 1].Names;
+        var names = link.Index >= 1 ? _model.Document.ExternalDocuments[link.Index - 1].Names : [];
         if (names.Count > 0)
         {
             w.WriteStartElement("definedNames", Main);

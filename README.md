@@ -103,7 +103,8 @@ The library targets .NET 10 and has no dependencies.
   1.00 and 1.5 function, operator and format).
 - **xlsx and xls export.** `ExportXlsx` and `ExportXls` write a sheet as a workbook today's Excel opens: .xlsx (.xlsm
   for a macro sheet) or Excel 97–2003 .xls, with formulas, arrays, tables, formats, names, links, windows and Page
-  Setup. Of the 196,000 formulas in the samples, all but 122 carry over as formulas. LibreOffice reads the
+  Setup. `ChartDocument.ExportXlsx` writes a chart as an .xlsx chart sheet with its series, axes, labels, text and
+  colours, and a sheet's .xlsx can carry its charts. Of the 196,000 formulas in the samples, all but 122 carry over as formulas. LibreOffice reads the
   exported worksheets back to the same formulas, and the .xls formulas match Excel 2.2's own conversion of the
   samples to BIFF2 wherever BIFF8 allows.
 - **Clipboard.** `CopyToClipboard` makes what Excel 1.00 or 1.5 writes to the Mac's clipboard for copied cells, its
@@ -269,7 +270,7 @@ dotnet run -c Release --project benchmarks -- --filter '*'
 | `export <file> [-o out.csv] [--tsv] [--formulas] [--raw] [-r range]` | The sheet as CSV or TSV: displayed values, raw values or formulas |
 | `json <file> [-o out.json] [--empty]` | The whole document as JSON |
 | `sylk <file> [-o out.slk] [--excel 1.5]` | The sheet as SYLK, as Excel 1.00 (or 1.5) exports it |
-| `convert <file> [-o out.xlsx] [--format xlsx\|xls] [--sheet NAME]` | The sheet as an .xlsx (.xlsm) or .xls workbook, with what it could not carry over |
+| `convert <file> [-o out.xlsx] [--format xlsx\|xls] [--sheet NAME] [--chart FILE]... [--no-chart-links]` | The sheet as an .xlsx (.xlsm) or .xls workbook, or a chart as an .xlsx workbook, with what it could not carry over |
 | `render <file> --system <disk or rsrc> [-o out.png] [--no-frame] [--scale N] [--rom 64K\|MacII] [--colour [--depth 1\|2\|4]]` | The sheet's or chart's window drawn as Excel 1.00 shows it, or with `--colour` as Excel 1.5 shows it on a colour screen (`--depth` its bits a pixel, 8 by default), as a PNG, with the fonts of a System file (Excel 1.00's Data disk image or Excel 1.04's HFS disk works) |
 | `render <file> --pages` / `render <file> --preview N --system <disk or rsrc>` | The pages a sheet prints on, or the Print Preview window for page N, as a PNG (`--excel` for the release, `--screen 640x480` for a Mac II) |
 | `render <file> --tty [-o FILE]` | The text a TTY printer gets: the lines, or the bytes sent to the serial port |

@@ -1369,25 +1369,9 @@ public static class ChartRenderer
             0x8041221408142241, 0xFCF9F3E7CF9F3F7E, 0x03060C183060C081, 0x3F9FCFE7F3F9FC7E, 0xC06030180C060381,
         ];
 
-        // A series' format (or a point's, in a chart with one series): its own point-format record, or the chart's
-        // default series format.
-        private ChartPointFormat SeriesFormat(int series)
-        {
-            foreach (var format in chart.PointFormats)
-            {
-                if (format.SeriesOrPoint == series)
-                {
-                    return format;
-                }
-            }
+        private ChartPointFormat SeriesFormat(int series) => ChartAutomaticFormat.FormatOf(chart, series);
 
-            return chart.DefaultSeriesFormat;
-        }
-
-        // Automatic formats go through the patterns and markers in turn, series by series, the overlay's first: the
-        // main chart's series count on from the overlay's (3c.03).
-        private int AutomaticIndex(Chart owner, int series)
-            => owner == document.MainChart && document.OverlayChart is { } overlay ? series + document.GetSeries(overlay).Count : series;
+        private int AutomaticIndex(Chart owner, int series) => ChartAutomaticFormat.Index(document, owner, series);
 
         // In Excel 1.00 and 1.03 a column or area chart with drop lines starts its automatic patterns 2 on, or 4 with
         // 50% grey drop lines (3c.03); Excel 1.5 starts them at black whatever the drop lines.
@@ -1409,12 +1393,11 @@ public static class ChartRenderer
             return canvas.Colour ? AutomaticPattern(index) : (ChartPattern)((PatternStart(chart) + index) % PatternCount + 1);
         }
 
-        // Excel 1.5's colours, and its patterns, which automatic formats go through.
-        private const int ExcelColours = 8;
+        private const int ExcelColours = ChartAutomaticFormat.ExcelColours;
 
-        private const int AutomaticColours = ExcelColours - 1;
+        private const int AutomaticColours = ChartAutomaticFormat.AutomaticColours;
 
-        private const int PatternCount = 15;
+        private const int PatternCount = ChartAutomaticFormat.PatternCount;
 
         // A series' area colours on a colour screen, for its pattern's set and clear pixels (3c.04): its own, or for an
         // automatic area Excel's colours in turn after white, skipping the colour of the drop lines (for the first eight
@@ -1441,15 +1424,7 @@ public static class ChartRenderer
             return (colour, colour == ExcelColor.White ? ExcelColor.Black : ExcelColor.White);
         }
 
-        // The colour an automatic series avoids (3c.08 in 1.5): the plot area's foreground colour when the plot area has
-        // the series' automatic pattern, else the chart area's on the same test, else white.
-        private static ExcelColor AvoidedColour(Chart owner, int index)
-        {
-            var pattern = AutomaticPattern(index);
-            return owner.PlotArea.BackgroundPattern == pattern ? owner.PlotArea.ForegroundColor
-                : owner.ChartArea.BackgroundPattern == pattern ? owner.ChartArea.ForegroundColor
-                : ExcelColor.White;
-        }
+        private static ExcelColor AvoidedColour(Chart owner, int index) => ChartAutomaticFormat.AvoidedColour(owner, index);
 
         // A series' line, its pattern and colour (3c.03 in 1.5). In Excel 1.5 a line chart of more than one series whose
         // lines are automatic and which has no markers tells its series apart by their lines: on a colour screen each
@@ -1470,21 +1445,9 @@ public static class ChartRenderer
             return (format.Line.Pattern, LineColour(format));
         }
 
-        // The automatic colour of the series counted index (3c.08 in 1.5): Excel's colours in turn after white, the
-        // colour it avoids left out.
-        private static ExcelColor AutomaticColour(int index, ExcelColor skip)
-        {
-            int colour = (index + 1) % AutomaticColours;
-            return (ExcelColor)(colour >= (int)skip ? colour + 1 : colour);
-        }
+        private static ExcelColor AutomaticColour(int index, ExcelColor skip) => ChartAutomaticFormat.Colour(index, skip);
 
-        // The automatic pattern on a colour screen (3c.09 in 1.5): each lasts for a round of colours, and white is left
-        // out.
-        private static ChartPattern AutomaticPattern(int index)
-        {
-            int pattern = index / AutomaticColours % (PatternCount - 1) + 1;
-            return (ChartPattern)(pattern >= (int)ChartPattern.White ? pattern + 1 : pattern);
-        }
+        private static ChartPattern AutomaticPattern(int index) => ChartAutomaticFormat.ColourPattern(index);
 
         // An automatic marker (3c.03): the markers in turn, series by series, the first eight in Excel 1.00 to 1.04 and
         // all nine, the dash too, in Excel 1.5 (whose screen record counts them, g29ae); on a colour screen each lasts
@@ -1496,9 +1459,9 @@ public static class ChartRenderer
             return (ChartMarker)((canvas.Colour ? index / AutomaticColours : index) % markers + 1);
         }
 
-        private const int MarkerCount = 8;
+        private const int MarkerCount = ChartAutomaticFormat.MarkerCount;
 
-        private const int MarkerCount15 = 9;
+        private const int MarkerCount15 = ChartAutomaticFormat.MarkerCount15;
 
         // A marker's colours on a colour screen, of its set pixels and of its mask's (3c.03 in 1.5): a line chart's
         // automatic marker takes Excel's colours in turn after white, on white, a scatter chart's its series' area
