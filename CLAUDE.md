@@ -5,7 +5,8 @@ specification it is built from. The library is unreleased, so its API can change
 
 ## Layout
 
-- `src/`: the library. `dumper/`: the `dumper` command-line tool, including `sheet` (build test sheets) and
+- `src/`: the library. `cli/`: the `macexcel` tool, published as `MacExcelReader.Tool`, which converts documents to
+  .xlsx and .xls. `dumper/`: the `dumper` command-line tool, including `sheet` (build test sheets) and
   `excel-test` (the harness for running files in a real Excel). `tests/`: xUnit tests over `tests/Samples`.
 - `tools/`: `pcode.py`, the p-code disassembler (`python3 -I tools/pcode.py EXCEL.rsrc 18.12` lists a procedure
   from the application's resource fork), `m68k.py`, which lists 68000 code such as a printer driver's with the

@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\src\MacExcelReader.csproj" />
     <ProjectReference Include="..\dumper\MacExcelDumper.csproj" />
+    <ProjectReference Include="..\cli\MacExcelReader.Cli.csproj" />
   </ItemGroup>
 
   <ItemGroup>
