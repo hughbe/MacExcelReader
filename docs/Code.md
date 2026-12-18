@@ -148,6 +148,8 @@ release is given.
 * `46.06`: …every column, but not in the margin row (§6.1
 * `46.06`: …on the cell type handle 0–6 only; Open
 * `47.0b`: …reads cell data for types 2–6 and Save
+* `47.0b`, `47.0f`: …offsets are strictly increasing. Save writes them that way
+* `46.06`: …Open does not use the offsets
 
 **11. Section 4 — defined names**
 

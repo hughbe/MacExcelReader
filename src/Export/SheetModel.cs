@@ -59,6 +59,11 @@ internal sealed class ExportCell
 
     public ExcelCellAddress? ColumnInput { get; init; }
 
+    // Whether the table's row or column input cell was deleted (spec §12.6); its address is then the cell it was.
+    public bool RowInputDeleted { get; init; }
+
+    public bool ColumnInputDeleted { get; init; }
+
     // For an array or table member: the top-left cell.
     public ExcelCellAddress? Anchor { get; init; }
 }
@@ -278,6 +283,7 @@ internal sealed class SheetModel
                 {
                     Row = row, Column = column, Style = style, Value = result, Kind = ExportCellKind.Formula,
                     Formula = new SharedNode(table: true), TableRange = range, RowInput = rowInput, ColumnInput = columnInput,
+                    RowInputDeleted = formula.RowInputDeleted, ColumnInputDeleted = formula.ColumnInputDeleted,
                     Anchor = new ExcelCellAddress(row, column),
                 };
             }

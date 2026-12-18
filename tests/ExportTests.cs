@@ -141,6 +141,31 @@ public class ExportTests
     }
 
     [Fact]
+    public void Xls_MarksATablesDeletedInput()
+    {
+        // {=TABLE(#REF!,$X$5)}: the row input, Y7, was deleted. TABLE flags the first input deleted (0x10), with
+        // row 65535 and column -1, beside the two-input flag (0x08); the column input stays X5 ([MS-XLS] 2.4.319).
+        using var stream = new MemoryStream();
+        ExcelDocument.Load(SampleFile("Excel 1.00/Table Deleted Input")).ExportXls(stream, out _);
+        var table = Biff8File.Read(stream.ToArray()).Tables[(1, 1)];
+        Assert.Equal((0x18, 0xFFFF, -1, 4, 23), table);
+    }
+
+    [Fact]
+    public void Xlsx_MarksATablesDeletedInput()
+    {
+        using var stream = new MemoryStream();
+        ExcelDocument.Load(SampleFile("Excel 1.00/Table Deleted Input")).ExportXlsx(stream);
+        using var zip = new ZipArchive(new MemoryStream(stream.ToArray()), ZipArchiveMode.Read);
+        using var sheet = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var formula = XDocument.Load(sheet).Descendants(Main + "c").Single(c => (string)c.Attribute("r")! == "B2").Element(Main + "f")!;
+        Assert.Equal("1", (string?)formula.Attribute("del1"));
+        Assert.Null(formula.Attribute("r1"));
+        Assert.Null(formula.Attribute("del2"));
+        Assert.Equal("X5", (string?)formula.Attribute("r2"));
+    }
+
+    [Fact]
     public void Xls_UsesBiffFunctionNumbers()
     {
         // Excel 1.x numbers PV 58, SEARCH 84 and CHOOSE 180 (spec Appendix A); BIFF numbers them 56, 82 and 100,
@@ -342,6 +367,9 @@ public class ExportTests
         // The shared expression of each array formula (ARRAY records), by the first cell of its range.
         public Dictionary<(int Row, int Column), byte[]> ArrayFormulas { get; } = [];
 
+        // Each table's flags and input cells (TABLE records), by the first cell of its range.
+        public Dictionary<(int Row, int Column), (int Flags, int Row1, int Column1, int Row2, int Column2)> Tables { get; } = [];
+
         public List<(int SupBook, (int First, int Last) Sheets)> ExternSheets { get; } = [];
 
         public List<(bool IsSameSheet, int Count)> SupBooks { get; } = [];
@@ -417,6 +445,11 @@ public class ExportTests
                     case 0x0221:
                         result.ArrayFormulas[(BinaryPrimitives.ReadUInt16LittleEndian(data), data[4])]
                             = data.Slice(14, BinaryPrimitives.ReadUInt16LittleEndian(data[12..])).ToArray();
+                        break;
+                    case 0x0236:
+                        result.Tables[(BinaryPrimitives.ReadUInt16LittleEndian(data), data[4])] = (BinaryPrimitives.ReadUInt16LittleEndian(data[6..]),
+                            BinaryPrimitives.ReadUInt16LittleEndian(data[8..]), BinaryPrimitives.ReadInt16LittleEndian(data[10..]),
+                            BinaryPrimitives.ReadUInt16LittleEndian(data[12..]), BinaryPrimitives.ReadInt16LittleEndian(data[14..]));
                         break;
                     case 0x0207 when pendingRow >= 0:
                         result.Cells[(pendingRow, pendingColumn)] = ExcelValue.FromText(ReadString(data, wordLength: true, out _));

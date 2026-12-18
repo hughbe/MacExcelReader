@@ -175,6 +175,9 @@ sealed class InfoCommand : Command<FileSettings>
         table.AddRow("Protected", Program.YesNo(document.State.IsProtected));
         table.AddRow("Windows", document.Windows.Count.ToString(CultureInfo.InvariantCulture));
         table.AddRow("Print setup", Program.YesNo(document.PrintSetup is not null));
+        table.AddRow("Cell data", document.IsCellDataPacked
+            ? "packed"
+            : $"not packed, {document.UnusedCellDataLength} bytes unused; Excel cannot open the file, and saving packs it");
         AnsiConsole.Write(table);
         return 0;
     }

@@ -280,6 +280,21 @@ public sealed partial class ExcelDocument
     /// <summary>Gets the cells.</summary>
     public ExcelCellGrid Cells { get; } = new();
 
+    /// <summary>
+    /// Gets whether the file's cell data holds each cell's record in the order of the cell table, from the section's
+    /// start, with nothing between or after them (spec §9). Excel always saves it so, and its Open reads the records in
+    /// that order without using their offsets, so Excel 1.00 to 1.5 and Excel 2.2 cannot open a file where this is
+    /// false: one changed or damaged after Excel saved it. <see cref="Save(string)"/> always writes packed cell data.
+    /// True for a document not read from a file.
+    /// </summary>
+    public bool IsCellDataPacked => Cells.SourceDataPacked;
+
+    /// <summary>
+    /// Gets the number of bytes of the file's cell data that no cell's record covers, which Excel never leaves
+    /// (spec §9). 0 for a document not read from a file.
+    /// </summary>
+    public int UnusedCellDataLength => Cells.SourceUnusedData;
+
     /// <summary>Gets the defined names, in file order. Name tokens refer to them by 1-based index.</summary>
     public List<ExcelDefinedName> Names { get; } = [];
 
@@ -2039,7 +2054,7 @@ public sealed partial class ExcelDocument
 
     private void WriteCells(BigEndianWriter writer, int tableStart, int rows, int columns)
     {
-        // Cells untouched since reading: the table and data as they were, records no cell points at included.
+        // Cells untouched since reading, with packed cell data: the table and data as they were.
         if (Cells.TryGetSourceSections(rows, columns, out var sourceTable, out var sourceData))
         {
             writer.PatchBytes(tableStart, sourceTable);
