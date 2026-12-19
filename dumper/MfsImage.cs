@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using System.Text;
+using MfsReader;
 
 /// <summary>
 /// A file on a Macintosh File System (MFS) floppy: its name, Finder type and creator, and both forks.
@@ -19,7 +19,6 @@ static class MfsImage
 
     // The allocation blocks whose 12-bit entries fit in the block map, the 1K after the MDB less its 64 bytes.
     private const int MaxBlocks = (1024 - 64) * 2 / 3;
-    private static readonly Encoding s_macRoman = CodePagesEncoding();
 
     public static byte[] Write(string volume, IReadOnlyList<MfsFile> files, int sizeK)
     {
@@ -71,7 +70,7 @@ static class MfsImage
             var file = files[i];
             var (dataStart, dataPhysical) = Allocate(file.Data);
             var (rsrcStart, rsrcPhysical) = Allocate(file.Resource);
-            byte[] name = s_macRoman.GetBytes(file.Name);
+            byte[] name = MacRoman.GetBytes(file.Name);
             if (name.Length is 0 or > 31)
             {
                 throw new ArgumentException($"File names must be 1–31 characters: {file.Name}");
@@ -79,8 +78,8 @@ static class MfsImage
 
             var entry = new byte[50 + 1 + name.Length + ((51 + name.Length) & 1)];
             entry[0] = 0x80;
-            s_macRoman.GetBytes(file.Type).CopyTo(entry, 2);
-            s_macRoman.GetBytes(file.Creator).CopyTo(entry, 6);
+            MacRoman.GetBytes(file.Type).CopyTo(entry, 2);
+            MacRoman.GetBytes(file.Creator).CopyTo(entry, 6);
             // Icon position in the disk's Finder window (vertical, horizontal): four to a row.
             BinaryPrimitives.WriteUInt32BigEndian(entry.AsSpan(12), (uint)(((40 + 60 * (i / 4)) << 16) | (30 + 90 * (i % 4))));
             BinaryPrimitives.WriteUInt32BigEndian(entry.AsSpan(18), (uint)(i + 1));
@@ -126,7 +125,7 @@ static class MfsImage
         BinaryPrimitives.WriteUInt16BigEndian(mdb.Slice(28), (ushort)first);
         BinaryPrimitives.WriteUInt32BigEndian(mdb.Slice(30), (uint)(files.Count + 1));
         BinaryPrimitives.WriteUInt16BigEndian(mdb.Slice(34), (ushort)(blockCount - next));
-        byte[] volumeName = s_macRoman.GetBytes(volume);
+        byte[] volumeName = MacRoman.GetBytes(volume);
         if (volumeName.Length is 0 or > 27)
         {
             throw new ArgumentException($"Volume names must be 1–27 characters: {volume}");
@@ -228,11 +227,11 @@ static class MfsImage
         {
             var (dataStart, dataPhysical) = Allocate(file.Data);
             var (rsrcStart, rsrcPhysical) = Allocate(file.Resource);
-            byte[] name = s_macRoman.GetBytes(file.Name);
+            byte[] name = MacRoman.GetBytes(file.Name);
             var entry = new byte[50 + 1 + name.Length + ((51 + name.Length) & 1)];
             entry[0] = 0x80;
-            s_macRoman.GetBytes(file.Type).CopyTo(entry, 2);
-            s_macRoman.GetBytes(file.Creator).CopyTo(entry, 6);
+            MacRoman.GetBytes(file.Type).CopyTo(entry, 2);
+            MacRoman.GetBytes(file.Creator).CopyTo(entry, 6);
             BinaryPrimitives.WriteUInt32BigEndian(entry.AsSpan(18), fileNumber++);
             BinaryPrimitives.WriteUInt16BigEndian(entry.AsSpan(22), (ushort)dataStart);
             BinaryPrimitives.WriteUInt32BigEndian(entry.AsSpan(24), (uint)file.Data.Length);
@@ -284,107 +283,45 @@ static class MfsImage
     /// <summary>Gets where the Finder shows a file's icon in its disk's window: the location in its Finder information.</summary>
     public static (short H, short V) IconLocation(byte[] image, string name)
     {
-        var mdb = image.AsSpan(1024);
-        int directoryStart = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(14));
-        int directoryLength = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(16));
-        var directory = image.AsSpan(directoryStart * 512, directoryLength * 512);
-        for (int sector = 0; sector < directoryLength; sector++)
+        var volume = OpenVolume(image);
+        foreach (var entry in volume.GetEntries())
         {
-            for (int p = sector * 512; p < (sector + 1) * 512 - 51 && (directory[p] & 0x80) != 0;)
+            if (entry.Name.ToString() == name)
             {
-                if (s_macRoman.GetString(directory.Slice(p + 51, directory[p + 50])) == name)
-                {
-                    // The entry's Finder information starts at byte 2; its location (v, h) at byte 10 of it.
-                    return (BinaryPrimitives.ReadInt16BigEndian(directory.Slice(p + 14)), BinaryPrimitives.ReadInt16BigEndian(directory.Slice(p + 12)));
-                }
-
-                p += 51 + directory[p + 50];
-                p += p & 1;
+                return (entry.ParentLocationX, entry.ParentLocationY);
             }
         }
 
         throw new FileNotFoundException($"No file {name} on the disk.");
     }
 
-    // The volume's free space in K: its free allocation blocks (drFreeBks) times their size (drAlBlkSiz).
+    // The volume's free space in K: its free allocation blocks times their size.
     public static int FreeK(byte[] image)
     {
-        var mdb = image.AsSpan(1024);
-        if (BinaryPrimitives.ReadUInt16BigEndian(mdb) != Signature)
-        {
-            throw new InvalidDataException("Not an MFS disk image.");
-        }
-
-        return (int)((long)BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(34)) * BinaryPrimitives.ReadUInt32BigEndian(mdb.Slice(20)) / 1024);
+        var mdb = OpenVolume(image).MasterDirectoryBlock;
+        return (int)((long)mdb.FreeAllocationBlocks * mdb.AllocationBlockSize / 1024);
     }
 
     public static (string Volume, List<MfsFile> Files) Read(byte[] image)
     {
-        var mdb = image.AsSpan(1024);
-        if (BinaryPrimitives.ReadUInt16BigEndian(mdb) != Signature)
+        var volume = OpenVolume(image);
+        var files = new List<MfsFile>();
+        foreach (var entry in volume.GetEntries())
+        {
+            files.Add(new MfsFile(entry.Name.ToString(), entry.FileType.ToString(), entry.Creator.ToString(),
+                volume.GetDataForkData(entry), volume.GetResourceForkData(entry)));
+        }
+
+        return (volume.MasterDirectoryBlock.VolumeName.ToString(), files);
+    }
+
+    private static MfsVolume OpenVolume(byte[] image)
+    {
+        if (image.Length < 1026 || BinaryPrimitives.ReadUInt16BigEndian(image.AsSpan(1024)) != Signature)
         {
             throw new InvalidDataException("Not an MFS disk image.");
         }
 
-        int directoryStart = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(14));
-        int directoryLength = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(16));
-        int blockCount = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(18));
-        int blockSize = (int)BinaryPrimitives.ReadUInt32BigEndian(mdb.Slice(20));
-        int allocationStart = BinaryPrimitives.ReadUInt16BigEndian(mdb.Slice(28));
-        string volume = s_macRoman.GetString(mdb.Slice(37, mdb[36]));
-        byte[] map = mdb.Slice(64, (blockCount * 3 + 1) / 2 + 1).ToArray();
-
-        int Next(int block)
-        {
-            int i = block - 2;
-            int o = i * 3 / 2;
-            int v = (map[o] << 8) | map[o + 1];
-            return i % 2 == 0 ? v >> 4 : v & 0xFFF;
-        }
-
-        byte[] Fork(int start, int length)
-        {
-            var data = new byte[length];
-            int written = 0;
-            int block = start;
-            for (int guard = 0; block is not (0 or 1) && written < length && guard <= blockCount; guard++)
-            {
-                int count = Math.Min(blockSize, length - written);
-                image.AsSpan(allocationStart * 512 + (block - 2) * blockSize, count).CopyTo(data.AsSpan(written));
-                written += count;
-                block = Next(block);
-            }
-
-            return data;
-        }
-
-        var files = new List<MfsFile>();
-        var directory = image.AsSpan(directoryStart * 512, directoryLength * 512);
-        for (int sector = 0; sector < directoryLength; sector++)
-        {
-            int p = sector * 512;
-            while (p < (sector + 1) * 512 - 51 && (directory[p] & 0x80) != 0)
-            {
-                string type = s_macRoman.GetString(directory.Slice(p + 2, 4));
-                string creator = s_macRoman.GetString(directory.Slice(p + 6, 4));
-                int dataStart = BinaryPrimitives.ReadUInt16BigEndian(directory.Slice(p + 22));
-                int dataLength = (int)BinaryPrimitives.ReadUInt32BigEndian(directory.Slice(p + 24));
-                int rsrcStart = BinaryPrimitives.ReadUInt16BigEndian(directory.Slice(p + 32));
-                int rsrcLength = (int)BinaryPrimitives.ReadUInt32BigEndian(directory.Slice(p + 34));
-                int nameLength = directory[p + 50];
-                string name = s_macRoman.GetString(directory.Slice(p + 51, nameLength));
-                files.Add(new MfsFile(name, type, creator, Fork(dataStart, dataLength), Fork(rsrcStart, rsrcLength)));
-                p += 51 + nameLength;
-                p += p & 1;
-            }
-        }
-
-        return (volume, files);
-    }
-
-    private static Encoding CodePagesEncoding()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(10000);
+        return new MfsVolume(new MemoryStream(image, writable: false));
     }
 }

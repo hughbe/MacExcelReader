@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using ResourceForkReader;
 
 /// <summary>
 /// A SCSI hard disk as Apple HD SC Setup formats one, which the Mac II's ROM boots from: block 0 is the driver
@@ -38,8 +39,23 @@ static class AppleHardDisk
     /// resource <c>scsi</c> 1 in System 5.0's Setup, <c>scsi</c> 128 in System 6.0.8's.
     /// </summary>
     public static byte[] Driver(byte[] setupResourceFork)
-        => ResourceFork.Get(setupResourceFork, "scsi", 1) ?? ResourceFork.Get(setupResourceFork, "scsi", 128)
-            ?? throw new InvalidOperationException("Apple HD SC Setup has no driver (resource scsi 1 or 128).");
+    {
+        var fork = new ResourceFork(new MemoryStream(setupResourceFork, writable: false));
+        foreach (short id in (ReadOnlySpan<short>)[SystemFiveDriver, SystemSixDriver])
+        {
+            if (fork.TryGetResource(DriverType, id, out var driver))
+            {
+                return fork.GetResourceData(driver);
+            }
+        }
+
+        throw new InvalidOperationException($"Apple HD SC Setup has no driver (resource {DriverType} {SystemFiveDriver} or {SystemSixDriver}).");
+    }
+
+    // The type and IDs of the driver resource in Apple HD SC Setup.
+    private const string DriverType = "scsi";
+    private const short SystemFiveDriver = 1;
+    private const short SystemSixDriver = 128;
 
     /// <summary>Writes a disk holding <paramref name="driver"/> and the volume <paramref name="volume"/>, whole blocks.</summary>
     public static byte[] Write(byte[] driver, byte[] volume)

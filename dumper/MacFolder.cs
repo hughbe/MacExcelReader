@@ -15,7 +15,6 @@ static class MacFolder
             throw new PlatformNotSupportedException($"{folder} is a folder: only macOS keeps Mac files' resource forks and Finder info in a folder. Use a disk image.");
         }
 
-        var encoding = Encoding.GetEncoding(10000);
         var files = new List<(string, MfsFile)>();
         foreach (string path in Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
@@ -31,8 +30,8 @@ static class MacFolder
             byte[] resource = File.Exists(resourcePath) ? File.ReadAllBytes(resourcePath) : [];
             files.Add((relative.Replace(Path.DirectorySeparatorChar, ':'), new MfsFile(
                 Path.GetFileName(path),
-                hasInfo ? encoding.GetString(info, 0, 4) : "????",
-                hasInfo ? encoding.GetString(info, 4, 4) : "????",
+                hasInfo ? MacOSRoman.MacRoman.GetString(info.AsSpan(0, 4)) : "????",
+                hasInfo ? MacOSRoman.MacRoman.GetString(info.AsSpan(4, 4)) : "????",
                 File.ReadAllBytes(path),
                 resource)));
         }

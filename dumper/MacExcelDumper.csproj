@@ -16,6 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="HfsReader" Version="1.0.3" />
+    <PackageReference Include="MfsReader" Version="1.0.2" />
+    <PackageReference Include="ResourceForkReader" Version="1.1.0" />
     <PackageReference Include="Spectre.Console.Cli" Version="0.53.1" />
   </ItemGroup>
 

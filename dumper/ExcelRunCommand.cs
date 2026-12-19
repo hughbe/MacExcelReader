@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using MacExcelReader.Rendering;
+using ResourceForkReader;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -456,7 +457,7 @@ sealed class RunCommand : Command<RunSettings>
         var hello = image.AsSpan(0x5A, 16);
         hello.Clear();
         hello[0] = (byte)excel.File.Name.Length;
-        Encoding.GetEncoding(10000).GetBytes(excel.File.Name).CopyTo(hello[1..]);
+        MacOSRoman.MacRoman.GetBytes(excel.File.Name, hello[1..]);
         if (hardDisk)
         {
             var setup = programFiles.Concat(systemFiles).FirstOrDefault(f => f.File.Type == "APPL" && f.File.Creator == AppleHardDisk.SetupCreator);
@@ -485,18 +486,25 @@ sealed class RunCommand : Command<RunSettings>
             throw new InvalidOperationException($"No printer driver named {printer} beside the System (there are: {string.Join(", ", printers.Select(p => p.Name))}).");
         }
 
-        byte[] name = Encoding.GetEncoding(10000).GetBytes(printer);
+        byte[] name = MacOSRoman.MacRoman.GetBytes(printer, MacExcelReader.ExcelDocument.TextVariant);
         byte[] text = [(byte)name.Length, .. name];
-        byte[] current = ResourceFork.Get(systemFork, "STR ", CurrentPrinter) ?? throw new InvalidOperationException("The System names no current printer (STR -8192).");
-        if (!resize && current.Length != text.Length)
+        var fork = new ResourceForkBuilder(new ResourceFork(new MemoryStream(systemFork, writable: false)));
+        if (!fork.TryGetResource(StringType, CurrentPrinter, out var current))
         {
-            throw new InvalidOperationException($"On a floppy the printer's name must be as long as the System's own, {MacOSRoman.MacRoman.GetString(current.AsSpan(1), MacExcelReader.ExcelDocument.TextVariant)}.");
+            throw new InvalidOperationException($"The System names no current printer ({StringType}{CurrentPrinter}).");
         }
 
-        return ResourceFork.Replace(systemFork, "STR ", CurrentPrinter, text);
+        if (!resize && current.Data.Length != text.Length)
+        {
+            throw new InvalidOperationException($"On a floppy the printer's name must be as long as the System's own, {MacOSRoman.MacRoman.GetString(current.Data.Span[1..], MacExcelReader.ExcelDocument.TextVariant)}.");
+        }
+
+        current.Data = text;
+        return fork.ToArray();
     }
 
-    // The resource ID of the System's current printer's name.
+    // The resource that holds the System's current printer's name: STR -8192.
+    private const string StringType = "STR ";
     private const short CurrentPrinter = -8192;
 
     // The 400K disks of a Mac with the 64K ROM. The startup disk is a new one named for the test disk, holding the
@@ -748,8 +756,7 @@ sealed class RunCommand : Command<RunSettings>
     // Lua strings are bytes: the titles go in as Mac Roman, as the Mac holds them.
     private static string MacRoman(string text)
     {
-        var encoding = Encoding.GetEncoding(10000);
-        return string.Concat(encoding.GetBytes(text).Select(b => (char)b));
+        return string.Concat(MacOSRoman.MacRoman.GetBytes(text).Select(b => (char)b));
     }
 
     // A raw 400K or 800K disk as MAME's flux image beside it, or the disk itself if it is neither.
