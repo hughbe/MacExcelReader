@@ -263,27 +263,25 @@ internal static class MacContainer
 
         // The root folder of each volume is named for the volume, so a disk of several volumes keeps each one's files
         // apart.
-        var disk = new HFSDisk(new MemoryStream(image, writable: false));
+        var disk = new HfsDisk(new MemoryStream(image, writable: false));
         foreach (var volume in disk.Volumes)
         {
-            Walk(volume, [.. volume.RootContents()], [], found);
+            Walk(volume, volume.RootContents(), [], found);
         }
     }
 
-    // HfsReader 1.0.0's RootContents reads the folder lazily from a buffer that listing another folder overwrites, so
-    // each folder is listed in full before any folder in it is.
-    private static void Walk(HFSVolume volume, List<HFSNode> nodes, List<string> folders, Action<MacFile> found)
+    private static void Walk(HfsVolume volume, IEnumerable<HfsNode> nodes, List<string> folders, Action<MacFile> found)
     {
         foreach (var node in nodes)
         {
             switch (node)
             {
-                case HFSFile file:
+                case HfsFile file:
                     var information = file.FileRecord.FileInformation;
                     found(new MacFile(folders, file.Name, FourCharacterCode(information.FileType), FourCharacterCode(information.Creator), volume.GetDataForkData(file)));
                     break;
-                case HFSDirectory directory:
-                    Walk(volume, [.. volume.ContentsOfDirectory(directory)], [.. folders, directory.Name], found);
+                case HfsDirectory directory:
+                    Walk(volume, volume.ContentsOfDirectory(directory), [.. folders, directory.Name], found);
                     break;
             }
         }
