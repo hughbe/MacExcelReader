@@ -28,9 +28,14 @@ resource fork is empty. The Finder type says what the file is:
 | `XLPG` | `XCEL` | Macro sheet | `ExcelDocument` |
 | `MCBN` | | Chart | `Charts.ChartDocument` |
 
-If your files are inside disk images, extract the data forks first (for example with
-[HfsReader](https://github.com/hughbe/HfsReader)). When writing, give the file the Finder type from
-`ExcelDocument.FinderType` and creator `XCEL` so the Finder opens it in Excel.
+The library reads a document's data fork. If your files are inside disk images or archives, the `macexcel` tool
+opens them for you; in code, extract the data fork first, for example with
+[HfsReader](https://github.com/hughbe/HfsReader), [MfsReader](https://github.com/hughbe/MfsReader),
+[StuffItReader](https://github.com/hughbe/StuffItReader), [MacBinaryReader](https://github.com/hughbe/MacBinaryReader),
+[BinHexReader](https://github.com/hughbe/BinHexReader) or [AppleSingleReader](https://github.com/hughbe/AppleSingleReader).
+The table's codes are named in the library: `ExcelDocument.WorksheetFinderType`, `ExcelDocument.MacroSheetFinderType`,
+`ChartDocument.FinderType` and `ExcelDocument.FinderCreator`. When writing, give the file the Finder type from
+`ExcelDocument.FinderType` and creator `ExcelDocument.FinderCreator` so the Finder opens it in Excel.
 
 You can tell the two formats apart from the first two bytes: `53 27` for worksheets and macro sheets,
 `01 8C` for charts.

@@ -33,6 +33,17 @@
     <ProjectReference Include="../src/MacExcelReader.csproj" />
   </ItemGroup>
 
+  <!-- The readers for the containers Mac files arrive in. -->
+  <ItemGroup>
+    <PackageReference Include="AppleSingleReader" Version="1.0.0" />
+    <PackageReference Include="BinHexReader" Version="1.0.0" />
+    <PackageReference Include="DiskCopyReader" Version="1.0.0" />
+    <PackageReference Include="HfsReader" Version="1.0.0" />
+    <PackageReference Include="MacBinaryReader" Version="1.0.0" />
+    <PackageReference Include="MfsReader" Version="1.0.0" />
+    <PackageReference Include="StuffItReader" Version="1.0.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>

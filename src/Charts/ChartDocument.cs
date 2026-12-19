@@ -11,6 +11,9 @@ public sealed partial class ChartDocument
     /// <summary>The magic number of chart files.</summary>
     public const ushort Magic = 0x018C;
 
+    /// <summary>The Finder type of a chart.</summary>
+    public const string FinderType = "MCBN";
+
     /// <summary>The format version Excel writes.</summary>
     public const ushort CurrentVersion = 12;
 

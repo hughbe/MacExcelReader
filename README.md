@@ -272,8 +272,14 @@ become Excel 97–2003 .xls workbooks. It takes files, folders and names with `*
 beside its document or to the folder `--output` names, and lists what each conversion could not carry over,
 such as a formula written as its value.
 
+It also finds the documents inside the files Mac documents usually arrive in: MacBinary, BinHex and AppleSingle
+files, Disk Copy 4.2 and raw HFS or MFS disk images, and StuffIt archives, including a disk image inside an
+archive. A document inside one of these is recognised by its contents or by its Finder type. The workbooks from a
+disk image or archive go in a folder named for it, which keeps its folders, so `Excel.dsk` gives `Excel/…`.
+
 ```sh
 macexcel convert Expenses
+macexcel convert "Excel 1.04.dsk" Sampler.sit --output Converted
 macexcel convert "Old disk" --recursive --output Converted --attach-charts
 macexcel convert "Old disk/*" --format xls --report report.csv
 ```

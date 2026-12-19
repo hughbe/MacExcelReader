@@ -368,7 +368,7 @@ sealed class RunCommand : Command<RunSettings>
                 : [.. MfsImage.Read(programBytes).Files.Select(f => (f.Name, f))];
         }
 
-        var excel = programFiles.FirstOrDefault(f => f.File.Type == "APPL" && f.File.Creator == "XCEL");
+        var excel = programFiles.FirstOrDefault(f => f.File.Type == "APPL" && f.File.Creator == MacExcelReader.ExcelDocument.FinderCreator);
         if (excel.File is null)
         {
             throw new InvalidOperationException($"No Excel application (type APPL, creator XCEL) on {program}.");
@@ -448,7 +448,7 @@ sealed class RunCommand : Command<RunSettings>
             }
 
             List<MfsFile> files = [systemFile, finderFile.File, excel.File, .. printers];
-            files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == "XCEL" && f.File.Type == "XHLP").Select(f => f.File));
+            files.AddRange(programFiles.Where(f => Folder(f.Path) == Folder(excel.Path) && f.File.Creator == MacExcelReader.ExcelDocument.FinderCreator && f.File.Type == "XHLP").Select(f => f.File));
             image = MfsImage.Write("Excel", files, hardDisk ? HardDiskVolumeK : 800);
         }
 
@@ -513,7 +513,7 @@ sealed class RunCommand : Command<RunSettings>
         }
 
         var (programVolume, programFiles) = MfsImage.Read(programBytes);
-        var excel = programFiles.FirstOrDefault(f => f.Type == "APPL" && f.Creator == "XCEL")
+        var excel = programFiles.FirstOrDefault(f => f.Type == "APPL" && f.Creator == MacExcelReader.ExcelDocument.FinderCreator)
             ?? throw new InvalidOperationException($"No Excel application (type APPL, creator XCEL) on {program}.");
         var (h, v) = MfsImage.IconLocation(programBytes, excel.Name);
 

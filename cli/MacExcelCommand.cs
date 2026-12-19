@@ -25,6 +25,10 @@ public static class MacExcelCommand
         A folder converts every Excel 1.x document in it, and a name with * or ? every one that
         matches. Other files in a folder are skipped.
 
+        Documents can also be inside MacBinary, BinHex or AppleSingle files, Disk Copy 4.2 and
+        raw HFS or MFS disk images, and StuffIt archives, one inside another. The workbooks from a
+        disk image or archive go in a folder named for it, keeping its folders.
+
         Options:
           -f, --format <xlsx|xls>  The format to write: xlsx (the default) or Excel 97-2003 xls.
           -o, --output <folder>    Write the workbooks to this folder. By default each goes beside
