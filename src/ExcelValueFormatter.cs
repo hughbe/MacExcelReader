@@ -94,7 +94,7 @@ public static class ExcelValueFormatter
                 return cell.TryGetText(destination, out charsWritten);
             case ExcelCellType.Formula when document?.GetNumberFormat(cell.NumberFormat) is not { SectionCount: 4 }
                 && cell.TryGetRawFormulaText(out var text):
-                charsWritten = text.Length <= destination.Length ? MacRoman.GetChars(text, destination) : 0;
+                charsWritten = text.Length <= destination.Length ? MacText.GetChars(text, destination) : 0;
                 return charsWritten == text.Length;
             default:
                 return TryFormatValue(cell.Value, cell.NumberFormat, document, destination, out charsWritten, language);

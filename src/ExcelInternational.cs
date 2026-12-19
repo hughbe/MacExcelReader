@@ -244,16 +244,16 @@ public sealed record ExcelInternational
 
         return this with
         {
-            DecimalSeparator = MacRoman.GetChar(data[0]),
-            ThousandsSeparator = MacRoman.GetChar(data[1]),
-            ListSeparator = MacRoman.GetChar(data[2]),
+            DecimalSeparator = MacText.GetChar(data[0]),
+            ThousandsSeparator = MacText.GetChar(data[1]),
+            ListSeparator = MacText.GetChar(data[2]),
             CurrencySymbol = Characters(data.Slice(CurrencyAt, 3)) is { Length: > 0 } symbol ? symbol : "$",
             CurrencyFormat = (ExcelCurrencyFormat)data[CurrencyFormatAt],
             DateOrder = (ExcelDateOrder)data[DateOrderAt],
-            DateSeparator = MacRoman.GetChar(data[DateSeparatorAt]),
+            DateSeparator = MacText.GetChar(data[DateSeparatorAt]),
             MorningText = Characters(data.Slice(MorningAt, ShortStringLength)),
             EveningText = Characters(data.Slice(EveningAt, ShortStringLength)),
-            TimeSeparator = MacRoman.GetChar(data[TimeSeparatorAt]),
+            TimeSeparator = MacText.GetChar(data[TimeSeparatorAt]),
             TimeSuffixes = suffixes,
             IsMetric = data[MetricAt] != 0,
             Country = data[VersionAt],
@@ -298,11 +298,11 @@ public sealed record ExcelInternational
     private static string Characters(ReadOnlySpan<byte> bytes)
     {
         int end = bytes.IndexOf((byte)0);
-        return MacRoman.GetString(end < 0 ? bytes : bytes[..end]);
+        return MacText.GetString(end < 0 ? bytes : bytes[..end]);
     }
 
     // A Str15: a length byte and its characters.
-    private static string PascalString(ReadOnlySpan<byte> bytes) => MacRoman.GetString(bytes.Slice(1, Math.Min(bytes[0], bytes.Length - 1)));
+    private static string PascalString(ReadOnlySpan<byte> bytes) => MacText.GetString(bytes.Slice(1, Math.Min(bytes[0], bytes.Length - 1)));
 
     private static string[] Exactly(IReadOnlyList<string> value, int count, string what)
     {

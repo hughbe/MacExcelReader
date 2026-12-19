@@ -70,7 +70,7 @@ internal static class NameKey
     public static bool IsAccentedLetter(char c)
     {
         Span<byte> code = stackalloc byte[1];
-        if (c < 0x80 || MacRoman.GetBytes([c], code) != 1 || code[0] >= FirstRefusedLetter)
+        if (c < 0x80 || MacText.GetBytes([c], code) != 1 || code[0] >= FirstRefusedLetter)
         {
             return false;
         }

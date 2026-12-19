@@ -101,7 +101,7 @@ static class ExcelTest
     public const string TypedName = "Typed";
 
     public static List<string[]> ReadTable(byte[] data, int columns)
-        => [.. MacRoman.GetString(data).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t', columns))];
+        => [.. MacRoman.GetString(data, ExcelDocument.TextVariant).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t', columns))];
 
     // The suffix keeps names within the 31 characters Excel's dialogs allow.
     // Whether Driver saves a copy of this file of the test disk: a sheet, macro sheet or chart other than Driver.
@@ -225,7 +225,7 @@ sealed class PackCommand : Command<PackSettings>
         files.Insert(0, new MfsFile(ExcelTest.DriverName, ExcelDocument.MacroSheetFinderType, ExcelDocument.FinderCreator, driver.ToArray(), []));
         if (typing.Count > 0)
         {
-            files.Add(new MfsFile(ExcelTest.TypingName, "TEXT", "dumr", MacRoman.GetBytes(string.Concat(typing.Select(t => $"{t.File}\t{t.Cell}\t{t.Text}\n"))), []));
+            files.Add(new MfsFile(ExcelTest.TypingName, "TEXT", "dumr", MacRoman.GetBytes(string.Concat(typing.Select(t => $"{t.File}\t{t.Cell}\t{t.Text}\n")), ExcelDocument.TextVariant), []));
         }
 
         if (settings.DiskSize is { } chosen && chosen is not (400 or 800))
@@ -274,7 +274,7 @@ sealed class PackCommand : Command<PackSettings>
 
         foreach (string line in lines)
         {
-            if (line.Any(c => c > 0x7F && MacRoman.GetString(MacRoman.GetBytes(c.ToString())) != c.ToString()))
+            if (line.Any(c => c > 0x7F && MacRoman.GetString(MacRoman.GetBytes(c.ToString(), ExcelDocument.TextVariant), ExcelDocument.TextVariant) != c.ToString()))
             {
                 throw new InvalidOperationException($"{path}: \"{line}\" has a character Mac OS Roman cannot hold.");
             }

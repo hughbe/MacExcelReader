@@ -223,7 +223,7 @@ public sealed class ExcelCell
                 throw new ExcelFormatException($"A text cell's data at file offset {DataOffset} runs past the end of the file.");
             }
 
-            return Publish(source, MacRoman.GetString(source.AsSpan(DataOffset + 1, source[DataOffset])));
+            return Publish(source, MacText.GetString(source.AsSpan(DataOffset + 1, source[DataOffset])));
         }
 
         return (string?)_payload ?? string.Empty;

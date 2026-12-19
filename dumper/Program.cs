@@ -453,7 +453,7 @@ sealed class CellCommand : Command<CellSettings>
                 return FormulaTokens.ReferenceText((ushort)((operands[0] << 8) | operands[1]), operands[4]) + ":" +
                        FormulaTokens.ReferenceText((ushort)((operands[2] << 8) | operands[3]), operands[5]);
             case 0x17:
-                return "\"" + MacRoman.GetString(operands[1..]) + "\"";
+                return "\"" + MacRoman.GetString(operands[1..], ExcelDocument.TextVariant) + "\"";
             case 0x1E:
                 return ((operands[0] << 8) | operands[1]).ToString(CultureInfo.InvariantCulture);
             case 0x1D:
@@ -1038,7 +1038,7 @@ sealed class SylkCommand : Command<SylkSettings>
         // Mac OS Roman with carriage returns: shown as lines, with escapes as they are.
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         document.ExportSylk(buffer, version);
-        Console.Write(MacRoman.GetString(buffer.WrittenSpan).Replace('\r', '\n'));
+        Console.Write(MacRoman.GetString(buffer.WrittenSpan, ExcelDocument.TextVariant).Replace('\r', '\n'));
         return 0;
     }
 }

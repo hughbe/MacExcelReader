@@ -18,7 +18,8 @@ by running files in Excel itself under an emulator. It is documented in full in 
 dotnet add package MacExcelReader
 ```
 
-The library targets .NET 10 and has no dependencies.
+The library targets .NET 10. Its one dependency is [MacOSRoman](https://github.com/hughbe/MacOSRoman), which converts
+Mac OS Roman text.
 
 To convert documents without writing code, install the `macexcel` command (see [Converting documents](#converting-documents)):
 

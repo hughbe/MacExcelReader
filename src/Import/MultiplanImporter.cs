@@ -164,7 +164,7 @@ internal sealed class MultiplanImporter
             int header = DataWord(data, at);
             int length = header >> 11, areas = (header >> 6) & 0x1F;
             int text = at + 2 + 2 * AreaLength * areas;
-            string name = MacRoman.GetString(data.Slice(Math.Min(text, data.Length), Math.Max(0, Math.Min(length, data.Length - text))));
+            string name = MacText.GetString(data.Slice(Math.Min(text, data.Length), Math.Max(0, Math.Min(length, data.Length - text))));
             var defined = _document.FindName(name);
             if (areas == 0)
             {
@@ -381,7 +381,7 @@ internal sealed class MultiplanImporter
                     text[i] = DataByte(data, at + i);
                 }
 
-                return ExcelValue.FromText(MacRoman.GetString(text));
+                return ExcelValue.FromText(MacText.GetString(text));
             case ValueType.Error:
                 return ExcelValue.FromErrorCode(DataByte(data, at));
             default:
@@ -460,7 +460,7 @@ internal sealed class MultiplanImporter
             text[i] = DataByte(data, at + i);
         }
 
-        return MacRoman.GetString(text);
+        return MacText.GetString(text);
     }
 
     private static string AreaText(int firstRow, int lastRow, int firstColumn, int lastColumn)

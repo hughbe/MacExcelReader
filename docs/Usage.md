@@ -40,6 +40,15 @@ The table's codes are named in the library: `ExcelDocument.WorksheetFinderType`,
 You can tell the two formats apart from the first two bytes: `53 27` for worksheets and macro sheets,
 `01 8C` for charts.
 
+Text in the documents is Mac OS Roman. The library converts it with the
+[MacOSRoman](https://github.com/hughbe/MacOSRoman) package, using Apple's current table, in which byte 0xDB is the euro
+sign. To convert text yourself the same way, pass `ExcelDocument.TextVariant`:
+
+```csharp
+string text = MacRoman.GetString(bytes, ExcelDocument.TextVariant);
+byte[] encoded = MacRoman.GetBytes(text, ExcelDocument.TextVariant);
+```
+
 ## Opening a document
 
 ```csharp

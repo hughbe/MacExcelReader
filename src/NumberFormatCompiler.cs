@@ -276,7 +276,7 @@ internal static class NumberFormatCompiler
             _section[_count++] = second;
         }
 
-        private void Literal(char c) => Emit(0x02, MacRoman.GetByte(c));
+        private void Literal(char c) => Emit(0x02, MacText.GetByte(c));
 
         private void Insert(int at, scoped ReadOnlySpan<byte> bytes)
         {
@@ -391,7 +391,7 @@ internal static class NumberFormatCompiler
                         throw Fail("A section has at most one fill, and * needs a character after it.");
                     }
 
-                    Emit(0x0A, MacRoman.GetByte(_text[_i++]));
+                    Emit(0x0A, MacText.GetByte(_text[_i++]));
                     _fill = true;
                     return;
                 case '"':
@@ -518,7 +518,7 @@ internal static class NumberFormatCompiler
                 Emit(0x09, (byte)quoted.Length);
                 foreach (char c in quoted)
                 {
-                    Emit(MacRoman.GetByte(c));
+                    Emit(MacText.GetByte(c));
                 }
             }
 
@@ -719,12 +719,12 @@ internal static class NumberFormatCompiler
             Emit((byte)half, (byte)half);
             for (int k = 0; k < half; k++)
             {
-                Emit(MacRoman.GetByte(_text[_i + k]));
+                Emit(MacText.GetByte(_text[_i + k]));
             }
 
             for (int k = 0; k < half; k++)
             {
-                Emit(MacRoman.GetByte(_text[_i + half + 1 + k]));
+                Emit(MacText.GetByte(_text[_i + half + 1 + k]));
             }
 
             _i += 2 * half + 1;

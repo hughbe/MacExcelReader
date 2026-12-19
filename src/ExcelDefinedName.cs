@@ -133,8 +133,8 @@ public sealed class ExcelDefinedName
     /// </summary>
     public char? ShortcutKey
     {
-        get => RawShortcutKey == 0 ? null : MacRoman.GetChar(RawShortcutKey);
-        set => RawShortcutKey = value is { } key ? MacRoman.GetByte(key) : (byte)0;
+        get => RawShortcutKey == 0 ? null : MacText.GetChar(RawShortcutKey);
+        set => RawShortcutKey = value is { } key ? MacText.GetByte(key) : (byte)0;
     }
 
     /// <summary>Gets or sets the shortcut-key byte as stored, a Mac OS Roman character or 0.</summary>
@@ -306,7 +306,7 @@ public sealed class ExcelDefinedName
             throw new ExcelFormatException("A defined name's two definition lengths disagree.");
         }
 
-        var name = MacRoman.GetString(reader.ReadSpan(nameLength));
+        var name = MacText.GetString(reader.ReadSpan(nameLength));
         return new ExcelDefinedName(name, default, (ExcelNameFlags)flags) { Definition = definition, RawShortcutKey = key, RawMacroKind = extra };
     }
 

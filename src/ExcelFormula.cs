@@ -125,7 +125,7 @@ public sealed class ExcelFormula
         {
             if (_rawTextOffset >= 0 && _text is null)
             {
-                string text = MacRoman.GetString(Record.Slice(_rawTextOffset + 1, Record[_rawTextOffset]));
+                string text = MacText.GetString(Record.Slice(_rawTextOffset + 1, Record[_rawTextOffset]));
                 return Interlocked.CompareExchange(ref _text, text, null) ?? text;
             }
 
@@ -184,7 +184,7 @@ public sealed class ExcelFormula
                 throw new ExcelFormatException("A formula's text result runs past the end of the file.");
             }
 
-            text = MacRoman.GetString(record.Slice(at + 1, record[at]));
+            text = MacText.GetString(record.Slice(at + 1, record[at]));
         }
 
         return ExcelValue.FromFormulaBytes(record, text);

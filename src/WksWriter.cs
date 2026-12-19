@@ -218,7 +218,7 @@ internal sealed class WksWriter
             }
 
             body.Clear();
-            MacRoman.GetBytes(name.Name, body);
+            MacText.GetBytes(name.Name, body);
             area.Write(body[NameFieldLength..]);
             WriteRecord(RecordType.Name, body);
         }
@@ -340,7 +340,7 @@ internal sealed class WksWriter
             ExcelAlignment.Fill => FillPrefix,
             _ => LeftPrefix,
         };
-        int length = MacRoman.GetBytes(text, body[(CellHeader + 1)..]);
+        int length = MacText.GetBytes(text, body[(CellHeader + 1)..]);
         body[CellHeader + 1 + length] = 0;
         WriteRecord(RecordType.Label, body[..(CellHeader + 2 + length)]);
     }

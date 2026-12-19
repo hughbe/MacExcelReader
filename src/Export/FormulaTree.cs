@@ -234,7 +234,7 @@ internal static class FormulaTree
                     stack.Add(MissingNode.Instance);
                     break;
                 case StringToken:
-                    stack.Add(new TextNode(MacRoman.GetString(expression.Slice(p + 1, expression[p]))));
+                    stack.Add(new TextNode(MacText.GetString(expression.Slice(p + 1, expression[p]))));
                     break;
                 case AttributeToken:
                 {
@@ -435,7 +435,7 @@ internal static class FormulaTree
             switch (type)
             {
                 case ArrayElementText:
-                    values[i] = ExcelValue.FromText(MacRoman.GetString(block.Slice(p + 1, block[p])));
+                    values[i] = ExcelValue.FromText(MacText.GetString(block.Slice(p + 1, block[p])));
                     p += 1 + block[p];
                     continue;
                 case ArrayElementNumber:

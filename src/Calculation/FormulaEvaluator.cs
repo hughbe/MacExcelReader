@@ -204,7 +204,7 @@ internal sealed partial class FormulaEvaluator
                     Push(Operand.Missing);
                     break;
                 case 0x17:
-                    Push(Operand.Of(ExcelValue.FromText(MacRoman.GetSharedString(expression.Slice(p + 1, expression[p])))));
+                    Push(Operand.Of(ExcelValue.FromText(MacText.GetSharedString(expression.Slice(p + 1, expression[p])))));
                     break;
                 case 0x19:
                 {
@@ -555,7 +555,7 @@ internal sealed partial class FormulaEvaluator
                 var type = (ExcelValueTypes)block[p++];
                 if (type == ExcelValueTypes.Text)
                 {
-                    array[r, c] = ExcelValue.FromText(MacRoman.GetSharedString(block.Slice(p + 1, block[p])));
+                    array[r, c] = ExcelValue.FromText(MacText.GetSharedString(block.Slice(p + 1, block[p])));
                     p += 1 + block[p];
                     continue;
                 }

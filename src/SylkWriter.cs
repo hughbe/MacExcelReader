@@ -794,7 +794,7 @@ internal sealed class SylkWriter : IDisposable
         Ensure(text.Length);
         foreach (char c in text)
         {
-            _line[_length++] = MacRoman.GetByte(c);
+            _line[_length++] = MacText.GetByte(c);
         }
     }
 

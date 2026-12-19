@@ -64,7 +64,7 @@ internal sealed partial class ExcelPrintLayout
         byte[] lineEnd = "\n\r"u8.ToArray(), pageEnd = "\f\r"u8.ToArray();
         if (_ttyMessage is { } message)
         {
-            byte[] text = MacRoman.GetBytes(message);
+            byte[] text = MacText.GetBytes(message);
             int index = 0;
             output.Write(ExpandMessage(text, ref index, nested: false, ref lineEnd, ref pageEnd));
         }
@@ -247,7 +247,7 @@ internal sealed partial class ExcelPrintLayout
         line.Fill(Space);
         var section = new List<byte>();
         char alignment = 'C';
-        byte[] bytes = MacRoman.GetBytes(text);
+        byte[] bytes = MacText.GetBytes(text);
         for (int i = 0; i < bytes.Length; i++)
         {
             // The section stops growing once it fills the width.
@@ -293,7 +293,7 @@ internal sealed partial class ExcelPrintLayout
 
         static void Append(List<byte> section, string text)
         {
-            byte[] bytes = MacRoman.GetBytes(text);
+            byte[] bytes = MacText.GetBytes(text);
             section.AddRange(bytes.AsSpan(0, Math.Min(bytes.Length, 255 - section.Count)));
         }
 
@@ -455,7 +455,7 @@ internal sealed partial class ExcelPrintLayout
             var cell = new ExcelCellRef(grid, row, c, word0, word1, word2);
             if (_formulas)
             {
-                byte[] formula = MacRoman.GetBytes(ExcelValueFormatter.FormatFormulaView(cell, _document, _version, _language));
+                byte[] formula = MacText.GetBytes(ExcelValueFormatter.FormatFormulaView(cell, _document, _version, _language));
                 Write(line, formula, start, Math.Min(formula.Length, end - start));
                 limit = end;
                 continue;
@@ -465,7 +465,7 @@ internal sealed partial class ExcelPrintLayout
             if (value.Kind == ExcelValueKind.Text)
             {
                 // Excel 1.5 holds text to its column on the left, as it does values (74.02 in 1.5).
-                pending = new TtyText(MacRoman.GetBytes(value.Text), cell.Alignment, start, end);
+                pending = new TtyText(MacText.GetBytes(value.Text), cell.Alignment, start, end);
                 if (_version >= ExcelVersion.Excel150)
                 {
                     limit = start;
@@ -531,7 +531,7 @@ internal sealed partial class ExcelPrintLayout
                 var value = new ExcelCellRef(grid, row, c, word0, word1, word2).Value;
                 if (value.Kind == ExcelValueKind.Text)
                 {
-                    Place(line, new TtyText(MacRoman.GetBytes(value.Text), Alignment(row, c), columnEnd - width, columnEnd), end, limit);
+                    Place(line, new TtyText(MacText.GetBytes(value.Text), Alignment(row, c), columnEnd - width, columnEnd), end, limit);
                 }
 
                 break;
@@ -572,7 +572,7 @@ internal sealed partial class ExcelPrintLayout
             var value = cell.Value;
             if (value.Kind == ExcelValueKind.Text && _version < ExcelVersion.Excel150)
             {
-                return new TtyText(MacRoman.GetBytes(value.Text), cell.Alignment, start, start + width);
+                return new TtyText(MacText.GetBytes(value.Text), cell.Alignment, start, start + width);
             }
 
             return cell.Alignment == ExcelAlignment.Fill ? Fitted(cell, value, start, start + width, width) : null;
@@ -592,7 +592,7 @@ internal sealed partial class ExcelPrintLayout
             alignment = value.Kind == ExcelValueKind.Number ? ExcelAlignment.Right : ExcelAlignment.Center;
         }
 
-        return new TtyText(MacRoman.GetBytes(text), alignment, start, end);
+        return new TtyText(MacText.GetBytes(text), alignment, start, end);
     }
 
     private ExcelAlignment Alignment(int row, int column)

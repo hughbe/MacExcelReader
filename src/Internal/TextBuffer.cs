@@ -86,7 +86,7 @@ internal ref struct TextBuffer
     {
         foreach (byte b in bytes)
         {
-            char c = MacRoman.GetChar(b);
+            char c = MacText.GetChar(b);
             if (escapeQuotes && c == '"')
             {
                 Append('"');

@@ -364,7 +364,7 @@ internal sealed class WksImporter
     private void ReadName(ReadOnlySpan<byte> record)
     {
         int end = record[..NameLength].IndexOf((byte)0);
-        string? text = end > 0 ? MacRoman.GetString(record[..end]) : null;
+        string? text = end > 0 ? MacText.GetString(record[..end]) : null;
         if (_excel15 && text is not null)
         {
             text = MendName(text);
@@ -608,7 +608,7 @@ internal sealed class WksImporter
     private static string LabelText(ReadOnlySpan<byte> text)
     {
         int length = (text.Length - 1) & 0xFF;
-        return MacRoman.GetString(text[..Math.Min(length, text.Length)]);
+        return MacText.GetString(text[..Math.Min(length, text.Length)]);
     }
 
     private static ExcelAlignment? Prefix(byte prefix) => prefix switch

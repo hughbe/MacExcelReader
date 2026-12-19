@@ -1820,7 +1820,7 @@ internal static class ExcelFormulaParser
         {
             for (int i = 0; i < text.Length; i++)
             {
-                output.Add(MacRoman.GetByte(text[i]));
+                output.Add(MacText.GetByte(text[i]));
                 if (escaped && text[i] == '"')
                 {
                     i++;

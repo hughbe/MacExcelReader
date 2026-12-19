@@ -208,7 +208,7 @@ internal sealed class QuickDrawPicture
                     }
 
                     int count = data[p++];
-                    Text(MapH(_textH), MapV(_textV), MacRoman.GetString(data.Slice(p, count)));
+                    Text(MapH(_textH), MapV(_textV), MacText.GetString(data.Slice(p, count)));
                     p += count;
                     break;
                 }
