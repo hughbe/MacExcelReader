@@ -253,7 +253,8 @@ public class FormulaParserTests
             // their tokens.
             if ((sample.EndsWith(Path.Combine("Imports", "Text Arrays.txt saved"), StringComparison.Ordinal) && LanguageOf(sample) == ExcelLanguage.French)
                 || sample.EndsWith(Path.Combine("Imports", "Name Lost.txt saved"), StringComparison.Ordinal)
-                || sample.EndsWith(Path.Combine("Imports", "Name Lost Syntax.txt saved"), StringComparison.Ordinal))
+                || sample.EndsWith(Path.Combine("Imports", "Name Lost Syntax.txt saved"), StringComparison.Ordinal)
+                || sample.EndsWith(Path.Combine("Imports", "S Name Lost Syntax.slk saved"), StringComparison.Ordinal))
             {
                 return;
             }

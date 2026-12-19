@@ -419,6 +419,12 @@ public class ExperimentTests
     [InlineData("Excel 1.04/Imports/Name Lost Syntax.txt saved", "FOO", false)]
     [InlineData("Excel 1.04/Imports/Name Kept Syntax.txt saved", "FOO", true)]
     [InlineData("Excel 1.5/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.00/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.00/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
+    [InlineData("Excel 1.03/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.03/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
+    [InlineData("Excel 1.04/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.04/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
     [InlineData("Excel 1.01/Imports/Name Lost.txt saved", "GROWTH", false)]
     [InlineData("Excel 1.01/Imports/Name Kept.txt saved", "GROWTH", true)]
     public void ImportedFormulaThatFails_DeletesTheUndefinedNamesEarlierFormulasCall(string sample, string name, bool kept)

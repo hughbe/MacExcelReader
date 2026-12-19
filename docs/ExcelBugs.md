@@ -561,7 +561,9 @@ and `Text Arrays` in tests/Samples/Excel 1.01/Imports). A text file whose first 
 `=FOO*`, which does not compile, is saved without the name FOO, and A1 calls a name past the end of the table. With
 the two lines the other way round, FOO is kept, and so it is when `=FOO*` is typed after the import (`Name Kept Typed`,
 1.00). Excel 1.5 keeps FOO in that order too, but stops responding while it opens `Name Lost Syntax`, with no window
-or alert; why is **(unknown)**.
+or alert; why is **(unknown)**. SYLK files do the same in 1.00, 1.03 and 1.04 (`S Name Lost Syntax`, `S Name Kept
+Syntax`): an `E` field that does not compile brings up "Can't read record" for its cell, which then takes its `K`
+value, and an earlier cell's formula that calls FOO is saved calling a name past the end of the table.
 
 Each name keeps a list of the formulas that use it. Excel adds a formula to its names' lists when it stores the
 formula in a cell, except while it imports a file: the importers store formulas without adding them (`1d.02` in 1.00,

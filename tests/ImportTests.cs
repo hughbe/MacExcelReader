@@ -337,6 +337,9 @@ public class ImportTests
         Path.Combine("Excel 1.01", "Name Lost Syntax.txt"),
         Path.Combine("Excel 1.03", "Name Lost Syntax.txt"),
         Path.Combine("Excel 1.04", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.00", "S Name Lost Syntax.slk"),
+        Path.Combine("Excel 1.03", "S Name Lost Syntax.slk"),
+        Path.Combine("Excel 1.04", "S Name Lost Syntax.slk"),
         Path.Combine("Excel 1.01", "Name Lost.txt"),
         Path.Combine("Excel 1.01", "Name Lost Reuse.txt"),
     ];
