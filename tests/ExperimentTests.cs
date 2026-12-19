@@ -419,6 +419,7 @@ public class ExperimentTests
     [InlineData("Excel 1.04/Imports/Name Lost Syntax.txt saved", "FOO", false)]
     [InlineData("Excel 1.04/Imports/Name Kept Syntax.txt saved", "FOO", true)]
     [InlineData("Excel 1.5/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.5/Imports/Name Lost Syntax.txt saved", "FOO", false)]
     [InlineData("Excel 1.00/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
     [InlineData("Excel 1.00/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
     [InlineData("Excel 1.03/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
@@ -445,6 +446,23 @@ public class ExperimentTests
         var document = Load("Excel 1.01/Imports/Name Lost Reuse.txt saved");
         Assert.Equal("=LINEST(1)", document.Cells[0, 0].Formula!.ToText(document));
         Assert.Equal("=LINEST(2)", document.Cells[2, 0].Formula!.ToText(document));
+    }
+
+    [Theory]
+    [InlineData("Excel 1.04/Imports/Name Lost Syntax.txt saved", "=NAME10*2")]
+    [InlineData("Excel 1.5/Imports/Name Lost Syntax.txt saved", "=NAME8*2")]
+    [InlineData("Excel 1.04/Imports/SN Min.slk saved", "=NAME8*2")]
+    [InlineData("Excel 1.5/Imports/SN Min.slk saved", "=NAME8*2")]
+    [InlineData("Excel 1.5/Imports/Name Lost Bar.txt saved", "=BAR*2")]
+    [InlineData("Excel 1.5/Imports/SN Min Def First.slk saved", "=Two*2")]
+    public void FormulaOnAFreedName_SavesTheWordWhereANameKeepsItsNumber(string sample, string formula)
+    {
+        // A formula whose name record was freed during the import is saved with the word at offset 4 of that memory:
+        // the size of the free block left there, 10 or 8, or the number of a name made later in the same memory (BAR).
+        // With the NN record before the cell the formula finds its name (docs/ExcelBugs.md). Excel 1.5's saves were made
+        // with the files kept open, since closing them hangs.
+        var document = Load(sample);
+        Assert.Equal(formula, document.Cells[0, 0].Formula!.ToText(document));
     }
 
     private static ExcelVersion ExcelVersionFromRelease(string release) => release switch

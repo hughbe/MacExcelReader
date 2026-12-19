@@ -337,6 +337,8 @@ public class ImportTests
         Path.Combine("Excel 1.01", "Name Lost Syntax.txt"),
         Path.Combine("Excel 1.03", "Name Lost Syntax.txt"),
         Path.Combine("Excel 1.04", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.5", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.5", "Name Lost Bar.txt"),
         Path.Combine("Excel 1.00", "S Name Lost Syntax.slk"),
         Path.Combine("Excel 1.03", "S Name Lost Syntax.slk"),
         Path.Combine("Excel 1.04", "S Name Lost Syntax.slk"),
@@ -359,6 +361,7 @@ public class ImportTests
         ("SN 6 Abc Bcd.slk", "A2"),
         ("SN 7 Rel 1bad Fn.slk", "A2"),
         ("SN 8 Zed.slk", "A2"),
+        ("SN Min.slk", "A1"),
 
         // A parenthesis Excel 1.03's WKS reader adds round a CHOOSE index, which no other release adds: its bookkeeping
         // reads a byte left over from memory (docs/Import.md).
