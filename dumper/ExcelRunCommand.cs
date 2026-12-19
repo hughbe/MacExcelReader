@@ -456,7 +456,7 @@ sealed class RunCommand : Command<RunSettings>
         var hello = image.AsSpan(0x5A, 16);
         hello.Clear();
         hello[0] = (byte)excel.File.Name.Length;
-        Encoding.GetEncoding(10000).GetBytes(excel.File.Name).CopyTo(hello[1..]);
+        MacOSRoman.MacRoman.GetBytes(excel.File.Name, hello[1..]);
         if (hardDisk)
         {
             var setup = programFiles.Concat(systemFiles).FirstOrDefault(f => f.File.Type == "APPL" && f.File.Creator == AppleHardDisk.SetupCreator);
@@ -485,7 +485,7 @@ sealed class RunCommand : Command<RunSettings>
             throw new InvalidOperationException($"No printer driver named {printer} beside the System (there are: {string.Join(", ", printers.Select(p => p.Name))}).");
         }
 
-        byte[] name = Encoding.GetEncoding(10000).GetBytes(printer);
+        byte[] name = MacOSRoman.MacRoman.GetBytes(printer, MacExcelReader.ExcelDocument.TextVariant);
         byte[] text = [(byte)name.Length, .. name];
         byte[] current = ResourceFork.Get(systemFork, "STR ", CurrentPrinter) ?? throw new InvalidOperationException("The System names no current printer (STR -8192).");
         if (!resize && current.Length != text.Length)
@@ -748,8 +748,7 @@ sealed class RunCommand : Command<RunSettings>
     // Lua strings are bytes: the titles go in as Mac Roman, as the Mac holds them.
     private static string MacRoman(string text)
     {
-        var encoding = Encoding.GetEncoding(10000);
-        return string.Concat(encoding.GetBytes(text).Select(b => (char)b));
+        return string.Concat(MacOSRoman.MacRoman.GetBytes(text).Select(b => (char)b));
     }
 
     // A raw 400K or 800K disk as MAME's flux image beside it, or the disk itself if it is neither.
