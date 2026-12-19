@@ -156,7 +156,7 @@ internal sealed class MultiplanFormulaReader(ExcelVersion version)
                 break;
             case ExcelValueKind.Text:
                 tokens[0] = Text;
-                tokens[1] = (byte)MacRoman.GetBytes(value.Text!, tokens[2..]);
+                tokens[1] = (byte)MacText.GetBytes(value.Text!, tokens[2..]);
                 length = 2 + tokens[1];
                 break;
             case ExcelValueKind.Error:

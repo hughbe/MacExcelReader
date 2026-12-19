@@ -299,7 +299,7 @@ internal sealed class MacFont
     public int Width(ReadOnlySpan<char> text, bool bold)
     {
         Span<byte> bytes = text.Length <= 256 ? stackalloc byte[text.Length] : new byte[text.Length];
-        MacRoman.GetBytes(text, bytes);
+        MacText.GetBytes(text, bytes);
         int width = 0;
         foreach (byte b in bytes)
         {

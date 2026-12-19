@@ -39,7 +39,7 @@ internal static class TextImporter
             int length = ReadField(data, ref at, field, out bool endOfRow, out bool endOfFile);
             if (length > 0 && inTable)
             {
-                int count = MacRoman.GetChars(field[..length], text);
+                int count = MacText.GetChars(field[..length], text);
                 Store(document, new ExcelCellAddress(row, column), text[..count], options, year, ref macroOnly, ref callsTable);
             }
 

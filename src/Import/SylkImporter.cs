@@ -314,14 +314,14 @@ internal sealed class SylkImporter
 
     private ExcelFormula? Compile(ReadOnlySpan<byte> text, ExcelCellAddress cell)
     {
-        string formula = MacRoman.GetString(text);
+        string formula = MacText.GetString(text);
         return formula.Length == 0 ? null : R1C1Formula.TryParse(formula, cell, _document, addExternalDocuments: true, _options.Version, ExcelLanguage.English);
     }
 
     // M: an array formula over the cell to R and C.
     private bool EnterArray(ExcelCellAddress cell, ReadOnlySpan<byte> text)
     {
-        if (SharedRange(cell) is not { } range || !R1C1Formula.TryToA1(MacRoman.GetString(text), cell, out string a1, out _, language: ExcelLanguage.English))
+        if (SharedRange(cell) is not { } range || !R1C1Formula.TryToA1(MacText.GetString(text), cell, out string a1, out _, language: ExcelLanguage.English))
         {
             Error(cell);
             return false;
@@ -473,7 +473,7 @@ internal sealed class SylkImporter
                 return;
             }
 
-            _document.Cells[cell.Row, cell.Column].SetText(MacRoman.GetString(text));
+            _document.Cells[cell.Row, cell.Column].SetText(MacText.GetString(text));
             return;
         }
 
@@ -484,7 +484,7 @@ internal sealed class SylkImporter
             return;
         }
 
-        int count = MacRoman.GetChars(text, chars);
+        int count = MacText.GetChars(text, chars);
         var value = chars[..count];
         var target = _document.Cells[cell.Row, cell.Column];
         if (ExcelLanguage.English.TryParseBoolean(value, out bool boolean))
@@ -893,7 +893,7 @@ internal sealed class SylkImporter
         {
             try
             {
-                index = _document.FindOrAddNumberFormat(MacRoman.GetString(text), _options.Version, ExcelLanguage.English, _options.ReadLanguage) ?? -1;
+                index = _document.FindOrAddNumberFormat(MacText.GetString(text), _options.Version, ExcelLanguage.English, _options.ReadLanguage) ?? -1;
             }
             catch (FormatException)
             {
@@ -991,14 +991,14 @@ internal sealed class SylkImporter
     {
         var nameField = fields['N' - 'A'];
         var definitionField = fields['E' - 'A'];
-        string? nameText = nameField.Present ? MacRoman.GetString(nameField.Value(buffer)) : null;
+        string? nameText = nameField.Present ? MacText.GetString(nameField.Value(buffer)) : null;
         if (nameText is null || !definitionField.Present || !AcceptsName(nameText))
         {
             Error(name: nameText);
             return;
         }
 
-        string definition = WrapOffsets(MacRoman.GetString(definitionField.Value(buffer)));
+        string definition = WrapOffsets(MacText.GetString(definitionField.Value(buffer)));
         var name = _document.FindName(nameText);
         bool added = name is null;
         if (name is null)
@@ -1115,9 +1115,9 @@ internal sealed class SylkImporter
             return;
         }
 
-        string document = MacRoman.GetString(file.Value(buffer));
+        string document = MacText.GetString(file.Value(buffer));
         var sourceText = source.Value(buffer);
-        string reference = TryArea(sourceText, out _) ? $"'{document}'!{MacRoman.GetString(sourceText)}" : $"{document}!{MacRoman.GetString(sourceText)}";
+        string reference = TryArea(sourceText, out _) ? $"'{document}'!{MacText.GetString(sourceText)}" : $"{document}!{MacText.GetString(sourceText)}";
         var anchor = new ExcelCellAddress(range.FirstRow, range.FirstColumn);
         if (range.FirstRow == range.LastRow && range.FirstColumn == range.LastColumn)
         {

@@ -823,7 +823,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                         text.Append('\\');
                     }
 
-                    text.Append(MacRoman.GetString([op[0]]));
+                    text.Append(MacText.GetString([op[0]]));
                     break;
                 case 0x03 or 0x1C when op.Length == 3:
                     integerLeft = op[0];
@@ -902,13 +902,13 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         switch (token.Code)
         {
             case 0x02 when op.Length == 1:
-                text.Append(MacRoman.GetString([op[0]]));
+                text.Append(MacText.GetString([op[0]]));
                 break;
             case 0x09 when op.Length >= 1:
-                text.Append('"').Append(MacRoman.GetString(op.AsSpan(1))).Append('"');
+                text.Append('"').Append(MacText.GetString(op.AsSpan(1))).Append('"');
                 break;
             case 0x0A when op.Length == 1:
-                text.Append('*').Append(MacRoman.GetString([op[0]]));
+                text.Append('*').Append(MacText.GetString([op[0]]));
                 break;
             case 0x22:
                 text.Append(language.International.CurrencyWord);
@@ -920,7 +920,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 text.Append('[').Append(op[0] < ColorNames.Length ? ColorNames[op[0]] : op[0].ToString(CultureInfo.InvariantCulture)).Append(']');
                 break;
             case 0x21 when op.Length >= 2 && op.Length >= 2 + op[0] + op[1]:
-                text.Append(MacRoman.GetString(op.AsSpan(2, op[0]))).Append('/').Append(MacRoman.GetString(op.AsSpan(2 + op[0], op[1])));
+                text.Append(MacText.GetString(op.AsSpan(2, op[0]))).Append('/').Append(MacText.GetString(op.AsSpan(2 + op[0], op[1])));
                 break;
             default:
                 var (letter, count) = token.Code switch
@@ -1201,7 +1201,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         switch (token.Code)
         {
             case 0x02 when op.Length == 1:
-                text.Append(MacRoman.GetChar(op[0]));
+                text.Append(MacText.GetChar(op[0]));
                 break;
             case 0x09 when op.Length >= 1:
                 text.AppendMacRoman(op.AsSpan(1), escapeQuotes: false);
@@ -1212,7 +1212,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
                 break;
             case 0x0A when op.Length == 1:
                 text.Append(FillMark);
-                text.Append(MacRoman.GetChar(op[0]));
+                text.Append(MacText.GetChar(op[0]));
                 break;
         }
     }

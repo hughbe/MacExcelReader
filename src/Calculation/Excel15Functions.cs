@@ -173,7 +173,7 @@ internal static partial class WorksheetFunctions
         }
 
         Span<byte> code = stackalloc byte[1];
-        MacRoman.GetBytes(text.AsSpan(0, 1), code);
+        MacText.GetBytes(text.AsSpan(0, 1), code);
         return Operand.Of((double)code[0]);
     }
 
@@ -197,7 +197,7 @@ internal static partial class WorksheetFunctions
         }
 
         ReadOnlySpan<byte> code = [(byte)number];
-        return Operand.Of(MacRoman.GetString(code));
+        return Operand.Of(MacText.GetString(code));
     }
 
     /// <summary>UPPER and LOWER: every letter's case changed, accented ones too (é and É).</summary>

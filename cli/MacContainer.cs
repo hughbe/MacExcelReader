@@ -252,7 +252,7 @@ internal static class MacContainer
         if (kind == MacContainerKind.MfsDisk)
         {
             // MFS keeps every file in one list; the folders the Finder showed are not part of the file system.
-            var volume = new MFSVolume(new MemoryStream(image, writable: false));
+            var volume = new MfsVolume(new MemoryStream(image, writable: false));
             foreach (var entry in volume.GetEntries())
             {
                 found(new MacFile([], entry.Name, entry.FileType, entry.Creator, volume.GetDataForkData(entry)));

@@ -58,6 +58,7 @@ public partial class DocumentationTests
         using MacExcelReader;
         using MacExcelReader.Charts;
         using MacExcelReader.Rendering;
+        using MacOSRoman;
 
         """;
 
@@ -66,6 +67,7 @@ public partial class DocumentationTests
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToList();
         references.Add(MetadataReference.CreateFromFile(typeof(ExcelDocument).Assembly.Location));
+        references.Add(MetadataReference.CreateFromFile(typeof(MacRoman).Assembly.Location));
         return references;
     });
 

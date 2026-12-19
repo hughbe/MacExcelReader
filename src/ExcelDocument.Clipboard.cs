@@ -95,7 +95,7 @@ public sealed partial class ExcelDocument
             string reference = area.First == area.Last
                 ? $"R{area.FirstRow + 1}C{area.FirstColumn + 1}"
                 : $"R{area.FirstRow + 1}C{area.FirstColumn + 1}:R{area.LastRow + 1}C{area.LastColumn + 1}";
-            link = MacRoman.GetBytes($"Excel!{documentName}!{reference}");
+            link = MacText.GetBytes($"Excel!{documentName}!{reference}");
         }
 
         return new ExcelClipboardData(text.WrittenSpan.ToArray(), values?.WrittenSpan.ToArray(), link);
@@ -107,7 +107,7 @@ public sealed partial class ExcelDocument
         }
 
         static void WriteMacRoman(ArrayBufferWriter<byte> output, ReadOnlySpan<char> chars)
-            => output.Advance(MacRoman.GetBytes(chars, output.GetSpan(chars.Length)));
+            => output.Advance(MacText.GetBytes(chars, output.GetSpan(chars.Length)));
     }
 
     /// <summary>
@@ -202,7 +202,7 @@ public sealed partial class ExcelDocument
                     buffer = rented;
                 }
 
-                int count = MacRoman.GetChars(field, buffer);
+                int count = MacText.GetChars(field, buffer);
                 StorePasted(new ExcelCellAddress(fieldRow, fieldColumn), buffer[..count], options, year);
             }
 

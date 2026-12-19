@@ -4758,7 +4758,7 @@ public class ExperimentTests
     {
         // Excel 1.00 took each Mac OS Roman character in a name as the letters it equals, or refused it
         // (tests/Data/name-characters-1.00.txt, spec §11). The library's comparison treats the accepted ones alike.
-        Assert.Equal(code, MacRoman.GetBytes(character)[0].ToString("X2"));
+        Assert.Equal(code, MacRoman.GetBytes(character, ExcelDocument.TextVariant)[0].ToString("X2"));
         if (excel != "refused")
         {
             var document = ExcelDocument.CreateWorksheet();

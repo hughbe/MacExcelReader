@@ -417,7 +417,7 @@ public sealed class MacBitmapFont
         int width = 0;
         foreach (char c in text)
         {
-            width += _advances[MacRoman.GetByte(c)];
+            width += _advances[MacText.GetByte(c)];
         }
 
         return (width >> 16) + (bold ? text.Length : 0);
@@ -448,7 +448,7 @@ public sealed class MacBitmapFont
         int pen = x << 16;
         foreach (char ch in text)
         {
-            byte c = MacRoman.GetByte(ch);
+            byte c = MacText.GetByte(ch);
             int glyphX = (pen >> 16) + _origins[c];
             int width = _imageWidths[c];
             for (int row = firstRow; row < lastRow; row++)

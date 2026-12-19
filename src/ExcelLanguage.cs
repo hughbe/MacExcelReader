@@ -417,7 +417,7 @@ public sealed record ExcelLanguage
         {
             if (id == FormatCharactersId)
             {
-                formatLetters = data.IsEmpty ? null : MacRoman.GetString(data.Slice(1, Math.Min(data[0], data.Length - 1)));
+                formatLetters = data.IsEmpty ? null : MacText.GetString(data.Slice(1, Math.Min(data[0], data.Length - 1)));
             }
         });
         ResourceFork.ForEach(resourceFork, ResourceFork.Type("FRMT"u8), (id, data) =>
@@ -519,7 +519,7 @@ public sealed record ExcelLanguage
                 throw new ExcelFormatException("A string list runs past the end of its resource.");
             }
 
-            list[i] = MacRoman.GetString(data.Slice(p + 1, data[p]));
+            list[i] = MacText.GetString(data.Slice(p + 1, data[p]));
             p += 1 + data[p];
         }
 

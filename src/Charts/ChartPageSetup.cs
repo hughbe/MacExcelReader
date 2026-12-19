@@ -110,7 +110,7 @@ public sealed class ChartPageSetup
 
     private void SetMargin(int index, double value) => MicrosoftDecimal.FromDouble(value).ToBytes().CopyTo(_data, MarginsOffset + 8 * index);
 
-    private string GetString(int offset) => MacRoman.GetString(_data.AsSpan(offset + 1, _data[offset]));
+    private string GetString(int offset) => MacText.GetString(_data.AsSpan(offset + 1, _data[offset]));
 
     private void SetString(int offset, string value)
     {
@@ -122,6 +122,6 @@ public sealed class ChartPageSetup
 
         var field = _data.AsSpan(offset, FieldSize);
         field.Clear();
-        field[0] = (byte)MacRoman.GetBytes(value, field[1..]);
+        field[0] = (byte)MacText.GetBytes(value, field[1..]);
     }
 }

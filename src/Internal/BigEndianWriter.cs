@@ -101,7 +101,7 @@ internal sealed class BigEndianWriter : IDisposable
     /// <summary>
     /// Writes text as Mac OS Roman, one byte per character, with no length.
     /// </summary>
-    public void WriteMacRoman(string value) => MacRoman.GetBytes(value, Reserve(value.Length));
+    public void WriteMacRoman(string value) => MacText.GetBytes(value, Reserve(value.Length));
 
     /// <summary>
     /// Overwrites a big-endian word at an earlier position.

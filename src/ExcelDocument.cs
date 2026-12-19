@@ -13,6 +13,12 @@ public sealed partial class ExcelDocument
     public const ushort Magic = 0x5327;
 
     /// <summary>
+    /// The version of Mac OS Roman the library reads and writes text with: Apple's current table, in which byte 0xDB
+    /// is the euro sign (spec §1). Pass it to <see cref="MacRoman"/> to convert text the same way.
+    /// </summary>
+    public const MacRomanVariant TextVariant = MacRomanVariant.Euro;
+
+    /// <summary>
     /// Gets or sets the format version: 17, readable by every Excel 1.x, or 18, written by Excel 1.5 when the
     /// document uses something only Excel 1.5 can read (spec §2.1). Changing it converts <see cref="NumberFormats"/> to
     /// the form that version stores.
@@ -613,7 +619,7 @@ public sealed partial class ExcelDocument
         {
             for (byte length; (length = reader.ReadByte()) != 0;)
             {
-                external.Names.Add(MacRoman.GetString(reader.ReadSpan(length)));
+                external.Names.Add(MacText.GetString(reader.ReadSpan(length)));
             }
         }
 
@@ -791,7 +797,7 @@ public sealed partial class ExcelDocument
     private static string? ReadOptionalString(BigEndianReader reader)
     {
         var bytes = reader.ReadPascalSpan();
-        return bytes.IsEmpty ? null : MacRoman.GetString(bytes);
+        return bytes.IsEmpty ? null : MacText.GetString(bytes);
     }
 
     /// <summary>
@@ -946,7 +952,7 @@ public sealed partial class ExcelDocument
     {
         if (text.IndexOfAny('"', listSeparator) < 0)
         {
-            output.Advance(MacRoman.GetBytes(text, output.GetSpan(text.Length)));
+            output.Advance(MacText.GetBytes(text, output.GetSpan(text.Length)));
             return;
         }
 
@@ -960,7 +966,7 @@ public sealed partial class ExcelDocument
                 bytes[written++] = (byte)'"';
             }
 
-            written += MacRoman.GetBytes([c], bytes[written..]);
+            written += MacText.GetBytes([c], bytes[written..]);
         }
 
         bytes[written++] = (byte)'"';

@@ -244,7 +244,7 @@ sealed class RunCommand : Command<RunSettings>
                 var outcomes = File.ReadAllLines(Path.Combine(work, "typed.txt")).Select(l => l.Split('\t')).ToDictionary(p => int.Parse(p[1], CultureInfo.InvariantCulture), p => p[0]);
                 string table = string.Concat(typing.Select((t, i) => $"{outcomes.GetValueOrDefault(i + 1, "missing")}\t{t.File}\t{t.Cell}\t{t.Text}\n"));
                 byte[] image = File.ReadAllBytes(disk);
-                File.WriteAllBytes(disk, MfsImage.AddFiles(image, [new MfsFile(ExcelTest.TypedName, "TEXT", "dumr", MacExcelReader.MacRoman.GetBytes(table), [])], image.Length / 1024));
+                File.WriteAllBytes(disk, MfsImage.AddFiles(image, [new MfsFile(ExcelTest.TypedName, "TEXT", "dumr", MacOSRoman.MacRoman.GetBytes(table, MacExcelReader.ExcelDocument.TextVariant), [])], image.Length / 1024));
             }
 
             File.Copy(disk, settings.Disk, overwrite: true);
@@ -490,7 +490,7 @@ sealed class RunCommand : Command<RunSettings>
         byte[] current = ResourceFork.Get(systemFork, "STR ", CurrentPrinter) ?? throw new InvalidOperationException("The System names no current printer (STR -8192).");
         if (!resize && current.Length != text.Length)
         {
-            throw new InvalidOperationException($"On a floppy the printer's name must be as long as the System's own, {MacExcelReader.MacRoman.GetString(current.AsSpan(1))}.");
+            throw new InvalidOperationException($"On a floppy the printer's name must be as long as the System's own, {MacOSRoman.MacRoman.GetString(current.AsSpan(1), MacExcelReader.ExcelDocument.TextVariant)}.");
         }
 
         return ResourceFork.Replace(systemFork, "STR ", CurrentPrinter, text);

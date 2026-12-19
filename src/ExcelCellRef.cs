@@ -101,7 +101,7 @@ public readonly struct ExcelCellRef
                         : GetCell().Value;
                 case ExcelCellType.Text:
                     return _grid.TryGetRawData(Row, Column, out var text) && text.Length >= 1 + text[0]
-                        ? ExcelValue.FromText(MacRoman.GetString(text.Slice(1, text[0])))
+                        ? ExcelValue.FromText(MacText.GetString(text.Slice(1, text[0])))
                         : GetCell().Value;
                 case ExcelCellType.NumericFormula:
                 case ExcelCellType.Formula:
@@ -158,7 +158,7 @@ public readonly struct ExcelCellRef
                 return false;
             }
 
-            charsWritten = MacRoman.GetChars(bytes, destination);
+            charsWritten = MacText.GetChars(bytes, destination);
             return true;
         }
 

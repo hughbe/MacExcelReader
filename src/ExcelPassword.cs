@@ -11,7 +11,7 @@ public static class ExcelPassword
     public static ushort Hash(string password)
     {
         ArgumentNullException.ThrowIfNull(password);
-        var bytes = MacRoman.GetBytes(password);
+        var bytes = MacText.GetBytes(password);
         if (bytes.Length == 0)
         {
             return 0;

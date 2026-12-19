@@ -382,7 +382,7 @@ internal sealed class PictureRecorder
         _data.Add((byte)count);
         foreach (char c in text[..count])
         {
-            _data.Add(MacRoman.GetByte(c));
+            _data.Add(MacText.GetByte(c));
         }
 
         _penH += width;

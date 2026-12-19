@@ -120,6 +120,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="MacOSRoman" />
     <Using Include="Xunit" />
   </ItemGroup>
 

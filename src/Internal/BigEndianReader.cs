@@ -99,7 +99,7 @@ internal sealed class BigEndianReader
     /// </summary>
     public ReadOnlySpan<byte> ReadPascalSpan() => ReadSpan(ReadByte());
 
-    public string ReadPascalString() => MacRoman.GetString(ReadPascalSpan());
+    public string ReadPascalString() => MacText.GetString(ReadPascalSpan());
 
     public void Skip(int count)
     {
