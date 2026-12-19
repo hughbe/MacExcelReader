@@ -49,8 +49,8 @@ and dates and times with a sign or a separator around them. All now agree but th
 number text may be any length, how Excel 1.5 reads commas, and the arrays `INDEX` and `CHOOSE` return and the
 arguments that refuse them. A fourth of 5,000 each (seeds 12 and 22, `calc-fuzz-s12-1.00.txt` and
 `calc-fuzz-s22-1.5.txt`) differed in Excel 1.5 only in the harness's `CELL`, and in Excel 1.00 in five: a lookup over
-an error (`Match After Dollar`), and three of Excel's bugs, the `LOGEST` flag, `LOOKUP` reading past a result and a
-`MATCH` that read memory.
+an error (`Match After Dollar`), a `MATCH` whose type was −0 (`Match Negative Zero`), and two of Excel's bugs, the
+`LOGEST` flag and `LOOKUP` reading past a result.
 
 ## Arguments
 
@@ -1690,8 +1690,10 @@ as 1.03), the same in every release but for `MATCH`:
 * `MATCH` of a table of more than one row and column is #N/A. A type that is a reference or array not holding a
   number fails the number routine (`15.0c` in 1.00), which reports #REF!, and MATCH goes on with a type left over in
   memory: every such type acted as 1 in Excel 1.00's sweep, and Excel 1.5 gave #N/A for `MATCH(2,E1:E3,{"a",TRUE,3})`
-  (Excel bugs; the library takes 1). A type above 0 (2 and 0.5 too) finds the last value not
-  greater, below 0 the last not smaller, and 0 the first equal. Type 0 matches text as the criteria do, all of it
+  (Excel bugs; the library takes 1). `45.00` in 1.00 takes the type's sign with the interpreter's sign test, so a type
+  above 0 (2 and 0.5 too) finds the last value not greater, below 0 the last not smaller, and 0 the first equal, and
+  the negative zero of a `-0` constant counts as below 0: `MATCH(2,E1:E3,-0)` over 1, 2 and 3 is #N/A and
+  `MATCH(2.5,{3,2,1},-0)` 1, in 1.00, 1.03 and 1.5 (`Match Negative Zero`). Type 0 matches text as the criteria do, all of it
   (`45.01` in 1.00 calls `4c.1f`): `?` and `*` are wildcards (`MATCH("a*",{"x","abc"},0)` and
   `MATCH("a?c",{"x","abc"},0)` are 2, `Match Wildcards`) and `MATCH("a",{"ab","a"},0)` is 2. Empty text matches empty
   text, and any other text only as memory is left: the matcher reads whether the last piece of an earlier pattern

@@ -326,10 +326,20 @@ public class ImportTests
     private static readonly HashSet<string> KnownNameDifferences =
         [Path.Combine("Excel 1.5", "CORRECT MACROS.slk"), Path.Combine("Excel 1.5", "S Ext Paths.slk")];
 
-    // Imports whose names and cells differ from Excel's throughout: the French 1.01 reading Text Arrays' English LOGEST,
-    // TREND and GROWTH as undefined names leaves them out of its table, and the calls and a text cell then hold bytes
-    // left over from memory, different on each run (docs/ExcelBugs.md).
-    private static readonly HashSet<string> KnownFileDifferences = [Path.Combine("Excel 1.01", "Text Arrays.txt")];
+    // Imports whose names and cells differ from Excel's throughout: a formula Excel cannot compile deletes the undefined
+    // names that earlier formulas call, which then point at freed memory (docs/ExcelBugs.md). The French 1.01 cannot
+    // compile Text Arrays' array constants, so it loses LOGEST, TREND and GROWTH, and their calls and three text cells
+    // hold bytes left over from memory, different on each run.
+    private static readonly HashSet<string> KnownFileDifferences =
+    [
+        Path.Combine("Excel 1.01", "Text Arrays.txt"),
+        Path.Combine("Excel 1.00", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.01", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.03", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.04", "Name Lost Syntax.txt"),
+        Path.Combine("Excel 1.01", "Name Lost.txt"),
+        Path.Combine("Excel 1.01", "Name Lost Reuse.txt"),
+    ];
 
     // Cells where the import differs from Excel's: Excel bugs the importer does not copy, values Excel left over from
     // memory, and RAND.

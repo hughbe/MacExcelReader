@@ -248,9 +248,12 @@ public class FormulaParserTests
             var cell = entry.GetCell();
             var address = new ExcelCellAddress(row, column);
             // The French 1.01 sized French Entry's two arrays by counting their decimal points as separators, so their
-            // second rows are left over from memory, and its import of Text Arrays calls names past the end of its table
-            // (docs/ExcelBugs.md): no text gives their tokens.
-            if (sample.EndsWith(Path.Combine("Imports", "Text Arrays.txt saved"), StringComparison.Ordinal) && LanguageOf(sample) == ExcelLanguage.French)
+            // second rows are left over from memory, and its import of Text Arrays, like the Name Lost imports of every
+            // release, calls names that a formula which failed to compile deleted (docs/ExcelBugs.md): no text gives
+            // their tokens.
+            if ((sample.EndsWith(Path.Combine("Imports", "Text Arrays.txt saved"), StringComparison.Ordinal) && LanguageOf(sample) == ExcelLanguage.French)
+                || sample.EndsWith(Path.Combine("Imports", "Name Lost.txt saved"), StringComparison.Ordinal)
+                || sample.EndsWith(Path.Combine("Imports", "Name Lost Syntax.txt saved"), StringComparison.Ordinal))
             {
                 return;
             }
@@ -417,9 +420,8 @@ public class FormulaParserTests
         return output;
     }
 
-    // Excel compiles =SIGN(-0) with a negative-zero constant, which it shows, as the library does, as 0 (Calc 1), and
-    // folds =--1 into the number constant 1 (Calc Sweep 91); the text either shows compiles to the shorter integer, so
-    // the skips of an IF around it differ too (Calc Random S2 05).
+    // Excel folds =--1 into the number constant 1 (Calc Sweep 91), whose text compiles to the shorter integer, so the
+    // skips of an IF around it differ too (Calc Random S2 05).
     private static byte[] WithIntegerConstants(byte[] expression)
     {
         var output = new List<byte>(expression.Length);
@@ -427,7 +429,7 @@ public class FormulaParserTests
         {
             var bytes = expression.AsSpan(token.Offset, token.Length);
             double value = token.Code == 0x1F ? System.Buffers.Binary.BinaryPrimitives.ReadDoubleBigEndian(bytes.Slice(1)) : -1;
-            if (value is >= 0 and <= ushort.MaxValue && value == Math.Floor(value))
+            if (value is >= 0 and <= ushort.MaxValue && value == Math.Floor(value) && !double.IsNegative(value))
             {
                 output.AddRange(new byte[] { 0x1E, (byte)((int)value >> 8), (byte)value });
             }
