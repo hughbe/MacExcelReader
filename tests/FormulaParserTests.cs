@@ -1,3 +1,4 @@
+using System.Globalization;
 using static MacExcelReader.Tests.TestData;
 
 namespace MacExcelReader.Tests;
@@ -814,5 +815,30 @@ public class FormulaParserTests
         Assert.Equal(["Budget"], document.ExternalDocuments.Select(d => d.Name));
         Assert.Empty(document.ExternalDocuments[0].Names);
         Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=Other!A1", document));
+    }
+
+    [Fact]
+    public void WholeNumbers_CompileAsExcelsConversionGivesThem()
+    {
+        // Plain digits of up to seven characters skip Excel's number conversion. Written with an exponent, the same
+        // number goes through it, with the same digits and scale, so both must give the same constant.
+        static void Check(int number)
+        {
+            string text = number.ToString(CultureInfo.InvariantCulture);
+            Assert.Equal(ExcelFormula.Parse($"={text}E0").Expression.ToArray(), ExcelFormula.Parse($"={text}").Expression.ToArray());
+        }
+
+        for (int number = 0; number < 200_000; number++)
+        {
+            Check(number);
+        }
+
+        var random = new Random(20261219);
+        for (int i = 0; i < 200_000; i++)
+        {
+            Check(random.Next(200_000, 10_000_000));
+        }
+
+        Assert.Equal(ExcelFormula.Parse("=0000123E0").Expression.ToArray(), ExcelFormula.Parse("=0000123").Expression.ToArray());
     }
 }
