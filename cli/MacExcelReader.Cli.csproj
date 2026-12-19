@@ -12,7 +12,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>macexcel</ToolCommandName>
     <PackageId>MacExcelReader.Tool</PackageId>
-    <Version>2.0.0</Version>
+    <Version>2.0.1</Version>
     <Authors>Hugh Bellamy</Authors>
     <Description>The macexcel command, which converts Microsoft Excel 1.x for Macintosh worksheets, macro sheets and charts to .xlsx or .xls workbooks and lists what each conversion could not carry over.</Description>
     <PackageTags>mac;excel;classic-mac;xlsx;xls;converter;dotnet-tool</PackageTags>
