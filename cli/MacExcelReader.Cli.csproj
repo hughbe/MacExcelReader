@@ -38,9 +38,9 @@
     <PackageReference Include="AppleSingleReader" Version="1.0.1" />
     <PackageReference Include="BinHexReader" Version="1.0.1" />
     <PackageReference Include="DiskCopyReader" Version="1.0.1" />
-    <PackageReference Include="HfsReader" Version="1.0.2" />
+    <PackageReference Include="HfsReader" Version="1.0.3" />
     <PackageReference Include="MacBinaryReader" Version="1.0.1" />
-    <PackageReference Include="MfsReader" Version="1.0.1" />
+    <PackageReference Include="MfsReader" Version="1.0.2" />
     <PackageReference Include="StuffItReader" Version="1.0.1" />
   </ItemGroup>
 
