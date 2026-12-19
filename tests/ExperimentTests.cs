@@ -374,10 +374,9 @@ public class ExperimentTests
             ("X:S2 Sheet", "X:S2 Text", $"Intl Probe 2 Text {release}", "X:S2 Formulas", $"Intl Probe 2 Formulas {release}"));
 
         // Intl Currency: a SYLK file of currency formats opened there. The format follows the System's layout, one
-        // section with the symbol after a space: 0,00 F. Excel 1.03 loses the values of the two cells whose format has
-        // decimals, and
-        // 1.5 reads the space as a thousands separator that scales the number, showing 1,23F (docs/ExcelBugs.md); the
-        // library keeps the cells and the space.
+        // section with the symbol after a space: 0,00 F. Excel reads the file's numbers with a point, in English
+        // settings, and 1.5 reads the space as a thousands separator that scales the number, showing 1,23F
+        // (docs/ExcelBugs.md); the library keeps the space.
         var excel = Load($"Excel {release}/Intl Currency");
         var ours = ExcelDocument.Import(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Intl Currency.slk")), "TEXT",
             new ExcelImportOptions { Version = version, Language = language });
@@ -386,22 +385,84 @@ public class ExperimentTests
         {
             var cell = ours.Cells[row, 0];
             Assert.Equal(shown[row], ExcelValueFormatter.FormatCell(cell, ours, 0, version, language));
-            if (version is ExcelVersion.Excel101 or ExcelVersion.Excel104)
+            if (version is ExcelVersion.Excel101 or ExcelVersion.Excel103 or ExcelVersion.Excel104)
             {
+                Assert.Equal(excel.Cells[row, 0].Value, cell.Value);
                 Assert.Equal(excel.GetNumberFormat(excel.Cells[row, 0].NumberFormat)!.Body.ToArray(), ours.GetNumberFormat(cell.NumberFormat)!.Body.ToArray());
             }
         }
 
         if (version == ExcelVersion.Excel103)
         {
-            // The cells keep their format but lose their values.
-            Assert.False(excel.Cells.Find(0, 0) is { HasValue: true });
-            Assert.False(excel.Cells.Find(1, 0) is { HasValue: true });
+            // Intl Currency Comma Settings: the same file opened by a copy of Excel 1.03 whose own INTL 256, the English
+            // settings it reads SYLK with, has a decimal comma. Every K value with a point is refused ("Can't read
+            // record") and its cell keeps only the format; K5 is read.
+            var comma = Load("Excel 1.03/Intl Currency Comma Settings");
+            Assert.False(comma.Cells.Find(0, 0) is { HasValue: true });
+            Assert.False(comma.Cells.Find(1, 0) is { HasValue: true });
+            Assert.Equal(5, comma.Cells[2, 0].Value.Number);
         }
         else if (version == ExcelVersion.Excel150)
         {
             Assert.Equal("1,23F", ExcelValueFormatter.FormatCell(excel.Cells[0, 0], excel, 0, version, language));
         }
+    }
+
+    [Theory]
+    [InlineData("Excel 1.00/Imports/Name Lost Syntax.txt saved", "FOO", false)]
+    [InlineData("Excel 1.00/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.00/Name Kept Typed", "FOO", true)]
+    [InlineData("Excel 1.01/Imports/Name Lost Syntax.txt saved", "FOO", false)]
+    [InlineData("Excel 1.01/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.03/Imports/Name Lost Syntax.txt saved", "FOO", false)]
+    [InlineData("Excel 1.03/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.04/Imports/Name Lost Syntax.txt saved", "FOO", false)]
+    [InlineData("Excel 1.04/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.5/Imports/Name Kept Syntax.txt saved", "FOO", true)]
+    [InlineData("Excel 1.5/Imports/Name Lost Syntax.txt saved", "FOO", false)]
+    [InlineData("Excel 1.00/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.00/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
+    [InlineData("Excel 1.03/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.03/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
+    [InlineData("Excel 1.04/Imports/S Name Lost Syntax.slk saved", "FOO", false)]
+    [InlineData("Excel 1.04/Imports/S Name Kept Syntax.slk saved", "FOO", true)]
+    [InlineData("Excel 1.01/Imports/Name Lost.txt saved", "GROWTH", false)]
+    [InlineData("Excel 1.01/Imports/Name Kept.txt saved", "GROWTH", true)]
+    public void ImportedFormulaThatFails_DeletesTheUndefinedNamesEarlierFormulasCall(string sample, string name, bool kept)
+    {
+        // A formula the compiler cannot finish deletes each undefined name among its tokens that no stored formula uses.
+        // During an import no formula is added to its names' lists until the end, so =FOO* after =FOO*2 deletes FOO and
+        // =GROWTH({0,1,2}), whose commas the French 1.01 cannot read, deletes the GROWTH =GROWTH(1) calls; the other
+        // order keeps the name, as does a formula typed after the import (docs/ExcelBugs.md).
+        var document = Load(sample);
+        Assert.Equal(kept, document.Names.Exists(n => n.Name == name));
+    }
+
+    [Fact]
+    public void ImportedFormulaThatFails_LeavesEarlierCallsPointingAtANameMadeLater()
+    {
+        // =GROWTH({0,1,2}) deletes GROWTH, =LINEST(2) adds LINEST in its memory, and =GROWTH(1) above them is saved as
+        // a call to LINEST (`Name Lost Reuse`, French 1.01).
+        var document = Load("Excel 1.01/Imports/Name Lost Reuse.txt saved");
+        Assert.Equal("=LINEST(1)", document.Cells[0, 0].Formula!.ToText(document));
+        Assert.Equal("=LINEST(2)", document.Cells[2, 0].Formula!.ToText(document));
+    }
+
+    [Theory]
+    [InlineData("Excel 1.04/Imports/Name Lost Syntax.txt saved", "=NAME10*2")]
+    [InlineData("Excel 1.5/Imports/Name Lost Syntax.txt saved", "=NAME8*2")]
+    [InlineData("Excel 1.04/Imports/SN Min.slk saved", "=NAME8*2")]
+    [InlineData("Excel 1.5/Imports/SN Min.slk saved", "=NAME8*2")]
+    [InlineData("Excel 1.5/Imports/Name Lost Bar.txt saved", "=BAR*2")]
+    [InlineData("Excel 1.5/Imports/SN Min Def First.slk saved", "=Two*2")]
+    public void FormulaOnAFreedName_SavesTheWordWhereANameKeepsItsNumber(string sample, string formula)
+    {
+        // A formula whose name record was freed during the import is saved with the word at offset 4 of that memory:
+        // the size of the free block left there, 10 or 8, or the number of a name made later in the same memory (BAR).
+        // With the NN record before the cell the formula finds its name (docs/ExcelBugs.md). Excel 1.5's saves were made
+        // with the files kept open, since closing them hangs.
+        var document = Load(sample);
+        Assert.Equal(formula, document.Cells[0, 0].Formula!.ToText(document));
     }
 
     private static ExcelVersion ExcelVersionFromRelease(string release) => release switch
@@ -3115,8 +3176,7 @@ public class ExperimentTests
             }
             else if (inSection && line.StartsWith('='))
             {
-                // The reference writes Calc 1's negative-zero constant as -0, which Excel and the library show as 0.
-                expected.Add(line.Replace("(-0)", "(0)", StringComparison.Ordinal));
+                expected.Add(line);
             }
         }
 
@@ -7516,24 +7576,24 @@ public class ExperimentTests
     [InlineData("1.00", "Fuzz Questions", "=VALUE(1/3)", "0.33333333333333")]
     [InlineData("1.5", "Fuzz Questions", "=VALUE(2/3)*3", "2.0000000000000098")]
     [InlineData("1.00", "Fuzz Questions", "=ROUND(-0.4,0)", "0")]
-    [InlineData("1.00", "Fuzz Questions", "=INT(0)&\"x\"", "-1x")]
-    [InlineData("1.5", "Fuzz Questions", "=(0)&\"x\"", "-0x")]
+    [InlineData("1.00", "Fuzz Questions", "=INT(-0)&\"x\"", "-1x")]
+    [InlineData("1.5", "Fuzz Questions", "=(-0)&\"x\"", "-0x")]
     [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,1,#NUM!)", "#NUM!")]
     [InlineData("1.5", "Fuzz Questions", "=REPLACE(\"abcdef\",FALSE,#DIV/0!,#NUM!)", "#DIV/0!")]
     [InlineData("1.5", "Fuzz Questions", "=HOUR(\"-1-3\")", "0")]
-    [InlineData("1.00", "Fuzz Questions 2", "=SUM(0)&\"x\"", "-0x")]
-    [InlineData("1.00", "Fuzz Questions 2", "=LEN(0)", "2")]
+    [InlineData("1.00", "Fuzz Questions 2", "=SUM(-0)&\"x\"", "-0x")]
+    [InlineData("1.00", "Fuzz Questions 2", "=LEN(-0)", "2")]
     [InlineData("1.00", "Fuzz Questions 2", "=ISERROR(STDEV(-1E+300,2,0.5))", "TRUE")]
     [InlineData("1.5", "Fuzz Questions 2", "=#VALUE!&STDEVP(-1E+300,2,0.5)", "#VALUE!")]
     [InlineData("1.00", "Fuzz Questions 2", "=VALUE(\"-1-3\")", "#VALUE!")]
     [InlineData("1.5", "Fuzz Questions 2", "=VALUE(\"-1:30 PM\")", "-0.5625")]
     [InlineData("1.5", "Fuzz Questions 2", "=TIMEVALUE(\"-1:30\")", "-0.0625")]
     [InlineData("1.5", "Fuzz Questions 2", "=DATEVALUE(\"-1:30\")", "-0")]
-    [InlineData("1.00", "Fuzz Questions 3", "=(0)<0", "TRUE")]
-    [InlineData("1.00", "Fuzz Questions 3", "=0=(0)", "FALSE")]
-    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{0,1},0)", "1")]
+    [InlineData("1.00", "Fuzz Questions 3", "=(-0)<0", "TRUE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=0=(-0)", "FALSE")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MATCH(-0,{0,1},0)", "1")]
     [InlineData("1.00", "Fuzz Questions 3", "=MATCH(0,{-0,0},0)", "2")]
-    [InlineData("1.00", "Fuzz Questions 3", "=MOD(0,3)&\"x\"", "0x")]
+    [InlineData("1.00", "Fuzz Questions 3", "=MOD(-0,3)&\"x\"", "0x")]
     [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1:30:\")", "0.0625")]
     [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\"1-3-84-\")", "29222")]
     [InlineData("1.00", "Fuzz Questions 3", "=VALUE(\" 1:30\")", "0.0625")]
@@ -7571,6 +7631,18 @@ public class ExperimentTests
     [InlineData("1.00", "Match After Dollar", "=MATCH(2,#N/A,#DIV/0!)", "#N/A")]
     [InlineData("1.00", "Match After Dollar", "=VLOOKUP(2,#VALUE!,\"a\")", "#VALUE!")]
     [InlineData("1.00", "Match After Dollar", "=MATCH(2,{1,2,3},0)", "2")]
+    // MATCH takes its type's sign with the interpreter's sign test, so the negative zero of a -0 constant acts as -1:
+    // the cause of the fourth fuzz round's MATCH, whose type was -0 (docs/ExcelBugs.md).
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2,E1:E3,0)", "2")]
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2,E1:E3,-0)", "#N/A")]
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2.5,{3,2,1},-0)", "1")]
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2,E1:E3,G1)", "#N/A")]
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2,E1:E3,SUM(-0))", "#N/A")]
+    [InlineData("1.00", "Match Negative Zero", "=MATCH(2,E1:E3,-0-0)", "2")]
+    [InlineData("1.00", "Calc Fuzz S12 02", "=MATCH(2,E1:E3,-0)", "#N/A")]
+    [InlineData("1.03", "Match Negative Zero", "=MATCH(2,E1:E3,-0)", "#N/A")]
+    [InlineData("1.5", "Match Negative Zero", "=MATCH(2,E1:E3,-0)", "#N/A")]
+    [InlineData("1.5", "Match Negative Zero", "=MATCH(2.5,{3,2,1},-0)", "1")]
     // What may come before and after a typed time, how month names are spelled, and two numbers that are no day.
     [InlineData("1.00", "Time Suffix Lookup Zero", "=VALUE(\"1:30 PM-5\")", "#VALUE!")]
     [InlineData("1.00", "Text Around Times", "=VALUE(\"1:30 5/6/84\")", "29346.0625")]

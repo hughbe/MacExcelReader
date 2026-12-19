@@ -91,9 +91,13 @@ before the formula's start. Either way the formula is corrupt: `PV(A1,A2,NA())`,
 ## SIGN(-0) and INT(-0) are −1 (Excel 1.00 to 1.5)
 
 Excel folds a minus sign into a number constant, so `=SIGN(-0)` stores negative zero (`1F 80 00 00 00 00 00 00 00`),
-and SIGN of negative zero is −1 rather than 0. Excel then shows the formula as `=SIGN(0)` (`Calc 1` sample;
-docs/Calculation.md). `INT(-0)` is −1 too, and the zero shows its sign wherever it becomes text: `=-0&"x"` is `-0x`,
-and `=(-0)=0` FALSE (`Fuzz Questions 2`, `3`).
+and SIGN of negative zero is −1 rather than 0 (`Calc 1` sample; docs/Calculation.md). GET.FORMULA gives the formula
+as `=SIGN(-0)`. `INT(-0)` is −1 too, and the zero shows its sign wherever it becomes text: `=-0&"x"` is `-0x`, and
+`=(-0)=0` FALSE (`Fuzz Questions 2`, `3`). MATCH takes its type's sign with the same test, so a type of −0 acts as −1:
+over E1:E3 holding 1, 2 and 3, `MATCH(2,E1:E3,-0)` is #N/A, as `MATCH(2,E1:E3,-1)` is, and `MATCH(2.5,{3,2,1},-0)` is
+1 where a type of 0 gives #N/A. A cell holding −0 and `SUM(-0)` act the same way, while `-0-0` is +0 and gives 2, in
+1.00, 1.03 and 1.5 (`Match Negative Zero`). The #N/A of `MATCH(2,E1:E3,-0)` in the fourth fuzz round (`Calc Fuzz S12
+02`) has this cause.
 
 ## A negative number in a narrow column can show as 0 (Excel 1.00)
 
@@ -243,10 +247,6 @@ does not stop: it goes on with whatever type is left in memory. In Excel 1.00's 
 text cell, a range or an array of text, acted as 1; in Excel 1.5 `MATCH(2,E1:E3,{"a",TRUE,3})` over 1, 2, 3 was
 #N/A, as for a type of −1 (`Calc Sweep`, docs/Calculation.md, "Lookups").
 
-
-In one sheet of the fourth fuzz round Excel 1.00 gave `MATCH(2,E1:E3,0)` #N/A over E1:E3 holding 1, 2 and 3 (`Calc
-Fuzz S12 02`); alone, after every formula before it on its sheet, and after the `DOLLAR` just before it, it gave 2
-(`Match After Dollar`). What it read from the files opened earlier in the run is **(unknown)**.
 ## LOGEST leaves the overflow flag for the next formula (Excel 1.00)
 
 `LOGEST` takes ln of each y as it reads it. Where a y at or below 0 comes before one that is not a number,
@@ -465,12 +465,21 @@ The importer refuses `O;E` once the sheet holds an array or table.
 
 Seen in Excel 1.00, 1.03, 1.04 and 1.5 under MAME, December 2026 (`S Names` and `SN 1`–`SN 8` in the `Imports`
 samples). A formula that uses a name before the `NN` record defining it makes Excel add the name, undefined, as typing
-it would. The `NN` record then defines the name, but the formula no longer finds it: it is #NAME?, and its token
-holds the eighth name whatever that is by the time the sheet is saved. `C;Y2;X1;K0;ETwo*2` then `NN;NTwo;E2` came out
+it would. The `NN` record then gives the name a new, larger record that holds its definition (`14.08` in 1.00,
+`15.09` in 1.5): Excel moves the old record's list of formulas to the new one, points each formula on the list at the
+new record (`14.0c` in 1.00, `15.0d` in 1.5) and frees the old record. During an import no formula is on a list yet
+(above), so the formula keeps pointing at the freed record and no longer finds the name: it is #NAME?. After the
+import the window's selection, eight bytes, takes the second half of that record, and the first half goes back to
+free memory as a block of 8 bytes whose size lies in the word where a name record keeps its number. Save writes that
+word into the formula (`47.0c` in 1.00), so its token holds the eighth name, whatever that is by the time the sheet is
+saved. `C;Y2;X1;K0;ETwo*2` then `NN;NTwo;E2` came out
 as `=Recorder*2` in Excel 1.00's `S Names`, `=Print_Titles*2` in 1.03's and 1.04's, `=NAME8*2` (a name past the end of
 the table) when fewer than eight names follow, and `=Two*2`, still #NAME?, when Two is the eighth. A formula typed
 after the `NN` record finds the name. Names used before their definition by another `NN` record are not affected
-(`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel 1.5 hangs importing any of these files. Excel's
+(`NN;NLater;ELaterTarget+1` then `NN;NLaterTarget;E5` works). Excel 1.5 imports and saves these files the same way
+(`=NAME8*2` in `SN Min`), then stops responding when they are closed: closing walks the freed record's list, which the
+selection has overwritten, as for `Name Lost Syntax` above. With the `NN` record first, Excel 1.5 closes the file
+(`SN Min Def First`). Excel's
 own exports write every `NN` record before the cells. The importer keeps the formula on its name, and the test lists
 the cell as a known difference.
 
@@ -553,16 +562,58 @@ array's first element, is right. The library reads the array the text means: a n
 one point, and the next is a separator, so `{1.2;3.4}` is one column of 1.2 and 3.4 and `{1.2.3;4.5.6}` two columns
 of 1.2 and 3, 4.5 and 6.
 
-## Undefined names in an imported text file read memory (Excel 1.01)
+## A formula an import cannot compile deletes the undefined names earlier formulas call (Excel 1.00 to 1.04)
 
-Seen in the French Excel 1.01 under MAME, December 2026 (`Text Arrays.txt` in tests/Samples/Excel 1.01/Imports, imported
-alone in a fresh Excel twice). The file's formulas call English functions, which the French 1.01 reads as undefined
-names, as it does any other: `=ISERROR(…)` and `=LINEST(…)` call names of those spellings and are #NAME?. But LOGEST,
-TREND and GROWTH, first called in rows 103 and 104, are missing from the saved name table. The formulas calling them
-hold name indexes past the table's end (20311 and 3918 in one save, other numbers in another), and a text cell further
-down, `=GROWTH({0,1,2})`, was saved with stray bytes in it. Why only these three names are lost is **(unknown)**; the
-indexes and bytes are left over from memory, so the import tests leave this file's names and cells unchecked. The
-library keeps the three names and calls them, as it does every other undefined name.
+Seen in Excel 1.00, the French Excel 1.01, Excel 1.03 and Excel 1.04 under MAME, December 2026 (`Name Lost Syntax`
+and `Name Kept Syntax` in the `Imports` folder of each release's samples; `Name Lost`, `Name Kept`, `Name Lost Reuse`
+and `Text Arrays` in tests/Samples/Excel 1.01/Imports). A text file whose first line is `=FOO*2` and whose second is
+`=FOO*`, which does not compile, is saved without the name FOO, and A1 calls a name past the end of the table. With
+the two lines the other way round, FOO is kept, and so it is when `=FOO*` is typed after the import (`Name Kept Typed`,
+1.00). Excel 1.5 does the same, saving A1 of `Name Lost Syntax` as `=NAME8*2`, and then stops responding when the
+file is closed (below). SYLK files do the same in 1.00, 1.03 and 1.04 (`S Name Lost Syntax`, `S Name Kept
+Syntax`): an `E` field that does not compile brings up "Can't read record" for its cell, which then takes its `K`
+value, and an earlier cell's formula that calls FOO is saved calling a name past the end of the table.
+
+Each name keeps a list of the formulas that use it. Excel adds a formula to its names' lists when it stores the
+formula in a cell, except while it imports a file: the importers store formulas without adding them (`1d.02` in 1.00,
+`1d.03` in 1.01, under a flag the import clears through `72.12` in 1.00, `72.13` in 1.01) and add every formula at the
+end, when they calculate them (`72.03`). When the compiler (`11.00`) fails partway through a formula, it goes through
+the tokens it has written and deletes each undefined name among them whose list is empty (`1d.04` in 1.00, `1d.05` in
+1.01), which is meant for names that formula has just added. During an import every list is empty, so the formula
+also deletes undefined names that earlier formulas in the file call, and those formulas keep pointing at the freed
+memory. Save numbers the names by writing each one's position into its record (`47.0b`) and writes, for each name
+token, the number in the record the token points at (`47.0c`). A formula whose name was deleted therefore gets the two
+bytes that memory holds when Excel saves: a number past the end of the table, or the number of a name made later in
+the same memory. In `Name Lost Reuse`, `=GROWTH({0,1,2})` deletes GROWTH, the `=LINEST(2)` after it adds LINEST where
+GROWTH was, and `=GROWTH(1)` above them is saved as `=LINEST(1)`. Where the memory holds a text cell's text, the pass
+at the end of the import writes three bytes of a formula list into that text.
+
+The pass at the end of the import also puts the formula on the list kept in the freed record, and closing the document
+then walks that list. Closing frees each cell (`10.04` and `47.0f` in 1.00, `13.04` and `47.12` in 1.5), and before it
+frees a formula it takes each of its name tokens off its name's list (`1d.04` in 1.00, `1c.05` in 1.5), following the
+list from the name's record until it reaches the token or a link of 0 (`1d.0c` in 1.00, `1c.0d` in 1.5). In Excel 1.00
+to 1.04 the text cell made for the refused line `=FOO*` takes part of FOO's freed memory first. That leaves a free block
+of 10 bytes, whose size lies in the word where a name record keeps its number, so A1 is saved as `=NAME10*2`, and the
+walk finds A1's token at the head of the list. Excel 1.5 stores that text cell elsewhere. After the import, the new
+window's selection, eight bytes (`17.16` in 1.00, `0f.1c` in 1.5), takes the second half of FOO's freed record, so the
+list's first link becomes the selection's count, 1, and the first half is a free block of 8 bytes, which A1 is saved
+with (`=NAME8*2`). From a link of 1 the walk reads memory that holds no list, at addresses `0x10`, `0x401` and
+`0x40214`. Excel 1.04's SYLK case (below) takes the same path and finds 0 at `0x40214`, which ends the walk. In Excel
+1.5 that address holds other data, and the walk reaches `0xFFFFF` and `0xFA001`, which read as links to each other,
+and repeats them without end. The procedures are the same in 1.04 and 1.5, and only the memory the walk passes through
+differs (on the harness's 4 MB Mac Plus). With a third line `=BAR`, BAR's record takes FOO's freed memory: A1 is saved
+as `=BAR*2`, and Excel 1.5 closes the file (`Name Lost Bar`). Excel 1.5's saves of these files were made with the
+files kept open.
+
+The French 1.01 reads English function names as undefined names and cannot compile an array constant written with
+commas (it separates columns with a full stop), so many formulas in `Text Arrays` fail after a name:
+`=GROWTH({1,2,4},…)` in row 127, six calls of LINEST with an array constant in rows 150 to 161, `=LOGEST({1,-2,3})` in
+row 154, `=TREND(Y1:Y5,Z1:Z5,{8,"a"})` in row 163 and `=GROWTH({0,1,2})` in row 164. Each deletes its name, and a later
+formula that calls the name adds it again. The last call of LINEST, `=LINEST({5})` in row 165, compiles, so LINEST is
+saved; the last calls of LOGEST, TREND and GROWTH fail, so those three names are lost. The formulas that called a
+deleted copy of a name hold numbers left over from memory, and the text cells A131, A152 and A164 hold three bytes of
+a formula list, different on each run, so the import tests leave this file's names and cells unchecked. The library
+keeps the names and calls them, as it does every other undefined name.
 
 Excel 2.2 stops saving the imported sheet as BIFF2, as it does on `=NAME8*2` above, and saves it once the 77 cells
 that call those names are cleared.
@@ -584,13 +635,6 @@ the format text `0,00 F` in the System's characters and compile it; Excel 1.5 re
 digits as scaling by a thousand, and the space before the symbol is one, so the format is `0,00F` scaled: 1234.5 shows
 `1,23F` and 5 in `F$0` shows `0F`. The library builds the format with the space a literal, `0,00 F`, as Excel 1.01
 does.
-
-## SYLK cells lose their values with a currency format on a System with a space before its symbol (Excel 1.03)
-
-Seen in Excel 1.03 under MAME, December 2026 (`Intl Currency` in tests/Samples/Excel 1.03), on the same System. The
-two cells whose format is `F$2` keep a format but lose their values; the cell in `F$0` keeps its value and gets `0 F`.
-Why is **(unknown)**. Excel 1.04 keeps the values (`Intl Currency` in tests/Samples/Excel 1.04). The library keeps
-them, in the format Excel 1.01 builds.
 
 ## A table that has lost its input hangs the conversion (Excel 2.2)
 

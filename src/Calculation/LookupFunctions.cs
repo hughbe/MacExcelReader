@@ -491,6 +491,9 @@ internal static partial class WorksheetFunctions
             type = 1;
         }
 
+        // MATCH takes the type's sign with the interpreter's sign test (45.00 in 1.00), so the negative zero of a -0
+        // constant acts as -1: MATCH(2,E1:E3,-0) over 1, 2, 3 is #N/A (`Match Negative Zero`).
+        int sign = ExcelArithmetic.Sign(type);
         if (TrySingleValueArray(e, lookupArray, takesNumber: true, out var single))
         {
             return single;
@@ -513,7 +516,7 @@ internal static partial class WorksheetFunctions
                 continue;
             }
 
-            if (type == 0)
+            if (sign == 0)
             {
                 // Text goes through the criteria's matcher, whole, so ? and * are wildcards (`Match Wildcards`). Empty
                 // text matches empty text, and any other text as Excel usually leaves memory (docs/ExcelBugs.md).
@@ -531,7 +534,7 @@ internal static partial class WorksheetFunctions
             }
 
             int order = FormulaEvaluator.CompareValues(candidate, value);
-            if (type > 0 ? order <= 0 : order >= 0)
+            if (sign > 0 ? order <= 0 : order >= 0)
             {
                 found = i;
             }
@@ -541,6 +544,6 @@ internal static partial class WorksheetFunctions
             }
         }
 
-        return found < 0 || type == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
+        return found < 0 || sign == 0 ? Operand.Of(ExcelError.NotAvailable) : Operand.Of(found + 1);
     }
 }

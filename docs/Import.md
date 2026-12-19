@@ -642,8 +642,16 @@ words where the file is text a user would have typed, and in English where the f
   settings from 1.01 (calculation spec, "The System's settings"; `Intl Currency`): the symbol before the number or
   after it with the space it is written with, a zero before the decimal point or none, and a negative amount in
   parentheses (`$#,##0.00 ;($#,##0.00)`) or after a minus sign, in one section (`0.00 F` shown `-1234,50 F`). Excel
-  builds the text in the System's characters and compiles it, which goes wrong in 1.03 and 1.5 when a space comes
-  before the symbol ([Excel bugs](ExcelBugs.md)); the library keeps 1.01's format.
+  builds the text in the System's characters and compiles it, which goes wrong in 1.5 when a space comes before the
+  symbol ([Excel bugs](ExcelBugs.md)); the library keeps 1.01's format.
+* **Settings.** From 1.01 Open reads a SYLK file in English settings. Before reading, it loads Excel's own `INTL` 256
+  (a point before decimals, a comma between thousands) and the format characters of `STR` 485 in place of the
+  System's, keeping only the System's currency symbol and its layout (`72.13` in 1.01, `71.13` in 1.03; `72.12` in
+  1.00 loads no settings), and puts the System's back when it has finished (`71.15` in 1.03). So a `K` number is read
+  with a point on any System: `K1234.5` is 1234.5 on a System with a decimal comma in 1.01, 1.03 and 1.04
+  (`Intl Currency`). The number reader (`11.0d` in 1.00, `0f.0e` in 1.03) takes the decimal point from the settings
+  in force, so a copy of Excel 1.03 whose `INTL` 256 was changed to a decimal comma refuses every `K` holding a point
+  with "Can't read record" and keeps only the cell's format (`Intl Currency Comma Settings`).
 
 `ExcelImportOptions.Language` gives the language and its System (`ExcelLanguage.WithSystem`); by default the release's
 own on an American System, `ExcelLanguage.For(Version)`. Typed text in a text file reads with the System's settings.

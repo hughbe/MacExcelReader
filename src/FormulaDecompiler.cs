@@ -214,8 +214,17 @@ internal static class FormulaDecompiler
                     case 0x1F:
                         Push(ref text, starts, ref count);
                         // Excel 1.00 writes a number constant as General shows it, with at most 14 significant digits (spec
-                        // §15.4), so text with more digits comes back shorter.
-                        text.Append(numberText[..ExcelValueFormatter.FormatGeneral(BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p)), 20, numberText, references.Language.International.DecimalSeparator)]);
+                        // §15.4), so text with more digits comes back shorter. The negative zero of a -0 constant keeps
+                        // its sign: GET.FORMULA gives =SIGN(-0) (`Match Negative Zero`).
+                        double constant = BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p));
+                        if (constant == 0 && double.IsNegative(constant))
+                        {
+                            text.Append("-0");
+                        }
+                        else
+                        {
+                            text.Append(numberText[..ExcelValueFormatter.FormatGeneral(constant, 20, numberText, references.Language.International.DecimalSeparator)]);
+                        }
                         break;
                     case 0x20:
                         Push(ref text, starts, ref count);
