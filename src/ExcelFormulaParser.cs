@@ -488,7 +488,20 @@ internal static class ExcelFormulaParser
             // longer number can differ from the nearest double (spec §15.4). Excel 1.00 takes a constant other than 0
             // only from 1E-307 up to below 1E+306, however it is written: =9.99999E305 and =100E-309 compile,
             // =0.1E307 and =9.9E-308 are not formulas (`Constant Edges`).
-            if (ExcelDecimal.Scan(span, commas: false, percent: false, out double value) != span.Length
+            double value;
+            if (digits && span.Length <= MaxWholeDigits)
+            {
+                // Excel's arithmetic gives every whole number below 10^7 exactly (checked for each one), so plain digits
+                // that short are read directly.
+                int whole = 0;
+                foreach (char digit in span)
+                {
+                    whole = whole * 10 + (digit - '0');
+                }
+
+                value = whole;
+            }
+            else if (ExcelDecimal.Scan(span, commas: false, percent: false, out value) != span.Length
                 || (value == 0 ? !IsZero(span) : value < MinConstant || value >= MaxConstant))
             {
                 throw new ExcelFormulaSyntaxException($"Invalid number '{span}'", start);
@@ -496,6 +509,9 @@ internal static class ExcelFormulaParser
 
             return Simple(TokenKind.Number, start, span.Length) with { Number = value, IsDigits = digits };
         }
+
+        // The longest run of plain digits read without Excel's conversion.
+        private const int MaxWholeDigits = 7;
 
         // Whether number text is zero, as opposed to a number too small for a double (1E-400 reads as 0).
         private static bool IsZero(ReadOnlySpan<char> number)

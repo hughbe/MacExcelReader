@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace MacExcelReader.Internal;
 
@@ -183,40 +184,38 @@ internal static class ExcelDecimal
 
     // The table multiply (0x248C): a schoolbook product of 16-bit words, each partial product added into a 32-bit
     // column that passes a carry one word up and no further; then the top 64 bits, normalised, rounded up only when
-    // what is dropped is at least a half and the last bit kept is odd.
+    // what is dropped is at least a half and the last bit kept is odd. The eight words of the product are locals, and
+    // the partial products go in Excel's order: columns from the lowest, and within a column the multiplicand's words
+    // from the highest.
     private static void Multiply(ref ulong mantissa, ref int binary, ulong factor, int factorExponent)
     {
-        Span<ushort> words = stackalloc ushort[16];
-        words.Clear();
-        var m = words[8..12];
-        var t = words[12..];
-        for (int i = 0; i < 4; i++)
-        {
-            m[i] = (ushort)(mantissa >> (48 - 16 * i));
-            t[i] = (ushort)(factor >> (48 - 16 * i));
-        }
+        uint m0 = (uint)(mantissa >> 48), m1 = (uint)(mantissa >> 32) & 0xFFFF, m2 = (uint)(mantissa >> 16) & 0xFFFF, m3 = (uint)mantissa & 0xFFFF;
+        uint t0 = (uint)(factor >> 48), t1 = (uint)(factor >> 32) & 0xFFFF, t2 = (uint)(factor >> 16) & 0xFFFF, t3 = (uint)factor & 0xFFFF;
+        uint w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0;
 
-        words = words[..8];
-        for (int column = 6; column >= 0; column--)
-        {
-            int first = Math.Max(0, column - 3), last = Math.Min(3, column);
-            for (int i = first; i <= last; i++)
-            {
-                uint product = (uint)m[i] * t[column - i];
-                uint sum = ((uint)words[column] << 16 | words[column + 1]) + product;
-                // The carry goes one word up; out of the top column it is lost (it lands in the stack frame).
-                if (sum < product && column > 0)
-                {
-                    words[column - 1]++;
-                }
+        Add(ref w5, ref w6, ref w7, m3 * t3);
+        Add(ref w4, ref w5, ref w6, m2 * t3);
+        Add(ref w4, ref w5, ref w6, m3 * t2);
+        Add(ref w3, ref w4, ref w5, m1 * t3);
+        Add(ref w3, ref w4, ref w5, m2 * t2);
+        Add(ref w3, ref w4, ref w5, m3 * t1);
+        Add(ref w2, ref w3, ref w4, m0 * t3);
+        Add(ref w2, ref w3, ref w4, m1 * t2);
+        Add(ref w2, ref w3, ref w4, m2 * t1);
+        Add(ref w2, ref w3, ref w4, m3 * t0);
+        Add(ref w1, ref w2, ref w3, m0 * t2);
+        Add(ref w1, ref w2, ref w3, m1 * t1);
+        Add(ref w1, ref w2, ref w3, m2 * t0);
+        Add(ref w0, ref w1, ref w2, m0 * t1);
+        Add(ref w0, ref w1, ref w2, m1 * t0);
 
-                words[column] = (ushort)(sum >> 16);
-                words[column + 1] = (ushort)sum;
-            }
-        }
+        // The top column: a carry out of it is lost (it lands in the stack frame).
+        uint top = (w0 << 16 | w1) + m0 * t0;
+        w0 = top >> 16;
+        w1 = top & 0xFFFF;
 
-        ulong high = (ulong)words[0] << 48 | (ulong)words[1] << 32 | (ulong)words[2] << 16 | words[3];
-        uint low = (uint)(words[4] << 16 | (words[5] | words[6] | words[7]));
+        ulong high = (ulong)w0 << 48 | (ulong)w1 << 32 | (ulong)w2 << 16 | w3;
+        uint low = w4 << 16 | w5 | w6 | w7;
         binary += factorExponent;
         if ((long)high >= 0)
         {
@@ -236,6 +235,20 @@ internal static class ExcelDecimal
         }
 
         mantissa = high;
+    }
+
+    // Adds a partial product into the column of words `high` and `low`, carrying into `up`, the word above, which wraps.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Add(ref uint up, ref uint high, ref uint low, uint product)
+    {
+        uint sum = (high << 16 | low) + product;
+        if (sum < product)
+        {
+            up = (up + 1) & 0xFFFF;
+        }
+
+        high = sum >> 16;
+        low = sum & 0xFFFF;
     }
 
     // To a double (0x1D96): the hidden bit dropped, then rounded by adding 0x7FE to the 12 bits that go, with 0x400 more
