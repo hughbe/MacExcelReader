@@ -106,7 +106,7 @@ static class ExcelTest
     // The suffix keeps names within the 31 characters Excel's dialogs allow.
     // Whether Driver saves a copy of this file of the test disk: a sheet, macro sheet or chart other than Driver.
     public static bool IsSaved(MfsFile file) => file.Name != DriverName && !file.Name.EndsWith(SavedSuffix, StringComparison.Ordinal)
-        && file.Type is "XLBN" or "XLPG" or "MCBN";
+        && file.Type is ExcelDocument.WorksheetFinderType or ExcelDocument.MacroSheetFinderType or ChartDocument.FinderType;
 
     public static string SavedName(string name) => (name.Length + SavedSuffix.Length > 31 ? name[..(31 - SavedSuffix.Length)] : name) + SavedSuffix;
 
@@ -180,12 +180,12 @@ sealed class PackCommand : Command<PackSettings>
             }
             else if (ExcelTest.IsChart(data))
             {
-                files.Add(new MfsFile(name, "MCBN", "XCEL", data, []));
+                files.Add(new MfsFile(name, ChartDocument.FinderType, ExcelDocument.FinderCreator, data, []));
                 targets.Add((name, null));
             }
             else if (TryRead(data, out var sheet))
             {
-                files.Add(new MfsFile(name, sheet.FinderType, "XCEL", data, []));
+                files.Add(new MfsFile(name, sheet.FinderType, ExcelDocument.FinderCreator, data, []));
                 targets.Add((name, sheet));
                 // Open grows a worksheet's table to every cell its formulas refer to (spec §6.1), and Excel refuses a
                 // sheet whose table would not fit in memory: one formula referring to IV16384 is enough.
@@ -204,7 +204,7 @@ sealed class PackCommand : Command<PackSettings>
                 // A file the library refuses, to see whether Excel opens it (excel-test junk): its Finder type comes
                 // from the document-kind byte after the state block (spec §5).
                 int kind = ((data[22] << 8) | data[23]) + 2 + ExcelSheetState.Size;
-                files.Add(new MfsFile(name, kind < data.Length && data[kind] == 0x40 ? "XLPG" : "XLBN", "XCEL", data, []));
+                files.Add(new MfsFile(name, kind < data.Length && data[kind] == 0x40 ? ExcelDocument.MacroSheetFinderType : ExcelDocument.WorksheetFinderType, ExcelDocument.FinderCreator, data, []));
                 targets.Add((name, null));
             }
             else
@@ -222,7 +222,7 @@ sealed class PackCommand : Command<PackSettings>
         }
 
         var (driver, probes) = BuildDriver(settings, version, targets, commands, typed, imports);
-        files.Insert(0, new MfsFile(ExcelTest.DriverName, "XLPG", "XCEL", driver.ToArray(), []));
+        files.Insert(0, new MfsFile(ExcelTest.DriverName, ExcelDocument.MacroSheetFinderType, ExcelDocument.FinderCreator, driver.ToArray(), []));
         if (typing.Count > 0)
         {
             files.Add(new MfsFile(ExcelTest.TypingName, "TEXT", "dumr", MacRoman.GetBytes(string.Concat(typing.Select(t => $"{t.File}\t{t.Cell}\t{t.Text}\n"))), []));
@@ -560,7 +560,7 @@ sealed class CheckCommand : Command<CheckSettings>
             AnsiConsole.MarkupLine(original.Data.AsSpan().SequenceEqual(saved.Data)
                 ? "  Bytes: identical."
                 : $"  Bytes: ours {original.Data.Length:N0}, Excel {saved.Data.Length:N0}; {DifferingBytes(original.Data, saved.Data):N0} differ in the common length.");
-            if (original.Type == "MCBN")
+            if (original.Type == ChartDocument.FinderType)
             {
                 var ours = ChartDocument.Read(original.Data);
                 var excel = ChartDocument.Read(saved.Data);

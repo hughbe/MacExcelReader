@@ -1047,10 +1047,20 @@ public sealed partial class ExcelDocument
         await stream.WriteAsync(buffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The Finder type of a worksheet.</summary>
+    public const string WorksheetFinderType = "XLBN";
+
+    /// <summary>The Finder type of a macro sheet.</summary>
+    public const string MacroSheetFinderType = "XLPG";
+
+    /// <summary>The Finder creator of Excel's documents, which makes the Finder open them in Excel.</summary>
+    public const string FinderCreator = "XCEL";
+
     /// <summary>
-    /// Gets the Finder file type for this document.
+    /// Gets the Finder file type for this document: <see cref="MacroSheetFinderType"/> for a macro sheet, otherwise
+    /// <see cref="WorksheetFinderType"/>.
     /// </summary>
-    public string FinderType => Kind == ExcelDocumentKind.MacroSheet ? "XLPG" : "XLBN";
+    public string FinderType => Kind == ExcelDocumentKind.MacroSheet ? MacroSheetFinderType : WorksheetFinderType;
 
     /// <summary>
     /// Makes a table (spec §12.6) of a range of cells, as the TABLE command does with the range below and right of the

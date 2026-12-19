@@ -11,7 +11,9 @@ macexcel convert "Old disk" --recursive --output Converted --attach-charts --rep
 ```
 
 It takes files, folders and names with `*` or `?`, and lists what each conversion could not carry over, such as a
-formula written as its value. Run `macexcel --help` for every option.
+formula written as its value. It also finds the documents inside MacBinary, BinHex and AppleSingle files, Disk Copy
+4.2 and raw HFS or MFS disk images, and StuffIt archives, so `macexcel convert "Excel 1.04.dsk"` converts every
+document on the disk. Run `macexcel --help` for every option.
 
 The conversion is done by the [MacExcelReader](https://www.nuget.org/packages/MacExcelReader) library. Its
 [README](https://github.com/hughbe/MacExcelReader#converting-documents) describes the options, and
