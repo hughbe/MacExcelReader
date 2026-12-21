@@ -39,7 +39,7 @@ internal static class PaneSplits
             return false;
         }
 
-        int down = Math.Abs(Signed(window.VerticalSplit)), across = Math.Abs(Signed(window.HorizontalSplit));
+        int down = Math.Abs((int)window.VerticalSplit), across = Math.Abs((int)window.HorizontalSplit);
         if (columns is { } columnCount)
         {
             if (columnCount < 0)
@@ -79,7 +79,7 @@ internal static class PaneSplits
         window.VerticalSplit = Store(down >= screen.Width - room ? -down : down);
         window.HorizontalSplit = Store(across >= screen.Height - room ? -across : across);
         WindowPane.Refresh(window, state, screen);
-        window.ActivePane = (byte)(window.ActivePane & (Signed(window.VerticalSplit) > 0 ? ~0 : ~RightPanes) & (Signed(window.HorizontalSplit) > 0 ? ~0 : ~LowerPanes));
+        window.ActivePane = (byte)(window.ActivePane & (window.VerticalSplit > 0 ? ~0 : ~RightPanes) & (window.HorizontalSplit > 0 ? ~0 : ~LowerPanes));
         return true;
     }
 
@@ -96,7 +96,7 @@ internal static class PaneSplits
             lastColumn--;
         }
 
-        int down = Math.Abs(Signed(window.VerticalSplit)), across = Math.Abs(Signed(window.HorizontalSplit));
+        int down = Math.Abs((int)window.VerticalSplit), across = Math.Abs((int)window.HorizontalSplit);
         int headingWidth = window.DisplayHeadings ? window.RowHeadingWidth - 1 : 0;
         int headingHeight = window.DisplayHeadings ? state.CachedRowHeight - 1 : 0;
         bool rows = across > headingHeight && window.BottomRow < MaxRow;
@@ -115,7 +115,7 @@ internal static class PaneSplits
     public static void Freeze(ExcelWindow window, ExcelSheetState state, WindowRect screen, bool frozen)
     {
         int rowHeight = state.CachedRowHeight;
-        int across = Math.Abs(Signed(window.HorizontalSplit)) + 1, down = Math.Abs(Signed(window.VerticalSplit)) + 1;
+        int across = Math.Abs((int)window.HorizontalSplit) + 1, down = Math.Abs((int)window.VerticalSplit) + 1;
         int rows = across / rowHeight - (window.DisplayHeadings ? 1 : 0);
         if (across % rowHeight > rowHeight / 2)
         {
@@ -158,8 +158,8 @@ internal static class PaneSplits
     public static void Fit(ExcelWindow window, WindowRect screen)
     {
         int pane = window.ActivePane;
-        window.VerticalSplit = Store(Fit(window, Signed(window.VerticalSplit), screen.Width, RightPanes, ref pane));
-        window.HorizontalSplit = Store(Fit(window, Signed(window.HorizontalSplit), screen.Height, LowerPanes, ref pane));
+        window.VerticalSplit = Store(Fit(window, window.VerticalSplit, screen.Width, RightPanes, ref pane));
+        window.HorizontalSplit = Store(Fit(window, window.HorizontalSplit, screen.Height, LowerPanes, ref pane));
         window.ActivePane = (byte)pane;
     }
 
@@ -243,7 +243,5 @@ internal static class PaneSplits
     private static int Width(ExcelWindow window, ExcelSheetState state, int column)
         => window.DisplayFormulas ? 2 * state.GetColumnWidth(column) : state.GetColumnWidth(column);
 
-    private static int Signed(ushort split) => (short)split;
-
-    private static ushort Store(int split) => unchecked((ushort)(short)split);
+    private static short Store(int split) => unchecked((short)split);
 }

@@ -354,4 +354,113 @@ public class ExcelDocumentTests
         document.Cells[0, 0].SetFormula(ExcelFormula.Parse("=D20", document));
         Assert.Equal((2, 2), SavedTable(document));
     }
+
+    [Fact]
+    public void SettingADefinition_RemovesItsArrayConstants()
+    {
+        // The reader takes one block of data after the names for each array constant, so a block left behind shifted
+        // every cell of the saved file.
+        var document = TestData.Load("MATRIX");
+        var name = document.Names.First(n => n.ArrayConstants.Count > 0);
+        var before = CellTexts(document);
+        name.Definition = TestData.Reference(0, 0);
+        Assert.Empty(name.ArrayConstants);
+
+        var saved = TestData.RoundTrip(document);
+        Assert.Equal(before.Count, saved.Cells.CountNonEmpty());
+        Assert.Equal(document.Cells.NonEmptyCells.Select(c => c.Value), saved.Cells.NonEmptyCells.Select(c => c.Value));
+    }
+
+    [Fact]
+    public void SetDefinition_TakesAParsedExpressionWithItsArrayConstants()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        var source = new ExcelDefinedName("Source");
+        source.SetDefinition("={1,\"two\";TRUE,4}", document);
+        var copy = new ExcelDefinedName("Copy");
+        copy.SetDefinition(source.Definition, source.ArrayConstants);
+        document.Names.Add(copy);
+        document.Cells["B3"].SetNumber(7);
+
+        var saved = TestData.RoundTrip(document);
+        Assert.Equal("{1,\"two\";TRUE,4}", saved.Names[0].GetDefinitionText(saved));
+        Assert.Equal(7, saved.Cells["B3"].NumberValue);
+
+        Assert.Throws<ArgumentException>(() => copy.SetDefinition(source.Definition, []));
+        Assert.Throws<ArgumentException>(() => copy.SetDefinition(source.Definition, [source.ArrayConstants[0][..^1]]));
+
+        // Without its data the array constant cannot be saved.
+        document.Names.Add(new ExcelDefinedName("Bare", source.Definition.Span));
+        Assert.Throws<InvalidOperationException>(document.ToArray);
+    }
+
+    [Fact]
+    public void SortingNames_KeepsTheirArrayConstants()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        foreach (var (name, text) in new[] { ("Zeta", "={1,2}"), ("Alpha", "=Zeta"), ("Mid", "={3,4}") })
+        {
+            var added = new ExcelDefinedName(name);
+            document.Names.Add(added);
+            added.SetDefinition(text, document);
+        }
+
+        document.Cells["A1"].SetFormula(ExcelFormula.Parse("=SUM(Zeta)", document));
+        var saved = TestData.RoundTrip(document);
+        Assert.Equal(["Alpha=Zeta", "Mid={3,4}", "Zeta={1,2}"], saved.Names.Where(n => !n.Definition.IsEmpty).Select(n => n.Name + "=" + n.GetDefinitionText(saved)));
+        Assert.Equal("=SUM(Zeta)", saved.Cells["A1"].Formula!.ToText(saved));
+    }
+
+    [Fact]
+    public void Save_SortsTheNamesUsedFromEachDocument()
+    {
+        // Excel finds a name used from another document by the list's order, so one out of place gives #NAME? (spec §10).
+        var document = ExcelDocument.ImportText("=Other!Zeta\t=Other!Alpha\t=Third!B+Other!Mid\t=Third!A\r"u8.ToArray());
+        var name = new ExcelDefinedName("Link");
+        document.Names.Add(name);
+        name.SetDefinition("=Other!Zeta", document);
+        document.SetArrayFormula(ExcelRange.Parse("A3:B3"), "=Other!Zeta*{1,2}");
+
+        var saved = TestData.RoundTrip(document);
+        Assert.Equal(["Alpha", "Mid", "Zeta"], saved.ExternalDocuments.Single(d => d.Name == "Other").Names);
+        Assert.Equal(["A", "B"], saved.ExternalDocuments.Single(d => d.Name == "Third").Names);
+        Assert.Equal(["=Other!Zeta", "=Other!Alpha", "=Third!B+Other!Mid", "=Third!A"], new[] { "A1", "B1", "C1", "D1" }.Select(c => saved.Cells[c].Formula!.ToText(saved)));
+        Assert.Equal("Other!Zeta", saved.FindName("Link")!.GetDefinitionText(saved));
+        Assert.Contains("Other!Zeta*{1,2}", saved.Cells["A3"].Formula!.ToText(saved));
+    }
+
+    [Fact]
+    public void Save_CountsTheDefinedNames()
+    {
+        // Excel counts the names with a definition at 0x022 and carries the count through Open and Save (spec §6).
+        var document = ExcelDocument.CreateWorksheet();
+        document.Names.Add(new ExcelDefinedName("Undefined"));
+        var name = new ExcelDefinedName("Defined");
+        name.SetDefinition("=$A$1", document);
+        document.Names.Add(name);
+        Assert.Equal(1, TestData.RoundTrip(document).State.DefinedNameCount);
+    }
+
+    [Fact]
+    public void Save_MakesNoCellsForBlankPositions()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetNumber(1);
+        document.Cells["AX4000"].SetNumber(2);
+        document.ToArray();
+        long allocated = TestData.LeastAllocated(() => document.ToArray());
+        document.Cells["A1"].SetNumber(3);
+
+        // The file is 4000 rows of 50 six-byte entries, 1.2 MB; making a cell for each position took 14 MB.
+        Assert.True(allocated < 5_000_000, $"{allocated} bytes");
+        Assert.Equal(2, TestData.RoundTrip(document).Cells["AX4000"].NumberValue);
+    }
+
+    [Fact]
+    public void SetTable_RefusesAnInputOutsideTheSheet()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        Assert.Throws<ArgumentException>(() => document.SetTable(ExcelRange.Parse("B2:C3"), new ExcelCellAddress(20000, 5), null));
+        Assert.Throws<ArgumentException>(() => document.SetTable(ExcelRange.Parse("B2:C3"), null, new ExcelCellAddress(0, 256)));
+    }
 }

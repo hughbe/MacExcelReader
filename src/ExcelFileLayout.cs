@@ -98,13 +98,13 @@ public sealed class ExcelFileLayout
             throw new ExcelFormatException("Not an Excel 1.x worksheet or macro sheet (bad magic number).");
         }
 
-        reader.Position = 12;
-        int count = reader.ReadUInt16();
-        var segments = new List<(int, int)>(count);
-        for (int i = 0; i < count; i++)
+        // Excel ignores the segment count at 12: it reads two entries, then the data offset (spec §4).
+        reader.Position = 14;
+        var segments = new (int Offset, int Length)[2];
+        for (int i = 0; i < segments.Length; i++)
         {
             int length = reader.ReadUInt16();
-            segments.Add((reader.ReadUInt16(), length));
+            segments[i] = (reader.ReadUInt16(), length);
         }
 
         int dataOffset = reader.ReadUInt16();

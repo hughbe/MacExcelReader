@@ -77,12 +77,20 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
             WriteIssues(document);
         }
 
+        output.WriteLine(Summary(converted, failed, issues));
         if (options.Report is { } report)
         {
-            WriteReport(report);
+            try
+            {
+                WriteReport(report);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                output.WriteLine($"The report {report} was not written. {e.Message}");
+                return MacExcelCommand.SomeFailed;
+            }
         }
 
-        output.WriteLine(Summary(converted, failed, issues));
         return failed == 0 ? MacExcelCommand.Success : MacExcelCommand.SomeFailed;
     }
 
@@ -116,7 +124,14 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
                 return;
             }
 
-            foreach (string path in Directory.EnumerateFiles(folder, name, search).Order(StringComparer.Ordinal))
+            string[] matches = Directory.GetFiles(folder, name, search);
+            if (matches.Length == 0)
+            {
+                Fail(input, "No file matches it.");
+                return;
+            }
+
+            foreach (string path in matches.Order(StringComparer.Ordinal))
             {
                 Load(path, Path.GetRelativePath(folder, Path.GetDirectoryName(path)!), found: true);
             }
@@ -268,29 +283,8 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
         return SafeFileName(stem.Length > 0 && stem != containerName ? stem : containerName + " contents");
     }
 
-    // A Mac file name as a name Windows, macOS and Linux all accept: the characters Windows refuses, ':' and '/'
-    // among them, become '_', and so do the dots and spaces Windows drops from the end of a name.
-    private static string SafeFileName(string name)
-    {
-        if (name.Length == 0)
-        {
-            return "_";
-        }
-
-        Span<char> safe = name.Length <= 256 ? stackalloc char[name.Length] : new char[name.Length];
-        for (int i = 0; i < name.Length; i++)
-        {
-            char c = name[i];
-            safe[i] = c < ' ' || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*' ? '_' : c;
-        }
-
-        for (int i = safe.Length - 1; i >= 0 && safe[i] is '.' or ' '; i--)
-        {
-            safe[i] = '_';
-        }
-
-        return new string(safe);
-    }
+    // A file or folder's Mac name as a name every system accepts. No Mac name has a colon, which is how macOS gives a /.
+    private static string SafeFileName(string name) => ExcelExportOptions.GetFileName(name.Replace(':', '/'));
 
     private void AddDocument(byte[] data, ushort magic, string name, Origin place)
     {
@@ -391,7 +385,7 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
             string folder = options.OutputFolder is { } outputFolder
                 ? document.Origin.Subfolder == "." ? outputFolder : Path.Combine(outputFolder, document.Origin.Subfolder)
                 : document.Origin.Folder;
-            document.Output = Path.Combine(folder, SafeFileName(document.MacName) + extension);
+            document.Output = Path.Combine(folder, ExcelExportOptions.GetFileName(document.MacName) + extension);
             string full = Path.GetFullPath(document.Output);
             if (planned.TryGetValue(full, out var other))
             {
@@ -479,7 +473,7 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
         }
 
         string extension = options.Xls ? ".xls" : ".xlsx";
-        return new ExcelExportLink(LastPathPart(name) + extension, ExcelExportOptions.DefaultSheetName);
+        return new ExcelExportLink(ExcelExportOptions.GetFileName(name) + extension, ExcelExportOptions.DefaultSheetName);
     }
 
     // Lists a document's issues, a line for each kind with the first few cells or names it happened in.
@@ -600,14 +594,16 @@ internal sealed class Converter(ConvertOptions options, TextWriter output)
         public string Display => Origin.Display;
 
         // The name Excel 1.x knew the document by: its file name, less an extension a PC gave it.
+        // macOS gives a / in a file's name as a colon, which no Mac name has.
         public string MacName
         {
             get
             {
                 string extension = Path.GetExtension(name);
-                return Array.Exists(DocumentExtensions, e => e.Equals(extension, StringComparison.OrdinalIgnoreCase)) && name.Length > extension.Length
+                string macName = Array.Exists(DocumentExtensions, e => e.Equals(extension, StringComparison.OrdinalIgnoreCase)) && name.Length > extension.Length
                     ? name[..^extension.Length]
                     : name;
+                return macName.Replace(':', '/');
             }
         }
 

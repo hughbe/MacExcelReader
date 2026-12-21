@@ -88,6 +88,8 @@ public sealed class ExcelDefinedName
     /// <summary>
     /// Gets or sets the definition, a parsed expression whose name and external-document indices are
     /// stored inside the tokens. A name read from a file refers to the file's bytes rather than copying them.
+    /// Setting it removes the name's <see cref="ArrayConstants"/>; <see cref="SetDefinition(ReadOnlyMemory{byte}, IReadOnlyList{ReadOnlyMemory{byte}})"/>
+    /// sets a definition that has some.
     /// </summary>
     /// <exception cref="ArgumentException">The definition is longer than 255 bytes.</exception>
     public ReadOnlyMemory<byte> Definition
@@ -95,9 +97,23 @@ public sealed class ExcelDefinedName
         get => _definition;
         set
         {
-            _definition = value.Length <= 255 ? value : throw new ArgumentException("A definition cannot be longer than 255 bytes.", nameof(value));
-            _unchanged = false;
+            MoveDefinition(value);
+            _arrayConstants = null;
         }
+    }
+
+    // Replaces the definition with the same tokens holding other references or name indices: its array constants stay.
+    internal void MoveDefinition(ReadOnlyMemory<byte> definition)
+    {
+        _definition = definition.Length <= 255 ? definition : throw new ArgumentException("A definition cannot be longer than 255 bytes.", nameof(definition));
+        _unchanged = false;
+    }
+
+    // Puts back a definition and the array constants it had.
+    internal void RestoreDefinition(ReadOnlyMemory<byte> definition, List<byte[]>? arrayConstants)
+    {
+        MoveDefinition(definition);
+        _arrayConstants = arrayConstants;
     }
 
     private ReadOnlyMemory<byte> _definition;
@@ -200,6 +216,37 @@ public sealed class ExcelDefinedName
 
     // Created on first use: most names have no array constants.
     private List<byte[]>? _arrayConstants;
+
+    /// <summary>
+    /// Sets the definition from a parsed expression and the data of its array constants, as <see cref="Definition"/> and
+    /// <see cref="ArrayConstants"/> give them.
+    /// </summary>
+    /// <param name="definition">The parsed expression.</param>
+    /// <param name="arrayConstants">One block for each array constant (<c>0x20</c> token), in order (spec §12.5).</param>
+    /// <exception cref="ArgumentException">The definition is longer than 255 bytes, or the blocks are not one whole block
+    /// for each of its array constants.</exception>
+    public void SetDefinition(ReadOnlyMemory<byte> definition, IReadOnlyList<ReadOnlyMemory<byte>> arrayConstants)
+    {
+        ArgumentNullException.ThrowIfNull(arrayConstants);
+        var blocks = new List<byte[]>(arrayConstants.Count);
+        foreach (var block in arrayConstants)
+        {
+            if (!FormulaTokens.IsArrayBlock(block.Span))
+            {
+                throw new ArgumentException("An array constant's data is not a whole block.", nameof(arrayConstants));
+            }
+
+            blocks.Add(block.ToArray());
+        }
+
+        int tokens = FormulaTokens.CountArrays(definition.Span);
+        if (tokens != blocks.Count)
+        {
+            throw new ArgumentException($"The definition has {tokens} array constants, not {blocks.Count}.", nameof(arrayConstants));
+        }
+
+        RestoreDefinition(definition, blocks.Count > 0 ? blocks : null);
+    }
 
     /// <summary>
     /// Sets the definition from formula text, such as <c>=$A$1:$B$5</c> or <c>={1,2,3}</c>, and sets or clears
@@ -316,6 +363,12 @@ public sealed class ExcelDefinedName
         if (Name.Length is 0 or > 255 || Definition.Length > 255)
         {
             throw new InvalidOperationException($"Name '{Name}' or its definition is too long.");
+        }
+
+        // The reader takes one block after the names for each array constant, so a missing one would shift all that follows.
+        if (!_unchanged && FormulaTokens.CountArrays(Definition.Span) != (_arrayConstants?.Count ?? 0))
+        {
+            throw new InvalidOperationException($"Name '{Name}' has an array constant without its data. Set its definition from text, or with its array constants.");
         }
 
         writer.WriteByte((byte)Name.Length);

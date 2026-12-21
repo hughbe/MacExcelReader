@@ -1095,7 +1095,22 @@ static class R1C1
     private static readonly Regex s_external = new(@"':([^']+)'!", RegexOptions.Compiled);
     private static readonly Regex s_number = new(@"(?<![A-Za-z$\d.\[])\d+(\.\d+)?([Ee][+-]?\d+)?(?![\d\]])", RegexOptions.Compiled);
 
+    private static readonly Regex s_quoted = new(@"('(?:[^']|'')*'|""(?:[^""]|"""")*"")", RegexOptions.Compiled);
+
+    // Quoted text and document names are left as they are.
     public static string ToA1(string text, int row, int column)
+    {
+        string[] parts = s_quoted.Split(text);
+        for (int i = 0; i < parts.Length; i += 2)
+        {
+            parts[i] = ReferencesToA1(parts[i], row, column);
+        }
+
+        // Excel names an external document ':Name' (relative to the current folder).
+        return s_external.Replace(string.Concat(parts), m => Regex.IsMatch(m.Groups[1].Value, @"^\w+$") ? m.Groups[1].Value + "!" : $"'{m.Groups[1].Value}'!");
+    }
+
+    private static string ReferencesToA1(string text, int row, int column)
     {
         string Part(string group, int origin, out bool absolute)
         {
@@ -1120,15 +1135,12 @@ static class R1C1
         text = s_wholeColumns.Replace(text, m => Column(m.Groups[1].Value) + ":" + Column(m.Groups[2].Value));
         text = s_wholeColumn.Replace(text, m => Column(m.Groups[1].Value) + ":" + Column(m.Groups[1].Value));
 
-        text = s_cell.Replace(text, m =>
+        return s_cell.Replace(text, m =>
         {
             string r = Part(m.Groups[1].Value, row, out bool absoluteRow);
             int c = int.Parse(Part(m.Groups[2].Value, column, out bool absoluteColumn), CultureInfo.InvariantCulture);
             return $"{(absoluteColumn ? "$" : "")}{ExcelCellAddress.ColumnName(c - 1)}{(absoluteRow ? "$" : "")}{r}";
         });
-
-        // Excel names an external document ':Name' (relative to the current folder).
-        return s_external.Replace(text, m => Regex.IsMatch(m.Groups[1].Value, @"^\w+$") ? m.Groups[1].Value + "!" : $"'{m.Groups[1].Value}'!");
     }
 
     // Equal apart from case, array braces and how numbers are written (1.5E-10 / 0.00000000015).

@@ -166,7 +166,8 @@ internal static partial class WorksheetFunctions
             return excel15 && value.Kind == ExcelValueKind.Text ? Operand.Of(value) : Operand.Of(code);
         }
 
-        return e.Calculator.TextFormat(formatText, e.Version) is { } format && format.TryFormatForText(number, e.Language.International, out string formatted)
+        // An infinity or a NaN a file holds has no text in a format (`NaN Rounding`).
+        return double.IsFinite(number) && e.Calculator.TextFormat(formatText, e.Version) is { } format && format.TryFormatForText(number, e.Language.International, out string formatted)
             ? Operand.Of(formatted)
             : Operand.Of(ExcelError.Value);
     }
@@ -185,6 +186,11 @@ internal static partial class WorksheetFunctions
         if (decimalsArgument.IsGiven() && !TryNumber(e, decimalsArgument, out decimals, out error))
         {
             return error;
+        }
+
+        if (!double.IsFinite(number))
+        {
+            return Operand.Of(ExcelError.Value);
         }
 
         int places = Math.Clamp((int)Math.Truncate(decimals), -127, MaxText);

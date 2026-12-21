@@ -992,7 +992,7 @@ internal sealed class SylkImporter
         var nameField = fields['N' - 'A'];
         var definitionField = fields['E' - 'A'];
         string? nameText = nameField.Present ? MacText.GetString(nameField.Value(buffer)) : null;
-        if (nameText is null || !definitionField.Present || !AcceptsName(nameText))
+        if (nameText is not { Length: > 0 and <= MaxText } || !definitionField.Present || !AcceptsName(nameText))
         {
             Error(name: nameText);
             return;

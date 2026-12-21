@@ -100,12 +100,13 @@ internal static class R1C1Formula
             while (i < text.Length)
             {
                 char c = text[i];
-                if (c == '"')
+                if (c is '"' or '\'')
                 {
+                    // Quoted text, or the quoted name of a document, which can hold what reads as a reference: 'C3 notes'!R1C1.
                     int end = i + 1;
-                    while (end < text.Length && !(text[end] == '"' && (end + 1 >= text.Length || text[end + 1] != '"')))
+                    while (end < text.Length && !(text[end] == c && (end + 1 >= text.Length || text[end + 1] != c)))
                     {
-                        end += text[end] == '"' ? 2 : 1;
+                        end += text[end] == c ? 2 : 1;
                     }
 
                     output.Append(text.AsSpan(i, Math.Min(end + 1, text.Length) - i));

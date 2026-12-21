@@ -160,7 +160,8 @@ public sealed class ExcelSheetState
 
     /// <summary>
     /// Gets or sets the number of defined names that have a definition (spec §6, 0x022). Define Name counts it up
-    /// and Excel carries it through Open and Save unchanged, so a writer should keep it equal to the true count.
+    /// and Excel carries it through Open and Save unchanged. Saving a document whose names have changed since it was read
+    /// sets it to the true count.
     /// </summary>
     public ushort DefinedNameCount
     {

@@ -83,6 +83,18 @@ public sealed class ChartSeries
     /// <summary>Gets the raw 98-byte header.</summary>
     internal byte[] Data { get; }
 
+    // The number of points as stored, twice, in header words 60 and 62.
+    internal int StoredPointCount => BinaryPrimitives.ReadUInt16BigEndian(Data.AsSpan(60));
+
+    // The header to save, with the number of points the series now has.
+    internal byte[] HeaderWithPointCount(ushort count)
+    {
+        var header = (byte[])Data.Clone();
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(60), count);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(62), count);
+        return header;
+    }
+
     /// <summary>Gets the series header's bytes, read-only; its fields are the properties below.</summary>
     public ReadOnlySpan<byte> Header => Data;
 

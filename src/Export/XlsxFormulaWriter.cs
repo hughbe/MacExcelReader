@@ -361,7 +361,7 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
             }
         }
 
-        return IsCellLike(sheet);
+        return IsCellLike(sheet, Rows, Columns);
     }
 
     private void AppendCell(CellPart cell, bool offsets)
@@ -502,8 +502,9 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
 
     internal static string ErrorText(ExcelError error) => ExcelLanguage.English.ErrorText(error);
 
-    // Whether a name would be read as a cell on the larger grid, as TAX1 is (column TAX, row 1), or in R1C1 style.
-    internal static bool IsCellLike(string name)
+    // Whether a name would be read as a cell on a grid of this many rows and columns, as TAX1 is (column TAX, row 1) in
+    // xlsx, or in R1C1 style.
+    internal static bool IsCellLike(string name, int rows, int columns)
     {
         int letters = 0;
         while (letters < name.Length && char.IsAsciiLetter(name[letters]))
@@ -520,8 +521,8 @@ internal sealed class XlsxFormulaWriter(SheetModel model, IReadOnlyDictionary<in
             }
 
             var digits = name.AsSpan(letters);
-            if (column <= Columns && IsAllDigits(digits)
-                && long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out long row) && row is >= 1 and <= Rows)
+            if (column <= columns && IsAllDigits(digits)
+                && long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out long row) && row >= 1 && row <= rows)
             {
                 return true;
             }

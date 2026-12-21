@@ -412,6 +412,9 @@ var name = new ExcelDefinedName("Totals");
 name.SetDefinition("=$A$1:$A$5", document);
 ```
 
+`SetDefinition(bytes, arrayConstants)` copies a definition from its tokens, with the values of the array constants in
+it. Setting `Definition` alone clears the constants, which belonged to the definition it replaces.
+
 A relative reference in a name is stored as an offset from the cell that uses the name, so it means something
 only against a cell, as in Excel's Define Name dialog, which uses the active cell. Give that cell when setting or
 reading such a definition; without one, A1 is used:
@@ -470,7 +473,8 @@ recalculates](Calculation.md#what-a-change-recalculates)): `RecalculateOpened` r
 opens the document (everything when it was saved needing it or `State.FullPrecision` is false, and in Excel 1.5 the
 formulas that read their own cell and what depends on them, following the calculator's version), and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
 formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
-A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
+Formulas that refer to each other in a loop keep their stored results; the library does not iterate, whatever
+`State.Iteration` says. A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
 external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved
 result:
 
@@ -562,7 +566,8 @@ French for `ExcelVersion.Excel101` and English for the rest. Every method that r
 `language`, and a null one follows one rule: it is the release's own where the method also takes a version, and English
 where it does not. So `ExcelFormula.Parse(text, sheet, ExcelVersion.Excel101)` reads French, while `ToText`,
 `GetDefinitionText`, `FormatCell(cell, document)` and `CreateWorksheet()` write English unless given a language; to
-read back what `ToText` wrote, pass the same language to both. The calculator, the macro runner, the renderers, print
+read back what `ToText` wrote, pass the same language to both. (An array constant whose separators the language makes the
+same character cannot be read back.) The calculator, the macro runner, the renderers, print
 preview, charts (`ChartRenderer`, `ChartDocument.LayOut` and `CreateFromRange`), the exports and the clipboard all take
 one, for the built-in formats, built-in names and words they show; a runner given a language uses it everywhere:
 FORMULA, GET.FORMULA, TEXT, database criteria (`VRAI` typed as a criterion is TRUE), PAGE.SETUP's printer message,
@@ -826,12 +831,16 @@ foreach (var issue in issues)                 // issue.Kind, and issue.Cell or i
 
 The export reports what it could not carry over as it is (`ExcelExportIssueKind`). A formula the format cannot
 express is written as its value. A name is left out, or renamed because the larger grid reads it as a cell (`TAX1`
-becomes `_TAX1`). A table whose input cell was deleted is written as its values, and an error code Excel does not
+becomes `_TAX1`), because it holds characters the format does not allow, or because another name would be the same.
+Cells past the format's last row or column, such as those of an imported text file wider than 256 columns in .xls, are
+left out (`CellLeftOut`). A table whose input cell was deleted is written as its values, and an error code Excel does not
 define as the text Excel shows for it.
 
 A link to another document becomes a link to another workbook. By default `Disk:Budget:Expenses` becomes
 `Expenses.xlsx` (or `.xls`), sheet `Sheet1`, which is right when every document of a folder is exported with the
-default options. `ExcelExportOptions.LinkTarget` maps a document's name to any workbook and sheet. Set
+default options. `ExcelExportOptions.GetFileName` gives the file
+name that default uses, with the characters and names Windows refuses replaced, so name each exported file with it.
+`ExcelExportOptions.LinkTarget` maps a document's name to any workbook and sheet. Set
 `ExcelExportOptions.Language` for a document from a translated Excel, so that its built-in names
 (`Zone_d_impression`) become the print area and titles.
 
@@ -1054,7 +1063,10 @@ cells are decoded lazily, a damaged cell surfaces when you read it (or when you 
 it), not from `Read`; a document saved unchanged is written as it was read.
 Programming errors such as an out-of-range column, a text value over 255 characters or a number that is
 infinite or not a number throw the usual `ArgumentException` family, when the value is set rather than when the
-document is saved.
+document is saved. The lists you add to, such as a series's `Values` and `CategoryTexts`, are checked when the document
+is saved: a text over 255 characters is an `ArgumentException`, and more points than a record has room for an
+`InvalidOperationException`. Formula text Excel would refuse, or that compiles to more than 255 bytes, is an
+`ExcelFormulaSyntaxException`.
 
 The rest of the library treats a damaged document the same way. Drawing a chart that uses a pattern, colour or
 scale Excel does not define throws `ExcelFormatException`. Where Excel itself would carry on, the library does

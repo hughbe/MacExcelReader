@@ -115,6 +115,9 @@ internal sealed class SheetModel
     private static ReadOnlySpan<char> SheetNameInvalid => [':', '\\', '/', '?', '*', '[', ']'];
     public const int MaxSheetName = 31;
 
+    // The rows and columns the format's sheets have.
+    private readonly int _rows, _columns;
+
     // A sheet name not yet in the workbook, whatever its case: the name cleaned, or with " (2)", " (3)" and so on.
     public static string UniqueSheetName(string name, ISet<string> used)
     {
@@ -129,8 +132,9 @@ internal sealed class SheetModel
         return sheet;
     }
 
-    public SheetModel(ExcelDocument document, ExcelExportOptions? options, string extension)
+    public SheetModel(ExcelDocument document, ExcelExportOptions? options, string extension, int rows, int columns)
     {
+        (_rows, _columns) = (rows, columns);
         Document = document;
         options ??= new ExcelExportOptions();
         Language = options.Language ?? ExcelLanguage.English;
@@ -138,7 +142,7 @@ internal sealed class SheetModel
         Styles.Add(CellStyle.Default);
         StyleIndex[CellStyle.Default] = 0;
 
-        var linkTarget = options.LinkTarget ?? (name => new ExcelExportLink(LastPathPart(name) + extension, ExcelExportOptions.DefaultSheetName));
+        var linkTarget = options.LinkTarget ?? (name => new ExcelExportLink(ExcelExportOptions.GetFileName(name) + extension, ExcelExportOptions.DefaultSheetName));
         for (int i = 0; i < document.ExternalDocuments.Count; i++)
         {
             string name = document.ExternalDocuments[i].Name;
@@ -211,7 +215,69 @@ internal sealed class SheetModel
             _namesByIndex[i] = export;
             Names.Add(export);
         }
+
+        RenameNames();
     }
+
+    // Renames the names the format cannot hold: each character a name cannot have becomes an underscore, and a name that
+    // starts with a digit or a point, or that the format's grid reads as a cell (TAX1 in xlsx), gets one in front, as
+    // Excel does when it opens an older workbook. Excel 1.x's own names have only letters, digits, points and underscores,
+    // but a SYLK file can define any (docs/Import.md).
+    private void RenameNames()
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<ExportName>? renamed = null;
+        foreach (var name in Names)
+        {
+            if (name.BuiltIn != BuiltInName.None)
+            {
+                continue;
+            }
+
+            if (IsName(name.Name))
+            {
+                used.Add(name.Name);
+            }
+            else
+            {
+                (renamed ??= []).Add(name);
+            }
+        }
+
+        foreach (var name in renamed ?? [])
+        {
+            string text = string.Create(name.Name.Length, name.Name, static (span, name) =>
+            {
+                for (int i = 0; i < span.Length; i++)
+                {
+                    span[i] = IsNameCharacter(name[i]) ? name[i] : '_';
+                }
+            });
+
+            while (!IsName(text) || !used.Add(text))
+            {
+                text = "_" + text;
+            }
+
+            Issues.Add(new ExcelExportIssue(ExcelExportIssueKind.NameRenamed, null, name.Source.Name));
+            name.Name = text;
+        }
+    }
+
+    private bool IsName(string text)
+    {
+        foreach (char c in text)
+        {
+            if (!IsNameCharacter(c))
+            {
+                return false;
+            }
+        }
+
+        return text.Length > 0 && (char.IsLetter(text[0]) || text[0] is '_' or '\\') && !XlsxFormulaWriter.IsCellLike(text, _rows, _columns);
+    }
+
+    private static bool IsNameCharacter(char c) => char.IsLetterOrDigit(c) || c is '_' or '.' or '\\' or '?';
 
     private BuiltInName BuiltInOf(string name)
     {
@@ -248,6 +314,13 @@ internal sealed class SheetModel
                     styleIndex = Styles.Count;
                     Styles.Add(style);
                     StyleIndex[style] = styleIndex;
+                }
+
+                // Only an imported text file has cells past Excel 1.x's own sheet.
+                if (row >= _rows || column >= _columns)
+                {
+                    Issues.Add(new ExcelExportIssue(ExcelExportIssueKind.CellLeftOut, new ExcelCellAddress(row, column), null));
+                    continue;
                 }
 
                 if (type == ExcelCellType.Empty)

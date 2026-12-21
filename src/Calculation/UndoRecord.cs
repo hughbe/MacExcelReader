@@ -113,9 +113,9 @@ internal sealed class UndoRecord(ExcelDocument? document, ExcelRange[] selection
             }
 
             _document.Names.Clear();
-            foreach (var (name, definition) in _saved.Names)
+            foreach (var (name, definition, arrays) in _saved.Names)
             {
-                name.Definition = definition;
+                name.RestoreDefinition(definition, arrays);
                 _document.Names.Add(name);
             }
 
@@ -146,10 +146,11 @@ internal sealed class UndoRecord(ExcelDocument? document, ExcelRange[] selection
                 }
             }
 
-            var names = new (ExcelDefinedName, ReadOnlyMemory<byte>)[document.Names.Count];
+            var names = new (ExcelDefinedName, ReadOnlyMemory<byte>, List<byte[]>?)[document.Names.Count];
             for (int i = 0; i < names.Length; i++)
             {
-                names[i] = (document.Names[i], document.Names[i].Definition.ToArray());
+                var name = document.Names[i];
+                names[i] = (name, name.Definition.ToArray(), name.ArrayConstantBlocks);
             }
 
             var widths = new ushort[ExcelCellGrid.MaxColumns];
@@ -162,7 +163,7 @@ internal sealed class UndoRecord(ExcelDocument? document, ExcelRange[] selection
         }
 
         private readonly record struct Snapshot(List<(int Row, int Column, ExcelCell Cell)> Cells,
-            (ExcelDefinedName Name, ReadOnlyMemory<byte> Definition)[] Names, ushort[] Widths, byte[] ColumnBreaks, ushort[] RowBreaks);
+            (ExcelDefinedName Name, ReadOnlyMemory<byte> Definition, List<byte[]>? ArrayConstants)[] Names, ushort[] Widths, byte[] ColumnBreaks, ushort[] RowBreaks);
     }
 
     // What the clipboard held: the old clipboard comes back when COPY, CUT or PASTE is undone.

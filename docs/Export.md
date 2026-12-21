@@ -54,7 +54,8 @@ one: operators, constants, array constants, references, unions, intersections an
   the whole sheet, `$A$1:$IV$16384`, runs to the larger grid's last row (`$1:$1048576`).
 - **Names.** A name's relative references are offsets from the cell that uses it, in both formats. A name that the
   larger grid reads as a cell (`TAX1`, column TAX of row 1) or that looks like an R1C1 reference gets a `_` in
-  front in xlsx, and the export reports `NameRenamed`. Print_Area, Print_Titles and Criteria become the built-in
+  front, as does a name that the format would not allow or that another name already has, and the export reports
+  `NameRenamed`. Print_Area, Print_Titles and Criteria become the built-in
   names of later Excel; Database and Recorder stay ordinary names. `ExcelExportOptions.Language` says which names a
   translated Excel treats as built in.
 - **Links.** A reference to another document becomes a reference to another workbook (`[1]Sheet1!A1`), through

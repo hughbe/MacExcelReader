@@ -126,7 +126,6 @@ internal static class FormulaDecompiler
         // end of the buffer, in order, so an entry needs only its start: combining operands inserts the operator
         // text between them and drops the later entries.
         Span<int> starts = stackalloc int[256];
-        Span<char> numberText = stackalloc char[ExcelValueFormatter.GeneralSize(20)];
         int count = 0;
         {
             int external = 0;
@@ -187,7 +186,8 @@ internal static class FormulaDecompiler
                         if ((expression[p] & 0x10) != 0)
                         {
                             Require(ref text, starts, ref count, 1);
-                            text.Insert(starts[count - 1], references.Language.FunctionName((int)FunctionNumber.Sum) + "(");
+                            text.Insert(starts[count - 1], "(");
+                            text.Insert(starts[count - 1], references.Language.FunctionName((int)FunctionNumber.Sum));
                             text.Append(')');
                         }
 
@@ -213,18 +213,7 @@ internal static class FormulaDecompiler
                         break;
                     case 0x1F:
                         Push(ref text, starts, ref count);
-                        // Excel 1.00 writes a number constant as General shows it, with at most 14 significant digits (spec
-                        // §15.4), so text with more digits comes back shorter. The negative zero of a -0 constant keeps
-                        // its sign: GET.FORMULA gives =SIGN(-0) (`Match Negative Zero`).
-                        double constant = BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p));
-                        if (constant == 0 && double.IsNegative(constant))
-                        {
-                            text.Append("-0");
-                        }
-                        else
-                        {
-                            text.Append(numberText[..ExcelValueFormatter.FormatGeneral(constant, 20, numberText, references.Language.International.DecimalSeparator)]);
-                        }
+                        AppendConstant(ref text, BinaryPrimitives.ReadDoubleBigEndian(expression.Slice(p)), references.Language);
                         break;
                     case 0x20:
                         Push(ref text, starts, ref count);
@@ -261,7 +250,7 @@ internal static class FormulaDecompiler
                     case 0x30:
                     {
                         ushort index = fixups.NextWord(expression, token);
-                        PushOperand(ref text, starts, ref count, document, ref pendingExternal);
+                        PushOperand(ref text, starts, ref count, document, ref pendingExternal, references.Language);
                         // Inside an external reference a name token indexes that document's names (spec §10).
                         if (external != 0)
                         {
@@ -280,7 +269,7 @@ internal static class FormulaDecompiler
                     case 0x37:
                     case 0x2C:
                     {
-                        PushOperand(ref text, starts, ref count, document, ref pendingExternal);
+                        PushOperand(ref text, starts, ref count, document, ref pendingExternal, references.Language);
                         ushort rowWord = BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p));
                         bool definition = token.Code == 0x2C;
                         if (references.R1C1)
@@ -301,7 +290,7 @@ internal static class FormulaDecompiler
                     {
                         // A definition's area (0x2D) holds offsets for its relative parts (spec §11).
                         bool definition = token.Code == 0x2D;
-                        PushOperand(ref text, starts, ref count, document, ref pendingExternal);
+                        PushOperand(ref text, starts, ref count, document, ref pendingExternal, references.Language);
                         AppendArea(ref text, BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p)), BinaryPrimitives.ReadUInt16BigEndian(expression.Slice(p + 2)),
                             expression[p + 4], expression[p + 5], definition, references);
                         break;
@@ -309,7 +298,7 @@ internal static class FormulaDecompiler
 
                     case 0x2A:
                     case 0x2B:
-                        PushOperand(ref text, starts, ref count, document, ref pendingExternal);
+                        PushOperand(ref text, starts, ref count, document, ref pendingExternal, references.Language);
                         text.Append(references.Language.ErrorText(ExcelError.Reference));
                         break;
                     case FormulaTokens.MemoryArea:
@@ -342,12 +331,12 @@ internal static class FormulaDecompiler
     }
 
     // Starts an operand that an external sheet prefix (a 0x1A token before it) applies to, writing the prefix.
-    private static void PushOperand(ref TextBuffer text, scoped Span<int> starts, ref int count, ExcelDocument? document, ref int pendingExternal)
+    private static void PushOperand(ref TextBuffer text, scoped Span<int> starts, ref int count, ExcelDocument? document, ref int pendingExternal, ExcelLanguage language)
     {
         Push(ref text, starts, ref count);
         if (pendingExternal >= 0)
         {
-            AppendExternalDocumentName(ref text, document, pendingExternal);
+            AppendExternalDocumentName(ref text, document, pendingExternal, language);
             text.Append('!');
             pendingExternal = -1;
         }
@@ -382,7 +371,7 @@ internal static class FormulaDecompiler
         }
 
         // Function 255 calls a user-defined function macro; its first argument is the macro.
-        if (number == 255 && argumentCount > 0)
+        if (number == (int)FunctionNumber.UserDefined && argumentCount > 0)
         {
             int end = argumentCount > 1 ? starts[first + 1] : text.Length;
             if (argumentCount > 1)
@@ -467,7 +456,7 @@ internal static class FormulaDecompiler
                         p += 1 + block[p];
                         continue;
                     case 1:
-                        AppendArrayNumber(ref text, BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p)), language.International.DecimalSeparator);
+                        AppendConstant(ref text, BinaryPrimitives.ReadDoubleBigEndian(block.Slice(p)), language);
                         break;
                     case 4:
                         text.Append(language.BooleanText(block[p + 1] != 0));
@@ -488,18 +477,21 @@ internal static class FormulaDecompiler
         text.Append('}');
     }
 
-    // A number of an array constant, with the System's decimal point.
-    private static void AppendArrayNumber(ref TextBuffer text, double value, char decimalPoint)
+    private const int ConstantWidth = 21;
+
+    // A number constant, or a number of an array constant, as Excel 1.00 writes it: as General shows it in 21
+    // characters, with at most 14 significant digits (spec §15.4, `Constant Texts`), so text with more digits comes back shorter. The negative zero of a
+    // -0 constant keeps its sign: GET.FORMULA gives =SIGN(-0) (`Match Negative Zero`).
+    private static void AppendConstant(ref TextBuffer text, double value, ExcelLanguage language)
     {
-        Span<char> number = stackalloc char[32];
-        value.TryFormat(number, out int written, "R", System.Globalization.CultureInfo.InvariantCulture);
-        number = number[..written];
-        if (decimalPoint != '.')
+        if (value == 0 && double.IsNegative(value))
         {
-            number.Replace('.', decimalPoint);
+            text.Append("-0");
+            return;
         }
 
-        text.Append(number);
+        Span<char> number = stackalloc char[ExcelValueFormatter.GeneralSize(ConstantWidth)];
+        text.Append(number[..ExcelValueFormatter.FormatGeneral(value, ConstantWidth, number, language.International.DecimalSeparator)]);
     }
 
     // Where name indices, external-document indices and array constants come from: inside the tokens (a name
@@ -842,7 +834,7 @@ internal static class FormulaDecompiler
         }
     }
 
-    private static void AppendExternalDocumentName(ref TextBuffer text, ExcelDocument? document, int index)
+    private static void AppendExternalDocumentName(ref TextBuffer text, ExcelDocument? document, int index, ExcelLanguage language)
     {
         // External-document indices are 1-based. A document named "\0" (or "") means the active sheet,
         // written as !A1.
@@ -859,27 +851,46 @@ internal static class FormulaDecompiler
             return;
         }
 
+        if (IsPlainName(name, language))
+        {
+            text.Append(name);
+            return;
+        }
+
+        // Quoted, with quotes doubled: 'Budget Plan''s'.
+        text.Append('\'');
+        foreach (char c in name)
+        {
+            if (c == '\'')
+            {
+                text.Append('\'');
+            }
+
+            text.Append(c);
+        }
+
+        text.Append('\'');
+    }
+
+    // Whether Excel's formula scanner reads a document's name as one plain name, which it then writes without quotes
+    // (12.08 in 1.00): letters, digits, points and underscores after a letter, and neither a cell nor TRUE or FALSE
+    // (`Name Texts`).
+    private static bool IsPlainName(string name, ExcelLanguage language)
+    {
+        if (!char.IsLetter(name[0]))
+        {
+            return false;
+        }
+
         foreach (char c in name)
         {
             if (!(char.IsLetterOrDigit(c) || c is '.' or '_'))
             {
-                // Quoted, with quotes doubled: 'Budget Plan''s'.
-                text.Append('\'');
-                foreach (char d in name)
-                {
-                    if (d == '\'')
-                    {
-                        text.Append('\'');
-                    }
-
-                    text.Append(d);
-                }
-
-                text.Append('\'');
-                return;
+                return false;
             }
         }
 
-        text.Append(name);
+        return !name.Equals(language.True, StringComparison.OrdinalIgnoreCase) && !name.Equals(language.False, StringComparison.OrdinalIgnoreCase)
+            && !ExcelCellAddress.TryParse(name, out _);
     }
 }

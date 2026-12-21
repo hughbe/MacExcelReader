@@ -189,8 +189,11 @@ internal sealed class Biff8ChartWriter
     // The free text and arrows, which the chart sheet's drawing holds.
     private readonly List<ChartText> _shapes = [];
 
-    public Biff8ChartWriter(ChartDocument document, IBiff8ChartWorkbook workbook, List<ExcelExportIssue> issues)
+    private readonly ExcelLanguage _language;
+
+    public Biff8ChartWriter(ChartDocument document, IBiff8ChartWorkbook workbook, List<ExcelExportIssue> issues, ExcelLanguage language)
     {
+        _language = language;
         _document = document;
         _workbook = workbook;
         _issues = issues;
@@ -296,8 +299,8 @@ internal sealed class Biff8ChartWriter
     private void WritePageSetup(Biff8RecordBuffer r)
     {
         var setup = _document.PageSetup ?? ChartPageSetup.CreateDefault();
-        r.Record(Header, HeaderFooterRecord(HeaderFooter.Convert(setup.Header)));
-        r.Record(Footer, HeaderFooterRecord(HeaderFooter.Convert(setup.Footer)));
+        r.Record(Header, HeaderFooterRecord(HeaderFooter.Convert(setup.Header, _language)));
+        r.Record(Footer, HeaderFooterRecord(HeaderFooter.Convert(setup.Footer, _language)));
         r.Record(HCenter, Le16(0));
         r.Record(VCenter, Le16(0));
         // Excel 1.x keeps the left and top margins and the printed size; BIFF the four margins.

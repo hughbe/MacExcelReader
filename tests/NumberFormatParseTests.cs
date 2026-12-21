@@ -148,4 +148,11 @@ public class NumberFormatParseTests
         Assert.Null(window.GridlineColor);
         Assert.False(window.PanesFrozen);
     }
+
+    [Fact]
+    public void Format_RefusesASectionOutsideItsBody()
+    {
+        Assert.Throws<ArgumentException>(() => new ExcelNumberFormat([0, 0, 0, 0x14, 0x14, 0x14, 1], [0x1F, 0x02, 0x3A, 0xD3]));
+        Assert.Throws<ArgumentException>(() => new ExcelNumberFormat([0, 0, 0], []));
+    }
 }

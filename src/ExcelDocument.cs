@@ -621,6 +621,8 @@ public sealed partial class ExcelDocument
             {
                 external.Names.Add(MacText.GetString(reader.ReadSpan(length)));
             }
+
+            external.MarkNamesRead();
         }
 
         document.ReadNames(reader);
@@ -1075,7 +1077,7 @@ public sealed partial class ExcelDocument
     /// top-left cell holds the table's record; the bytes Excel leaves over from memory are written as 0, and the list
     /// pointers as 0 and <c>FF FF</c>, as a table saved after Open has them (spec §12.6).
     /// </summary>
-    /// <exception cref="ArgumentException">Neither input is given.</exception>
+    /// <exception cref="ArgumentException">Neither input is given, or one is outside the sheet.</exception>
     public void SetTable(ExcelRange range, ExcelCellAddress? rowInput, ExcelCellAddress? columnInput)
     {
         range.Validate(nameof(range));
@@ -1083,6 +1085,9 @@ public sealed partial class ExcelDocument
         {
             throw new ArgumentException("A table needs a row input, a column input or both.", nameof(rowInput));
         }
+
+        ValidateInput(rowInput, nameof(rowInput));
+        ValidateInput(columnInput, nameof(columnInput));
 
         // The first input is the row input when there is one; byte 14 says which and whether there is a second.
         var first = rowInput ?? columnInput!.Value;
@@ -1115,6 +1120,14 @@ public sealed partial class ExcelDocument
                 formula.SetResult(0);
                 Cells[row, c].SetFormula(formula);
             }
+        }
+    }
+
+    private static void ValidateInput(ExcelCellAddress? input, string parameterName)
+    {
+        if (input is { } cell && ((uint)cell.Row >= ExcelCellGrid.MaxRows || (uint)cell.Column >= ExcelCellGrid.MaxColumns))
+        {
+            throw new ArgumentException($"The input cell {cell} is not a cell of the sheet.", parameterName);
         }
     }
 
@@ -1661,6 +1674,15 @@ public sealed partial class ExcelDocument
             map[order[i] + 1] = (ushort)(i + 1);
         }
 
+        RemapNames(new NameMap(map));
+        var names = order.Select(i => Names[i]).ToList();
+        Names.Clear();
+        Names.AddRange(names);
+    }
+
+    // Renumbers the name tokens of every formula and definition.
+    private void RemapNames(NameMap map)
+    {
         foreach (var entry in Cells.NonEmptyCells)
         {
             if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
@@ -1669,19 +1691,43 @@ public sealed partial class ExcelDocument
             }
         }
 
-        var names = order.Select(i => Names[i]).ToList();
-        foreach (var name in names)
+        foreach (var name in Names)
         {
-            if (name.Definition.Length > 0)
+            if (FormulaTokens.IsRemapped(name.Definition.Span, name.Definition.Span, map, definition: true))
             {
                 var definition = name.Definition.ToArray();
                 FormulaTokens.RemapNames(definition, definition, map, definition: true);
-                name.Definition = definition;
+                name.MoveDefinition(definition);
+            }
+        }
+    }
+
+    // Puts the names used from each external document in name order, renumbering the tokens that use them: Excel finds a
+    // name in the list by that order (spec §10). The lists read from the file, unchanged, stay as they came.
+    private void SortExternalNames()
+    {
+        foreach (var external in ExternalDocuments)
+        {
+            // A zero-length name would end the list early (spec §10).
+            if (external.Names.Any(string.IsNullOrEmpty))
+            {
+                throw new InvalidOperationException($"The names used from external document '{external.Name}' cannot include an empty name.");
             }
         }
 
-        Names.Clear();
-        Names.AddRange(names);
+        ushort[]?[]? maps = null;
+        for (int i = 0; i < ExternalDocuments.Count; i++)
+        {
+            if (ExternalDocuments[i].SortNames() is { } map)
+            {
+                (maps ??= new ushort[]?[ExternalDocuments.Count])[i] = map;
+            }
+        }
+
+        if (maps is not null)
+        {
+            RemapNames(new NameMap(default, maps));
+        }
     }
 
     /// <summary>
@@ -1718,7 +1764,7 @@ public sealed partial class ExcelDocument
         {
             if (name.Definition.Length > 0)
             {
-                FormulaTokens.RemapNames(name.Definition.Span, name.Definition.ToArray(), default, definition: true, used);
+                FormulaTokens.MarkNames(name.Definition.Span, name.Definition.Span, definition: true, used);
             }
         }
 
@@ -1761,24 +1807,7 @@ public sealed partial class ExcelDocument
             return 0;
         }
 
-        foreach (var entry in Cells.NonEmptyCells)
-        {
-            if (entry.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula)
-            {
-                entry.GetCell().Formula!.RemapNames(map);
-            }
-        }
-
-        foreach (var name in kept)
-        {
-            if (name.Definition.Length > 0)
-            {
-                var definition = name.Definition.ToArray();
-                FormulaTokens.RemapNames(definition, definition, map, definition: true);
-                name.Definition = definition;
-            }
-        }
-
+        RemapNames(new NameMap(map));
         Names.Clear();
         Names.AddRange(kept);
         return removed;
@@ -1841,10 +1870,14 @@ public sealed partial class ExcelDocument
     // Builds the file. A pooled writer, for writing to a stream, must be disposed once its bytes are written.
     private BigEndianWriter Serialize(bool pooled)
     {
+        // Excel carries the count of defined names through Open and Save, so names as they were read keep theirs.
         if (!NamesUnchanged())
         {
             SortNames();
+            State.DefinedNameCount = checked((ushort)Names.Count(n => n.Definition.Length > 0));
         }
+
+        SortExternalNames();
 
         UpdateExtent();
         int rows = State.RowCount;
@@ -1958,12 +1991,6 @@ public sealed partial class ExcelDocument
         {
             foreach (var name in external.Names)
             {
-                // A zero-length name would end the list early (spec §10).
-                if (string.IsNullOrEmpty(name))
-                {
-                    throw new InvalidOperationException($"The names used from external document '{external.Name}' cannot include an empty name.");
-                }
-
                 writer.WritePascalString(name);
             }
 
@@ -2110,21 +2137,20 @@ public sealed partial class ExcelDocument
                 int offset = writer.Position - dataStart;
                 if (!Cells.TryGetRawCell(r, c, out ushort word0, out ushort word1, out ushort word2, out var raw))
                 {
-                    var cell = Cells.Find(r, c)!;
-                    word0 = cell.Word0;
-                    word1 = cell.TableWord1;
-                    word2 = cell.Word2;
-                    switch (cell.Type)
+                    // A position no one has made a cell for is blank, and stays without one.
+                    Cells.GetWords(r, c, out word0, out word1, out word2);
+                    var cell = Cells.FindCreated(r, c);
+                    switch (cell?.Type)
                     {
                         case ExcelCellType.Number:
-                            writer.WriteDouble(cell.NumberValue);
+                            writer.WriteDouble(cell!.NumberValue);
                             break;
                         case ExcelCellType.Text:
-                            writer.WritePascalString(cell.TextValue);
+                            writer.WritePascalString(cell!.TextValue);
                             break;
                         case ExcelCellType.NumericFormula:
                         case ExcelCellType.Formula:
-                            cell.Formula!.Write(writer, r, c);
+                            cell!.Formula!.Write(writer, r, c);
                             break;
                     }
                 }

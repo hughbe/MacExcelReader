@@ -223,6 +223,8 @@ as written. A formula that refers to a document that is not open is worked out a
 opening: a formula that is only a link to another document's cell or area keeps 0, and any other reference into a
 document that is not open, or call to a macro on one, gives #REF! (`=D17/CASHBUDGET!$B$11`, `=AUSTRALIA!E14`).
 
+The library also refuses a name that is empty or over 255 characters, which a file's name record cannot hold.
+
 **Formula text.** Formulas are R1C1 whatever the workspace shows, so A1 text such as `A2` reads as a name. On its own,
 or after `:`, such a name cannot be defined: Excel stops the import in its "Name-reference conflict" dialog, asking for
 a new name (`A1`, `Other!A1:B2`, `SUM(Other!A1:A3)`; [Excel bugs and

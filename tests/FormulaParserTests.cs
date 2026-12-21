@@ -844,4 +844,60 @@ public class FormulaParserTests
 
         Assert.Equal(ExcelFormula.Parse("=0000123E0").Expression.ToArray(), ExcelFormula.Parse("=0000123").Expression.ToArray());
     }
+
+    [Theory]
+    [InlineData("+1", 100_000)]
+    [InlineData("%", 100_000)]
+    [InlineData("&A1", 20_000)]
+    [InlineData(",A1", 20_000)]
+    [InlineData(" A1:B2", 20_000)]
+    [InlineData(":A1:B2", 20_000)]
+    [InlineData("=1", 20_000)]
+    public void LongChainOfOperators_IsRefused(string link, int count)
+    {
+        // A formula compiles to at most 255 bytes, so a chain this long cannot fit; it used to overflow the stack.
+        string text = "=A1:B2" + string.Concat(Enumerable.Repeat(link, count));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse(text));
+        Assert.Throws<ExcelFormulaSyntaxException>(() => new ExcelDefinedName("Total").SetDefinition(text));
+    }
+
+    [Fact]
+    public void LongNumber_IsReadOrRefused()
+    {
+        Exception? error = null;
+        var thread = new Thread(
+            () => error = Record.Exception(() =>
+            {
+                Assert.Throws<ExcelFormulaSyntaxException>(() => ExcelFormula.Parse("=" + new string('1', 1_000_000)));
+                Assert.Equal(ExcelFormula.Parse("=1.5").Expression, ExcelFormula.Parse("=1.5" + new string('0', 1_000_000)).Expression);
+            }),
+            256 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void ExternalDocumentName_IsQuotedAsExcelQuotesIt()
+    {
+        // GET.FORMULA's text, which is in R1C1 style, on Excel 1.00's save of `Name Texts`: names that its scanner
+        // does not read as one plain name are quoted. In A1 text a name like A1 is a cell instead of one like R1C1.
+        var document = ExcelDocument.CreateWorksheet();
+        foreach (var (name, quoted) in new[] { ("1984", true), ("1984 a", true), ("3rd", true), (".5", true), ("_x", true), ("Budget", false),
+            ("A1", true), ("R1C1", false), ("TRUE", true), ("false", true), ("SUM", false), ("B.C", false), ("B_C", false), ("Caf\u00e9", false), ("Hugh's", true) })
+        {
+            document.ExternalDocuments.Add(new ExcelExternalDocument(name));
+            string text = ExcelFormula.Parse($"='{name.Replace("'", "''")}'!A1", document).ToText(document);
+            Assert.Equal(quoted ? $"='{name.Replace("'", "''")}'!A1" : $"={name}!A1", text);
+            Assert.Equal(text, ExcelFormula.Parse(text, document).ToText(document));
+        }
+    }
+
+    [Fact]
+    public void TryFormatText_AllocatesNothingForASum()
+    {
+        var formula = ExcelFormula.Parse("=SUM(A1:B2)*1.5");
+        var buffer = new char[64];
+        Assert.Equal(0, TestData.LeastAllocated(() => formula.TryFormatText(buffer, out _)));
+    }
 }

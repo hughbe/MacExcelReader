@@ -128,7 +128,7 @@ public class DocumentWriterTests
         var reread = RoundTrip(document);
         Assert.True(reread.HasExternalDocumentTable);
         Assert.Equal(["Budget", "Sales", "Empty"], reread.ExternalDocuments.Select(d => d.Name));
-        Assert.Equal(["Total", "Tax"], reread.ExternalDocuments[0].Names);
+        Assert.Equal(["Tax", "Total"], reread.ExternalDocuments[0].Names);   // sorted, as Excel looks them up
         Assert.Equal(["Q1"], reread.ExternalDocuments[1].Names);
         Assert.Empty(reread.ExternalDocuments[2].Names);
     }
@@ -294,13 +294,12 @@ public class DocumentWriterTests
     public void NumberFormats_RejectInvalidFixedSizeRecords()
     {
         var document = ExcelDocument.CreateWorksheet();
-        document.NumberFormats.Add(new ExcelNumberFormat(new byte[6], []));
-        Assert.Throws<InvalidOperationException>(() => document.ToArray());
+        Assert.Throws<ArgumentException>(() => new ExcelNumberFormat(new byte[6], []));
 
-        document.NumberFormats.Clear();
+        // The bytes can still be changed after the format is made, so saving checks them too.
         var descriptor = new byte[7];
-        descriptor[0] = 1;
         document.NumberFormats.Add(new ExcelNumberFormat(descriptor, []));
+        descriptor[0] = 1;
         Assert.Throws<InvalidOperationException>(() => document.ToArray());
     }
 

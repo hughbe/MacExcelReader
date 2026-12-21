@@ -237,4 +237,15 @@ public class LanguageTests
 
         return fork;
     }
+
+    [Fact]
+    public void FromResources_RefusesListsOfTheWrongLength()
+    {
+        Assert.Throws<ExcelFormatException>(() => ExcelLanguage.FromResources(Fork([("STR#", 259, StringList("#A", "#B", "#C"))])));
+        Assert.Throws<ExcelFormatException>(() => ExcelLanguage.FromResources(Fork([("FRMT", 256, [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0])])));
+
+        // Functions past the end of a short list keep their English names.
+        var language = ExcelLanguage.FromResources(Fork([("STR#", 257, StringList("VRAI", "FAUX", "NB"))]));
+        Assert.Equal(("VRAI", "FAUX", "NB", "IF"), (language.True, language.False, language.FunctionName(0), language.FunctionName(1)));
+    }
 }

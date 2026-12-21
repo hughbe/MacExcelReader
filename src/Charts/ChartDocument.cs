@@ -223,7 +223,7 @@ public sealed partial class ChartDocument
         // The offset of the second array from the start of the record (the first array may hold strings).
         int secondArrayOffset = reader.ReadUInt16();
         var series = new ChartSeries(reader.ReadBytes(ChartSeries.HeaderSize));
-        int count = new BigEndianReader(series.Data, 60).ReadUInt16();
+        int count = series.StoredPointCount;
         for (int i = 0; i < count; i++)
         {
             if (series.SeriesType == ChartSeriesType.Text)
@@ -252,6 +252,12 @@ public sealed partial class ChartDocument
         for (int i = 0; i < series.TrailingStrings.Length; i++)
         {
             series.TrailingStrings[i] = reader.ReadPascalString();
+        }
+
+        // Records that overlap would let a small damaged file hold any number of points.
+        if (totalLength != 0 && start + totalLength < reader.Position)
+        {
+            throw new ExcelFormatException("A chart's series record is longer than its length says.");
         }
 
         position = totalLength != 0 ? start + totalLength : reader.Position;
@@ -427,11 +433,13 @@ public sealed partial class ChartDocument
     private static void WriteSeries(BigEndianWriter writer, ChartSeries series, bool lastInList)
     {
         int count = series.PointCount;
+        if (count > ushort.MaxValue)
+        {
+            throw new InvalidOperationException($"Series '{series.Name}' has {count} points; a chart file holds at most {ushort.MaxValue}.");
+        }
+
         using var body = new BigEndianWriter(pooled: true);
-        var header = series.Header.ToArray();
-        header[60] = header[62] = (byte)(count >> 8);
-        header[61] = header[63] = (byte)count;
-        body.WriteBytes(header);
+        body.WriteBytes(series.HeaderWithPointCount((ushort)count));
         for (int i = 0; i < count; i++)
         {
             if (series.SeriesType == ChartSeriesType.Text)
@@ -463,8 +471,15 @@ public sealed partial class ChartDocument
         }
 
         var bytes = body.WrittenSpan;
-        writer.WriteUInt16((ushort)(lastInList ? 0 : 4 + bytes.Length));
-        writer.WriteUInt16(checked((ushort)secondArrayOffset));
+        // The record's length and its second array's offset are words. The last record has no length to store.
+        int length = lastInList ? 0 : 4 + bytes.Length;
+        if (length > ushort.MaxValue || secondArrayOffset > ushort.MaxValue)
+        {
+            throw new InvalidOperationException($"Series '{series.Name}' is too large for a chart file, whose series records hold at most 64 KB: it has {count} points.");
+        }
+
+        writer.WriteUInt16((ushort)length);
+        writer.WriteUInt16((ushort)secondArrayOffset);
         writer.WriteBytes(bytes);
     }
 

@@ -64,7 +64,14 @@ public class ExportTests
         Assert.Equal(document.Kind == ExcelDocumentKind.MacroSheet, workbook.IsMacroSheet);
         foreach (var cell in document.Cells.NonEmptyCells)
         {
-            Assert.True(workbook.Cells.TryGetValue((cell.Row, cell.Column), out var value), $"{sample} {A1(cell.Row, cell.Column)} is missing");
+            // `Wide.txt` has cells past column IV, the last .xls has.
+            bool written = workbook.Cells.TryGetValue((cell.Row, cell.Column), out var value);
+            Assert.True(written == cell.Column < 256, $"{sample} {A1(cell.Row, cell.Column)}");
+            if (!written)
+            {
+                continue;
+            }
+
             Assert.Equal(Describe(Exported(cell.Value)), Describe(value));
         }
     }
@@ -678,5 +685,87 @@ public class ExportTests
         private static int AttributeSize(byte[] tokens, int p) => tokens[p + 1] == 0x04
             ? 4 + 2 * (BinaryPrimitives.ReadUInt16LittleEndian(tokens.AsSpan(p + 2)) + 1)
             : 4;
+    }
+
+    [Theory]
+    [InlineData("Expenses", "Expenses")]
+    [InlineData("Disk:Budget:Sales 1/2", "Sales 1_2")]
+    [InlineData("What? \"Q1\" <a|b>*\\", "What_ _Q1_ _a_b___")]
+    [InlineData("Notes. .", "Notes___")]
+    [InlineData("aux", "_aux")]
+    [InlineData("Com1.WS", "_Com1.WS")]
+    [InlineData("Console", "Console")]
+    [InlineData("", "_")]
+    public void GetFileName_GivesANameEverySystemAccepts(string document, string expected)
+        => Assert.Equal(expected, ExcelExportOptions.GetFileName(document));
+
+    [Fact]
+    public void LinksNameTheFileTheDocumentWasExportedTo()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.ExternalDocuments.Add(new ExcelExternalDocument("Data:Sales 1/2"));
+        document.Cells["A1"].SetFormula(ExcelFormula.Parse("='Data:Sales 1/2'!$A$1", document));
+        Assert.Contains("Target=\"Sales%201_2.xlsx\"", Part(document, "xl/externalLinks/_rels/externalLink1.xml.rels").Replace("Sales 1_2", "Sales%201_2", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NamesTheFormatsCannotHold_AreRenamed()
+    {
+        // From Excel 1.01 a SYLK file can define any name (docs/Import.md).
+        var document = ExcelDocument.CreateWorksheet();
+        foreach (string name in new[] { "a b", "a_b", "1bad", "A20000", "TAX1", "Good.Name" })
+        {
+            var defined = new ExcelDefinedName(name);
+            document.Names.Add(defined);
+            defined.SetDefinition("=$A$1", document);
+        }
+
+        document.ToArray();   // sorts the names
+        string workbook = Part(document, "xl/workbook.xml");
+        foreach (string name in new[] { "_a_b", "a_b", "_1bad", "_A20000", "_TAX1", "Good.Name" })
+        {
+            Assert.Contains($"name=\"{name}\"", workbook, StringComparison.Ordinal);
+        }
+
+        document.ExportXlsx(new MemoryStream(), out var issues);
+        Assert.Equal(["1bad", "A20000", "TAX1", "a b"], issues.Where(i => i.Kind == ExcelExportIssueKind.NameRenamed).Select(i => i.Name!).Order(StringComparer.Ordinal));
+
+        // The .xls grid ends at column IV, so TAX1 is a name there.
+        document.ExportXls(new MemoryStream(), out issues);
+        Assert.Equal(["1bad", "A20000", "a b"], issues.Where(i => i.Kind == ExcelExportIssueKind.NameRenamed).Select(i => i.Name!).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Page &p", null, "&CPage &P")]
+    [InlineData("&lLeft&&right&", null, "&LLeft&&right&&")]
+    [InlineData("&Sales &14 &N&Kof", null, "&Cales 4 of")]
+    [InlineData("&gPage &p&dle &j", "French", "&LPage &P&Rle &D")]
+    public void HeaderCodes_AreTheOnesExcelReads(string header, string? language, string expected)
+    {
+        // Excel 1.x drops & and a character it has no code for, which later releases may have one for.
+        var document = ExcelDocument.CreateWorksheet();
+        (document.PrintSetup ??= ExcelPrintSetup.CreateDefault()).Header = header;
+        var options = new ExcelExportOptions { Language = language is null ? null : ExcelLanguage.French };
+        Assert.Contains($"<oddHeader>{expected.Replace("&", "&amp;", StringComparison.Ordinal)}</oddHeader>", Part(document, "xl/worksheets/sheet1.xml", options), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CellsPastTheFormatsLastColumn_AreLeftOutAndReported()
+    {
+        var document = ExcelDocument.ImportText(System.Text.Encoding.ASCII.GetBytes(string.Join('\t', Enumerable.Range(1, 300)) + "\r"));
+        document.ExportXlsx(new MemoryStream(), out var issues);
+        Assert.Empty(issues);
+        document.ExportXls(new MemoryStream(), out issues);
+        Assert.Equal(44, issues.Count(i => i.Kind == ExcelExportIssueKind.CellLeftOut));
+        Assert.Equal(new ExcelCellAddress(0, 256), issues[0].Cell);
+    }
+
+    private static string Part(ExcelDocument document, string part, ExcelExportOptions? options = null)
+    {
+        var stream = new MemoryStream();
+        document.ExportXlsx(stream, options);
+        using var zip = new System.IO.Compression.ZipArchive(stream);
+        using var reader = new StreamReader(zip.GetEntry(part)!.Open());
+        return reader.ReadToEnd();
     }
 }

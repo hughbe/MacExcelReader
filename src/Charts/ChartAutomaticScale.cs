@@ -204,8 +204,11 @@ internal static class ChartAutomaticScale
         }
     }
 
+    /// <summary>The most units Excel divides a scale into.</summary>
+    internal const int MaxUnits = 500;
+
     // 37.0c: a unit too small to change the ends becomes the whole range, and no scale has more than 500 units.
-    private static double LimitUnit(ChartScale scale, double unit)
+    internal static double LimitUnit(ChartScale scale, double unit)
     {
         double max = scale.Maximum, min = scale.Minimum;
         if ((max + unit) - max == 0 || (min + unit) - min == 0)
@@ -214,7 +217,7 @@ internal static class ChartAutomaticScale
         }
 
         double range = max - min;
-        return range / unit - 500 > 0 ? range / 500 : unit;
+        return range / unit - MaxUnits > 0 ? range / MaxUnits : unit;
     }
 
     // 37.0d: a value moved out to a whole number of units, away from zero in the direction asked for.

@@ -307,6 +307,9 @@ public sealed class ExcelCellGrid
         }
     }
 
+    /// <summary>Gets a cell that has been created, or null; never creates one.</summary>
+    internal ExcelCell? FindCreated(int row, int column) => _rows?[row]?[column];
+
     /// <summary>
     /// Gets a cell's table words, from the created cell if there is one, otherwise from the file.
     /// </summary>

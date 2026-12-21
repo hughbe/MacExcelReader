@@ -413,7 +413,7 @@ public class FormattingTests
         Assert.Equal("1,234.50", format.Format(1234.5));
         Assert.Equal("(2.00)", format.Format(-2));
         Assert.Equal("zero", format.Format(0));
-        var other = format with { Body = ExcelNumberFormat.Parse("0").Body, Descriptor = ExcelNumberFormat.Parse("0").Descriptor };
+        var other = new ExcelNumberFormat(ExcelNumberFormat.Parse("0").Descriptor, ExcelNumberFormat.Parse("0").Body);
         Assert.Equal("1235", other.Format(1234.5));
     }
 

@@ -335,4 +335,21 @@ public class ReaderTests
             Assert.All(Enumerable.Range(0, 80), row => Assert.False(window.IsRowMarkedForRedraw(row)));
         }
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(0xA5A5)]
+    public void Layout_IgnoresTheSegmentCount(int count)
+    {
+        // Excel reads two segments and then the data offset, whatever the count says (spec §4).
+        var bytes = Sample("Expenses");
+        var layout = ExcelFileLayout.Read(bytes);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(12), (ushort)count);
+        var junk = ExcelFileLayout.Read(bytes);
+        Assert.Equal(layout.DataOffset, junk.DataOffset);
+        Assert.Equal(layout.CodeSegments, junk.CodeSegments);
+        Assert.Equal(layout.GetSectionOffset(ExcelSection.CellData), junk.GetSectionOffset(ExcelSection.CellData));
+    }
 }

@@ -334,16 +334,11 @@ internal readonly struct WindowPane
         int scrollBar = active ? WindowGeometry.ScrollBar : 0;
         int height = screen.Height - scrollBar, width = screen.Width - scrollBar;
         int bar = window.PanesFrozen ? FrozenLine : WindowGeometry.SplitBar;
-        int across = SplitAcross(window) is > 0 and var y ? y : height;
-        int down = SplitDown(window) is > 0 and var x ? x : width;
+        int across = window.HorizontalSplit is > 0 and var y ? y : height;
+        int down = window.VerticalSplit is > 0 and var x ? x : width;
         bool lower = IsLower(pane), right = IsRight(pane);
         return (lower ? across + bar : 0, lower ? height : across, right ? down + bar : 0, right ? width : down);
     }
-
-    // The splits, negative when the window is too small to show them (spec §13).
-    private static int SplitAcross(ExcelWindow window) => (short)window.HorizontalSplit;
-
-    private static int SplitDown(ExcelWindow window) => (short)window.VerticalSplit;
 
     // The rows a pane this many pixels high shows at all, below the heading row if it shows it: a row whose top line
     // alone shows does not count.
@@ -358,7 +353,7 @@ internal readonly struct WindowPane
     private static void Recount(ExcelWindow window, ExcelSheetState state, WindowRect screen, bool active)
     {
         int rowHeight = state.CachedRowHeight, lastRow = 0;
-        for (int pane = UpperLeftPane; pane <= (SplitAcross(window) > 0 ? LowerLeftPane : UpperLeftPane); pane += ColumnPartner)
+        for (int pane = UpperLeftPane; pane <= (window.HorizontalSplit > 0 ? LowerLeftPane : UpperLeftPane); pane += ColumnPartner)
         {
             var (top, bottom, _, _) = Edges(window, pane, screen, active);
             bool lower = IsLower(pane);
@@ -378,7 +373,7 @@ internal readonly struct WindowPane
         }
 
         window.RowHeadingWidth = HeadingWidthFor(state.BoldDigitWidth, lastRow);
-        for (int pane = UpperLeftPane; pane <= (SplitDown(window) > 0 ? RowPartner : UpperLeftPane); pane += RowPartner)
+        for (int pane = UpperLeftPane; pane <= (window.VerticalSplit > 0 ? RowPartner : UpperLeftPane); pane += RowPartner)
         {
             var (_, _, left, right) = Edges(window, pane, screen, active);
             bool rightPane = IsRight(pane);
