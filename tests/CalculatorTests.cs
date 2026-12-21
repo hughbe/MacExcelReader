@@ -919,4 +919,79 @@ public class CalculatorTests
         new ExcelCalculator(document).Recalculate();
         Assert.Equal(ExcelValue.FromNumber(expected), document.Cells["C1"].Value);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recalculate_FollowsALongChain(bool changed)
+    {
+        // Each formula refers to the one below it, so working out A1 goes as deep as the column is long.
+        const int Rows = 12_000;
+        var document = ExcelDocument.CreateWorksheet();
+        for (int row = 0; row < Rows; row++)
+        {
+            document.Cells[row, 0].SetFormula(ExcelFormula.Parse($"=A{row + 2}+1", document));
+        }
+
+        document.Cells[Rows, 0].SetNumber(1);
+        document.Cells["C1"].SetNumber(5);
+        document.Cells["B2"].SetNumber(3);
+        document.Cells["C1"].SetFormula(ExcelFormula.Parse("=A1", document));
+        document.SetTable(ExcelRange.Parse("C2:C2"), null, new ExcelCellAddress(Rows, 0));
+
+        Exception? error = null;
+        var thread = new Thread(
+            () => error = Record.Exception(() =>
+            {
+                var calculator = new ExcelCalculator(document);
+                _ = changed ? calculator.Recalculate([new ExcelCellAddress(Rows, 0)]) : calculator.Recalculate();
+            }),
+            1024 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Null(error);
+        Assert.Equal(Rows + 1, document.Cells["A1"].Value.Number);
+
+        // The table works the chain out afresh with 3 in the last cell.
+        Assert.Equal(Rows + 3, document.Cells["C2"].Value.Number);
+    }
+
+    [Fact]
+    public void NaNRounding_MatchesExcel()
+    {
+        // Excel 1.00 rounded infinities and NaNs a file holds, whose decimal form reads the exponent field 0x7FF as a
+        // number, and gave #VALUE! for their text in a format.
+        var document = TestData.Load("Excel 1.00/NaN Rounding");
+        var calculator = new ExcelCalculator(document);
+        int compared = 0;
+        for (int row = 10; row < 14; row++)
+        {
+            for (int column = 0; column < 15; column++)
+            {
+                var cell = document.Cells[row, column];
+                Assert.True(calculator.TryEvaluate(new ExcelCellAddress(row, column), out var value));
+                string formula = cell.Formula!.ToText(document);
+                Assert.True(Bits(cell.Value) == Bits(value), $"{formula}: {Bits(cell.Value)}, {Bits(value)}");
+                compared++;
+            }
+        }
+
+        Assert.Equal(60, compared);
+
+        static string Bits(ExcelValue value)
+            => value.Kind == ExcelValueKind.Number ? BitConverter.DoubleToInt64Bits(value.Number).ToString("X16") : value.ToString();
+    }
+
+    [Fact]
+    public void AreasPastTheLastCell_TakeNoMemory()
+    {
+        var document = ExcelDocument.CreateWorksheet();
+        document.Cells["A1"].SetNumber(2);
+        document.Cells["B1"].SetFormula(ExcelFormula.Parse("=SUM(A1:A16384,D1:IV16384)", document));
+        var calculator = new ExcelCalculator(document);
+        var address = new ExcelCellAddress(0, 1);
+        Assert.True(calculator.TryEvaluate(address, out var value));
+        Assert.Equal(2, value.Number);
+        Assert.True(TestData.LeastAllocated(() => calculator.TryEvaluate(address, out _)) < 10_000);
+    }
 }

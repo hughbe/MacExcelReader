@@ -7956,4 +7956,38 @@ public class ExperimentTests
         Assert.Equal(free, texts);
         Assert.Equal(2, types.Count(type => type == ChartExportTests.LineShape));
     }
+
+    [Fact]
+    public void NameTexts_QuotesTheDocumentsExcelQuotes()
+    {
+        // GET.FORMULA in Excel 1.00 gave these, but for the names A1 and R1C1: its text is in R1C1 style, where it quotes R1C1 and not A1.
+        string[] documents = ["'1984'", "'1984 a'", "'3rd'", "'.5'", "'_x'", "Budget", "'A1'", "R1C1", "'TRUE'", "SUM", "B.C", "B_C", "Caf\u00e9"];
+        var document = ExcelDocument.Load(SamplePath("Name Texts"));
+        for (int row = 0; row < documents.Length; row++)
+        {
+            Assert.Equal($"={documents[row]}!$A$1", document.Cells[row, 0].Formula!.ToText(document));
+        }
+
+        // Array constants show their numbers as General does, with 14 digits.
+        string[] arrays = ["{0.00001}", "{0.1,0.3}", "{100000000000000000000}", "{123456789012340}", "{0.0000000001}", "{0.000123}", "{1E+100}",
+            "{0.33333333333333}", "{12345678901}", "{100000000000}", "{-1.5}"];
+        for (int i = 0; i < arrays.Length; i++)
+        {
+            Assert.Equal("=" + arrays[i], document.Cells[documents.Length + i, 0].Formula!.ToText(document));
+        }
+    }
+
+    [Fact]
+    public void ConstantTexts_ShowNumbersAsExcelDoes()
+    {
+        // GET.FORMULA's text in Excel 1.00 for each number of the file, as a constant in column A and an array in B.
+        string[] numbers = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "constant-texts.txt"));
+        var document = ExcelDocument.Load(SamplePath("Constant Texts"));
+        Assert.Equal(84, numbers.Length);
+        for (int row = 0; row < numbers.Length; row++)
+        {
+            Assert.Equal($"={numbers[row]}*1", document.Cells[row, 0].Formula!.ToText(document));
+            Assert.Equal($"={{{numbers[row]}}}", document.Cells[row, 1].Formula!.ToText(document));
+        }
+    }
 }

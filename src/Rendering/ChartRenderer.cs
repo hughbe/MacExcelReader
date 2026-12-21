@@ -1276,9 +1276,10 @@ public static class ChartRenderer
                 return;
             }
 
+            double unit = ChartAutomaticScale.LimitUnit(scale, scale.MajorUnit);
             for (int i = 0; i <= count; i++)
             {
-                double value = scale.Minimum + i * scale.MajorUnit;
+                double value = scale.Minimum + i * unit;
                 int length = ChartLayoutEngine.FormatNumberLabel(scale.IsLogarithmic ? Math.Pow(10, value) : value, room, style, format, text, document.NumberFormatSource, language);
                 if (chart.IsBar)
                 {
@@ -1313,9 +1314,10 @@ public static class ChartRenderer
                 int ticks = TickCount(value: false);
                 Span<char> number = stackalloc char[256];
                 int format = _engine.NumberLabelFormatFor(xAxis: true);
+                double unit = ticks > 0 ? ChartAutomaticScale.LimitUnit(xScale, xScale.MajorUnit) : 0;
                 for (int i = 0; i <= ticks && ticks > 0; i++)
                 {
-                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * xScale.MajorUnit, device.DotsAcross(plot.Width / Math.Max(1, ticks)), style, format, number, document.NumberFormatSource, language);
+                    int length = ChartLayoutEngine.FormatNumberLabel(xScale.Minimum + i * unit, device.DotsAcross(plot.Width / Math.Max(1, ticks)), style, format, number, document.NumberFormatSource, language);
                     DrawLabelBelow(number[..length], plot.Left + (int)((long)plot.Width * i / ticks), chart.CategoryAxis, style);
                 }
 
@@ -2578,11 +2580,12 @@ public static class ChartRenderer
                     double range = scale.Maximum - scale.Minimum;
                     if (scale.IsLogarithmic)
                     {
-                        for (double decade = Math.Floor(scale.Minimum); decade < scale.Maximum; decade++)
+                        double first = Math.Floor(scale.Minimum);
+                        for (int decade = 0; decade < Decades(scale); decade++)
                         {
                             for (int k = 2; k <= 9; k++)
                             {
-                                double f = (decade + Math.Log10(k) - scale.Minimum) / range;
+                                double f = (first + decade + Math.Log10(k) - scale.Minimum) / range;
                                 if (f > 0 && f < 1)
                                 {
                                     ValueGridline(scale.ValuesInReverseOrder ? 1 - f : f, pen);
@@ -2590,10 +2593,9 @@ public static class ChartRenderer
                             }
                         }
                     }
-                    else if (scale.MinorUnit > 0)
+                    else if (Units(scale, scale.MinorUnit) is > 0 and var minors)
                     {
-                        int minors = (int)Math.Round(range / scale.MinorUnit);
-                        for (int i = 0; i <= minors && minors is > 0 and <= 1000; i++)
+                        for (int i = 0; i <= minors; i++)
                         {
                             ValueGridline((double)i / minors, pen);
                         }
@@ -2760,19 +2762,22 @@ public static class ChartRenderer
             return chart.ValueAxisCrossesBetweenCategories ? categories : Math.Max(1, categories - 1);
         }
 
-        // The major units from a scale's minimum to its maximum. Excel counts them in a 16-bit integer, so a scale with
-        // more, which only a damaged file holds, is refused rather than drawn tick by tick.
-        private static int Ticks(ChartScale scale)
-        {
-            if (scale.MajorUnit <= 0 || scale.Maximum <= scale.Minimum)
-            {
-                return 0;
-            }
+        // The major units from a scale's minimum to its maximum.
+        private static int Ticks(ChartScale scale) => Units(scale, scale.MajorUnit);
 
-            double ticks = Math.Round((scale.Maximum - scale.Minimum) / scale.MajorUnit);
-            return ticks <= short.MaxValue
-                ? (int)ticks
-                : throw new ExcelFormatException("The chart's scale has more major units than Excel can count.");
+        // The units from a scale's minimum to its maximum, 0 for a unit more than twice the range. Excel limits the unit to
+        // a 500th of the range each time it draws, so a scale not laid out since its unit was set is limited here.
+        private static int Units(ChartScale scale, double unit)
+            => unit > 0 && scale.Maximum > scale.Minimum
+                ? (int)Math.Round((scale.Maximum - scale.Minimum) / ChartAutomaticScale.LimitUnit(scale, unit))
+                : 0;
+
+        // The powers of ten a logarithmic scale covers, whose ends are exponents. One that covers more than a scale can
+        // have units, which only a damaged file holds, has no minor ticks or gridlines.
+        private static int Decades(ChartScale scale)
+        {
+            double decades = Math.Ceiling(scale.Maximum - Math.Floor(scale.Minimum));
+            return decades is > 0 and <= ChartAutomaticScale.MaxUnits ? (int)decades : 0;
         }
 
         // The length ticks are drawn (3a.00): a 70th of the plot area's smaller side, and at least a pixel and a half.
@@ -2821,11 +2826,12 @@ public static class ChartRenderer
 
             if (scale.IsLogarithmic)
             {
-                for (double decade = Math.Floor(scale.Minimum); decade < scale.Maximum; decade++)
+                double first = Math.Floor(scale.Minimum);
+                for (int decade = 0; decade < Decades(scale); decade++)
                 {
                     for (int k = 1; k <= 9; k++)
                     {
-                        double f = (decade + Math.Log10(k) - scale.Minimum) / range;
+                        double f = (first + decade + Math.Log10(k) - scale.Minimum) / range;
                         if (f >= 0 && f <= 1)
                         {
                             offsets.Add((int)(length * (scale.ValuesInReverseOrder ? 1 - f : f)));
@@ -2833,11 +2839,9 @@ public static class ChartRenderer
                     }
                 }
             }
-            else if (scale.MinorUnit > 0)
+            else if (Units(scale, scale.MinorUnit) is > 0 and var minors)
             {
-                // A minor unit more than twice the range rounds to no minor units, and none are drawn.
-                int minors = (int)Math.Round(range / scale.MinorUnit);
-                for (int i = 0; i <= minors && minors is > 0 and <= 1000; i++)
+                for (int i = 0; i <= minors; i++)
                 {
                     offsets.Add((int)((long)length * i / minors));
                 }

@@ -35,6 +35,9 @@ public static class FormulaTokens
     /// <summary>Token: start of an external-sheet reference.</summary>
     public const byte ExternalSheet = 0x1A;
 
+    /// <summary>The end of an external sheet reference.</summary>
+    public const byte ExternalSheetEnd = 0x1B;
+
     /// <summary>Token: array constant.</summary>
     public const byte Array = 0x20;
 
@@ -141,10 +144,10 @@ public static class FormulaTokens
             var operands = copy.AsSpan(token.Offset + 1, token.Length - 1);
             switch (token.Code)
             {
-                case 0x23:
+                case Name:
                     operands[(definition ? 2 : 0)..].Clear();
                     break;
-                case 0x1A:
+                case ExternalSheet:
                     operands[..(definition ? 6 : 7)].Clear();
                     break;
                 case Array:
@@ -403,79 +406,114 @@ public static class FormulaTokens
     }
 
     /// <summary>
-    /// Renumbers the name tokens of an expression after the names are reordered: <paramref name="map"/>[old] is the
-    /// new 1-based index. In a cell formula the index is a fix-up word (spec §12.5), in a name definition the token's
-    /// first operand word (spec §11). A name token inside an external reference indexes that document's names
-    /// (spec §10) and is left alone. <paramref name="used"/>[index] is set for each name a token refers to.
+    /// Renumbers the name tokens of an expression after names are reordered. In a cell formula the index is a fix-up word
+    /// (spec §12.5), in a name definition the token's first operand word (spec §11), so <paramref name="indices"/> is the
+    /// formula's fix-ups or the definition itself.
     /// </summary>
-    internal static void RemapNames(ReadOnlySpan<byte> expression, Span<byte> fixups, ReadOnlySpan<ushort> map, bool definition, Span<bool> used = default)
+    internal static void RemapNames(ReadOnlySpan<byte> expression, Span<byte> indices, NameMap map, bool definition)
+    {
+        var renumberer = new NameRenumberer(indices, map);
+        VisitNames(expression, indices, definition, ref renumberer);
+    }
+
+    /// <summary>Gets whether <see cref="RemapNames"/> would change any index.</summary>
+    internal static bool IsRemapped(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> indices, NameMap map, bool definition)
+    {
+        var comparer = new NameMapComparer(map);
+        VisitNames(expression, indices, definition, ref comparer);
+        return comparer.Differs;
+    }
+
+    /// <summary>Sets <paramref name="used"/>[index] for each of the document's own names an expression refers to.</summary>
+    internal static void MarkNames(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> indices, bool definition, Span<bool> used)
+    {
+        var marker = new NameMarker(used);
+        VisitNames(expression, indices, definition, ref marker);
+    }
+
+    // Calls the visitor with each name token's index and where in `indices` it lies. A name token inside an external
+    // reference indexes that document's names (spec §10); the visitor is given that document's 1-based index, else 0.
+    private static void VisitNames<TVisitor>(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> indices, bool definition, ref TVisitor visitor, int start = 0)
+        where TVisitor : struct, INameVisitor, allows ref struct
     {
         if (IsSharedReference(expression))
         {
             // An array formula's anchor holds the shared expression and its fix-ups after a 10-byte header.
-            if (!definition && Normalize(expression[0]) == 0x01 && fixups.Length >= 13
-                && BinaryPrimitives.ReadUInt16BigEndian(fixups) == SharedAnchorMarker && fixups.Length >= 13 + fixups[12])
+            var anchor = indices[start..];
+            if (!definition && Normalize(expression[0]) == 0x01 && anchor.Length >= 13
+                && BinaryPrimitives.ReadUInt16BigEndian(anchor) == SharedAnchorMarker && anchor.Length >= 13 + anchor[12])
             {
-                var shared = fixups.Slice(13, fixups[12]);
-                RemapNames(shared, fixups.Slice(13 + shared.Length), map, definition: false, used);
+                VisitNames(anchor.Slice(13, anchor[12]), indices, definition: false, ref visitor, start + 13 + anchor[12]);
             }
 
             return;
         }
 
-        int position = 0;
-        bool external = false;
+        int position = start, external = 0;
         foreach (var token in Enumerate(expression))
         {
             switch (token.Code)
             {
                 case ExternalSheet:
-                    external = true;
-                    if (!definition)
-                    {
-                        Skip(fixups, ref position, 2);
-                    }
-
+                    external = definition ? expression[token.Offset + ExternalIndexInDefinition] : ReadWord(indices, ref position);
                     break;
-                case 0x1B:
-                    external = false;
-                    break;
-                case Name when definition:
-                    if (!external)
-                    {
-                        // The definition is the span `fixups` here: its tokens hold the indices.
-                        var operand = fixups.Slice(token.Offset + 1, 2);
-                        BinaryPrimitives.WriteUInt16BigEndian(operand, Remap(BinaryPrimitives.ReadUInt16BigEndian(operand), map, used));
-                    }
-
+                case ExternalSheetEnd:
+                    external = 0;
                     break;
                 case Name:
-                    Require(fixups, position, 2);
-                    if (!external)
-                    {
-                        var word = fixups.Slice(position, 2);
-                        BinaryPrimitives.WriteUInt16BigEndian(word, Remap(BinaryPrimitives.ReadUInt16BigEndian(word), map, used));
-                    }
-
-                    position += 2;
+                {
+                    int at = definition ? token.Offset + 1 : position;
+                    position = at;
+                    visitor.Visit(at, ReadWord(indices, ref position), external);
                     break;
+                }
+
                 case Array when !definition:
-                    SkipArrayBlock(fixups, ref position);
+                    SkipArrayBlock(indices, ref position);
                     break;
                 case MemoryArea when !definition:
-                    Skip(fixups, ref position, ReadWord(fixups, ref position) * 6);
+                    Skip(indices, ref position, ReadWord(indices, ref position) * 6);
                     break;
             }
         }
+    }
 
-        static ushort Remap(ushort index, ReadOnlySpan<ushort> map, Span<bool> used)
+    // Where a definition's external-sheet token keeps its document's index (spec §11).
+    private const int ExternalIndexInDefinition = 7;
+
+    private interface INameVisitor
+    {
+        void Visit(int position, ushort index, int external);
+    }
+
+    private readonly ref struct NameRenumberer(Span<byte> indices, NameMap map) : INameVisitor
+    {
+        private readonly Span<byte> _indices = indices;
+        private readonly NameMap _map = map;
+
+        public void Visit(int position, ushort index, int external)
+            => BinaryPrimitives.WriteUInt16BigEndian(_indices[position..], _map.Get(index, external));
+    }
+
+    private ref struct NameMapComparer(NameMap map) : INameVisitor
+    {
+        private readonly NameMap _map = map;
+
+        public bool Differs { get; private set; }
+
+        public void Visit(int position, ushort index, int external) => Differs |= _map.Get(index, external) != index;
+    }
+
+    private readonly ref struct NameMarker(Span<bool> used) : INameVisitor
+    {
+        private readonly Span<bool> _used = used;
+
+        public void Visit(int position, ushort index, int external)
         {
-            if (index < used.Length)
+            if (external == 0 && index < _used.Length)
             {
-                used[index] = true;
+                _used[index] = true;
             }
-
-            return index >= 1 && index < map.Length ? map[index] : index;
         }
     }
 
@@ -533,7 +571,7 @@ public static class FormulaTokens
     /// </summary>
     internal static IReadOnlyList<byte[]> ReadArrayBlocks(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> fixups)
     {
-        if (!ContainsArray(expression))
+        if (CountArrays(expression) == 0)
         {
             return [];
         }
@@ -568,7 +606,7 @@ public static class FormulaTokens
     /// </summary>
     internal static IReadOnlyList<byte[]> ReadConsecutiveArrayBlocks(ReadOnlySpan<byte> expression, ReadOnlySpan<byte> data, ref int position)
     {
-        if (!ContainsArray(expression))
+        if (CountArrays(expression) == 0)
         {
             return [];
         }
@@ -587,17 +625,35 @@ public static class FormulaTokens
         return blocks;
     }
 
-    private static bool ContainsArray(ReadOnlySpan<byte> expression)
+    /// <summary>Counts an expression's array constants, each of which has a block of data (spec §12.5).</summary>
+    internal static int CountArrays(ReadOnlySpan<byte> expression)
     {
+        int count = 0;
         foreach (var token in Enumerate(expression))
         {
             if (token.Code == Array)
             {
-                return true;
+                count++;
             }
         }
 
-        return false;
+        return count;
+    }
+
+    /// <summary>Gets whether bytes are one whole array-constant block and nothing more (spec §12.5).</summary>
+    internal static bool IsArrayBlock(ReadOnlySpan<byte> data)
+    {
+        int position = 0;
+        try
+        {
+            SkipArrayBlock(data, ref position);
+        }
+        catch (ExcelFormatException)
+        {
+            return false;
+        }
+
+        return position == data.Length;
     }
 
     /// <summary>

@@ -706,7 +706,7 @@ internal static class CellEditing
         {
             if (ReferenceEditor.Adjust(name.Definition.Span, map) is { } definition)
             {
-                name.Definition = definition;
+                name.MoveDefinition(definition);
             }
         }
     }

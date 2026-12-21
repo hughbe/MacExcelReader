@@ -154,18 +154,24 @@ public sealed class ExcelWindow
     /// <summary>Gets or sets whether row and column headings are displayed.</summary>
     public bool DisplayHeadings { get => _state[28] != 0; set => _state[28] = (byte)(value ? 1 : 0); }
 
-    /// <summary>Gets or sets the vertical pixel position of the horizontal split (0 = none).</summary>
-    public ushort HorizontalSplit
+    /// <summary>
+    /// Gets or sets the vertical pixel position of the horizontal split: 0 for none, negative for a split the window is
+    /// too small to show, which shows again when the window grows to fit it (spec §13).
+    /// </summary>
+    public short HorizontalSplit
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(37));
-        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(37), value);
+        get => BinaryPrimitives.ReadInt16BigEndian(_state.AsSpan(37));
+        set => BinaryPrimitives.WriteInt16BigEndian(_state.AsSpan(37), value);
     }
 
-    /// <summary>Gets or sets the horizontal pixel position of the vertical split (0 = none).</summary>
-    public ushort VerticalSplit
+    /// <summary>
+    /// Gets or sets the horizontal pixel position of the vertical split: 0 for none, negative for a split the window is
+    /// too small to show, which shows again when the window grows to fit it (spec §13).
+    /// </summary>
+    public short VerticalSplit
     {
-        get => BinaryPrimitives.ReadUInt16BigEndian(_state.AsSpan(39));
-        set => BinaryPrimitives.WriteUInt16BigEndian(_state.AsSpan(39), value);
+        get => BinaryPrimitives.ReadInt16BigEndian(_state.AsSpan(39));
+        set => BinaryPrimitives.WriteInt16BigEndian(_state.AsSpan(39), value);
     }
 
     /// <summary>Gets whether the state block is the 129-byte one of a version-18 file (Excel 1.5).</summary>

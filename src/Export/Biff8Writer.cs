@@ -115,7 +115,7 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
 
     public Biff8Writer(ExcelDocument document, ExcelExportOptions? options)
     {
-        _model = new SheetModel(document, options, ".xls");
+        _model = new SheetModel(document, options, ".xls", Biff8FormulaWriter.Rows, Biff8FormulaWriter.Columns);
         _formulas = new Biff8FormulaWriter(_model, _links);
         _documentName = options?.DocumentName;
         _linkChartSeries = options?.LinkChartSeries ?? true;
@@ -128,7 +128,7 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
                 ArgumentNullException.ThrowIfNull(chart);
                 if (chart.Charts.Count > 0)
                 {
-                    _charts.Add((SheetModel.UniqueSheetName(name, used), new Biff8ChartWriter(chart, this, _model.Issues)));
+                    _charts.Add((SheetModel.UniqueSheetName(name, used), new Biff8ChartWriter(chart, this, _model.Issues, _model.Language)));
                 }
             }
         }
@@ -682,8 +682,8 @@ internal sealed class Biff8Writer : IBiff8ChartWorkbook
             r.Record(VerticalPageBreaks, [.. breaks]);
         }
 
-        r.Record(Header, HeaderFooterRecord(HeaderFooter.Convert(setup.Header)));
-        r.Record(Footer, HeaderFooterRecord(HeaderFooter.Convert(setup.Footer)));
+        r.Record(Header, HeaderFooterRecord(HeaderFooter.Convert(setup.Header, _model.Language)));
+        r.Record(Footer, HeaderFooterRecord(HeaderFooter.Convert(setup.Footer, _model.Language)));
         r.Record(HCenter, Le16(0));
         r.Record(VCenter, Le16(0));
         r.Record(LeftMargin, Le64(setup.LeftMargin));

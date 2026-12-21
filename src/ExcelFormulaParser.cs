@@ -474,7 +474,8 @@ internal static class ExcelFormulaParser
             }
 
             // The number as Excel's scanner reads it, with the System's decimal point as '.'.
-            Span<char> number = stackalloc char[_position - start];
+            int length = _position - start;
+            Span<char> number = length <= MaxStackNumber ? stackalloc char[length] : new char[length];
             _text[start.._position].CopyTo(number);
             if (_decimal != '.')
             {
@@ -511,6 +512,9 @@ internal static class ExcelFormulaParser
         }
 
         // The longest run of plain digits read without Excel's conversion.
+        // The longest number copied to the stack.
+        private const int MaxStackNumber = 256;
+
         private const int MaxWholeDigits = 7;
 
         // Whether number text is zero, as opposed to a number too small for a double (1E-400 reads as 0).
@@ -741,6 +745,10 @@ internal static class ExcelFormulaParser
         private const int MaxDepth = 256;
         private int _depth;
 
+        // The bytes a compiled formula can have.
+        private const int MaxBytes = 255;
+        private int _operators;
+
         // Whether an external document or name the document lacks is added to its list rather than refused.
         public bool AddExternalDocuments;
 
@@ -828,9 +836,9 @@ internal static class ExcelFormulaParser
             }
 
             Emit(root, _definition ? Context.DefinitionTop : Context.Top);
-            if (Expression.Count > 255)
+            if (Expression.Count > MaxBytes)
             {
-                throw new ExcelFormulaSyntaxException($"The formula compiles to {Expression.Count} bytes; the limit is 255.", _text.Length - 1);
+                throw new ExcelFormulaSyntaxException($"The formula compiles to {Expression.Count} bytes; the limit is {MaxBytes}.", _text.Length - 1);
             }
         }
 
@@ -860,6 +868,18 @@ internal static class ExcelFormulaParser
         private static string Unescape(ReadOnlySpan<char> text, char quote)
             => text.Contains(quote) ? text.ToString().Replace(new string(quote, 2), quote.ToString(), StringComparison.Ordinal) : text.ToString();
 
+        // Each operator compiles to at least a byte, so more than a formula has room for are refused before the tree, which
+        // a long chain of them makes deep, is walked.
+        private int AddOperator(in Node node)
+        {
+            if (++_operators > MaxBytes)
+            {
+                throw new ExcelFormulaSyntaxException($"The formula has more than {MaxBytes} operators, and compiles to at most {MaxBytes} bytes", node.Position);
+            }
+
+            return Add(node);
+        }
+
         private int Add(in Node node)
         {
             if (_nodeCount == _nodes.Length)
@@ -872,7 +892,7 @@ internal static class ExcelFormulaParser
         }
 
         private int Binary(int position, byte code, int left, int right)
-            => Add(new Node { Kind = NodeKind.Binary, Position = position, Code = code, A = left, B = right });
+            => AddOperator(new Node { Kind = NodeKind.Binary, Position = position, Code = code, A = left, B = right });
 
         private int ParseFormula()
         {
@@ -976,7 +996,7 @@ internal static class ExcelFormulaParser
             int node = ParseUnary();
             while (IsOperator(Op.Percent))
             {
-                node = Add(new Node { Kind = NodeKind.Unary, Position = _current.Position, Code = 0x14, A = node });
+                node = AddOperator(new Node { Kind = NodeKind.Unary, Position = _current.Position, Code = 0x14, A = node });
                 Advance();
             }
 
@@ -1013,7 +1033,7 @@ internal static class ExcelFormulaParser
                     return operand;
                 }
 
-                return Add(new Node { Kind = NodeKind.Unary, Position = op.Position, Code = op.Op == Op.Minus ? (byte)0x13 : (byte)0x12, A = operand });
+                return AddOperator(new Node { Kind = NodeKind.Unary, Position = op.Position, Code = op.Op == Op.Minus ? (byte)0x13 : (byte)0x12, A = operand });
             }
 
             return ParseUnion();
@@ -1066,7 +1086,7 @@ internal static class ExcelFormulaParser
                 NodeKind.Paren => IsReferenceNode(node.A),
                 NodeKind.Binary => node.Code is IntersectionOperator or UnionOperator or RangeOperator,
                 // A function that can return a reference (IF, CHOOSE, INDEX), or a macro's, whose result is unknown.
-                NodeKind.Function => node.A == 255 || (ExcelFunctions.Get(node.A, _version) is { } function
+                NodeKind.Function => node.A == (int)FunctionNumber.UserDefined || (ExcelFunctions.Get(node.A, _version) is { } function
                     && (function.ReturnType & ExcelValueTypes.Reference) != 0),
                 _ => false,
             };
@@ -1666,6 +1686,7 @@ internal static class ExcelFormulaParser
                     }
                 }
 
+                CheckNameLength(name, position);
                 NewNames.Add(name.ToString());
                 return _document!.Names.Count + NewNames.Count;
             }
@@ -1675,13 +1696,22 @@ internal static class ExcelFormulaParser
                 position);
         }
 
+        // A name a formula adds is stored after a length byte.
+        private static void CheckNameLength(ReadOnlySpan<char> name, int position)
+        {
+            if (name.Length > byte.MaxValue)
+            {
+                throw new ExcelFormulaSyntaxException("A name cannot be longer than 255 characters", position);
+            }
+        }
+
         // Names inside an external reference index the document's own list of names used (spec §10).
         private readonly int ResolveExternalName(int external, ReadOnlySpan<char> name, int position)
         {
             var entry = _document!.ExternalDocuments[external - 1];
             for (int i = 0; i < entry.Names.Count; i++)
             {
-                if (name.Equals(entry.Names[i], StringComparison.OrdinalIgnoreCase))
+                if (NameKey.Equal(name, entry.Names[i]))
                 {
                     return i + 1;
                 }
@@ -1689,6 +1719,7 @@ internal static class ExcelFormulaParser
 
             if (AddExternalDocuments)
             {
+                CheckNameLength(name, position);
                 entry.Names.Add(name.ToString());
                 return entry.Names.Count;
             }
@@ -1726,6 +1757,7 @@ internal static class ExcelFormulaParser
 
                 if (AddExternalDocuments)
                 {
+                    CheckNameLength(raw, token.Position);
                     _document.ExternalDocuments.Add(new ExcelExternalDocument(raw.IsEmpty ? "\0" : escaped ? Unescape(raw, '\'') : raw.ToString()));
                     return _document.ExternalDocuments.Count;
                 }
@@ -1974,10 +2006,10 @@ internal static class ExcelFormulaParser
                     Emit(node.A, context);
                     Expression.Add(0x15);
                     break;
-                case NodeKind.Function when node.A == 1:
+                case NodeKind.Function when node.A == (int)FunctionNumber.If:
                     EmitIf(node, context);
                     break;
-                case NodeKind.Function when node.A == 180 && !node.Flag:
+                case NodeKind.Function when node.A == (int)FunctionNumber.Choose && !node.Flag:
                     EmitChoose(node, context);
                     break;
                 case NodeKind.Function:

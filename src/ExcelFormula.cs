@@ -623,12 +623,17 @@ public sealed class ExcelFormula
     internal const string ArrayFormulaPlaceholder = "{array formula}";
     internal const string TablePlaceholder = "{=TABLE()}";
 
-    // Renumbers the name tokens after the document's names are reordered (map[old] = new, 1-based).
-    internal void RemapNames(ReadOnlySpan<ushort> map)
-        => FormulaTokens.RemapNames(Expression, Writable[_fixupsOffset..], map, definition: false);
+    // Renumbers the name tokens after names are reordered. A formula using none that moved keeps the file's bytes.
+    internal void RemapNames(NameMap map)
+    {
+        if (FormulaTokens.IsRemapped(Expression, Fixups, map, definition: false))
+        {
+            FormulaTokens.RemapNames(Expression, Writable[_fixupsOffset..], map, definition: false);
+        }
+    }
 
     // Marks used[index] for each name (1-based) a name token refers to.
-    internal void MarkNames(Span<bool> used) => FormulaTokens.RemapNames(Expression, Fixups.ToArray(), default, definition: false, used);
+    internal void MarkNames(Span<bool> used) => FormulaTokens.MarkNames(Expression, Fixups, definition: false, used);
 
     internal void Write(BigEndianWriter writer, int row, int column)
     {

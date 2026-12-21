@@ -1638,8 +1638,9 @@ index         jump       table      choice 1   skip       choice 2   skip       
 F0 00 00 00 00 00 00`, not `1E 00 01 13`. A minus sign on anything else is `13`. Excel reads a constant's text to 14 significant digits and drops the
 rest without rounding: `=0.12345678901234567` stores 0.12345678901234 and `=123456789012345678`
 123456789012340000, each the nearest double to those digits (`Typed Numbers`, 75 constants). Excel 1.00 shows a number
-constant as the General format does (§7): at most 14 significant digits, rounded, with a tie at the 14th digit
-rounding down. GET.FORMULA gives `=0.12345678901235` for `=0.12345678901234567`, `=99999999999999` for
+constant, on its own or in an array constant, as the General format does (§7) in 21 characters: at most 14 significant
+digits, rounded, with a tie at the 14th digit rounding down, and an exponent only when the number is longer than that
+(`=100000000000000000000` but `=1E+21`, `Constant Texts`). GET.FORMULA gives `=0.12345678901235` for `=0.12345678901234567`, `=99999999999999` for
 `=99999999999999.5` and `=1.2345678901235E-20` for `=1.2345678901234567E-20`, and SYLK writes the same text. Text with more digits therefore comes back shorter, and entering the shorter text again can give a
 slightly different double: `CORRECT MACROS` defines `Tb` as a time that shows as `0.71097222222222`, whose
 double differs from the stored one in the last bit.

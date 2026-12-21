@@ -436,6 +436,11 @@ public sealed record ExcelLanguage
 
         if (errors is not null)
         {
+            if (errors.Length != ErrorCount)
+            {
+                throw new ExcelFormatException($"The list of error values has {errors.Length} strings, not {ErrorCount}.");
+            }
+
             language = language with { ErrorTexts = errors };
         }
 
@@ -475,6 +480,11 @@ public sealed record ExcelLanguage
 
         if (formats is not null)
         {
+            if (formats.Length != ExcelNumberFormat.BuiltInCount)
+            {
+                throw new ExcelFormatException($"The FRMT resource has {formats.Length} formats, not {ExcelNumberFormat.BuiltInCount}.");
+            }
+
             language = language with { BuiltInFormats = formats };
         }
 
@@ -491,7 +501,7 @@ public sealed record ExcelLanguage
     private static string?[] FunctionNamesFromList(string[] list)
     {
         const int logicals = 2;
-        var names = new string?[list.Length];
+        var names = new string?[Math.Max(list.Length, (int)FunctionNumber.True + logicals)];
         for (int i = 0; i < list.Length; i++)
         {
             int number = i < logicals ? (int)FunctionNumber.True + i

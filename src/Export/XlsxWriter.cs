@@ -50,7 +50,7 @@ internal sealed class XlsxWriter
     public XlsxWriter(ExcelDocument document, ExcelExportOptions? options)
     {
         string extension = document.Kind == ExcelDocumentKind.MacroSheet ? ".xlsm" : ".xlsx";
-        _model = new SheetModel(document, options, extension);
+        _model = new SheetModel(document, options, extension, XlsxFormulaWriter.Rows, XlsxFormulaWriter.Columns);
         _documentName = options?.DocumentName;
         _linkChartSeries = options?.LinkChartSeries ?? true;
         _linkTarget = LinkTargetOf(options, extension);
@@ -76,7 +76,7 @@ internal sealed class XlsxWriter
     // format's extension, and its sheet cleaned as a sheet name must be.
     internal static Func<string, ExcelExportLink> LinkTargetOf(ExcelExportOptions? options, string extension)
     {
-        var target = options?.LinkTarget ?? (name => new ExcelExportLink(SheetModel.LastPathPart(name) + extension, ExcelExportOptions.DefaultSheetName));
+        var target = options?.LinkTarget ?? (name => new ExcelExportLink(ExcelExportOptions.GetFileName(name) + extension, ExcelExportOptions.DefaultSheetName));
         return name =>
         {
             var link = target(name);
@@ -199,50 +199,12 @@ internal sealed class XlsxWriter
         return result.ToString();
     }
 
-    // Gives each name the text formulas use for it: a built-in name its _xlnm. form, and a name the larger grid would
-    // read as a cell (TAX1) an underscore before it, as Excel does when it opens an older workbook.
+    // Gives each name the text formulas use for it: a built-in name its _xlnm. form.
     private void NameNames()
     {
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in _model.Names)
         {
-            if (name.BuiltIn != BuiltInName.None)
-            {
-                _names[name.Index] = "_xlnm." + name.Name;
-                continue;
-            }
-
-            string text = name.Name;
-            if (text.AsSpan().ContainsAnyInRange('\0', '\x1F'))
-            {
-                // A control character, which only a damaged file puts in a name, cannot be written in XML.
-                text = string.Create(text.Length, text, static (span, name) =>
-                {
-                    for (int i = 0; i < span.Length; i++)
-                    {
-                        span[i] = name[i] < 0x20 ? '_' : name[i];
-                    }
-                });
-                while (used.Contains(text))
-                {
-                    text = "_" + text;
-                }
-
-                _model.Issues.Add(new ExcelExportIssue(ExcelExportIssueKind.NameRenamed, null, name.Name));
-            }
-            else if (XlsxFormulaWriter.IsCellLike(text))
-            {
-                text = "_" + text;
-                while (used.Contains(text))
-                {
-                    text = "_" + text;
-                }
-
-                _model.Issues.Add(new ExcelExportIssue(ExcelExportIssueKind.NameRenamed, null, name.Name));
-            }
-
-            used.Add(text);
-            _names[name.Index] = text;
+            _names[name.Index] = name.BuiltIn != BuiltInName.None ? "_xlnm." + name.Name : name.Name;
         }
     }
 
@@ -1080,7 +1042,7 @@ internal sealed class XlsxWriter
         w.WriteAttributeString("footer", "0.5");
         w.WriteEndElement();
 
-        string header = HeaderFooter.Convert(setup.Header), footer = HeaderFooter.Convert(setup.Footer);
+        string header = HeaderFooter.Convert(setup.Header, _model.Language), footer = HeaderFooter.Convert(setup.Footer, _model.Language);
         if (header.Length > 0 || footer.Length > 0)
         {
             w.WriteStartElement("headerFooter", Main);
@@ -1218,12 +1180,13 @@ internal sealed class XlsxWriter
     }
 }
 
-// Excel 1.x's header and footer codes (&L, &C, &R, &P, &D, &T, &F, &B, &I and &&) are the ones Excel kept, but
-// Excel 1.x reads them in either case and centres text before any section code, where the later formats need the
-// code. So a converted header is centred and has its codes in capitals.
+// Excel 1.x's header and footer codes (&L, &C, &R, &P, &D, &T, &F, &B, &I and &&) are ones Excel kept, but Excel 1.x reads
+// them in either case and in its own language, and centres text before any section code, where the later formats need the
+// code. It drops & and any other character, where later releases gave some a meaning (&S strikes through, &14 is a size),
+// and prints an & at the end (docs/Display.md). So a converted header has only the codes both know, in capitals.
 internal static class HeaderFooter
 {
-    public static string Convert(string? text)
+    public static string Convert(string? text, ExcelLanguage language)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -1231,7 +1194,7 @@ internal static class HeaderFooter
         }
 
         var result = new StringBuilder(text.Length + 2);
-        if (!(text.Length >= 2 && text[0] == '&' && char.ToUpperInvariant(text[1]) is 'L' or 'C' or 'R'))
+        if (!(text.Length >= 2 && text[0] == '&' && language.HeaderCode(text[1]) is 'L' or 'C' or 'R'))
         {
             result.Append("&C");
         }
@@ -1239,11 +1202,18 @@ internal static class HeaderFooter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            result.Append(c);
-            if (c == '&' && i + 1 < text.Length)
+            if (c != '&')
             {
-                char code = text[++i];
-                result.Append(char.ToUpperInvariant(code) is 'L' or 'C' or 'R' or 'P' or 'D' or 'T' or 'F' or 'B' or 'I' ? char.ToUpperInvariant(code) : code);
+                result.Append(c);
+            }
+            else if (i == text.Length - 1 || text[i + 1] == '&')
+            {
+                result.Append("&&");
+                i++;
+            }
+            else if (language.HeaderCode(text[++i]) is not '\0' and var code)
+            {
+                result.Append('&').Append(code);
             }
         }
 

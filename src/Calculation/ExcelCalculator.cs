@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using MacExcelReader.Internal;
 
@@ -813,9 +815,19 @@ public sealed class ExcelCalculator
         }
 
         var cell = _document.Cells.Find(row, column);
-        if (cell?.Formula is not { } formula || !whatIf.InProgress.Add(key))
+        if (cell?.Formula is not { } formula)
         {
             return cell?.Value ?? ExcelValue.Empty;
+        }
+
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return OnNewStack(() => GetWhatIfValue(whatIf, row, column));
+        }
+
+        if (!whatIf.InProgress.Add(key))
+        {
+            return cell.Value;
         }
 
         try
@@ -841,6 +853,14 @@ public sealed class ExcelCalculator
         if (_results.TryGetValue(key, out value))
         {
             return true;
+        }
+
+        // A formula works out the ones it refers to first, so a column in which each refers to the next goes as deep as it
+        // is long.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            (bool computed, value) = OnNewStack(() => (Compute(address, out var result), result));
+            return computed;
         }
 
         var cell = _document.Cells[address.Row, address.Column];
@@ -878,6 +898,39 @@ public sealed class ExcelCalculator
             _inProgress.Remove(key);
         }
     }
+
+    private const int NewStackSize = 64 * 1024 * 1024;
+
+    // Runs a function on a thread of its own while this one, whose stack is nearly full, waits for it.
+    private static T OnNewStack<T>(Func<T> function)
+    {
+        T result = default!;
+        ExceptionDispatchInfo? error = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    result = function();
+                }
+                catch (Exception e)
+                {
+                    error = ExceptionDispatchInfo.Capture(e);
+                }
+            },
+            NewStackSize);
+        thread.Start();
+        thread.Join();
+        error?.Throw();
+        return result;
+    }
+
+    // An area without the rows and columns past the last cell the sheet has, which are empty: none are left out while a
+    // table or a macro's values can stand in for a cell anywhere.
+    internal CellArea ClipToCells(in CellArea area)
+        => _whatIf is not null || _macroValues.Count > 0
+            ? area
+            : area with { LastRow = Math.Min(area.LastRow, _document.Cells.RowCount - 1), LastColumn = Math.Min(area.LastColumn, _document.Cells.ColumnCount - 1) };
 
     // The results and the cells in progress are shared by one recalculation at a time: nothing a recalculation works
     // out recalculates its own document, since commands run only from a macro sheet, which is never recalculated.

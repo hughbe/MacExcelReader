@@ -337,4 +337,39 @@ public class MacroRunnerTests
         Assert.Equal("Chart1", job.Title);
         Assert.Throws<InvalidOperationException>(() => job.GetPicture(job.Pages[0]));
     }
+
+    [Fact]
+    public void GetWindow_GivesAHiddenPanesFirstColumnAndRow()
+    {
+        // 4e.01 in 1.5: a split the window has no room for (negative, spec §13) still counts as making panes. The shown
+        // panes reach across the window, and the hidden ones' last column and row are their first.
+        string[] Values(short across, short down)
+        {
+            var (runner, sheet) = Build();
+            var macros = runner.MacroSheet;
+            string[] formulas = ["=INDEX(GET.WINDOW(15),1)", "=INDEX(GET.WINDOW(15),2)", "=INDEX(GET.WINDOW(16),1)", "=INDEX(GET.WINDOW(16),3)"];
+            for (int i = 0; i < formulas.Length; i++)
+            {
+                macros.SetArrayFormula(new ExcelRange(new ExcelCellAddress(i, 2), new ExcelCellAddress(i, 2)), formulas[i], ExcelVersion.Excel150);
+            }
+
+            macros.Cells["C5"].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+
+            var window = sheet.Windows[0];
+            sheet.State.CachedRowHeight = 13;
+            (window.Top, window.Left, window.Bottom, window.Right) = (40, 0, 240, 400);
+            (window.HorizontalSplit, window.VerticalSplit) = (across, down);
+            (window.LeftColumnRightPanes, window.TopRowLowerPanes) = (4, 9);
+            runner.Windows.Add("Sheet");
+            Assert.True(runner.Run("Go"));
+            return [.. new[] { "C1", "C2", "C3", "C4" }.Select(cell => runner.GetMacroValue(ExcelCellAddress.Parse(cell)).ToString())];
+        }
+
+        var hidden = Values(-190, -390);
+        Assert.Equal("5", hidden[1]);
+        Assert.Equal("10", hidden[3]);
+        var shown = Values(100, 200);
+        Assert.True(double.Parse(hidden[0]) > double.Parse(shown[0]));
+        Assert.True(double.Parse(hidden[2]) > double.Parse(shown[2]));
+    }
 }

@@ -59,7 +59,7 @@ internal sealed class Biff8ChartWorkbookWriter : IBiff8ChartWorkbook
         _linkTarget = XlsxWriter.LinkTargetOf(options, LinkExtension);
         _linkSeries = options?.LinkChartSeries ?? true;
         _sheetName = SheetModel.CleanSheetName(string.IsNullOrEmpty(options?.SheetName) ? XlsxChartWorkbookWriter.DefaultChartSheetName : options.SheetName);
-        _chart = new Biff8ChartWriter(chart, this, _issues);
+        _chart = new Biff8ChartWriter(chart, this, _issues, options?.Language ?? ExcelLanguage.English);
     }
 
     public IReadOnlyList<ExcelExportIssue> Issues => _issues;

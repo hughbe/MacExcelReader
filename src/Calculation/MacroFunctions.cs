@@ -899,15 +899,17 @@ internal static partial class WorksheetFunctions
     private static WindowRect ShownRect(FormulaEvaluator e, ExcelWindow window)
         => e.Session?.Runner.ScreenRect(window) ?? WindowRect.Of(window);
 
+    // GET.CELL's type of an empty cell, where TYPE gives a number's (1).
+    private const double EmptyCellType = 256;
+
     // GET.WINDOW 13 to 16 for one pane: its first column and row, and its last column and row showing with the
     // fraction of them that shows (4e.01, `Split Windows`). A left pane's columns start after the row headings and end
     // at the vertical split, a right pane's start past the split bar; without a split they end before the vertical
     // scroll bar. Rows the same way: an upper pane's start after the heading row and end at the horizontal split, a
     // lower pane's start past the split bar and end before the horizontal scroll bar. Widths double while formulas
-    // show; Excel takes them from the macro sheet's (Excel bugs).
-    // GET.CELL's type of an empty cell, where TYPE gives a number's (1).
-    private const double EmptyCellType = 256;
-
+    // show; Excel takes them from the macro sheet's (Excel bugs). Excel counts a split hidden for want of room (spec §13)
+    // as making panes, but gives the first panes the window without it, and the hidden ones' last column or row as their
+    // first.
     private static double PaneValue(ExcelWindow window, ExcelSheetState state, WindowInfo type, bool right, bool lower)
     {
         int width = window.Right - window.Left, height = window.Bottom - window.Top;
@@ -919,9 +921,13 @@ internal static partial class WorksheetFunctions
                 return firstColumn + 1.0;
             case WindowInfo.FirstRow:
                 return firstRow + 1.0;
+            case WindowInfo.LastColumn when right && window.VerticalSplit < 0:
+                return firstColumn + 1.0;
+            case WindowInfo.LastRow when lower && window.HorizontalSplit < 0:
+                return firstRow + 1.0;
             case WindowInfo.LastColumn:
             {
-                int edge = !right && window.VerticalSplit != 0 ? window.VerticalSplit : width - WindowGeometry.ScrollBar;
+                int edge = !right && window.VerticalSplit > 0 ? window.VerticalSplit : width - WindowGeometry.ScrollBar;
                 int x = right ? window.VerticalSplit + WindowGeometry.SplitBar : window.DisplayHeadings ? window.RowHeadingWidth : 0;
                 int column = firstColumn, columnWidth = 0;
                 while (x <= edge && column < ExcelCellGrid.MaxColumns)
@@ -943,7 +949,7 @@ internal static partial class WorksheetFunctions
             default:
             {
                 int rowHeight = state.CachedRowHeight;
-                int bottom = lower || window.HorizontalSplit == 0 ? height - WindowGeometry.ScrollBar : window.HorizontalSplit;
+                int bottom = lower || window.HorizontalSplit <= 0 ? height - WindowGeometry.ScrollBar : window.HorizontalSplit;
                 int top = lower ? window.HorizontalSplit + WindowGeometry.SplitBar : window.DisplayHeadings ? rowHeight : 0;
                 int pixels = Math.Min(bottom - top + 1, (ExcelCellGrid.MaxRows - firstRow) * rowHeight);
                 return firstRow + pixels / rowHeight + (pixels % rowHeight) / (double)rowHeight;

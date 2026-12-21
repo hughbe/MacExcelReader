@@ -295,4 +295,81 @@ public class FuzzTests
             // A corrupted document can read but exceed a limit when written.
         }
     }
+
+    [Theory]
+    [InlineData(1e4, 1e3)]
+    [InlineData(1e60, 1e59)]
+    public void HugeLogarithmicScale_StillDraws(double end, double unit)
+    {
+        // The minor ticks and gridlines were worked out decade by decade, without end once a decade no longer changed the
+        // value.
+        var chart = ChartDocument.Load(SampleFile("Excel 1.00/Draw Library Line"));
+        var scale = chart.MainChart.ValueScale;
+        scale.IsLogarithmic = true;
+        (scale.Minimum, scale.Maximum, scale.MajorUnit) = (-end, end, unit);
+        scale.AutomaticMinimum = scale.AutomaticMaximum = scale.AutomaticMajorUnit = false;
+        chart.MainChart.ValueAxis.MinorTickMarks = TickMarkType.Cross;
+        chart.MainChart.ValueAxis.MinorGridlines.Pattern = ChartPattern.Solid;
+
+        Assert.True(ChartRenderer.Render(chart, RenderTests.BoxFonts()).Width > 0);
+    }
+
+    [Fact]
+    public void TinyMajorUnit_DrawsFiveHundredTicks()
+    {
+        // Excel limits a unit to a 500th of the scale each time it draws the chart (docs/Display.md).
+        MonoBitmap Draw(double unit)
+        {
+            var chart = ChartDocument.Load(SampleFile("Excel 1.00/Draw Library Line"));
+            var scale = chart.MainChart.ValueScale;
+            scale.AutomaticMinimum = scale.AutomaticMaximum = scale.AutomaticMajorUnit = false;
+            (scale.Minimum, scale.Maximum, scale.MajorUnit) = (0, 5, unit);
+            return ChartRenderer.Render(chart, RenderTests.BoxFonts());
+        }
+
+        Assert.Equal(Draw(5.0 / 500).ToPng(), Draw(0.0001).ToPng());
+    }
+
+    [Fact]
+    public void OverlappingSeriesRecords_AreAFormatError()
+    {
+        // A record's length was not checked against what it holds, so records could share their bytes and a small file
+        // hold any number of points.
+        var chart = ChartDocument.Load(SampleFile("Excel 1.00/Draw Library Line"));
+        var bytes = chart.ToArray();
+        int seriesOffset = (bytes[26] << 8) | bytes[27];
+        var damaged = new byte[seriesOffset + 100_000];
+        bytes.AsSpan(0, seriesOffset).CopyTo(damaged);
+        ReadOnlySpan<byte> pattern = [0x00, 0x05, 0x01, 0x00, 0xFF];
+        for (int i = seriesOffset; i < damaged.Length; i++)
+        {
+            damaged[i] = pattern[(i - seriesOffset) % pattern.Length];
+        }
+
+        (damaged[24], damaged[25]) = (0, 200);
+        Assert.Throws<ExcelFormatException>(() => ChartDocument.Read(damaged));
+    }
+
+    [Theory]
+    [InlineData(4000, false)]
+    [InlineData(5000, true)]
+    [InlineData(9000, true)]
+    [InlineData(70000, true)]
+    public void SeriesTooLargeForAChartFile_IsRefused(int points, bool refused)
+    {
+        var chart = ChartDocument.Create(ChartType.Line);
+        for (int i = 0; i < 2; i++)
+        {
+            chart.Series.Add(ChartSeries.Create("S" + i, Enumerable.Range(0, points).Select(n => (double)n), "Data", $"R1C{i + 1}:R{points}C{i + 1}"));
+        }
+
+        if (refused)
+        {
+            Assert.Throws<InvalidOperationException>(chart.ToArray);
+        }
+        else
+        {
+            Assert.Equal(["S0", "S1"], ChartDocument.Read(chart.ToArray()).Series.Select(s => s.Name));
+        }
+    }
 }

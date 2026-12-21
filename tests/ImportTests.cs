@@ -400,4 +400,68 @@ public class ImportTests
 
         public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(local, DateTimeKind.Utc));
     }
+
+    [Fact]
+    public void ImportSylk_CountsTheDefinedNamesAsExcelDoes()
+    {
+        int counted = 0;
+        foreach (string saved in Directory.GetFiles(TestData.SampleFile("Excel 1.00/Imports"), "*.slk" + SavedSuffix))
+        {
+            var excel = ExcelDocument.Load(saved);
+            string input = Path.Combine(InputDirectory, "Excel 1.00", Path.GetFileName(saved)[..^SavedSuffix.Length]);
+            if (excel.State.DefinedNameCount == 0 || !File.Exists(input))
+            {
+                continue;
+            }
+
+            var ours = TestData.RoundTrip(ExcelDocument.ImportSylk(File.ReadAllBytes(input), out _));
+            Assert.True(excel.State.DefinedNameCount == ours.State.DefinedNameCount, $"{Path.GetFileName(saved)}: {excel.State.DefinedNameCount}, {ours.State.DefinedNameCount}");
+            counted++;
+        }
+
+        Assert.True(counted > 50, $"{counted} files");
+    }
+
+    [Fact]
+    public void NameTooLongToStore_IsNotAFormula()
+    {
+        // A name is stored after a length byte.
+        string name = new('A', 256);
+        var text = ExcelDocument.ImportText(System.Text.Encoding.ASCII.GetBytes($"={name}\t=Other!{name}\t={name[1..]}\r"));
+        Assert.Equal(["Text", "Text", "Formula"], new[] { "A1", "B1", "C1" }.Select(c => text.Cells[c].Formula is null ? "Text" : "Formula"));
+        text.ToArray();
+
+        foreach (string record in new[] { $"C;Y1;X1;K0;E{name}", $"NN;N{name};ER1C1", $"NN;NTotal;E{name}" })
+        {
+            var sylk = ExcelDocument.ImportSylk(System.Text.Encoding.ASCII.GetBytes($"ID;PMP\r{record}\rE\r"), out var errors);
+            Assert.Single(errors);
+            sylk.ToArray();
+        }
+
+        Assert.Throws<ExcelFormulaSyntaxException>(() => new ExcelDefinedName("Total").SetDefinition("=" + name));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel103)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void ImportSylk_SkipsAnEmptyName(ExcelVersion version)
+    {
+        var document = ExcelDocument.ImportSylk("ID;PMP\rO;L\rNN;N;ER1C1\rC;Y1;X1;K5\rE\r"u8, out var errors, new ExcelImportOptions { Version = version });
+        Assert.Single(errors);
+        Assert.Equal(5, document.Cells["A1"].Value.Number);
+    }
+
+    [Theory]
+    [InlineData("'R1C1'!R1C1", "=R1C1!$A$1", "R1C1")]
+    [InlineData("'C3 notes'!R2C2", "='C3 notes'!$B$2", "C3 notes")]
+    [InlineData("'It''s R2'!R[-1]C+R1C1", "='It''s R2'!E4+$A$1", "It's R2")]
+    [InlineData("\"it's \"&R1C1", "=\"it's \"&$A$1", null)]
+    public void ImportSylk_LeavesQuotedDocumentNames(string formula, string expected, string? name)
+    {
+        var document = ExcelDocument.ImportSylk(System.Text.Encoding.ASCII.GetBytes($"ID;PMP\rC;Y5;X5;K0;E{formula}\rE\r"), out var errors);
+        Assert.Empty(errors);
+        Assert.Equal(expected, document.Cells["E5"].Formula!.ToText(document));
+        Assert.Equal(name is null ? [] : [name], document.ExternalDocuments.Select(external => external.Name));
+    }
 }

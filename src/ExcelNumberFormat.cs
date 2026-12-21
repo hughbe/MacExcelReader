@@ -27,8 +27,37 @@ public enum ExcelNumberFormatSection
 /// <param name="Descriptor">The section offsets, the section lengths and the single-section byte: 7 bytes with three
 /// sections, or 9 with Excel 1.5's text section.</param>
 /// <param name="Body">The tokens.</param>
+/// <exception cref="ArgumentException">The descriptor is not 7 or 9 bytes long, or gives a section outside the body.</exception>
 public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
 {
+    /// <summary>Gets the section offsets, the section lengths and the single-section byte.</summary>
+    public byte[] Descriptor { get; } = Descriptor;
+
+    /// <summary>Gets the tokens.</summary>
+    public byte[] Body { get; } = Checked(Descriptor, Body);
+
+    // The body, once every section the descriptor gives is known to be inside it.
+    private static byte[] Checked(byte[] descriptor, byte[] body)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentNullException.ThrowIfNull(body);
+        if (descriptor.Length is not (7 or 9))
+        {
+            throw new ArgumentException("A number format's descriptor is 7 or 9 bytes long.", nameof(descriptor));
+        }
+
+        int sections = descriptor.Length / 2;
+        for (int i = 0; i < sections; i++)
+        {
+            if (descriptor[i] + descriptor[sections + i] > body.Length)
+            {
+                throw new ArgumentException("A number format's section is outside its body.", nameof(descriptor));
+            }
+        }
+
+        return body;
+    }
+
     /// <summary>
     /// Compares two formats by their bytes: formats that compile to the same descriptor and body are equal.
     /// </summary>
@@ -143,7 +172,7 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
     /// (spec §7). Releases before 1.5 follow Excel 1.00's compiler and give the three-section form of a version-17
     /// file; <see cref="ExcelVersion.Excel150"/> follows Excel 1.5's, which adds text sections, <c>@</c>, colours
     /// and scaling commas, and gives the four-section form of a version-18 file. Letters, quotes and separators are
-    /// the US ones.
+    /// the language's: the US ones when none is given.
     /// </summary>
     /// <exception cref="FormatException">The text is not a format the release accepts.</exception>
     /// <param name="text">The format text.</param>

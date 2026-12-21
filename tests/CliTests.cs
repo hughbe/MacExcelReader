@@ -205,4 +205,23 @@ public sealed class CliTests : IDisposable
         Assert.Equal(MacExcelCommand.Success, exitCode);
         Assert.StartsWith("Usage: macexcel convert", output);
     }
+
+    [Fact]
+    public void Convert_ReportThatCannotBeWritten_Fails()
+    {
+        Copy("Excel 1.00/CLOCK.WS");
+        var (exitCode, output, _) = Run("convert", Input, "-o", Output, "--report", Path.Combine(_folder, "missing", "report.csv"));
+        Assert.Equal(MacExcelCommand.SomeFailed, exitCode);
+        Assert.Contains("was not written", output);
+        Assert.True(File.Exists(Path.Combine(Output, "CLOCK.WS.xlsx")));
+    }
+
+    [Fact]
+    public void Convert_PatternMatchingNothing_Fails()
+    {
+        Copy("Excel 1.00/CLOCK.WS");
+        var (exitCode, output, _) = Run("convert", Path.Combine(Input, "*.xyz"));
+        Assert.Equal(MacExcelCommand.SomeFailed, exitCode);
+        Assert.Contains("No file matches it.", output);
+    }
 }

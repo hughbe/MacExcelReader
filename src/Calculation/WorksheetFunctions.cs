@@ -195,7 +195,7 @@ internal static partial class WorksheetFunctions
         return Operand.Of(value);
     }
 
-    // The values an argument stands for, cell by cell: a reference's cells, an array's elements, or the value itself.
+    // The values an argument stands for, cell by cell: a reference's cells, as far as the sheet has any, an array's elements, or the value itself.
     private static void Values(FormulaEvaluator e, in Operand operand, List<(ExcelValue Value, bool Direct)> values)
     {
         switch (operand.Kind)
@@ -204,6 +204,7 @@ internal static partial class WorksheetFunctions
                 for (int i = 0; i < operand.AreaCount; i++)
                 {
                     var area = operand.GetArea(i);
+                    area = e.CalculatorOf(area).ClipToCells(area);
                     for (int row = area.FirstRow; row <= area.LastRow; row++)
                     {
                         for (int column = area.FirstColumn; column <= area.LastColumn; column++)
@@ -597,19 +598,64 @@ internal static partial class WorksheetFunctions
     // The number of digits before the decimal point of x's 14-digit decimal form, less than 1 for a number below 1.
     private static int DecimalExponent(double x)
     {
-        Span<char> text = stackalloc char[32];
-        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
-        return int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) + 1;
+        DecimalDigits(x, out int exponent);
+        return exponent + SignificantDigits;
     }
+
+    // The 14 significant digits Excel's decimal conversion makes of a number, as a whole number to multiply by a power of
+    // ten. It reads the exponent field 0x7FF as a number, so an infinity a file holds is 2^1024 and a NaN more
+    // (docs/Calculation.md).
+    private static long DecimalDigits(double x, out int exponent)
+    {
+        Span<char> text = stackalloc char[ExactDigits + 16];
+        if (double.IsFinite(x))
+        {
+            Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
+            exponent = int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) - (SignificantDigits - 1);
+            return (text[0] - '0') * LeadingDigit + long.Parse(text[2..(SignificantDigits + 1)], CultureInfo.InvariantCulture);
+        }
+
+        // Half the number, which a double holds, to more digits than are kept, then doubled.
+        double half = BitConverter.Int64BitsToDouble((BitConverter.DoubleToInt64Bits(x) & long.MaxValue) - ExponentUnit);
+        half.TryFormat(text, out int written, "E24", CultureInfo.InvariantCulture);
+        decimal digits = 2 * decimal.Parse(text[..text[..written].IndexOf('E')], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        int power = int.Parse(text[(text[..written].IndexOf('E') + 1)..written], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        if (digits >= 10)
+        {
+            digits /= 10;
+            power++;
+        }
+
+        exponent = power - (SignificantDigits - 1);
+        return (long)decimal.Round(digits * LeadingDigit, MidpointRounding.AwayFromZero);
+    }
+
+    // The double nearest digits × 10^exponent, one of 2^1024 or more with the exponent field 0x7FF Excel gives it.
+    private static double FromDecimalDigits(long digits, int exponent, bool negative)
+    {
+        double value = Parse(digits, exponent);
+        if (!double.IsFinite(value))
+        {
+            value = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(Parse(digits * 5, exponent - 1)) + ExponentUnit);
+        }
+
+        return negative ? -value : value;
+
+        static double Parse(long digits, int exponent)
+            => double.Parse(string.Create(CultureInfo.InvariantCulture, $"{digits}E{exponent}"), NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    private const int ExactDigits = 24;
+    private const long LeadingDigit = 10_000_000_000_000, ExponentUnit = 1L << 52;
 
     internal static double RoundDecimal(double x, int places)
     {
-        if (x == 0 || double.IsNaN(x))
+        if (x == 0)
         {
             return x;
         }
 
-        if (Math.Abs(x) >= LargestDecimalRounding)
+        if (!(Math.Abs(x) < LargestDecimalRounding))
         {
             return RoundLarge(x, places);
         }
@@ -648,14 +694,11 @@ internal static partial class WorksheetFunctions
     // dropped half away from zero, and nothing is dropped when the last of the 14 is above that.
     private static double RoundLarge(double x, int places)
     {
-        Span<char> text = stackalloc char[32];
-        Math.Abs(x).TryFormat(text, out int length, "E13", CultureInfo.InvariantCulture);
-        int exponent = int.Parse(text[(text[..length].IndexOf('E') + 1)..length], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) - (SignificantDigits - 1);
+        long mantissa = DecimalDigits(x, out int exponent);
         int dropped = -places - exponent;
         if (dropped <= 0)
         {
-            double kept = double.Parse(text[..length], NumberStyles.Float, CultureInfo.InvariantCulture);
-            return x < 0 ? -kept : kept;
+            return FromDecimalDigits(mantissa, exponent, double.IsNegative(x));
         }
 
         if (dropped > SignificantDigits)
@@ -663,16 +706,13 @@ internal static partial class WorksheetFunctions
             return 0;
         }
 
-        long mantissa = long.Parse(text[..1], CultureInfo.InvariantCulture) * 10_000_000_000_000 + long.Parse(text[2..(SignificantDigits + 1)], CultureInfo.InvariantCulture);
         long unit = 1;
         for (int i = 0; i < dropped; i++)
         {
             unit *= 10;
         }
 
-        long rounded = (mantissa + unit / 2) / unit;
-        double result = double.Parse(string.Create(CultureInfo.InvariantCulture, $"{rounded}E{-places}"), NumberStyles.Float, CultureInfo.InvariantCulture);
-        return x < 0 ? -result : result;
+        return FromDecimalDigits((mantissa + unit / 2) / unit, -places, double.IsNegative(x));
     }
 
     private const int SignificantDigits = 14;

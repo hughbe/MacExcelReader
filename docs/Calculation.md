@@ -122,6 +122,10 @@ array.
   zero dividend a quotient 0 before anything else (`∞*0` is 0, `0x20dc`, `0x2200`). An addition returns the larger
   operand unpacked when the other is zero or 55 or more binary places smaller (`0x1f5a`; a subtraction flips the
   second operand first), so `∞+1` is ∞ and a NaN plus 1 the same NaN, while `∞+1E300` is #NUM! (`NaN Cells`).
+  `ROUND` rounds the 14 digits of such a number and does not check the range: `ROUND(∞,0)` is 1.7976931348623E+308,
+  `ROUND(∞,-300)` 1.79769313E+308, `ROUND(∞,-307)` 2^1024 times 1.001 (18E307, again with the exponent field `0x7FF`),
+  and `ROUND(∞,-309)` and `ROUND(NaN,-309)` 0. `INT` and `ABS` keep the infinity or NaN, and `FIXED`, `DOLLAR` and
+  `TEXT` of one are #VALUE! (`NaN Rounding`).
 * The built-in functions are Excel's own code and are not correctly rounded: `SQRT(2)` is one unit in the last place
   low (`3FF6A09E667F3BCC`), `EXP(1)` one high, `ATAN(1)*4` and `ATAN2(1,1)` two high. Against correctly rounded
   results (`Calc 3`), `LN` and `LOG10` were exact in all 14 cases, `EXP` in 8 of 9, `SQRT` in 3 of 7 (the others
@@ -467,7 +471,8 @@ worksheet (`Macro Loops`, with its macro sheet `LM saved`, and `Macro Get`, with
   4 pixels past it to the height less 15. A 493 × 274 window split at 253 and 90 gives last columns 3 and 5.96 and
   last rows 6 and 18.769230769231 (`Split Windows`). With its panes frozen a window counts as one pane, the upper
   left, and 13 to 16 are single values (9, 6, 11 and 9 for panes frozen at J10 after `SPLIT(3,4)`, `Formula
-  Gaps`): `4e.01` in 1.5 counts the panes from the split widths the window keeps, which freezing clears. 17 the active pane
+  Gaps`). A split hidden because the window is too small (spec §13) still makes panes: the first ones reach across the
+  window, and the hidden ones' last column or row is their first. `4e.01` in 1.5 counts the panes from the split widths the window keeps, which freezing clears. 17 the active pane
   (from 1), 18 and 19 whether it is split into left and right or upper and lower panes. A name is read as text, an
   error passed on and a range of cells #VALUE!; it matches a window's title in any case, with or without its window
   number (`WORKSHEET2`, `Worksheet2:1`), and a name that is no open window gives 0 whatever the type, the title and
@@ -1737,7 +1742,7 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
   (`Array Editing` R20, P13). An array formula is worked out all the same, from the values the cells in the loop
   hold, and the formulas that depend on it with it: in P13 `{=A3:H8*2}` over C3:C5, inside its own area with F5,
   is 2, 0, 0, and `=SUM(C3:C5)` 2.
-* **Iteration on.** Excel repeats the pass until, in one iteration, every value changes by strictly less than the
+* **Iteration on.** (The library does not iterate: it treats a loop as it does with iteration off.) Excel repeats the pass until, in one iteration, every value changes by strictly less than the
   maximum change, or until it has run the maximum number of iterations:
   * `A1 = A1+1` gives exactly 100 with the default settings, and 5 with a maximum of 5;
   * `A1 = A1/2+1` gives 1.9990234375 (2 − 2⁻¹⁰): the 11th iteration was the first to change it by less than
