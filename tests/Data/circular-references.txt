@@ -1,0 +1,297 @@
+# Circular references in Excel (docs/Calculation.md, "Recalculation and iteration"). Each input is a worksheet of the
+# cells listed, a formula in braces an array formula over its range, every formula saved as 0 and the sheet marked as
+# needing recalculation. Excel opened it with iteration off, ran the commands (the lines that start with !) and saved it:
+# tests/Samples/Excel 1.00/Circular References, and Excel 1.5/Circular References for the inputs run there too.
+# Z1's =Z1&"x" gains an x in each iteration, and being text never calls for another.
+## Loop Entered Last
+A1	=B1+1
+!	=CALCULATION(1,TRUE,100,0.001)
+!	=SELECT("R1C2")
+!	=FORMULA("=R1C1+1")
+## Loop Entered Below
+A1	=A2+1
+!	=CALCULATION(1,TRUE,100,0.001)
+!	=SELECT("R2C1")
+!	=FORMULA("=R1C1+1")
+## Loop Rows
+A1	=B5*10
+B5	=B5+1
+C9	=A1+B5
+D1	=E1+1
+E1	4
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,3,0.001)
+## Loop Text
+A1	=A1&"x"
+!	=CALCULATION(1,TRUE,5,0.001)
+## Loop Text Count
+A1	=A1&"x"
+B2	=B2+1
+!	=CALCULATION(1,TRUE,5,0.001)
+## Loop Logical
+A1	=NOT(A1)
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Error
+A1	=IF(ISERROR(A1),5,1/0)
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array
+A1:A3	{=A1:A3+1}
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Partly
+C1:C2	{=A1:A2+1}
+A1	=C1+1
+A2	5
+D1	=C2+1
+D2	=C1+1
+## Loop Array Partly On
+C1:C2	{=A1:A2+1}
+A1	=C1+1
+A2	5
+D1	=C2+1
+D2	=C1+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Cell
+A2:A2	{=SUM(A1:A2*1)+1}
+A1	=A2+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Volatile
+A1	=A1+B1
+A2	=A2+1
+B1	=ROWS(D1:D2)
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Volatile Own
+A1	=A1+ROWS(D1:D2)
+A2	=A2+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Displayed
+A1	=A1/3+1
+A1	format 0.0
+Z1	=Z1&"x"
+!	=PRECISION(FALSE)
+!	=CALCULATION(1,TRUE,50,0.001)
+## Loop Zero Change
+A1	=5+0*A1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,7,0)
+## Loop Two
+A1	=A1/2+1
+C3	=C3/4+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,100,0.001)
+## Loop Self Sum
+A1	1
+A2	2
+A3	=SUM(A1:A5)
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Changed
+D1	1
+A1	=A1+D1
+B2	=B2+1
+!	=CALCULATION(1,TRUE,3,0.001)
+!	=SELECT("R1C4")
+!	=FORMULA("10")
+!	=SELECT("R20C1")
+!	=FORMULA("7")
+## Loop Calculate Now
+A1	=A1+1
+!	=CALCULATION(1,TRUE,3,0.001)
+!	=CALCULATE.NOW()
+!	=CALCULATE.NOW()
+## Loop Off On
+D1	1
+A1	=A1+D1
+B2	=B2+1
+!	=CALCULATION(1,FALSE)
+!	=SELECT("R1C4")
+!	=FORMULA("10")
+!	=CALCULATION(1,TRUE,3,0.001)
+## Loop Off
+D1	1
+A1	=A1+D1
+B2	=B2+1
+!	=CALCULATION(1,FALSE)
+!	=SELECT("R1C4")
+!	=FORMULA("10")
+## Loop One
+A1	=A1+1
+B1	=A1*2
+!	=CALCULATION(1,TRUE,1,0.001)
+## Loop Condition
+A1	=IF(A1<3,A1+1,A1)
+B1	=IF(A1>2,B1+1,0)
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,6,0.001)
+## Loop Shift Off
+A1:A3	{=A2:A4+1}
+A4	10
+## Loop Shift On
+A1:A3	{=A2:A4+1}
+A4	10
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Shift Down Off
+A2:A4	{=A1:A3+1}
+A1	10
+## Loop Shift Down On
+A2:A4	{=A1:A3+1}
+A1	10
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Cross Off
+A1:A2	{=B1:B2+1}
+B1	=A2+1
+B2	=A1+1
+## Loop Cross On
+A1:A2	{=B1:B2+1}
+B1	=A2+1
+B2	=A1+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Spread Off
+C1:D1	{=A1+1}
+A1	=C1+1
+E1	=D1+1
+## Loop Spread On
+C1:D1	{=A1+1}
+A1	=C1+1
+E1	=D1+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Transpose Off
+C1:D1	{=TRANSPOSE(A1:A2)+1}
+A1	=C1+1
+A2	5
+## Loop Transpose On
+C1:D1	{=TRANSPOSE(A1:A2)+1}
+A1	=C1+1
+A2	5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array If Off
+C1:C2	{=IF(A1:A2>0,1,2)}
+A1	=C1+1
+A2	5
+## Loop Array If On
+C1:C2	{=IF(A1:A2>0,1,2)}
+A1	=C1+1
+A2	5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Sum Off
+C1:C2	{=SUM(A1:A2)+A1:A2}
+A1	=C1+1
+A2	5
+D1	=C2+1
+## Loop Array Sum On
+C1:C2	{=SUM(A1:A2)+A1:A2}
+A1	=C1+1
+A2	5
+D1	=C2+1
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Function Off
+C1:C2	{=ABS(A1:A2)}
+A1	=C1+1
+A2	-5
+## Loop Array Function On
+C1:C2	{=ABS(A1:A2)}
+A1	=C1+1
+A2	-5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Two Off
+C1:C3	{=A1:A3+B1:B3}
+A1	=C1+1
+A2	5
+B2	=C2+1
+A3	7
+## Loop Array Two On
+C1:C3	{=A1:A3+B1:B3}
+A1	=C1+1
+A2	5
+B2	=C2+1
+A3	7
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Own Sum Off
+C1:C2	{=SUM(C1:C2)+1}
+## Loop Array Own Sum On
+C1:C2	{=SUM(C1:C2)+1}
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Index Off
+C1:C2	{=INDEX(A1:A2,2)+1}
+A1	=C1+1
+A2	5
+## Loop Array Index On
+C1:C2	{=INDEX(A1:A2,2)+1}
+A1	=C1+1
+A2	5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Text Off
+C1:C2	{=A1:A2&"x"}
+A1	=C1&"y"
+A2	5
+## Loop Array Text On
+C1:C2	{=A1:A2&"x"}
+A1	=C1&"y"
+A2	5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Area Off
+C1:C2	{=A1:A2}
+A1	=C1+1
+A2	5
+## Loop Array Area On
+C1:C2	{=A1:A2}
+A1	=C1+1
+A2	5
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Name Off
+C1:C2	{=LEN(A1:A2)}
+A1	=C1+1
+A2	55
+## Loop Array Name On
+C1:C2	{=LEN(A1:A2)}
+A1	=C1+1
+A2	55
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Array Lookup Off
+C1:C2	{=MATCH(A1:A2,E1:E3)}
+A1	=C1+1
+A2	2
+E1	1
+E2	2
+E3	3
+## Loop Array Lookup On
+C1:C2	{=MATCH(A1:A2,E1:E3)}
+A1	=C1+1
+A2	2
+E1	1
+E2	2
+E3	3
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)
+## Loop Lazy Off
+A1	=IF(FALSE,A1,5)
+A2	=IF(A3,A2,5)
+A4	=CHOOSE(2,A4,6)
+A5	=ROW(A5)
+A6	=ISREF(A6)
+## Loop Lazy On
+A1	=IF(FALSE,A1,5)
+A2	=IF(A3,A2,5)
+A4	=CHOOSE(2,A4,6)
+A5	=ROW(A5)
+A6	=ISREF(A6)
+Z1	=Z1&"x"
+!	=CALCULATION(1,TRUE,4,0.001)

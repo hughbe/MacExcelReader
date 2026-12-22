@@ -68,7 +68,7 @@ internal sealed class XlsxWriter
         if (options?.Charts is { Count: > 0 } charts)
         {
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _model.SheetName };
-            _chartSheets = new XlsxChartSheets(charts, ChartSheetFor, _model.Issues, used);
+            _chartSheets = new XlsxChartSheets(charts, ChartSheetFor, _model.Issues, used, _model.Language);
         }
     }
 
@@ -1033,35 +1033,47 @@ internal sealed class XlsxWriter
             w.WriteEndElement();
         }
 
-        w.WriteStartElement("pageMargins", Main);
-        w.WriteAttributeString("left", setup.LeftMargin.ToString("R", CultureInfo.InvariantCulture));
-        w.WriteAttributeString("right", setup.RightMargin.ToString("R", CultureInfo.InvariantCulture));
-        w.WriteAttributeString("top", setup.TopMargin.ToString("R", CultureInfo.InvariantCulture));
-        w.WriteAttributeString("bottom", setup.BottomMargin.ToString("R", CultureInfo.InvariantCulture));
-        w.WriteAttributeString("header", "0.5");
-        w.WriteAttributeString("footer", "0.5");
-        w.WriteEndElement();
-
-        string header = HeaderFooter.Convert(setup.Header, _model.Language), footer = HeaderFooter.Convert(setup.Footer, _model.Language);
-        if (header.Length > 0 || footer.Length > 0)
-        {
-            w.WriteStartElement("headerFooter", Main);
-            if (header.Length > 0)
-            {
-                w.WriteElementString("oddHeader", Main, Escape(header));
-            }
-
-            if (footer.Length > 0)
-            {
-                w.WriteElementString("oddFooter", Main, Escape(footer));
-            }
-
-            w.WriteEndElement();
-        }
+        WritePageMargins(w, setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin);
+        WriteHeaderFooter(w, setup.Header, setup.Footer, _model.Language);
 
         // Excel 1.x stores the row or column before each break; these formats the one after it.
         WriteBreaks(w, "rowBreaks", document.RowPageBreaks.Select(b => (int)b), XlsxFormulaWriter.Columns - 1);
         WriteBreaks(w, "colBreaks", document.ColumnPageBreaks.Select(b => (int)b), XlsxFormulaWriter.Rows - 1);
+    }
+
+    // The page's margins in inches, the header and footer half an inch in, where Excel 1.x prints them.
+    internal static void WritePageMargins(XmlWriter w, double left, double right, double top, double bottom)
+    {
+        w.WriteStartElement("pageMargins", Main);
+        w.WriteAttributeString("left", left.ToString("R", CultureInfo.InvariantCulture));
+        w.WriteAttributeString("right", right.ToString("R", CultureInfo.InvariantCulture));
+        w.WriteAttributeString("top", top.ToString("R", CultureInfo.InvariantCulture));
+        w.WriteAttributeString("bottom", bottom.ToString("R", CultureInfo.InvariantCulture));
+        w.WriteAttributeString("header", "0.5");
+        w.WriteAttributeString("footer", "0.5");
+        w.WriteEndElement();
+    }
+
+    internal static void WriteHeaderFooter(XmlWriter w, string? headerText, string? footerText, ExcelLanguage language)
+    {
+        string header = HeaderFooter.Convert(headerText, language), footer = HeaderFooter.Convert(footerText, language);
+        if (header.Length == 0 && footer.Length == 0)
+        {
+            return;
+        }
+
+        w.WriteStartElement("headerFooter", Main);
+        if (header.Length > 0)
+        {
+            w.WriteElementString("oddHeader", Main, Escape(header));
+        }
+
+        if (footer.Length > 0)
+        {
+            w.WriteElementString("oddFooter", Main, Escape(footer));
+        }
+
+        w.WriteEndElement();
     }
 
     private static void WriteBreaks(XmlWriter w, string element, IEnumerable<int> breaks, int max)

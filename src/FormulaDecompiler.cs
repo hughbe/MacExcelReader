@@ -873,7 +873,7 @@ internal static class FormulaDecompiler
     }
 
     // Whether Excel's formula scanner reads a document's name as one plain name, which it then writes without quotes
-    // (12.08 in 1.00): letters, digits, points and underscores after a letter, and neither a cell nor TRUE or FALSE
+    // (14.07 in 1.00): letters, digits, points and underscores after a letter, and neither a cell nor TRUE or FALSE
     // (`Name Texts`).
     private static bool IsPlainName(string name, ExcelLanguage language)
     {

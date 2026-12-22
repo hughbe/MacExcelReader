@@ -1456,13 +1456,108 @@ public class ExperimentTests
     }
 
     [Fact]
-    public void Iteration_CalculatesTheEnteredCellFirst()
+    public void Iteration_GoesRowByRow()
     {
-        // B1 = A1+1 already there, A1 = B1+1 entered: each of 100 iterations does A1, then B1.
+        // B1 = A1+1 already there, A1 = B1+1 entered: each of 100 iterations does A1, then B1, as it does with B1 entered
+        // last (`Loop Entered Last`).
         var document = Load("Iteration Pair");
         Assert.Equal(199, document.Cells["A1"].Formula!.Result.Number);
         Assert.Equal(200, document.Cells["B1"].Formula!.Result.Number);
     }
+
+    private static readonly string CircularReferencesList = Path.Combine(AppContext.BaseDirectory, "Data", "circular-references.txt");
+
+    // The inputs of the circular reference experiments (tests/Data/circular-references.txt) in each release that ran them.
+    public static TheoryData<string, ExcelVersion> CircularReferences()
+    {
+        var data = new TheoryData<string, ExcelVersion>();
+        foreach (string name in File.ReadLines(CircularReferencesList).Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..]))
+        {
+            foreach (var version in (ExcelVersion[])[ExcelVersion.Excel100, ExcelVersion.Excel150])
+            {
+                // The calculator does not round to the precision displayed: Loop Displayed has a test of its own.
+                if (name != "Loop Displayed" && File.Exists(TestData.SampleFile(CircularReferenceSample(name, version))))
+                {
+                    data.Add(name, version);
+                }
+            }
+        }
+
+        return data;
+    }
+
+    private static string CircularReferenceSample(string name, ExcelVersion version)
+        => $"Excel {(version == ExcelVersion.Excel100 ? "1.00" : "1.5")}/Circular References/{name}";
+
+    [Theory]
+    [MemberData(nameof(CircularReferences))]
+    public void CircularReferences_AreWorkedOutAsExcelDoes(string name, ExcelVersion version)
+    {
+        // Excel opened each sheet, ran its commands and saved it. With iteration off the formulas in a loop, and those that
+        // depend on one, keep their 0, an array formula's elements one by one; with it on they are worked out row by row
+        // until no number changes by the maximum change, and again at each later recalculation.
+        var sheet = ExcelDocument.CreateWorksheet();
+        var commands = new List<string>();
+        foreach (string line in File.ReadLines(CircularReferencesList).SkipWhile(l => l != "## " + name).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal)))
+        {
+            string[] parts = line.Split('\t');
+            switch (parts[1])
+            {
+                case var command when parts[0] == "!":
+                    commands.Add(command);
+                    break;
+                case ['{', ..] array:
+                    sheet.SetArrayFormula(ExcelRange.Parse(parts[0]), array);
+                    break;
+                case ['=', ..] text:
+                {
+                    var formula = ExcelFormula.Parse(text, sheet);
+                    formula.SetResult(0);
+                    sheet.Cells[parts[0]].SetFormula(formula);
+                    break;
+                }
+
+                case ['f', 'o', 'r', 'm', 'a', 't', ' ', .. var format]:
+                    sheet.Cells[parts[0]].NumberFormat = sheet.AddNumberFormat(format);
+                    break;
+                default:
+                    sheet.Cells[parts[0]].SetValue(double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+            }
+        }
+
+        sheet.State.RecalculationState = ExcelRecalculationState.Needed;
+        new ExcelCalculator(sheet, version).RecalculateOpened();
+        sheet.State.RecalculationState = ExcelRecalculationState.Clean;
+        var macros = ExcelDocument.CreateMacroSheet();
+        macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, macros);
+        macros.Names.Add(go);
+        for (int i = 0; i < commands.Count; i++)
+        {
+            macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
+        }
+
+        macros.Cells[commands.Count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet };
+        Assert.True(runner.Run("Go"));
+        var excel = Load(CircularReferenceSample(name, version));
+        Assert.Equal(FormulaResults(excel), FormulaResults(sheet));
+    }
+
+    [Fact]
+    public void Iteration_WithPrecisionAsDisplayed_StopsWhenTheRoundedResultDoes()
+    {
+        // =A1/3+1 formatted 0.0 is 1, 1.3, 1.4, 1.5 and 1.5 again: Excel compares the rounded results, so the fifth
+        // iteration, which Z1 counts, is the last.
+        var excel = Load("Excel 1.00/Circular References/Loop Displayed");
+        Assert.False(excel.State.FullPrecision);
+        Assert.Equal(["A1 1.5", "Z1 0xxxxx"], FormulaResults(excel));
+    }
+
+    private static string[] FormulaResults(ExcelDocument document)
+        => [.. document.Cells.NonEmptyCells.Where(c => c.GetCell().Formula is not null).Select(c => $"{new ExcelCellAddress(c.Row, c.Column)} {c.GetCell().Value}")];
 
     [Fact]
     public void CalculationSettings_AreExcelsNotTheFiles()

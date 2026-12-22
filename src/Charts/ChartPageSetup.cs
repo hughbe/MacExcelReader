@@ -41,14 +41,10 @@ public sealed class ChartPageSetup
         setup.SetPrintRecord(record);
         setup.FitToPage = true;
 
-        // The paper rectangle (rPaper, bytes 16–23) in the record's dots, and its resolution (iVRes, iHRes).
-        int verticalResolution = BinaryPrimitives.ReadInt16BigEndian(record[4..]), horizontalResolution = BinaryPrimitives.ReadInt16BigEndian(record[6..]);
-        int top = BinaryPrimitives.ReadInt16BigEndian(record[16..]), left = BinaryPrimitives.ReadInt16BigEndian(record[18..]);
-        int bottom = BinaryPrimitives.ReadInt16BigEndian(record[20..]), right = BinaryPrimitives.ReadInt16BigEndian(record[22..]);
         setup.TopMargin = TopMargin;
         setup.LeftMargin = LeftMargin;
-        setup.PrintHeight = (double)(bottom - top) / verticalResolution - 2 * TopMargin;
-        setup.PrintWidth = (double)(right - left) / horizontalResolution - 2 * LeftMargin;
+        setup.PrintHeight = setup.PaperHeight - 2 * TopMargin;
+        setup.PrintWidth = setup.PaperWidth - 2 * LeftMargin;
         setup.Header = "&f";
         setup.Footer = "Page &p";
         return setup;
@@ -76,6 +72,45 @@ public sealed class ChartPageSetup
     /// its window's size (Screen Size): byte 32, where Save writes the flag over the print record (spec §16.6).
     /// </summary>
     public bool FitToPage { get => _data[32] != 0; set => _data[32] = (byte)(value ? 1 : 0); }
+
+    /// <summary>
+    /// Gets the height of the paper in inches, from the print record's paper rectangle (<c>rPaper</c>) and vertical
+    /// resolution; 0 when the record is empty.
+    /// </summary>
+    public double PaperHeight => PaperSize(VerticalResolutionOffset, PaperTopOffset, PaperBottomOffset);
+
+    /// <summary>
+    /// Gets the width of the paper in inches, from the print record's paper rectangle (<c>rPaper</c>) and horizontal
+    /// resolution; 0 when the record is empty.
+    /// </summary>
+    public double PaperWidth => PaperSize(HorizontalResolutionOffset, PaperLeftOffset, PaperRightOffset);
+
+    /// <summary>
+    /// Gets the margin in inches below the chart: the paper less the top margin and the print height, or the top margin
+    /// again when the print record gives no paper. Never below 0.
+    /// </summary>
+    public double BottomMargin => FarMargin(PaperHeight, TopMargin, PrintHeight);
+
+    /// <summary>
+    /// Gets the margin in inches right of the chart: the paper less the left margin and the print width, or the left
+    /// margin again when the print record gives no paper. Never below 0.
+    /// </summary>
+    public double RightMargin => FarMargin(PaperWidth, LeftMargin, PrintWidth);
+
+    // The print record's resolution (iVRes, iHRes), in dots an inch, and paper rectangle (rPaper), in dots.
+    private const int VerticalResolutionOffset = 4, HorizontalResolutionOffset = 6;
+    private const int PaperTopOffset = 16, PaperLeftOffset = 18, PaperBottomOffset = 20, PaperRightOffset = 22;
+
+    private double PaperSize(int resolutionOffset, int startOffset, int endOffset)
+    {
+        int resolution = RecordWord(resolutionOffset), dots = RecordWord(endOffset) - RecordWord(startOffset);
+        return resolution > 0 && dots > 0 ? (double)dots / resolution : 0;
+    }
+
+    private short RecordWord(int offset) => BinaryPrimitives.ReadInt16BigEndian(_data.AsSpan(offset));
+
+    private static double FarMargin(double paper, double margin, double printed)
+        => paper > 0 ? Math.Max(0, paper - margin - printed) : margin;
 
     /// <summary>Gets or sets the top margin in inches.</summary>
     public double TopMargin { get => GetMargin(0); set => SetMargin(0, value); }

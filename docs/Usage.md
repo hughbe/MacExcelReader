@@ -473,8 +473,11 @@ recalculates](Calculation.md#what-a-change-recalculates)): `RecalculateOpened` r
 opens the document (everything when it was saved needing it or `State.FullPrecision` is false, and in Excel 1.5 the
 formulas that read their own cell and what depends on them, following the calculator's version), and `Recalculate(changed)` what it does after the given cells change. Each cell of an array
 formula gets its own element of the result, and each cell of a table its formula worked out with the table's inputs.
-Formulas that refer to each other in a loop keep their stored results; the library does not iterate, whatever
-`State.Iteration` says. A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
+Formulas that refer to each other in a loop, and those that depend on them, keep their stored results unless
+`State.Iteration` is on. Then they are worked out over and over, as Excel does, until no number changes by
+`State.MaxChange` or more or `State.MaxIterations` have run, and again at each later recalculation ([Recalculation and
+iteration](Calculation.md#recalculation-and-iteration)). Results are not rounded to their formats when
+`State.FullPrecision` is false. A formula that refers to another document reads it through `DocumentResolver`, which is given the name in the
 external-document table (a file name, or a path) and returns the document, or null to keep the formula's saved
 result:
 
@@ -996,8 +999,8 @@ foreach (var series in chart.Series)
 
 Arrows are text objects with `ArrowTip`, `HeadStyle`, `HeadWidth`, `HeadLength` and `ArrowLine`; a scatter chart's
 X scale is `XScale`, which `AddXScale` and `RemoveXScale` add and remove. The window (`WindowTop`, `WindowLeft`,
-`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: the left and top margins, `PrintWidth` and `PrintHeight`, header,
-footer; `ChartPageSetup.CreateDefault(printRecord)` makes the one Excel gives a chart it first prints) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
+`WindowHeight`, `WindowWidth`, `ChartWidth`, `ChartHeight`) and `PageSetup` (`ChartPageSetup`: the left and top margins, `PrintWidth` and `PrintHeight`, the
+`RightMargin` and `BottomMargin` these leave on the paper, `PaperWidth` and `PaperHeight`, header, footer; `ChartPageSetup.CreateDefault(printRecord)` makes the one Excel gives a chart it first prints) are properties of the document. Each record's bytes are also readable (`Record`, `Header`), read-only.
 
 Patterns, markers, line weights and arrowheads are enums (`ChartPattern`, `ChartMarker`, `ChartLineWeight`,
 `ArrowHeadWidth`, `ArrowHeadLength`, `ArrowHeadStyle`) named after Excel 1.00's Patterns dialogs.

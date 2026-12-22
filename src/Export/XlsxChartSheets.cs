@@ -15,11 +15,14 @@ internal sealed class XlsxChartSheets
     private const string RelationshipBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     private const string SpreadsheetDrawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
-    private readonly List<(string Name, XlsxChartWriter Writer)> _charts = [];
+    private readonly List<(string Name, XlsxChartWriter Writer, ChartPageSetup PageSetup)> _charts = [];
+    private readonly ExcelLanguage _language;
 
-    // sheetFor gives, for a series' source document, the sheet text its references start with, or null for none.
-    public XlsxChartSheets(IEnumerable<ExcelExportChart> charts, Func<string, string?> sheetFor, List<ExcelExportIssue> issues, ISet<string> usedNames)
+    // sheetFor gives, for a series' source document, the sheet text its references start with, or null for none;
+    // language is the one headers' and footers' codes are in.
+    public XlsxChartSheets(IEnumerable<ExcelExportChart> charts, Func<string, string?> sheetFor, List<ExcelExportIssue> issues, ISet<string> usedNames, ExcelLanguage language)
     {
+        _language = language;
         foreach (var (chart, name) in charts)
         {
             ArgumentNullException.ThrowIfNull(chart);
@@ -28,7 +31,7 @@ internal sealed class XlsxChartSheets
                 continue;
             }
 
-            _charts.Add((SheetModel.UniqueSheetName(name, usedNames), new XlsxChartWriter(chart, sheetFor, issues)));
+            _charts.Add((SheetModel.UniqueSheetName(name, usedNames), new XlsxChartWriter(chart, sheetFor, issues), chart.PageSetup ?? ChartPageSetup.CreateDefault()));
         }
     }
 
@@ -42,8 +45,8 @@ internal sealed class XlsxChartSheets
         for (int i = 0; i < _charts.Count; i++)
         {
             int n = i + 1;
-            var writer = _charts[i].Writer;
-            writePart($"xl/chartsheets/sheet{n}.xml", WriteChartSheet);
+            var (_, writer, pageSetup) = _charts[i];
+            writePart($"xl/chartsheets/sheet{n}.xml", w => WriteChartSheet(w, pageSetup));
             writePart($"xl/chartsheets/_rels/sheet{n}.xml.rels", w => WriteRelationships(w, ("rId1", "drawing", $"../drawings/drawing{n}.xml")));
             writePart($"xl/drawings/drawing{n}.xml", w => WriteDrawing(w, writer, n));
             writePart($"xl/drawings/_rels/drawing{n}.xml.rels", w => WriteRelationships(w, ("rId1", "chart", $"../charts/chart{n}.xml")));
@@ -75,8 +78,9 @@ internal sealed class XlsxChartSheets
 
     public static string Target(int index) => $"chartsheets/sheet{index + 1}.xml";
 
-    // A chart sheet: zoomed to fit its window, as Excel 1.x draws a chart in its window, and holding the drawing.
-    private static void WriteChartSheet(XmlWriter w)
+    // A chart sheet: zoomed to fit its window, as Excel 1.x draws a chart in its window, with its page setup, and holding
+    // the drawing.
+    private void WriteChartSheet(XmlWriter w, ChartPageSetup setup)
     {
         w.WriteStartElement("chartsheet", Main);
         w.WriteAttributeString("xmlns", "r", null, Relationships);
@@ -86,6 +90,16 @@ internal sealed class XlsxChartSheets
         w.WriteAttributeString("workbookViewId", "0");
         w.WriteEndElement();
         w.WriteEndElement();
+        XlsxWriter.WritePageMargins(w, setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin);
+        if (setup.PaperWidth > 0 && setup.PaperHeight > 0)
+        {
+            // The shape of the paper it was set up for says which way round the chart prints.
+            w.WriteStartElement("pageSetup", Main);
+            w.WriteAttributeString("orientation", setup.PaperWidth > setup.PaperHeight ? "landscape" : "portrait");
+            w.WriteEndElement();
+        }
+
+        XlsxWriter.WriteHeaderFooter(w, setup.Header, setup.Footer, _language);
         w.WriteStartElement("drawing", Main);
         w.WriteAttributeString("id", Relationships, "rId1");
         w.WriteEndElement();
