@@ -882,6 +882,7 @@
 # cell B3 =D1
 =PRECISION(FALSE)	TRUE	PX1a
 ## PX2
+# Opened with precision as displayed, which PX1 left set.
 # value D1 5
 # cell B2 =1
 # cell B3 =D1

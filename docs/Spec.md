@@ -519,6 +519,10 @@ so formatting whole rows or columns formats the margin's cells of them as well, 
 carry formatting in their margin. Excel 1.00 saved a sheet that used A1:B4 as 5 rows × 4 columns after unlocking a
 blank C4, and as 11 × 6 after unlocking a blank E10 (`Unlocked Cells`).
 
+However the table grows while a sheet is open, each row Excel adds takes the formats of the table's last row, and each
+column those of its last column. A sheet whose blank margin row is formatted `0.00` has that format in every row added
+below it (`Grow Styles`, Excel 1.00 and 1.5).
+
 In Excel 1.00 to 1.04, so does a union or intersection that a macro works out on a worksheet: the table grows to
 take in the areas it gives, by the same rule. `=AREAS((!A1:A2,!E1:E2))` in a macro leaves the active sheet's table
 6 columns wide, and `=AREAS(!A1:C1 !B1:E1)`, whose areas are B1:C1, 4; `=SELECT((!A1,!10:10),!A1)` adds rows to

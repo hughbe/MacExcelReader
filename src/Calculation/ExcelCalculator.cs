@@ -69,6 +69,7 @@ public sealed class ExcelCalculator
 
     /// <summary>
     /// Works out the formula in a cell from the values the cells it refers to hold now, without changing anything.
+    /// With precision as displayed the result is rounded to the cell's format, as Excel stores it.
     /// </summary>
     /// <param name="cell">The cell holding the formula.</param>
     /// <param name="value">The formula's result.</param>
@@ -77,7 +78,13 @@ public sealed class ExcelCalculator
     public bool TryEvaluate(ExcelCellAddress cell, out ExcelValue value)
     {
         value = default;
-        return _document.Cells.Find(cell)?.Formula is { } formula && TryEvaluate(formula, cell, out value);
+        if (_document.Cells.Find(cell) is not { Formula: { } formula } holder || !TryEvaluate(formula, cell, out value))
+        {
+            return false;
+        }
+
+        value = Stored(holder, value);
+        return true;
     }
 
     /// <summary>
@@ -283,7 +290,8 @@ public sealed class ExcelCalculator
     internal MacroRun? CurrentRun => _runs.Count > 0 ? _runs.Peek() : null;
 
     // SET.VALUE: a macro sheet cell holds a value until it is worked out again.
-    internal void SetMacroValue(int row, int column, ExcelValue value) => _macroValues[CellKey.Of(row, column)] = value;
+    internal void SetMacroValue(int row, int column, ExcelValue value)
+        => _macroValues[CellKey.Of(row, column)] = _document.RoundsToDisplayed && _document.Cells.Find(row, column) is { } cell ? Stored(cell, value) : value;
 
     /// <summary>
     /// Runs a function macro on this macro sheet from its first cell, down the column (docs/Calculation.md): each
@@ -328,7 +336,7 @@ public sealed class ExcelCalculator
                         return false;
                     }
 
-                    _macroValues[CellKey.Of(address)] = result;
+                    SetMacroValue(address.Row, address.Column, result);
                     if (run.Halted)
                     {
                         returned = Operand.Of(ExcelError.NotAvailable);
@@ -913,7 +921,7 @@ public sealed class ExcelCalculator
                 }
 
                 _circular = false;
-                _results[key] = value;
+                _results[key] = value = Stored(cell, value);
                 return true;
             }
 
@@ -1011,11 +1019,15 @@ public sealed class ExcelCalculator
         _unresolved.Remove(key);
         if (worked)
         {
-            _results[key] = value;
+            _results[key] = Stored(_document.Cells[address], value);
         }
 
         return true;
     }
+
+    // A formula's result as Excel stores it: with precision as displayed a number is rounded to the cell's format.
+    private ExcelValue Stored(ExcelCell cell, ExcelValue value)
+        => value.Kind == ExcelValueKind.Number && _document.RoundsToDisplayed ? _document.AsDisplayed(cell, value.Number, Language) : value;
 
     // The generator's state, which linked documents' calculators share.
     private int RandomSeedInUse
@@ -1080,9 +1092,10 @@ public sealed class ExcelCalculator
         foreach (int key in tables)
         {
             var address = CellKey.Address(key);
-            if (TryEvaluate(_document.Cells[address].Formula!, address, out var value))
+            var cell = _document.Cells[address];
+            if (TryEvaluate(cell.Formula!, address, out var value))
             {
-                _results[key] = value;
+                _results[key] = Stored(cell, value);
             }
         }
 
@@ -1154,8 +1167,9 @@ public sealed class ExcelCalculator
     // another (`Loop Text`, `Loop Logical`, `Loop Error`), and a change of exactly the maximum does (28.05 in 1.00).
     private bool StoreIterated(int key, ExcelValue value, double maxChange)
     {
-        var held = _results.TryGetValue(key, out var result) ? result : _document.Cells[CellKey.Address(key)].Value;
-        _results[key] = value;
+        var cell = _document.Cells[CellKey.Address(key)];
+        var held = _results.TryGetValue(key, out var result) ? result : cell.Value;
+        _results[key] = value = Stored(cell, value);
         return value.Kind == ExcelValueKind.Number
             && !(Math.Abs(held.Kind == ExcelValueKind.Number ? value.Number - held.Number : value.Number) < maxChange);
     }

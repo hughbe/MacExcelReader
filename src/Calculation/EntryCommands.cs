@@ -134,7 +134,9 @@ internal sealed partial class CommandSession
                 return Operand.Of(ExcelError.Value);
             }
 
+            document.TakeIn(new ExcelRange(cell, cell));
             document.Cells[cell].SetFormula(formula);
+            document.TakeInReferences(cell);
             Runner.GrowReferencedSheets(document, formula);
             Runner.Entered(document, cell);
             Recalculate(target);
@@ -148,7 +150,8 @@ internal sealed partial class CommandSession
         }
         else
         {
-            Enter(document.Cells[cell], value, e.Version, e.Language, e.LocalNow.Year);
+            document.TakeIn(new ExcelRange(cell, cell));
+            Enter(document, document.Cells[cell], value, e.Version, e.Language, e.LocalNow.Year);
         }
 
         Runner.Entered(document, cell);
@@ -201,11 +204,14 @@ internal sealed partial class CommandSession
     }
 
     // A value as FORMULA enters it: text read as typed, a date or time shown in the format of the form it was typed in
-    // when the cell's format is General; a cell with a format of its own keeps it (1d.02, `Clip Shape`).
-    private static void Enter(ExcelCell cell, ExcelValue value, ExcelVersion version, ExcelLanguage language, int year)
+    // when the cell's format is General; a cell with a format of its own keeps it (1d.02, `Clip Shape`). With precision as
+    // displayed a number is rounded first, to the format the cell had (`Precision Entry`: $1.239 typed in a General cell
+    // stays 1.239, shown as $1.24).
+    private static void Enter(ExcelDocument document, ExcelCell cell, ExcelValue value, ExcelVersion version, ExcelLanguage language, int year)
     {
         int format = 0;
         cell.SetValue(value.Kind == ExcelValueKind.Text ? TypedEntry.Value(value.Text!, version, language, year, out format) : value);
+        document.RoundConstant(cell, language);
         if (format != 0 && cell.NumberFormat == 0)
         {
             cell.NumberFormat = format;

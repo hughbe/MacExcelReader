@@ -39,11 +39,13 @@ public class CalculatorTests
             // The Recalculation and Open Recalc samples keep results Excel left wrong on purpose, which ExperimentTests
             // checks against the macro runner's recalculation of what each change touched and against what Excel
             // recalculates when it opens a document. A formula of the Circular References samples does not give its saved
-            // result from the values the loop ended with, so ExperimentTests runs their iterations instead.
+            // result from the values the loop ended with, so ExperimentTests runs their iterations instead, as it runs the
+            // commands of Precision Clear and Precision Format, which changed formats after results were rounded to them.
             byte[] bytes = File.ReadAllBytes(TestData.SampleFile(path));
             string slashed = path.Replace('\\', '/');
             if (bytes[0] == 0x01 || slashed.StartsWith("Excel 1.00/Recalculation/", StringComparison.Ordinal) || slashed.Contains("/Open Recalc/", StringComparison.Ordinal)
-                || slashed.Contains("/Circular References/", StringComparison.Ordinal))
+                || slashed.Contains("/Circular References/", StringComparison.Ordinal)
+                || slashed.EndsWith("/Precision Clear", StringComparison.Ordinal) || slashed.EndsWith("/Precision Format", StringComparison.Ordinal))
             {
                 continue;
             }

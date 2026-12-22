@@ -1465,18 +1465,16 @@ public class ExperimentTests
         Assert.Equal(200, document.Cells["B1"].Formula!.Result.Number);
     }
 
-    private static readonly string CircularReferencesList = Path.Combine(AppContext.BaseDirectory, "Data", "circular-references.txt");
-
-    // The inputs of the circular reference experiments (tests/Data/circular-references.txt) in each release that ran them.
-    public static TheoryData<string, ExcelVersion> CircularReferences()
+    // The inputs of the experiments listed in a file of tests/Data that Excel ran and saved in a folder of samples, in each
+    // release that ran them: "## name", then "cell<TAB>value, formula or format" and "!<TAB>command" lines.
+    private static TheoryData<string, ExcelVersion> CommandExperiments(string list, string folder)
     {
         var data = new TheoryData<string, ExcelVersion>();
-        foreach (string name in File.ReadLines(CircularReferencesList).Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..]))
+        foreach (string name in File.ReadLines(DataFile(list)).Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..]))
         {
             foreach (var version in (ExcelVersion[])[ExcelVersion.Excel100, ExcelVersion.Excel150])
             {
-                // The calculator does not round to the precision displayed: Loop Displayed has a test of its own.
-                if (name != "Loop Displayed" && File.Exists(TestData.SampleFile(CircularReferenceSample(name, version))))
+                if (File.Exists(TestData.SampleFile(CommandSample(folder, name, version))))
                 {
                     data.Add(name, version);
                 }
@@ -1486,21 +1484,31 @@ public class ExperimentTests
         return data;
     }
 
-    private static string CircularReferenceSample(string name, ExcelVersion version)
-        => $"Excel {(version == ExcelVersion.Excel100 ? "1.00" : "1.5")}/Circular References/{name}";
+    private static string DataFile(string name) => Path.Combine(AppContext.BaseDirectory, "Data", name);
 
-    [Theory]
-    [MemberData(nameof(CircularReferences))]
-    public void CircularReferences_AreWorkedOutAsExcelDoes(string name, ExcelVersion version)
+    private static string CommandSample(string folder, string name, ExcelVersion version)
+        => $"Excel {(version == ExcelVersion.Excel100 ? "1.00" : "1.5")}/{folder}/{name}";
+
+    // Builds the sheet of an experiment, a macro sheet for one named for it, and runs its commands, as Excel opened it, ran
+    // them and saved it.
+    private static ExcelDocument RunCommands(string list, string name, ExcelVersion version)
     {
-        // Excel opened each sheet, ran its commands and saved it. With iteration off the formulas in a loop, and those that
-        // depend on one, keep their 0, an array formula's elements one by one; with it on they are worked out row by row
-        // until no number changes by the maximum change, and again at each later recalculation.
-        var sheet = ExcelDocument.CreateWorksheet();
+        var sheet = name.EndsWith(" Macro", StringComparison.Ordinal) ? ExcelDocument.CreateMacroSheet() : ExcelDocument.CreateWorksheet();
+        if (version >= ExcelVersion.Excel150)
+        {
+            sheet.Version = ExcelFormatVersion.Version18;
+        }
+
         var commands = new List<string>();
-        foreach (string line in File.ReadLines(CircularReferencesList).SkipWhile(l => l != "## " + name).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal)))
+        var formats = new Dictionary<string, int>();
+        foreach (string line in File.ReadLines(DataFile(list)).SkipWhile(l => l != "## " + name).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal)))
         {
             string[] parts = line.Split('\t');
+            if (parts[0] != "!" && parts[1].Contains('!') && sheet.ExternalDocuments.Count == 0)
+            {
+                sheet.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
+            }
+
             switch (parts[1])
             {
                 case var command when parts[0] == "!":
@@ -1518,7 +1526,12 @@ public class ExperimentTests
                 }
 
                 case ['f', 'o', 'r', 'm', 'a', 't', ' ', .. var format]:
-                    sheet.Cells[parts[0]].NumberFormat = sheet.AddNumberFormat(format);
+                    if (!formats.TryGetValue(format, out int index))
+                    {
+                        formats[format] = index = sheet.AddNumberFormat(format, version);
+                    }
+
+                    sheet.Cells[parts[0]].NumberFormat = index;
                     break;
                 default:
                     sheet.Cells[parts[0]].SetValue(double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
@@ -1526,9 +1539,13 @@ public class ExperimentTests
             }
         }
 
-        sheet.State.RecalculationState = ExcelRecalculationState.Needed;
-        new ExcelCalculator(sheet, version).RecalculateOpened();
-        sheet.State.RecalculationState = ExcelRecalculationState.Clean;
+        if (sheet.Kind == ExcelDocumentKind.Worksheet)
+        {
+            sheet.State.RecalculationState = ExcelRecalculationState.Needed;
+            new ExcelCalculator(sheet, version).RecalculateOpened();
+            sheet.State.RecalculationState = ExcelRecalculationState.Clean;
+        }
+
         var macros = ExcelDocument.CreateMacroSheet();
         macros.ExternalDocuments.Add(new ExcelExternalDocument("\0"));
         var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
@@ -1539,21 +1556,112 @@ public class ExperimentTests
             macros.Cells[i, 0].SetFormula(ExcelFormula.Parse(commands[i], macros));
         }
 
-        macros.Cells[commands.Count, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
-        var runner = new ExcelMacroRunner(macros, version) { MacroError = TestData.Continue, ActiveDocument = sheet };
+        // Saving recalculates after a change with calculation manual (`Precision Manual`).
+        macros.Cells[commands.Count, 0].SetFormula(ExcelFormula.Parse("=SAVE.AS(\"Test:Saved\")", macros));
+        macros.Cells[commands.Count + 1, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
+        byte[]? saved = null;
+        var runner = new ExcelMacroRunner(macros, version)
+        {
+            MacroError = TestData.Continue,
+            ActiveDocument = sheet,
+            WriteFile = (_, bytes) => { saved = bytes; return true; },
+        };
+        runner.Windows.AddRange(["Test:" + name, "Driver"]);
         Assert.True(runner.Run("Go"));
-        var excel = Load(CircularReferenceSample(name, version));
-        Assert.Equal(FormulaResults(excel), FormulaResults(sheet));
+        return ExcelDocument.Read(saved!);
     }
 
-    [Fact]
-    public void Iteration_WithPrecisionAsDisplayed_StopsWhenTheRoundedResultDoes()
+    private const string CircularReferencesList = "circular-references.txt", CircularReferencesFolder = "Circular References";
+
+    public static TheoryData<string, ExcelVersion> CircularReferences() => CommandExperiments(CircularReferencesList, CircularReferencesFolder);
+
+    [Theory]
+    [MemberData(nameof(CircularReferences))]
+    public void CircularReferences_AreWorkedOutAsExcelDoes(string name, ExcelVersion version)
     {
-        // =A1/3+1 formatted 0.0 is 1, 1.3, 1.4, 1.5 and 1.5 again: Excel compares the rounded results, so the fifth
-        // iteration, which Z1 counts, is the last.
-        var excel = Load("Excel 1.00/Circular References/Loop Displayed");
+        // With iteration off the formulas in a loop, and those that depend on one, keep their 0, an array formula's elements
+        // one by one; with it on they are worked out row by row until no number changes by the maximum change, and again at
+        // each later recalculation. With precision as displayed the rounded results are compared (`Loop Displayed`: =A1/3+1
+        // formatted 0.0 is 1, 1.3, 1.4, 1.5 and 1.5 again).
+        var excel = Load(CommandSample(CircularReferencesFolder, name, version));
+        Assert.Equal(FormulaResults(excel), FormulaResults(RunCommands(CircularReferencesList, name, version)));
+    }
+
+    private const string PrecisionList = "precision-as-displayed.txt", PrecisionFolder = "Precision As Displayed";
+
+    public static TheoryData<string, ExcelVersion> PrecisionAsDisplayed() => CommandExperiments(PrecisionList, PrecisionFolder);
+
+    [Theory]
+    [MemberData(nameof(PrecisionAsDisplayed))]
+    public void PrecisionAsDisplayed_RoundsWhatExcelRounds(string name, ExcelVersion version)
+    {
+        // PRECISION(FALSE) rounds every number constant to its cell's format for good and every formula's result as it is
+        // stored; later entries, Format Number and Paste Special's arithmetic round too. Each number is compared to the bit.
+        var excel = Load(CommandSample(PrecisionFolder, name, version));
+        Assert.Equal(Contents(excel), Contents(RunCommands(PrecisionList, name, version)));
+    }
+
+    [Theory]
+    [InlineData(ExcelVersion.Excel100)]
+    [InlineData(ExcelVersion.Excel150)]
+    public void PrecisionAsDisplayed_RoundsWhatARunningMacroWorksOut(ExcelVersion version)
+    {
+        // Precision Run Macro, run with precision as displayed: =2/3 in A1, formatted 0.0, is 0.7 to the cells after it.
+        var excel = Load(CommandSample(PrecisionFolder, "Precision Run Macro", version));
         Assert.False(excel.State.FullPrecision);
-        Assert.Equal(["A1 1.5", "Z1 0xxxxx"], FormulaResults(excel));
+        Assert.Equal((0.7, 70, 1), (excel.Cells["A1"].Value.Number, excel.Cells["A2"].Value.Number, excel.Cells["A4"].Value.Number));
+        var go = new ExcelDefinedName("Go") { MacroKind = ExcelMacroKind.Command };
+        go.SetDefinition("=$A$1", default, excel);
+        excel.Names.Add(go);
+        var runner = new ExcelMacroRunner(excel, version) { MacroError = TestData.Continue, ActiveDocument = ExcelDocument.CreateWorksheet() };
+        Assert.True(runner.Run("Go"));
+        foreach (string cell in new[] { "A1", "A2", "A3", "A4" })
+        {
+            Assert.Equal(excel.Cells[cell].Value, runner.GetMacroValue(ExcelCellAddress.Parse(cell)));
+        }
+    }
+
+    private const string GrownFormatsList = "grown-formats.txt", GrownFormatsFolder = "Grown Formats";
+
+    public static TheoryData<string, ExcelVersion> GrownFormats() => CommandExperiments(GrownFormatsList, GrownFormatsFolder);
+
+    [Theory]
+    [MemberData(nameof(GrownFormats))]
+    public void GrownFormats_ComeFromTheLastRowAndColumn(string name, ExcelVersion version)
+    {
+        // A cell entered, pasted or formatted past the cells in use grows the table, and each row Excel adds takes the
+        // formats of the table's last row, each column those of its last column.
+        var excel = Load(CommandSample(GrownFormatsFolder, name, version));
+        var ours = RunCommands(GrownFormatsList, name, version);
+        Assert.Equal((excel.Cells.RowCount, excel.Cells.ColumnCount), (ours.Cells.RowCount, ours.Cells.ColumnCount));
+        Assert.Equal(Contents(excel), Contents(ours));
+    }
+
+    // Every cell of a sheet with a value, its numbers to the bit, or with formats.
+    private static List<string> Contents(ExcelDocument document)
+    {
+        var cells = new List<string>();
+        for (int row = 0; row < document.Cells.RowCount; row++)
+        {
+            for (int column = 0; column < document.Cells.ColumnCount; column++)
+            {
+                if (document.Cells.Find(row, column) is not { } cell)
+                {
+                    continue;
+                }
+
+                var value = cell.Value;
+                string shown = value.Kind == ExcelValueKind.Number ? $"{value.Number:R} {BitConverter.DoubleToInt64Bits(value.Number):X16}" : value.ToString();
+                string format = document.GetNumberFormat(cell.NumberFormat)!.ToText(ExcelVersion.Excel150);
+                string text = $"{cell.Formula?.ToText(document)} {cell.Type} {shown} {format} {cell.Alignment} {cell.Bold} {cell.Italic}";
+                if (text != " Empty  General General False False")
+                {
+                    cells.Add($"{new ExcelCellAddress(row, column)} {text}");
+                }
+            }
+        }
+
+        return cells;
     }
 
     private static string[] FormulaResults(ExcelDocument document)
@@ -6225,9 +6333,10 @@ public class ExperimentTests
         macros.Cells[row, 0].SetFormula(ExcelFormula.Parse("=RETURN()", macros));
         var sheet = ExcelDocument.Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Data", "Recalculation", input)));
 
-        // Precision is Excel's setting, not the sheet's: PY2 opened with it as PY1 left it.
+        // Precision is Excel's setting, not the sheet's: PX2 and PY2 opened with it as PX1 and PY1 left it, which had Excel
+        // recalculate them.
         if (File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Data", "recalculation.txt")).SkipWhile(l => l != "## " + input).Skip(1).TakeWhile(l => l.StartsWith('#'))
-            .Contains("# Opened with precision as displayed, which PY1 left set."))
+            .Any(l => l.StartsWith("# Opened with precision as displayed", StringComparison.Ordinal)))
         {
             sheet.State.FullPrecision = false;
         }

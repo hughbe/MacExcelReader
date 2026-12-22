@@ -839,9 +839,12 @@ macro sheet is in `tests/Data/format-commands.txt`):
 * `DATA.SERIES(rows or columns, type, date unit, step, stop)` continues each row (1) or column (2) of the selection
   from its first cell, adding the step (type 1) or multiplying by it (type 2), each value entered as typed, until
   one would pass the stop: 1 with step 2 gives 1, 3, 5, 7, 9, and 2 with step 3 and stop 100 gives 2, 6, 18, 54 and
-  leaves the fifth cell as it was; 2.5 with step −1 and stop 0 gives 2.5, 1.5, 0.5. Type 3 steps dates by the unit:
+  leaves the fifth cell as it was. Each number comes from the first, plus the step times its place or times the step to
+  that power, so rounding errors do not build up: 1 with step 0.4 gives 1.8 third, where adding twice gives
+  1.7999999999999998 (`4b.0b`, `Precision Fill`). One that overflows is #NUM!, and the series goes on (`Precision Series`).
+  2.5 with step −1 and stop 0 gives 2.5, 1.5, 0.5. Type 3 steps dates by the unit:
   1 days, 2 weekdays, 3 months and 4 years, each date shown as the first is and keeping its time of day (`Edge
-  Commands`, `Open Commands`, `Last Commands`). By days the step is added to the date before; by the others the
+  Commands`, `Open Commands`, `Last Commands`). By days the step times the place is added to the first date; by the others the
   first date moves by the step times the place, rounded down (1.5: 1, 3, 4, 6; −0.5: −1, −1, −2, −2; 2.7: 2, 5, 8,
   10). Weekdays count the days and two more for each weekend passed: from Tuesday 1/31/84, 2/1, 2/2, 2/3, then
   Monday 2/6; back, Monday 1/30 then Friday 1/27; from Saturday 2/4/84, Tuesday 2/7. Months and years run a day past
@@ -1774,9 +1777,34 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
   iteration flag take effect only when it is the first document opened (spec §6). The library takes them from the
   document it calculates.
 
-The library does all of this but one thing: with precision as displayed Excel rounds each result to its cell's format
-before comparing it, so `A1 = A1/3+1` formatted `0.0` stops at 1.5 after 5 iterations (`Loop Displayed`), and the
-library does not round results to their formats.
+With precision as displayed each result is rounded to its cell's format before it is compared, so `A1 = A1/3+1`
+formatted `0.0` stops at 1.5 after 5 iterations (`Loop Displayed`). The library does all of this.
+
+### Precision as displayed
+
+With precision as displayed (`PRECISION(FALSE)`) Excel stores numbers rounded
+to their cells' formats (`27.05` in 1.00). It takes the format's section for the number's sign, turns the number into at
+most 14 significant digits, and rounds those half away from zero to the section's decimal places, two more for each `%`.
+A number that rounds to 0 loses its sign. In a section with no places to round to (General, a scientific, date or time
+format, or text) only the 14 digits are taken: 2/3 becomes 0.66666666666667. So does a section that Excel 1.5's trailing
+commas scale to fewer than no decimal places, such as `#,##0,`, because Excel reads the negative count as a large one
+(`Precision Grid 1.5`).
+
+What is rounded, in worksheets and macro sheets alike:
+
+* **Every formula's result**, when it is stored, so formulas that refer to it take the rounded number: each cell of an
+  array formula by its own format, and the cells of a running macro (`Precision Arrays`, `Precision Macro`, `Precision
+  Run Macro`).
+* **Number constants**, for good, when PRECISION turns the setting on (`07.1d`), when a cell is given another number
+  format (`07.23`), and when a number is typed (`1d.02`). A typed number is rounded to the format the cell had, before the
+  one its text gives it: `$1.239` typed in a General cell stays 1.239 and shows as $1.24 (`Precision Entry`).
+* **Paste Special's results**, when an operation combines two numbers (`3e.06`): 0.26 added to a 1.3 formatted `0.0` is 1.6.
+
+Constants that are pasted, filled, or made by DATA.SERIES keep their digits, as do whole numbers stored as integers
+(`Precision Paste`, `Precision Fill`, `Precision Series`). Clearing formats rounds and recalculates nothing (`Precision Clear`).
+
+PRECISION does nothing when the setting stays the same (`Precision Twice`). Turning full precision back on recalculates
+every formula, but the constants stay rounded (`Precision Full Again`). Excel 1.5 gives the same results.
 
 ### What a change recalculates
 
@@ -1822,11 +1850,12 @@ not waiting), whose cells a macro then changed, saving after each change (`Recal
   move nothing a formula refers to (SI1, SD1, SJ1, SK1, SL1, SM1: row 50 inserted below every cell). **CUT and
   PASTE** recalculate what a change does, the formulas whose references they moved among them: cutting D1 to F1
   recalculates `=D1`, now `=F1`, and nothing else (SC1, SX1).
-* **CALCULATE.NOW** recalculates only the formulas waiting, not stale ones (R06). **PRECISION(FALSE)** recalculates
-  every formula, even with calculation manual (PM1) or precision already as displayed (PX2a); PRECISION(TRUE)
-  recalculates nothing, with full precision (PT1) or after precision as displayed, where `=D1` left out of date by a
-  change in manual calculation stays out of date (PUa). CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
-  recalculate nothing (F2a–F6b).
+* **CALCULATE.NOW** recalculates only the formulas waiting, not stale ones (R06). **PRECISION** recalculates
+  nothing when it leaves the setting as it was (PT1). Turning precision as displayed on recalculates every formula, even
+  with calculation manual (PM1); turning it off does too (`Precision Full Again`), except with calculation manual, where
+  `=D1` left out of date by a change stays out of date (PUa). CALCULATION, A1.R1C1, the format commands, DEFINE.NAME and SET.DATABASE
+  recalculate nothing (F2a–F6b), but with precision as displayed a new number format recalculates the formulas given it
+  and what depends on the cells it changes (`Precision Format`).
 * **With calculation manual** a change recalculates nothing (PSa). Then CALCULATION(1), back to automatic, recalculates
   every formula, the change's dependents and the rest (`=1` saved as 0 comes out 1, PWa), as does CALCULATION(2)
   (PCa), and so does SAVE.AS before

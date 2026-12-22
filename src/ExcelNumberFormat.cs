@@ -562,6 +562,91 @@ public sealed record ExcelNumberFormat(byte[] Descriptor, byte[] Body)
         return null;
     }
 
+    // The header that starts a number section, and where its count of decimal places is: two more for each percent sign, and
+    // three fewer for each of Excel 1.5's trailing commas (spec §7).
+    private const byte NumberHeader = 0x03;
+    private const int HeaderPlacesOffset = 3;
+
+    /// <summary>
+    /// Rounds a number as Excel does with precision as displayed (docs/Calculation.md, "Precision as displayed"): to 14
+    /// significant digits, and then, half away from zero, to the decimal places the section for its sign shows. A
+    /// section that is General, scientific, a date or only text rounds to the 14 digits alone, and so does one scaled by
+    /// trailing commas to fewer than no places, such as <c>#,##0,</c>.
+    /// </summary>
+    /// <returns>The rounded number, 0 without a sign for one that rounds to 0; an infinity or a NaN as it is.</returns>
+    public double RoundAsDisplayed(double value)
+    {
+        if (!double.IsFinite(value))
+        {
+            return value;
+        }
+
+        if (value == 0)
+        {
+            return 0;
+        }
+
+        Span<char> digits = stackalloc char[ExcelDecimal.MaxDigits];
+        int count = ExcelValueFormatter.Num2Str(Math.Abs(value), digits, out int exponent);
+        var section = GetSection(value < 0 ? ExcelNumberFormatSection.Negative : ExcelNumberFormatSection.Positive);
+        if (section.Length > HeaderPlacesOffset && section[0] == NumberHeader)
+        {
+            // The value is 0.digits × 10^exponent, so this many of the digits stay. Excel reads the places as unsigned, so
+            // a negative count leaves every digit (`Precision Grid 1.5`).
+            int kept = section[HeaderPlacesOffset] + exponent;
+            if (kept < count)
+            {
+                count = RoundDigits(digits, kept, ref exponent);
+            }
+        }
+
+        Span<byte> shown = stackalloc byte[ExcelDecimal.MaxDigits];
+        for (int i = 0; i < count; i++)
+        {
+            shown[i] = (byte)(digits[i] - '0');
+        }
+
+        double rounded = ExcelDecimal.ToDouble(shown[..count], exponent);
+        return value < 0 && rounded != 0 ? -rounded : rounded;
+    }
+
+    // Rounds decimal digits half up to the first `kept` and returns how many are left without trailing zeros (11.0c in
+    // 1.00): none for a number that rounds to 0, and a 1 one place up when a carry runs off the front.
+    private static int RoundDigits(Span<char> digits, int kept, ref int exponent)
+    {
+        if (kept < 0)
+        {
+            return 0;
+        }
+
+        bool up = digits[kept] >= '5';
+        int count = kept;
+        if (up)
+        {
+            while (count > 0 && digits[count - 1] == '9')
+            {
+                count--;
+            }
+
+            if (count == 0)
+            {
+                digits[0] = '1';
+                exponent++;
+                return 1;
+            }
+
+            digits[count - 1]++;
+            return count;
+        }
+
+        while (count > 0 && digits[count - 1] == '0')
+        {
+            count--;
+        }
+
+        return count;
+    }
+
     // Excel 1.5's colour token: [name], its operand the colour's number (spec §7).
     private const byte ColorToken = 0x24;
 
