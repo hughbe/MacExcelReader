@@ -29,10 +29,10 @@ sealed class DiskFilesCommand : Command<DiskFilesSettings>
             .AddColumn(new TableColumn("Data").RightAligned()).AddColumn(new TableColumn("Resource").RightAligned());
         foreach (var (path, file) in files)
         {
-            table.AddRow(Markup.Escape(path), Markup.Escape(file.Type), Markup.Escape(file.Creator), $"{file.Data.Length:N0}", $"{file.Resource.Length:N0}");
+            table.AddRow(Shown(path), Shown(file.Type), Shown(file.Creator), $"{file.Data.Length:N0}", $"{file.Resource.Length:N0}");
             if (settings.Output is { } output)
             {
-                string target = Path.Combine(output, path.Replace('/', '-').Replace(':', Path.DirectorySeparatorChar));
+                string target = Path.Combine([output, .. path.Split(':').Select(FileName)]);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.WriteAllBytes(target, file.Data);
                 if (file.Resource.Length > 0)
@@ -45,4 +45,12 @@ sealed class DiskFilesCommand : Command<DiskFilesSettings>
         AnsiConsole.Write(table);
         return 0;
     }
+
+    // Mac names can hold control characters, such as the NUL that starts "Startup Desktop" on the System 3.1.1 disk, and a
+    // file with no type has four NULs. They are shown as \xNN rather than sent to the terminal.
+    private static string Shown(string text)
+        => Markup.Escape(string.Concat(text.Select(c => char.IsControl(c) ? $"\\x{(int)c:X2}" : c.ToString())));
+
+    private static string FileName(string name)
+        => string.Concat(name.Select(c => c == '/' ? '-' : char.IsControl(c) ? '_' : c));
 }

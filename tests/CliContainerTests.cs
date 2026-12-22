@@ -90,6 +90,19 @@ public sealed class CliContainerTests : IDisposable
     }
 
     [Fact]
+    public void Convert_DocumentWithControlCharactersInItsName_IsConverted()
+    {
+        // HFS and MFS names are a length and that many bytes, so a name can start with a NUL, as one on Apple's System 3.1.1
+        // disk does.
+        Write("Clocks.dsk", MfsImage.Write("Clocks", [Sheet("\0\u0001Clock")], FloppyK));
+
+        var (exitCode, _) = Run("convert", Input, "-o", Output);
+
+        Assert.Equal(MacExcelCommand.Success, exitCode);
+        Assert.Equal(["Clocks/__Clock.xlsx"], Workbooks());
+    }
+
+    [Fact]
     public void Convert_DiskImageWithoutOutput_WritesBesideIt()
     {
         string disk = Write("Clocks.dsk", MfsImage.Write("Clocks", [Sheet("CLOCK.WS")], FloppyK));
