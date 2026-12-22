@@ -798,13 +798,20 @@ internal sealed partial class CommandSession
             apply!(document.State);
             Runner.Changed.Add(document);
 
-            // CALCULATION and A1.R1C1 recalculate nothing (`Recalculation` F2a, F3a, PZa), but leaving manual calculation
-            // with a change made meanwhile recalculates every formula, the change's dependents and the rest (PWa).
+            // A1.R1C1 recalculates nothing and CALCULATION only the formulas waiting (`Recalculation` F2a, F3a, PZa), such
+            // as those a circular reference left, which it iterates once it turns iteration on (`Loop Off On`). Leaving
+            // manual calculation with a change made meanwhile recalculates every formula, the change's dependents and the
+            // rest (PWa).
             bool leavesManual = wasManual && document.State.CalculationMode != ExcelCalculationMode.Manual && Runner.HasChanges(document);
             if ((recalculateAll || leavesManual) && document.Kind != ExcelDocumentKind.MacroSheet)
             {
                 Runner.RecalculateAll(document);
                 Runner.RecalculateChanges(Runner.CalculatorFor(document));
+            }
+            else if (number == FunctionNumber.Calculation && document.State.CalculationMode != ExcelCalculationMode.Manual
+                && document.Kind != ExcelDocumentKind.MacroSheet)
+            {
+                Runner.CalculatorFor(document).Recalculate(changed: [], kept: null);
             }
         }
 

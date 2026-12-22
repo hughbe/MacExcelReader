@@ -29,7 +29,8 @@ internal sealed class XlsxChartWorkbookWriter
         _linkTarget = XlsxWriter.LinkTargetOf(options, LinkExtension);
         _linkSeries = options?.LinkChartSeries ?? true;
         string name = string.IsNullOrEmpty(options?.SheetName) ? DefaultChartSheetName : options.SheetName;
-        _sheets = new XlsxChartSheets([new ExcelExportChart(chart, name)], SheetFor, _issues, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        _sheets = new XlsxChartSheets([new ExcelExportChart(chart, name)], SheetFor, _issues, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            options?.Language ?? ExcelLanguage.English);
     }
 
     // The name of a chart's sheet when the options give none.

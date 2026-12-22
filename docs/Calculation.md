@@ -1739,21 +1739,44 @@ Measured with sheets whose formulas were all marked waiting (`Order`, `Circ`), o
   does it) and leaves the cells in the loop with the values they had; formulas that depend on them are not
   calculated either (`Circ`: `A1 = B1+1`, `B1 = A1+1`, `A3 = A1*10` all stay 0). A formula referring to its own
   cell is such a loop: `=SUM($A$3:$H$8)` entered in F5 stays 0, and moved there by a cut it keeps the 6 it had
-  (`Array Editing` R20, P13). An array formula is worked out all the same, from the values the cells in the loop
-  hold, and the formulas that depend on it with it: in P13 `{=A3:H8*2}` over C3:C5, inside its own area with F5,
-  is 2, 0, 0, and `=SUM(C3:C5)` 2.
-* **Iteration on.** (The library does not iterate: it treats a loop as it does with iteration off.) Excel repeats the pass until, in one iteration, every value changes by strictly less than the
-  maximum change, or until it has run the maximum number of iterations:
+  (`Array Editing` R20, P13). A formula is in a loop only when working it out reads a cell of the loop: `=IF(FALSE,A1,5)`
+  in A1 is 5 (`Loop Lazy Off`).
+* **An array formula in a loop** is held back element by element. With `A1 = C1+1`, 5 in A2 and `{=A1:A2+1}` in C1:C2, C1
+  stays 0 and C2 is 6 (`Loop Array Partly`); the same goes for `ABS`, `LEN`, `MATCH`, `IF` and `TRANSPOSE` of an array. So an
+  array may refer to its own cells: with 10 in A4, `{=A2:A4+1}` in A1:A3 is 13, 12, 11 (`Loop Shift Off`). A function
+  that takes the whole array holds back every element: `{=SUM(A1:A2)+A1:A2}` stays 0 in both cells (`Loop Array Sum Off`).
+* **Iteration on.** Excel first works out every formula outside a loop, once. It then lists the formulas still waiting,
+  those in loops and those that depend on them, and goes through the list again and again (`27.0c`, `27.10`) until, in one
+  iteration, every number changes by strictly less than the maximum change, or until it has run the maximum number of
+  iterations:
   * `A1 = A1+1` gives exactly 100 with the default settings, and 5 with a maximum of 5;
   * `A1 = A1/2+1` gives 1.9990234375 (2 − 2⁻¹⁰): the 11th iteration was the first to change it by less than
     0.001;
   * with a maximum change of 0.5 it gives 1.75 after 3 iterations, because the second iteration's change of
-    exactly 0.5 does not stop it.
-* **Within an iteration** the cell that started the recalculation goes first, then the cells that depend on it:
-  with `B1 = A1+1` in place and `A1 = B1+1` entered, 100 iterations give `A1` 199 and `B1` 200.
+    exactly 0.5 does not stop it; with a maximum change of 0 every iteration runs, even when nothing changes
+    (`Loop Zero Change`).
+* **Only a number counts as a change** (`28.05`), by its difference from the number the cell held, or from 0 when the
+  cell held something else. A loop of text, logical values or errors stops after one iteration: `=A1&"x"` in A1 gives
+  `0x` and `=NOT(A1)` TRUE with a maximum of 5 and 4 (`Loop Text`, `Loop Logical`, `Loop Error`). Beside a loop of numbers it
+  goes on as long as they do (`Loop Text Count`).
+* **Order.** Each iteration goes row by row across the sheet (`27.11`), whichever formula was entered last, each
+  formula taking what the others hold by then: with `A1 = B1+1` in place and `B1 = A1+1` entered, 100 iterations give
+  A1 199 and B1 200 (`Loop Entered Last`), and a formula above the loop is one iteration behind it (`Loop Rows`). An
+  array formula with no element worked out yet is one step, at its first cell, every element taken from the values
+  before it (`Loop Cross On`); once some elements are done the others are steps of their own (`Loop Array Two On`).
+* **Afterwards** the formulas stay on the waiting list, with iteration on or off, so every later recalculation goes
+  through them again: `A1 = A1+1` with a maximum of 3 is 3, and 9 after `CALCULATE.NOW()` twice, and entering a value
+  in an unrelated cell adds another 3 (`Loop Calculate Now`, `Loop Changed`). `CALCULATION` recalculates the waiting
+  formulas too, so turning iteration on works out a loop left from before (`Loop Off On`).
 * A formula just entered starts from 0, whatever its cell held.
+* Excel 1.5 gives the same results (32 of the 55 sheets were run there).
 * The settings themselves belong to Excel, not to the sheet: a file's maximum iterations, maximum change and
-  iteration flag take effect only when it is the first document opened (spec §6).
+  iteration flag take effect only when it is the first document opened (spec §6). The library takes them from the
+  document it calculates.
+
+The library does all of this but one thing: with precision as displayed Excel rounds each result to its cell's format
+before comparing it, so `A1 = A1/3+1` formatted `0.0` stops at 1.5 after 5 iterations (`Loop Displayed`), and the
+library does not round results to their formats.
 
 ### What a change recalculates
 

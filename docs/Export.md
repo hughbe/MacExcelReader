@@ -94,6 +94,11 @@ frozen panes and the selection. Page Setup carries over its margins, headings an
 footer (with a `&C` added where the text starts with no section code) and the page breaks, each written at the row
 or column after the one Excel 1.x stores.
 
+A chart sheet carries over its chart's Page Setup in both formats, or the one Excel gives a chart that has none: the
+margins, the header and footer, and in xlsx whether the paper is upright or on its side. Excel 1.x keeps a chart's top
+and left margins and the height and width it prints in (spec §16.6); the other two margins are what is left of the
+paper. In .xls a chart that does not fit the page is marked to print at its size on screen; xlsx has no such setting.
+
 ## Charts
 
 A chart becomes a chart sheet, sized as Excel last drew its chart area. In xlsx the sheet holds a DrawingML chart
@@ -174,7 +179,8 @@ of an .xls as `$A1:$IV1`), and apart from two limits of its own .xls reader: it 
 `#N/A` as `#REF!`, it does not read Excel 4 macro commands, so the macro sheets could not be checked this way, and
 it reads a table's deleted input as a reference to row 65,536. It draws the exported xlsx charts with their series,
 labels, axes, text and arrows, and the .xls charts with their series, labels, axes, text and arrows; a series that
-refers to another workbook draws only with `LinkChartSeries` off, as above.
+refers to another workbook draws only with `LinkChartSeries` off, as above. It reads an xlsx chart sheet's header and
+footer, but gives every chart sheet a landscape page, whatever orientation the file has.
 
 Excel 2.2 checks the .xls formulas against Microsoft's own conversion. It opened the distinct sample sheets with
 formulas and saved them as BIFF2, which shares BIFF8's tokens and classes apart from their sizes

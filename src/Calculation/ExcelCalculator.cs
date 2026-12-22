@@ -20,10 +20,14 @@ public sealed class ExcelCalculator
     private readonly Dictionary<int, ExcelValue> _results = [];
     private readonly HashSet<int> _inProgress = [];
 
-    // The formulas of a recalculation left as they were because they are in a circular reference or depend on one, and
-    // whether the formula being worked out has met one.
+    // The formulas of a recalculation in a circular reference or depending on one, whether an array formula is among
+    // them, and whether the formula being worked out has met one.
     private readonly HashSet<int> _unresolved = [];
-    private bool _circular;
+    private bool _arrayUnresolved, _circular;
+
+    // Whether reading one of those cells gives an error of its own in place of what the cell holds, to find which
+    // elements of an array formula depend on one.
+    private bool _probing;
     private readonly List<FormulaEvaluator> _evaluators = [];
     private int _depth;
     private bool _recalculating;
@@ -114,7 +118,10 @@ public sealed class ExcelCalculator
 
     /// <summary>
     /// Recalculates every formula in the document, each after the cells it depends on, and stores the results as
-    /// Excel does. A formula in a circular reference keeps the result it had, as Excel's does with iteration off.
+    /// Excel does. Formulas in a circular reference, and those that depend on one, keep the results they had unless
+    /// <see cref="ExcelSheetState.Iteration"/> is on; then they are worked out over and over, row by row, until no
+    /// number changes by <see cref="ExcelSheetState.MaxChange"/> or more in one iteration, or
+    /// <see cref="ExcelSheetState.MaxIterations"/> have run (docs/Calculation.md, "Recalculation and iteration").
     /// </summary>
     /// <returns>The number of formulas recalculated; the others kept their saved results.</returns>
     public int Recalculate()
@@ -132,6 +139,9 @@ public sealed class ExcelCalculator
                 }
             }
 
+            count += ResolveLoops();
+            _document.Cells.Loops.Clear();
+            _document.Cells.Loops.UnionWith(_unresolved);
             StoreResults();
         }
         finally
@@ -614,8 +624,17 @@ public sealed class ExcelCalculator
 
     private int Recalculate(ReadOnlySpan<ExcelCellAddress> changed, HashSet<int>? kept, DependencyIndex index, HashSet<int> recalculate, Queue<int> queue, List<int> waiting)
     {
-        // The formulas waiting, row by row: those read waiting and not yet recalculated, and volatile ones entered since.
+        // The formulas waiting, row by row: those read waiting and not yet recalculated, volatile ones entered since, and
+        // those left in a circular reference.
         waiting.AddRange(index.ReadWaiting);
+        foreach (int key in _document.Cells.Loops)
+        {
+            if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula)
+            {
+                waiting.Add(key);
+            }
+        }
+
         foreach (int key in _entered)
         {
             if (_document.Cells.GetCellType(CellKey.Row(key), CellKey.Column(key)) is ExcelCellType.Formula or ExcelCellType.NumericFormula
@@ -704,6 +723,9 @@ public sealed class ExcelCalculator
                 }
             }
 
+            count += ResolveLoops();
+            _document.Cells.Loops.ExceptWith(recalculate);
+            _document.Cells.Loops.UnionWith(_unresolved);
             StoreResults();
         }
         finally
@@ -716,10 +738,11 @@ public sealed class ExcelCalculator
     }
 
     // Whether a formula is on Excel's list of formulas waiting to be recalculated: read so (its link word neither 00 00
-    // nor FF FE, spec §12.3) and not yet recalculated, or volatile and either entered since or read waiting.
+    // nor FF FE, spec §12.3) and not yet recalculated, volatile and either entered since or read waiting, or left in a
+    // circular reference.
     private bool IsWaiting(int key)
     {
-        if (_entered.Contains(key))
+        if (_entered.Contains(key) || _document.Cells.Loops.Contains(key))
         {
             return true;
         }
@@ -794,10 +817,17 @@ public sealed class ExcelCalculator
         }
 
         if (_recalculating && cell.Type is ExcelCellType.Formula or ExcelCellType.NumericFormula
-            && (_only is null || _only.Contains(CellKey.Of(row, column)))
-            && Compute(new ExcelCellAddress(row, column), out var value))
+            && (_only is null || _only.Contains(CellKey.Of(row, column))))
         {
-            return value;
+            if (Compute(new ExcelCellAddress(row, column), out var value))
+            {
+                return value;
+            }
+
+            if (_probing && _unresolved.Contains(CellKey.Of(row, column)))
+            {
+                return Unresolved;
+            }
         }
 
         return cell.Value;
@@ -842,11 +872,8 @@ public sealed class ExcelCalculator
         }
     }
 
-    // Works out a formula during a recalculation. With iteration off a formula in a circular reference keeps what it
-    // held, and so does every formula that depends on one, as Excel leaves them (`Circular No Iteration`; `Array
-    // Editing` R20: =SUM($A$3:$H$8) entered in F5 stays 0, P13: moved inside its own area it keeps 6). An array formula
-    // is worked out all the same, from the values the cells in the loop hold (P13: {=A3:H8*2} over C3:C5, inside
-    // A3:H8 with F5, is 2, 0, 0), and what depends on it with it.
+    // Works out a formula during a recalculation, after those it refers to. One in a circular reference, or that depends on
+    // one, is left for ResolveLoops.
     private bool Compute(ExcelCellAddress address, out ExcelValue value)
     {
         int key = CellKey.Of(address);
@@ -877,9 +904,10 @@ public sealed class ExcelCalculator
         {
             if (cell.Formula is { } formula && TryEvaluate(formula, address, out value))
             {
-                if (_circular && !formula.IsArrayFormula)
+                if (_circular)
                 {
                     _unresolved.Add(key);
+                    _arrayUnresolved |= formula.IsArrayFormula;
                     value = cell.Value;
                     return false;
                 }
@@ -897,6 +925,239 @@ public sealed class ExcelCalculator
             _circular |= outer;
             _inProgress.Remove(key);
         }
+    }
+
+    // The error a cell in a circular reference reads as while probing: a code no cell or formula gives.
+    private static readonly ExcelValue Unresolved = ExcelValue.FromErrorCode(0xFE);
+
+    // Works out what the first pass over the formulas left because of circular references: the elements of array
+    // formulas that do not depend on one, then, with iteration on, the rest over and over (27.0c in 1.00). With
+    // iteration off these keep what they held (`Circular No Iteration`; `Array Editing` R20: =SUM($A$3:$H$8) entered in
+    // F5 stays 0). Returns how many formulas it worked out.
+    private int ResolveLoops()
+    {
+        int count = _arrayUnresolved ? SettleArrays() : 0;
+        if (_unresolved.Count > 0 && _document.State.Iteration && _document.Kind != ExcelDocumentKind.MacroSheet)
+        {
+            count += Iterate();
+        }
+
+        return count;
+    }
+
+    // Excel leaves out only the elements of an array formula that depend on a waiting cell, and works them out when that
+    // cell is done, so an array may depend on its own cells: with 10 in A4, {=A2:A4+1} in A1:A3 is 13, 12, 11 (`Loop
+    // Shift Off`). The formulas left are gone through until none more can be worked out, down the sheet and back up in
+    // turn, as such a chain runs one way or the other.
+    private int SettleArrays()
+    {
+        int[] keys = [.. _unresolved];
+        Array.Sort(keys);
+        int left = keys.Length;
+        for (bool settled = true; settled && left > 0;)
+        {
+            settled = false;
+            int kept = 0;
+            for (int i = 0; i < left; i++)
+            {
+                if (TrySettle(keys[i]))
+                {
+                    settled = true;
+                }
+                else
+                {
+                    keys[kept++] = keys[i];
+                }
+            }
+
+            left = kept;
+            Array.Reverse(keys, 0, left);
+        }
+
+        return keys.Length - left;
+    }
+
+    // Works out a formula left over if it no longer depends on another one: an array formula's element when it comes out
+    // the same whatever those cells hold.
+    private bool TrySettle(int key)
+    {
+        var address = CellKey.Address(key);
+        var formula = _document.Cells[address].Formula!;
+        int seed = RandomSeedInUse;
+        _circular = false;
+        bool worked = TryEvaluate(formula, address, out var value);
+        if (worked && _circular)
+        {
+            if (!formula.IsArrayFormula)
+            {
+                return false;
+            }
+
+            RandomSeedInUse = seed;
+            _probing = true;
+            try
+            {
+                if (!TryEvaluate(formula, address, out var probed) || !probed.Equals(value))
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                _probing = false;
+            }
+        }
+
+        _unresolved.Remove(key);
+        if (worked)
+        {
+            _results[key] = value;
+        }
+
+        return true;
+    }
+
+    // The generator's state, which linked documents' calculators share.
+    private int RandomSeedInUse
+    {
+        get => (_root ?? this).RandomSeed;
+        set => (_root ?? this).RandomSeed = value;
+    }
+
+    // One step of an iteration: a formula, or an array formula worked out whole.
+    private readonly record struct LoopStep(int Key, ExcelFormula Formula, ExcelRange? Block);
+
+    // Iterates the formulas left in circular references and those that depend on them (27.10, 27.11 in 1.00): row by row
+    // across the sheet, whichever was entered last (`Loop Entered Last`), each from what the others hold by then, until in
+    // one iteration no number changes by the maximum change or more, or the most iterations have run.
+    private int Iterate()
+    {
+        var state = _document.State;
+        double maxChange = state.MaxChange;
+        var steps = LoopSteps(out var tables);
+        ExcelValue[] elements = [];
+        for (int iteration = 1; ; iteration++)
+        {
+            bool changed = false;
+            foreach (var (key, formula, block) in steps)
+            {
+                if (block is not { } range)
+                {
+                    if (TryEvaluate(formula, CellKey.Address(key), out var value))
+                    {
+                        changed |= StoreIterated(key, value, maxChange);
+                    }
+
+                    continue;
+                }
+
+                // Every element comes from what the cells held before any of them changes (`Loop Cross On`).
+                int columns = range.LastColumn - range.FirstColumn + 1, size = (range.LastRow - range.FirstRow + 1) * columns;
+                if (elements.Length < size)
+                {
+                    elements = new ExcelValue[size];
+                }
+
+                bool worked = true;
+                for (int i = 0; i < size && worked; i++)
+                {
+                    worked = TryEvaluate(formula, new ExcelCellAddress(range.FirstRow + i / columns, range.FirstColumn + i % columns), out elements[i]);
+                }
+
+                for (int i = 0; i < size && worked; i++)
+                {
+                    changed |= StoreIterated(CellKey.Of(range.FirstRow + i / columns, range.FirstColumn + i % columns), elements[i], maxChange);
+                }
+            }
+
+            if (!changed || iteration >= state.MaxIterations)
+            {
+                break;
+            }
+        }
+
+        // Tables are worked out once the loops are done.
+        foreach (int key in tables)
+        {
+            var address = CellKey.Address(key);
+            if (TryEvaluate(_document.Cells[address].Formula!, address, out var value))
+            {
+                _results[key] = value;
+            }
+        }
+
+        int count = 0;
+        foreach (int key in _unresolved)
+        {
+            count += _results.ContainsKey(key) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    // The formulas to iterate, row by row. An array formula none of whose elements could be worked out is one step, at its
+    // first cell; once some are (`Loop Array Two On`), each of the others is a step of its own.
+    private List<LoopStep> LoopSteps(out List<int> tables)
+    {
+        int[] keys = [.. _unresolved];
+        Array.Sort(keys);
+        var steps = new List<LoopStep>(keys.Length);
+        var whole = new HashSet<int>();
+        tables = [];
+        foreach (int key in keys)
+        {
+            var address = CellKey.Address(key);
+            var formula = _document.Cells[address].Formula!;
+            if (formula.IsTable)
+            {
+                tables.Add(key);
+            }
+            else if (!formula.IsArrayFormula)
+            {
+                steps.Add(new LoopStep(key, formula, null));
+            }
+            else if (formula.IsSharedAnchor && formula.SharedRange is { } range && IsWholeBlock(address, range))
+            {
+                whole.Add(key);
+                steps.Add(new LoopStep(key, formula, range));
+            }
+            else if (formula.IsSharedAnchor || formula.SharedAnchor is not { } anchor || !whole.Contains(CellKey.Of(anchor)))
+            {
+                steps.Add(new LoopStep(key, formula, null));
+            }
+        }
+
+        return steps;
+    }
+
+    // Whether every cell of an array formula's range is a cell of that formula left in a circular reference.
+    private bool IsWholeBlock(ExcelCellAddress anchor, ExcelRange range)
+    {
+        for (int row = range.FirstRow; row <= range.LastRow; row++)
+        {
+            for (int column = range.FirstColumn; column <= range.LastColumn; column++)
+            {
+                var address = new ExcelCellAddress(row, column);
+                if (!_unresolved.Contains(CellKey.Of(address))
+                    || (address != anchor && _document.Cells.Find(address)?.Formula?.SharedAnchor != anchor))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // Keeps an iteration's result and says whether it changed enough for another iteration. Only a number counts, by its
+    // difference from the number the cell held, or from 0 where it held none: text, logical values and errors never call for
+    // another (`Loop Text`, `Loop Logical`, `Loop Error`), and a change of exactly the maximum does (28.05 in 1.00).
+    private bool StoreIterated(int key, ExcelValue value, double maxChange)
+    {
+        var held = _results.TryGetValue(key, out var result) ? result : _document.Cells[CellKey.Address(key)].Value;
+        _results[key] = value;
+        return value.Kind == ExcelValueKind.Number
+            && !(Math.Abs(held.Kind == ExcelValueKind.Number ? value.Number - held.Number : value.Number) < maxChange);
     }
 
     private const int NewStackSize = 64 * 1024 * 1024;
@@ -944,6 +1205,7 @@ public sealed class ExcelCalculator
         _results.Clear();
         _inProgress.Clear();
         _unresolved.Clear();
+        _arrayUnresolved = false;
         _recalculating = true;
     }
 }

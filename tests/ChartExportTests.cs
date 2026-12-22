@@ -66,6 +66,17 @@ public class ChartExportTests
         Assert.Equal("1", (string?)space.Element(C + "date1904")?.Attribute("val"));
         CheckOrder(space);
 
+        // The chart sheet has the chart's page setup, or the one Excel gives a chart that has none, in the schema's order.
+        var setup = chart.PageSetup ?? ChartPageSetup.CreateDefault();
+        var sheet = parts["xl/chartsheets/sheet1.xml"].Root!;
+        string[] order = ["sheetViews", "pageMargins", "pageSetup", "headerFooter", "drawing"];
+        Assert.Equal(order.Where(name => sheet.Element(Main + name) is not null), sheet.Elements().Select(e => e.Name.LocalName));
+        var margins = sheet.Element(Main + "pageMargins")!;
+        Assert.Equal([setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin],
+            new[] { "left", "right", "top", "bottom" }.Select(name => double.Parse(margins.Attribute(name)!.Value, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal((setup.Header.Length > 0, setup.Footer.Length > 0),
+            (sheet.Descendants(Main + "oddHeader").Any(), sheet.Descendants(Main + "oddFooter").Any()));
+
         // Every series is there, main chart first, with its name and values; an overlay that cannot share the plot
         // area is reported.
         var expected = new List<ChartSeries>(chart.GetSeries(chart.MainChart));
@@ -91,6 +102,51 @@ public class ChartExportTests
                 .Select(pt => double.Parse(pt.Element(C + "v")!.Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
             Assert.Equal(expected[i].Values.Select(v => v.ToDouble()), values);
         }
+    }
+
+    [Fact]
+    public void ChartSheet_KeepsThePageSetup()
+    {
+        // US Letter on its side, 11 by 8.5 inches at 72 dots an inch, a chart 6 by 5 inches printed 1.5 inches in and 2
+        // down: 3.5 inches are left on the right and 1.5 below. The French header's codes are the date's and the page's.
+        var record = new byte[ChartPageSetup.PrintRecordSize];
+        foreach (var (offset, value) in ((int, short)[])[(4, 72), (6, 72), (16, -20), (18, -10), (20, 592), (22, 782)])
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(record.AsSpan(offset), value);
+        }
+
+        var setup = new ChartPageSetup { TopMargin = 2, PrintHeight = 5, LeftMargin = 1.5, PrintWidth = 6, Header = "&GSales <1>", Footer = "Page &p" };
+        setup.SetPrintRecord(record);
+        Assert.Equal((11, 8.5, 3.5, 1.5), (setup.PaperWidth, setup.PaperHeight, setup.RightMargin, setup.BottomMargin));
+        var chart = ChartDocument.Load(SampleFile("Excel 1.5/BREAK CHART"));
+        chart.PageSetup = setup;
+
+        var options = new ExcelExportOptions { Language = ExcelLanguage.French };
+        using var stream = new MemoryStream();
+        chart.ExportXlsx(stream, options);
+        using var zip = new ZipArchive(new MemoryStream(stream.ToArray()), ZipArchiveMode.Read);
+        var sheet = CheckPackage(zip)["xl/chartsheets/sheet1.xml"].Root!;
+        Assert.Equal("landscape", (string?)sheet.Element(Main + "pageSetup")?.Attribute("orientation"));
+        Assert.Equal(["left=1.5", "right=3.5", "top=2", "bottom=1.5", "header=0.5", "footer=0.5"],
+            sheet.Element(Main + "pageMargins")!.Attributes().Select(a => $"{a.Name}={a.Value}"));
+        string header = sheet.Descendants(Main + "oddHeader").Single().Value;
+        Assert.Equal("&LSales <1>", header);
+        Assert.Equal("&CPage &P", sheet.Descendants(Main + "oddFooter").Single().Value);
+
+        using var xls = new MemoryStream();
+        chart.ExportXls(xls, options);
+        const int HeaderRecord = 0x14, LeftMargin = 0x26, BottomMargin = 0x29;
+        var records = ChartSubstream(xls.ToArray());
+        Assert.Equal([1.5, 3.5, 2, 1.5], records.Where(r => r.Number is >= LeftMargin and <= BottomMargin).OrderBy(r => r.Number).Select(r => BitConverter.ToDouble(r.Data)));
+        Assert.Equal(header, System.Text.Encoding.Latin1.GetString(records.Single(r => r.Number == HeaderRecord).Data.AsSpan(3)));
+
+        // With no paper in the print record the far margins repeat the near ones, and the page has no orientation.
+        chart.PageSetup = new ChartPageSetup { TopMargin = 1, LeftMargin = 0.75 };
+        Assert.Equal((0.75, 1.0), (chart.PageSetup.RightMargin, chart.PageSetup.BottomMargin));
+        using var plain = new MemoryStream();
+        chart.ExportXlsx(plain);
+        using var plainZip = new ZipArchive(new MemoryStream(plain.ToArray()), ZipArchiveMode.Read);
+        Assert.Equal(["sheetViews", "pageMargins", "drawing"], CheckPackage(plainZip)["xl/chartsheets/sheet1.xml"].Root!.Elements().Select(e => e.Name.LocalName));
     }
 
     [Fact]

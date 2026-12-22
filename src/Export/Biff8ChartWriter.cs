@@ -303,11 +303,11 @@ internal sealed class Biff8ChartWriter
         r.Record(Footer, HeaderFooterRecord(HeaderFooter.Convert(setup.Footer, _language)));
         r.Record(HCenter, Le16(0));
         r.Record(VCenter, Le16(0));
-        // Excel 1.x keeps the left and top margins and the printed size; BIFF the four margins.
+        // Excel 1.x keeps the left and top margins and the size to print in, which with the paper's gives the other two.
         r.Record(LeftMargin, Le64(setup.LeftMargin));
-        r.Record(RightMargin, Le64(setup.LeftMargin));
+        r.Record(RightMargin, Le64(setup.RightMargin));
         r.Record(TopMargin, Le64(setup.TopMargin));
-        r.Record(BottomMargin, Le64(setup.TopMargin));
+        r.Record(BottomMargin, Le64(setup.BottomMargin));
         // No printer settings: paper, scale, first page, fit width and height, the no-printer flag, resolutions,
         // header and footer margins and copies ([MS-XLS] 2.4.257).
         const ushort NoPrinter = 0x0004;

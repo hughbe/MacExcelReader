@@ -124,6 +124,10 @@ public sealed class ExcelCellGrid
     /// <summary>What the formulas depend on, kept up to date from <see cref="FormulaLog"/>.</summary>
     internal DependencyIndex? Dependencies { get; set; }
 
+    // The formulas the last recalculation of each left in a circular reference: Excel keeps them waiting, so every later
+    // recalculation tries them again, or iterates them again (`Loop Calculate Now`, `Loop Changed`).
+    internal HashSet<int> Loops { get; } = [];
+
     /// <summary>Gets the number of columns.</summary>
     public int ColumnCount { get; private set; }
 
