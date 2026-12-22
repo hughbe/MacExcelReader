@@ -40,6 +40,9 @@ public sealed class ExcelCell
     private ExcelCellGrid? _grid;
     private int _key;
 
+    // The cell's place in the grid it belongs to.
+    internal ExcelCellAddress GridAddress => CellKey.Address(_key);
+
     private double StoredNumber => BitConverter.Int64BitsToDouble(_data);
 
     // An empty, locked cell. Cells belong to a grid, which creates them (ExcelCellGrid's indexer).

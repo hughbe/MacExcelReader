@@ -250,6 +250,50 @@ public sealed partial class ExcelDocument
         return index < NumberFormats.Count ? NumberFormats[index] : null;
     }
 
+    // Whether Excel rounds the document's numbers to their cells' formats: precision as displayed. A macro sheet's are
+    // rounded too (`Precision Macro`).
+    internal bool RoundsToDisplayed => !State.FullPrecision;
+
+    // A number rounded to a cell's format, as precision as displayed has Excel store it.
+    internal double AsDisplayed(ExcelCell cell, double value, ExcelLanguage language)
+        => GetNumberFormat(cell.NumberFormat, language)?.RoundAsDisplayed(value) ?? value;
+
+    // Rounds a number constant to its cell's format with precision as displayed, for good, and says whether it changed.
+    // Whole numbers stored as integers stay as they are (spec §12.1).
+    internal bool RoundConstant(ExcelCell cell, ExcelLanguage language)
+    {
+        if (!RoundsToDisplayed || cell.Type != ExcelCellType.Number)
+        {
+            return false;
+        }
+
+        double value = cell.Value.Number, rounded = AsDisplayed(cell, value, language);
+        if (rounded == value)
+        {
+            return false;
+        }
+
+        cell.SetNumber(rounded);
+        return true;
+    }
+
+    // Rounds every number constant as RoundConstant does.
+    internal void RoundConstants(ExcelLanguage language)
+    {
+        if (!RoundsToDisplayed)
+        {
+            return;
+        }
+
+        foreach (var entry in Cells.NonEmptyCells)
+        {
+            if (entry.Type == ExcelCellType.Number)
+            {
+                RoundConstant(entry.GetCell(), language);
+            }
+        }
+    }
+
     /// <summary>
     /// Gets or sets whether the external-document table is written. It is written whenever
     /// <see cref="ExternalDocuments"/> is non-empty.
@@ -1202,8 +1246,81 @@ public sealed partial class ExcelDocument
             columns = Math.Max(columns, range.LastColumn == ExcelCellGrid.MaxColumns - 1 ? range.FirstColumn : range.LastColumn + 1);
         }
 
-        Cells.Grow(rows + 1, columns + 1);
+        GrowTable(rows + 1, columns + 1);
         return (rows, columns);
+    }
+
+    /// <summary>
+    /// Grows the cells in use to take in a range a command enters or pastes cells in, with the blank margin after it.
+    /// </summary>
+    internal void TakeIn(ExcelRange range) => GrowTable(range.LastRow + 2, range.LastColumn + 2);
+
+    /// <summary>
+    /// Grows a worksheet's cells in use to take in the cells a formula typed in a cell refers to (spec §6.1), unless they
+    /// would not fit in memory. A macro sheet's do not grow, nor a table in the count form.
+    /// </summary>
+    internal void TakeInReferences(ExcelCellAddress cell)
+    {
+        int rows = Cells.RowCount, columns = Cells.ColumnCount;
+        if (Kind != ExcelDocumentKind.Worksheet || State.HoldsCountForm(rows, columns))
+        {
+            return;
+        }
+
+        var extent = new ExtentVisitor();
+        VisitReferences(cell.Row, cell.Column, [], ref extent);
+        rows = Math.Max(rows, Math.Min(extent.Rows + 1, ExcelCellGrid.MaxRows + 1));
+        columns = Math.Max(columns, Math.Min(extent.Columns + 1, ExcelCellGrid.MaxColumns + 1));
+        if (TableFits(rows, columns))
+        {
+            GrowTable(rows, columns);
+        }
+    }
+
+    // Grows the table to at least a size as Excel does while a sheet is open: each row it adds takes the formats of the
+    // last row and each column those of the last column (`Grow Formats`, `Grow Styles`).
+    private void GrowTable(int rows, int columns)
+    {
+        int oldRows = Cells.RowCount, oldColumns = Cells.ColumnCount;
+        if (rows <= oldRows && columns <= oldColumns)
+        {
+            return;
+        }
+
+        // A last row or column that holds something has a blank margin to come after it, so it gives no formats.
+        bool countForm = State.HoldsCountForm(oldRows, oldColumns);
+        bool copiesRow = oldRows > 0 && (countForm || IsBlankRow(oldRows - 1, oldColumns));
+        bool copiesColumn = oldColumns > 0 && (countForm || IsBlankColumn(oldColumns - 1, oldRows));
+        rows = Math.Max(rows, oldRows);
+        columns = Math.Max(columns, oldColumns);
+        Cells.Grow(rows, columns);
+        if (copiesRow)
+        {
+            for (int column = 0; column < oldColumns; column++)
+            {
+                if (Cells.Find(oldRows - 1, column) is { HasFormats: true } last)
+                {
+                    for (int row = oldRows; row < rows; row++)
+                    {
+                        Cells.GetCellPastSheet(row, column).CopyFormatsFrom(last);
+                    }
+                }
+            }
+        }
+
+        if (copiesColumn)
+        {
+            for (int row = 0; row < rows; row++)
+            {
+                if (Cells.Find(row, oldColumns - 1) is { HasFormats: true } last)
+                {
+                    for (int column = oldColumns; column < columns; column++)
+                    {
+                        Cells.GetCellPastSheet(row, column).CopyFormatsFrom(last);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>

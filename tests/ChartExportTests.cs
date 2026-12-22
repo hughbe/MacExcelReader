@@ -117,6 +117,7 @@ public class ChartExportTests
 
         var setup = new ChartPageSetup { TopMargin = 2, PrintHeight = 5, LeftMargin = 1.5, PrintWidth = 6, Header = "&GSales <1>", Footer = "Page &p" };
         setup.SetPrintRecord(record);
+        setup.FitToPage = true;
         Assert.Equal((11, 8.5, 3.5, 1.5), (setup.PaperWidth, setup.PaperHeight, setup.RightMargin, setup.BottomMargin));
         var chart = ChartDocument.Load(SampleFile("Excel 1.5/BREAK CHART"));
         chart.PageSetup = setup;
@@ -139,6 +140,33 @@ public class ChartExportTests
         var records = ChartSubstream(xls.ToArray());
         Assert.Equal([1.5, 3.5, 2, 1.5], records.Where(r => r.Number is >= LeftMargin and <= BottomMargin).OrderBy(r => r.Number).Select(r => BitConverter.ToDouble(r.Data)));
         Assert.Equal(header, System.Text.Encoding.Latin1.GetString(records.Single(r => r.Number == HeaderRecord).Data.AsSpan(3)));
+
+        // A chart printed at its size on screen gets margins that leave it that size: as wide as the window, whose pixels
+        // Excel takes as the paper's dots, 72 to the inch here, and as high as the drawing's proportions make it.
+        setup.FitToPage = false;
+        using var screen = new MemoryStream();
+        chart.ExportXlsx(screen);
+        using var screenZip = new ZipArchive(new MemoryStream(screen.ToArray()), ZipArchiveMode.Read);
+        var margins = CheckPackage(screenZip)["xl/chartsheets/sheet1.xml"].Root!.Element(Main + "pageMargins")!;
+        double Margin(string side) => (double)margins.Attribute(side)!;
+        double width = 11 - Margin("left") - Margin("right"), height = 8.5 - Margin("top") - Margin("bottom");
+        Assert.Equal(1.5, Margin("left"));
+        Assert.Equal(chart.WindowWidth, width * 72, 6);
+        Assert.InRange(height * 72, width * 72 * chart.ChartHeight / chart.ChartWidth - 2, width * 72 * chart.ChartHeight / chart.ChartWidth + 2);
+        Assert.InRange(Margin("top"), 2, 2 + (chart.WindowHeight / 72.0 - height) / 2 + 1 / 72.0);
+
+        // A portrait page says so twice, since LibreOffice takes the second attribute's default as false.
+        foreach (var (offset, value) in ((int, short)[])[(20, 782), (22, 592)])
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16BigEndian(record.AsSpan(offset), value);
+        }
+
+        setup.SetPrintRecord(record);
+        using var portrait = new MemoryStream();
+        chart.ExportXlsx(portrait);
+        using var portraitZip = new ZipArchive(new MemoryStream(portrait.ToArray()), ZipArchiveMode.Read);
+        Assert.Equal(["orientation=portrait", "usePrinterDefaults=1"],
+            CheckPackage(portraitZip)["xl/chartsheets/sheet1.xml"].Root!.Element(Main + "pageSetup")!.Attributes().Select(a => $"{a.Name}={a.Value}"));
 
         // With no paper in the print record the far margins repeat the near ones, and the page has no orientation.
         chart.PageSetup = new ChartPageSetup { TopMargin = 1, LeftMargin = 0.75 };

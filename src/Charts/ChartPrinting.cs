@@ -56,21 +56,8 @@ public sealed class ChartPrinting
         // The dots the drawing may fill (30.22): the printable rectangle, or the window's pixels.
         int dotsWide = FitToPage ? printable.Width : document.WindowWidth, dotsHigh = FitToPage ? printable.Height : document.WindowHeight;
         int twipsWide = dotsWide * Twips / HorizontalResolution, twipsHigh = dotsHigh * Twips / VerticalResolution;
-
-        // 30.0f: as large as fits with the window's proportions, centred, at the printable rectangle's corner.
         int screenWide = Math.Max(1, (int)document.ChartWidth), screenHigh = Math.Max(1, (int)document.ChartHeight);
-        int top, left, bottom, right;
-        if (MulDiv(twipsWide, screenHigh, screenWide) < twipsHigh)
-        {
-            int height = MulDiv(MulDiv(dotsHigh, screenHigh, twipsHigh), twipsWide, screenWide);
-            (top, left, bottom, right) = ((dotsHigh - height) / 2, 0, (dotsHigh + height) / 2, dotsWide);
-        }
-        else
-        {
-            int width = MulDiv(MulDiv(dotsWide, screenWide, twipsWide), twipsHigh, screenHigh);
-            (top, left, bottom, right) = (0, (dotsWide - width) / 2, dotsHigh, (dotsWide + width) / 2);
-        }
-
+        var (top, left, bottom, right) = Fit(dotsWide, dotsHigh, twipsWide, twipsHigh, screenWide, screenHigh);
         Rectangle = (top + printable.Top, left + printable.Left, bottom + printable.Top, right + printable.Left);
         _screenWidth = Math.Max(1, document.WindowWidth - 16);
         PageWidth = dotsWide;
@@ -86,6 +73,43 @@ public sealed class ChartPrinting
     }
 
     private const int Twips = 1440;
+
+    // 30.0f: as large as fits in the dots with the window's proportions, centred.
+    private static (int Top, int Left, int Bottom, int Right) Fit(int dotsWide, int dotsHigh, int twipsWide, int twipsHigh, int screenWide, int screenHigh)
+    {
+        if (MulDiv(twipsWide, screenHigh, screenWide) < twipsHigh)
+        {
+            int height = MulDiv(MulDiv(dotsHigh, screenHigh, twipsHigh), twipsWide, screenWide);
+            return ((dotsHigh - height) / 2, 0, (dotsHigh + height) / 2, dotsWide);
+        }
+
+        int width = MulDiv(MulDiv(dotsWide, screenWide, twipsWide), twipsHigh, screenHigh);
+        return (0, (dotsWide - width) / 2, dotsHigh, (dotsWide + width) / 2);
+    }
+
+    /// <summary>
+    /// Gets the inches of paper left on each side of a chart printed at its window's size (Screen Size), never below 0, or
+    /// null for a chart printed with Fit to Page, one with no paper in its print record or one with no window.
+    /// </summary>
+    internal static (double Left, double Right, double Top, double Bottom)? ScreenSizeMargins(ChartDocument document)
+    {
+        if (document.PageSetup is not { FitToPage: false, PaperWidth: > 0, PaperHeight: > 0 } setup
+            || document.WindowWidth <= 0 || document.WindowHeight <= 0 || document.ChartWidth <= 0 || document.ChartHeight <= 0)
+        {
+            return null;
+        }
+
+        var record = setup.PrintRecord;
+        int down = BinaryPrimitives.ReadInt16BigEndian(record[4..]), across = BinaryPrimitives.ReadInt16BigEndian(record[6..]);
+        int paperTop = BinaryPrimitives.ReadInt16BigEndian(record[16..]), paperLeft = BinaryPrimitives.ReadInt16BigEndian(record[18..]);
+        var printable = ExcelPrintLayout.ChartPrintableRect(record, setup.LeftMargin, setup.PrintWidth, setup.TopMargin, setup.PrintHeight);
+        var (top, left, bottom, right) = Fit(document.WindowWidth, document.WindowHeight, document.WindowWidth * Twips / across,
+            document.WindowHeight * Twips / down, (int)document.ChartWidth, (int)document.ChartHeight);
+        return (Inches(left + printable.Left - paperLeft, across), Math.Max(0, setup.PaperWidth - Inches(right + printable.Left - paperLeft, across)),
+            Inches(top + printable.Top - paperTop, down), Math.Max(0, setup.PaperHeight - Inches(bottom + printable.Top - paperTop, down)));
+
+        static double Inches(int dots, int resolution) => Math.Max(0, (double)dots / resolution);
+    }
 
     /// <summary>Gets the printer's resolution across, in dots per inch: 80 for the ImageWriter.</summary>
     public int HorizontalResolution { get; }

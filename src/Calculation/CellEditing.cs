@@ -53,6 +53,7 @@ internal static class CellEditing
         var cells = Snapshot(document, source);
         var arrays = ArraysIn(document, source);
         var arithmetic = default(ExcelArithmetic);
+        document.TakeIn(range);
         for (int line = 1; line <= lines; line++)
         {
             PasteOnce(document, source, cells, arrays, down ? range.FirstRow + line : range.FirstRow, down ? range.FirstColumn : range.FirstColumn + line,
@@ -107,6 +108,7 @@ internal static class CellEditing
             Unshare(document, source, cells, arrays);
         }
 
+        document.TakeIn(whole);
         bool pasted = false;
         for (int i = 0; i < down; i++)
         {
@@ -527,7 +529,17 @@ internal static class CellEditing
             };
             // Dividing by 0 or overflowing enters the error, #DIV/0! or #NUM!, and the paste goes on (`Array Editing`
             // W22–W25).
-            target.SetValue(arithmetic.TakeError() is { } error ? ExcelValue.FromErrorCode((byte)error) : result);
+            if (arithmetic.TakeError() is { } error)
+            {
+                target.SetValue(ExcelValue.FromErrorCode((byte)error));
+            }
+            else
+            {
+                // With precision as displayed the result is rounded to the format the cell ends up with (3e.06 in 1.00,
+                // `Precision Paste`); a value pasted without an operation is not.
+                var shown = part == PastePart.All ? source : target;
+                target.SetValue(document.RoundsToDisplayed ? document.AsDisplayed(shown, result, ExcelLanguage.For(version)) : result);
+            }
         }
 
         if (part == PastePart.All)
@@ -650,9 +662,28 @@ internal static class CellEditing
 
         if (count > 0)
         {
+            // The table grows only for cells that hold something: formats alone fall off its end (`Grow Reference`).
+            bool grows = false;
+            for (int line = Math.Max(at, limit - count); line < limit && !grows; line++)
+            {
+                for (int b = bandFirst; b <= cellsLast && !grows; b++)
+                {
+                    grows = document.Cells.Find(rows ? line : b, rows ? b : line) is { HasValue: true };
+                }
+            }
+
             for (int line = limit - 1; line >= at; line--)
             {
-                Move(line, line + count);
+                if (grows || line + count < limit)
+                {
+                    Move(line, line + count);
+                    continue;
+                }
+
+                for (int b = bandFirst; b <= cellsLast; b++)
+                {
+                    Reset(document, rows ? line : b, rows ? b : line);
+                }
             }
         }
         else

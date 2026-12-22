@@ -15,7 +15,7 @@ internal sealed class XlsxChartSheets
     private const string RelationshipBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     private const string SpreadsheetDrawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
-    private readonly List<(string Name, XlsxChartWriter Writer, ChartPageSetup PageSetup)> _charts = [];
+    private readonly List<(string Name, XlsxChartWriter Writer, ChartDocument Chart)> _charts = [];
     private readonly ExcelLanguage _language;
 
     // sheetFor gives, for a series' source document, the sheet text its references start with, or null for none;
@@ -31,7 +31,7 @@ internal sealed class XlsxChartSheets
                 continue;
             }
 
-            _charts.Add((SheetModel.UniqueSheetName(name, usedNames), new XlsxChartWriter(chart, sheetFor, issues), chart.PageSetup ?? ChartPageSetup.CreateDefault()));
+            _charts.Add((SheetModel.UniqueSheetName(name, usedNames), new XlsxChartWriter(chart, sheetFor, issues), chart));
         }
     }
 
@@ -45,8 +45,8 @@ internal sealed class XlsxChartSheets
         for (int i = 0; i < _charts.Count; i++)
         {
             int n = i + 1;
-            var (_, writer, pageSetup) = _charts[i];
-            writePart($"xl/chartsheets/sheet{n}.xml", w => WriteChartSheet(w, pageSetup));
+            var (_, writer, chart) = _charts[i];
+            writePart($"xl/chartsheets/sheet{n}.xml", w => WriteChartSheet(w, chart));
             writePart($"xl/chartsheets/_rels/sheet{n}.xml.rels", w => WriteRelationships(w, ("rId1", "drawing", $"../drawings/drawing{n}.xml")));
             writePart($"xl/drawings/drawing{n}.xml", w => WriteDrawing(w, writer, n));
             writePart($"xl/drawings/_rels/drawing{n}.xml.rels", w => WriteRelationships(w, ("rId1", "chart", $"../charts/chart{n}.xml")));
@@ -80,8 +80,9 @@ internal sealed class XlsxChartSheets
 
     // A chart sheet: zoomed to fit its window, as Excel 1.x draws a chart in its window, with its page setup, and holding
     // the drawing.
-    private void WriteChartSheet(XmlWriter w, ChartPageSetup setup)
+    private void WriteChartSheet(XmlWriter w, ChartDocument chart)
     {
+        var setup = chart.PageSetup ?? ChartPageSetup.CreateDefault();
         w.WriteStartElement("chartsheet", Main);
         w.WriteAttributeString("xmlns", "r", null, Relationships);
         w.WriteStartElement("sheetViews", Main);
@@ -90,12 +91,23 @@ internal sealed class XlsxChartSheets
         w.WriteAttributeString("workbookViewId", "0");
         w.WriteEndElement();
         w.WriteEndElement();
-        XlsxWriter.WritePageMargins(w, setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin);
+
+        // A chart sheet's chart fills the page inside its margins, and xlsx has no setting for printing it at its size on
+        // screen, so one with Screen Size gets margins that leave it the room it takes in Excel 1.x.
+        var (left, right, top, bottom) = ChartPrinting.ScreenSizeMargins(chart) ?? (setup.LeftMargin, setup.RightMargin, setup.TopMargin, setup.BottomMargin);
+        XlsxWriter.WritePageMargins(w, left, right, top, bottom);
         if (setup.PaperWidth > 0 && setup.PaperHeight > 0)
         {
             // The shape of the paper it was set up for says which way round the chart prints.
             w.WriteStartElement("pageSetup", Main);
-            w.WriteAttributeString("orientation", setup.PaperWidth > setup.PaperHeight ? "landscape" : "portrait");
+            bool landscape = setup.PaperWidth > setup.PaperHeight;
+            w.WriteAttributeString("orientation", landscape ? "landscape" : "portrait");
+            if (!landscape)
+            {
+                // The attribute's default, which LibreOffice 26.8 takes as false, giving the chart sheet a landscape page.
+                w.WriteAttributeString("usePrinterDefaults", "1");
+            }
+
             w.WriteEndElement();
         }
 

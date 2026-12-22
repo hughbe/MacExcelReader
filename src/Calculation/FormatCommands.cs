@@ -305,6 +305,7 @@ internal sealed partial class CommandSession
         var value = EntryValue(e, valueArgument);
         foreach (var range in cells)
         {
+            document.TakeIn(range);
             for (int row = range.FirstRow; row <= range.LastRow; row++)
             {
                 for (int column = range.FirstColumn; column <= range.LastColumn; column++)
@@ -318,6 +319,7 @@ internal sealed partial class CommandSession
                         }
 
                         document.Cells[address].SetFormula(formula);
+                        document.TakeInReferences(address);
                         Runner.GrowReferencedSheets(document, formula);
                     }
                     else if (value.Kind == ExcelValueKind.Text && value.Text!.Length == 0)
@@ -327,7 +329,7 @@ internal sealed partial class CommandSession
                     }
                     else
                     {
-                        Enter(document.Cells[address], value, e.Version, e.Language, e.LocalNow.Year);
+                        Enter(document, document.Cells[address], value, e.Version, e.Language, e.LocalNow.Year);
                     }
                 }
             }
@@ -458,6 +460,7 @@ internal sealed partial class CommandSession
         int lines = down ? range.LastColumn - range.FirstColumn + 1 : range.LastRow - range.FirstRow + 1;
         int length = down ? range.LastRow - range.FirstRow + 1 : range.LastColumn - range.FirstColumn + 1;
         ref var arithmetic = ref e.Arithmetic;
+        document.TakeIn(range);
         for (int line = 0; line < lines; line++)
         {
             int row = down ? range.FirstRow : range.FirstRow + line, column = down ? range.FirstColumn + line : range.FirstColumn;
@@ -467,25 +470,33 @@ internal sealed partial class CommandSession
                 continue;
             }
 
-            double value = first.Number;
             bool calendar = type == SeriesType.Date && unit != DateUnit.Day;
 
             int format = document.Cells.Find(row, column)?.NumberFormat ?? 0;
             for (int i = 1; i < length; i++)
             {
+                var cell = document.Cells[down ? row + i : row, down ? column : column + i];
+
+                // Each number comes from the first, not from the one before it, so rounding errors do not build up (4b.0b in
+                // 1.00, `Precision Fill`: 1 on 0.4 twice is 1.8, not 1.7999999999999998).
+                double value;
                 if (!calendar)
                 {
-                    value = type == SeriesType.Growth ? arithmetic.Multiply(value, step) : arithmetic.Add(value, step);
+                    value = type == SeriesType.Growth
+                        ? arithmetic.Multiply(first.Number, arithmetic.Power(step, i))
+                        : arithmetic.Add(arithmetic.Multiply(i, step), first.Number);
                 }
                 else if (!TryNextDate(first.Number, unit, step, i, Runner.Version, out value))
                 {
                     return Operand.Missing;
                 }
 
+                // One that overflows is #NUM!, and the series goes on.
                 if (arithmetic.Failed)
                 {
                     arithmetic = default;
-                    return Operand.Missing;
+                    cell.SetValue(ExcelValue.FromError(ExcelError.Number));
+                    continue;
                 }
 
                 if (stop is { } last && (step >= 0 || type == SeriesType.Growth ? value > last : value < last))
@@ -493,7 +504,6 @@ internal sealed partial class CommandSession
                     break;
                 }
 
-                var cell = document.Cells[down ? row + i : row, down ? column : column + i];
                 cell.SetValue(value);
                 if (type == SeriesType.Date)
                 {
@@ -716,7 +726,6 @@ internal sealed partial class CommandSession
         }
 
         Action<ExcelSheetState>? apply = null;
-        bool recalculateAll = false;
         switch (number)
         {
             case FunctionNumber.Calculation:
@@ -780,11 +789,6 @@ internal sealed partial class CommandSession
                     return Operand.Missing;
                 }
 
-                // PRECISION(FALSE) recalculates every formula, even with calculation manual and precision already as
-                // displayed (`Recalculation` PM1, PX2a); PRECISION(TRUE) nothing, with full precision or after precision
-                // as displayed (PT1, PUa).
-                recalculateAll = number == FunctionNumber.Precision && !on;
-
                 apply = number == FunctionNumber.Precision
                     ? state => state.FullPrecision = on
                     : state => state.ReferenceStyle = on ? ExcelReferenceStyle.A1 : ExcelReferenceStyle.R1C1;
@@ -795,8 +799,19 @@ internal sealed partial class CommandSession
         foreach (var document in Runner.OpenDocuments)
         {
             bool wasManual = document.State.CalculationMode == ExcelCalculationMode.Manual;
+            bool wasFull = document.State.FullPrecision;
             apply!(document.State);
             Runner.Changed.Add(document);
+
+            // PRECISION does something only when it changes the setting (07.1c in 1.00, `Precision Twice`). Turning
+            // precision as displayed on rounds every number constant for good and recalculates every formula, even with
+            // calculation manual (`Precision Grid`, `Recalculation` PM1); turning it off recalculates every formula unless
+            // calculation is manual (`Precision Full Again`, `Recalculation` PUa).
+            bool recalculateAll = document.State.FullPrecision != wasFull && (wasFull || !wasManual);
+            if (recalculateAll)
+            {
+                document.RoundConstants(Runner.Language);
+            }
 
             // A1.R1C1 recalculates nothing and CALCULATION only the formulas waiting (`Recalculation` F2a, F3a, PZa), such
             // as those a circular reference left, which it iterates once it turns iteration on (`Loop Off On`). Leaving
@@ -928,9 +943,36 @@ internal sealed partial class CommandSession
             return Operand.Missing;
         }
 
-        foreach (var cell in SelectedCells(active.Document))
+        // With precision as displayed the new format rounds a number constant for good and has a formula worked out again
+        // (07.23 in 1.00, `Precision Format`).
+        var document = active.Document;
+        bool rounds = document.RoundsToDisplayed;
+        foreach (var cell in SelectedCells(document))
         {
+            if (cell.NumberFormat == index)
+            {
+                continue;
+            }
+
             cell.NumberFormat = index;
+            if (!rounds)
+            {
+                continue;
+            }
+
+            if (cell.Formula is not null)
+            {
+                Runner.Entered(document, cell.GridAddress);
+            }
+            else
+            {
+                document.RoundConstant(cell, Runner.Language);
+            }
+        }
+
+        if (rounds)
+        {
+            Recalculate(active);
         }
 
         return Operand.Of(true);
